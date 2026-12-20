@@ -1,0 +1,14 @@
+#N canvas 100 100 600 400 12;
+#X obj 40 40 direk/daisy;
+#X obj 40 100 osc~ 440;
+#X obj 40 150 vline~;
+#X obj 40 200 *~ 0.1;
+#X obj 40 250 snapshot~;
+#X obj 200 100 metro 500;
+#X obj 200 150 cyclone/counter;
+#X obj 200 200 print teller;
+#X connect 1 0 3 0;
+#X connect 2 0 3 1;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
