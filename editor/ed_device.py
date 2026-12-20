@@ -364,7 +364,7 @@ class EditorDevice:
                     continue                                    # een dubbele PONG van een herhaalde ping
                 if ev[1]["version"] != SPEC["protocol_version"]:
                     self.set_msg(f"firmware spreekt protocol {ev[1]['version']}, deze editor {SPEC['protocol_version']}: "
-                                 "bouw de firmware opnieuw met deze DaisyVizz-versie")
+                                 "bouw de firmware opnieuw met deze Direk-versie")
                     self.ping_tries = PING_TRIES
                 else:
                     self.pong = ev[1]

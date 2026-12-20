@@ -1,4 +1,6 @@
-# DaisyVizz
+# Direk
+
+Van DXC (DirkXoniC); heette eerder DaisyVizz. Daisy is een platform van Electro-Smith; Direk werkt ermee, maar is er niet van.
 
 Live-patchbare node-graph voor microcontrollers (geoptimaliseerd voor de Daisy Seed / STM32H7): een Dear PyGui-editor op de PC
 en een kleine float-interpreter per sample op de MCU, verbonden via USB-CDC of UART. De kern (`core/`) is een `.h`/`.cpp` zonder
@@ -27,7 +29,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DNG_DAISYSP` gebouwd
 - `core/NodeGraphDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DNG_DAISYSP`)
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), canvas-logica en een smoketest van de editor
 
-DaisyVizz heeft zelf geen submodules: je project levert libDaisy (en eventueel DaisySP) en verwijst naar `core/`.
+Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel DaisySP) en verwijst naar `core/`.
 
 ## Starten
 1. `pip install dearpygui pyserial`
@@ -36,23 +38,23 @@ DaisyVizz heeft zelf geen submodules: je project levert libDaisy (en eventueel D
 4. Bouwen zoals in Pure Data (zie Bediening); elke wijziging gaat na 50 ms live naar de MCU.
 
 ### Als losse app (zonder Python)
-De editor is ook als app te bouwen met PyInstaller (`packaging/daisyvizz.spec`); de app neemt `shared/nodes.json` mee
+De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de app neemt `shared/nodes.json` mee
 (`protocol.py` zoekt die in `sys._MEIPASS` als de app gebundeld is).
 - **Zelf bouwen**, voor het systeem waarop je bouwt: `pip install pyinstaller dearpygui pyserial` en dan
-  `python packaging/build_app.py` (Windows: `py -3 packaging/build_app.py`). Uitkomst in `dist/`: `DaisyVizz.exe` (Windows, een enkel
-  bestand), `DaisyVizz.app` (macOS) of `DaisyVizz` (Linux, een enkel bestand), plus een zip daarvan.
+  `python packaging/build_app.py` (Windows: `py -3 packaging/build_app.py`). Uitkomst in `dist/`: `Direk.exe` (Windows, een enkel
+  bestand), `Direk.app` (macOS) of `Direk` (Linux, een enkel bestand), plus een zip daarvan.
 - **Alle systemen**: PyInstaller kan niet cross-compileren, daarom bouwt de GitHub-workflow `.github/workflows/editor-apps.yml`
   Windows, macOS (Apple silicon en Intel) en Linux. Start hem met de hand (Actions -> *Editor apps* -> *Run workflow*; de zips staan
   dan als artifact bij de run) of push een tag `editor-v*` (bijv. `editor-v1.0`): dan komen de zips bij een release van die tag.
-- **macOS**: de app is niet ondertekend. De eerste keer: rechtsklik -> *Open*, of `xattr -dr com.apple.quarantine DaisyVizz.app`.
-- **Linux**: na uitpakken `chmod +x DaisyVizz` als de zip-tool het uitvoerbaar-bit kwijtraakt; voor de seriele poort moet je
+- **macOS**: de app is niet ondertekend. De eerste keer: rechtsklik -> *Open*, of `xattr -dr com.apple.quarantine Direk.app`.
+- **Linux**: na uitpakken `chmod +x Direk` als de zip-tool het uitvoerbaar-bit kwijtraakt; voor de seriele poort moet je
   meestal in de groep `dialout` (of `uucp`) zitten. Gebouwd op Ubuntu 22.04; werkt op distributies met dezelfde of nieuwere glibc.
 - Alleen de Windows-app is getest (opent, verbindt met de Daisy). De Mac- en Linux-apps zijn nog niet op zo'n systeem gestart; vooral het erin
-  slepen van een patch (`dropfiles.py`) is daar nog niet getest. De voorkeuren staan ook voor de app in `~/.daisyvizz.json`.
+  slepen van een patch (`dropfiles.py`) is daar nog niet getest. De voorkeuren staan ook voor de app in `~/.direk.json`.
 
 ## Bediening
 Nieuw: **Ctrl+Z / Ctrl+Y** (ongedaan maken, 100 stappen; een schuifstand telt niet mee), **Ctrl+A**, pijltjestoetsen (Shift = 10), uitlijnen en verdelen (menu), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden, **F1** = hulpvenster met sneltoetsen en alle nodes doorzoekbaar,
-een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst) of **Green** (zwart met groene tekst, zoals een oude terminal); de editor onthoudt die keuze in `~/.daisyvizz.json`.
+een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst) of **Green** (zwart met groene tekst, zoals een oude terminal); de editor onthoudt die keuze in `~/.direk.json`.
 - **N**: nieuwe box op de muispositie (is een draad geselecteerd, dan komt de box midden op die draad en wordt erin geplaatst). Typ de naam en eventueel argumenten, bijvoorbeeld `0.8` (een los getal is een constante), `clip 0 0.5`,
   `+ 3`, `map 0 1 -1 1`, `adc 1`, `dac 0`, `slider 0 10`, `num`. Enter bevestigt, Esc annuleert. Ongeldige tekst blijft open met een melding;
   klik je ernaast, dan vervalt ongeldige tekst.
@@ -379,7 +381,7 @@ Versie 8 verschilde van 7 alleen in de nummering van de nodetypes (de Arduino Na
 een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patchbestanden wel: die gebruiken namen).
 
 ## Tests
-Zie ook [SPEC.md](SPEC.md) (wat DaisyVizz moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
+Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
 
 - `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR` of naast deze repository), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
 - `python3 test/test_daisy.py`: de bibliotheek (`test/harness7.cpp`, per sample, `test/sim7.py` met float-referenties): elke node tegen de referentie, audio in/uit, mc.adc/mc.dac, MIDI in/uit, learn,

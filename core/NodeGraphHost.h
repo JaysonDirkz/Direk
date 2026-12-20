@@ -1,4 +1,4 @@
-// DaisyVizz host-hulpjes: wat elke firmware rond de NodeGraph nodig heeft. Zonder libDaisy of HAL, dus ook voor andere MCU's;
+// Direk host-hulpjes: wat elke firmware rond de NodeGraph nodig heeft. Zonder libDaisy of HAL, dus ook voor andere MCU's;
 // alleen een header (niets extra te compileren).
 //
 //   Host        de audio-callback (MIDI in, het blok met cpu-meting en overbelastingsmodi, MIDI uit), een ontvangstring voor

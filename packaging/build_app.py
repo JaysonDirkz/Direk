@@ -1,9 +1,9 @@
-"""Bouwt de DaisyVizz-editor als app voor het systeem waarop dit draait, en pakt hem in als zip in dist/.
+"""Bouwt de Direk-editor als app voor het systeem waarop dit draait, en pakt hem in als zip in dist/.
 
     pip install pyinstaller dearpygui pyserial
     python packaging/build_app.py            (Windows: py -3 packaging/build_app.py)
 
-Uitkomst: dist/DaisyVizz-windows.zip, dist/DaisyVizz-macos-arm64.zip, dist/DaisyVizz-linux.zip, ...
+Uitkomst: dist/Direk-windows.zip, dist/Direk-macos-arm64.zip, dist/Direk-linux.zip, ...
 PyInstaller kan niet cross-compileren: de Mac- en Linux-versies bouwt de workflow .github/workflows/editor-apps.yml.
 """
 import os
@@ -43,17 +43,17 @@ def zip_tree(src, zip_path):
 
 
 def main():
-    spec = os.path.join(ROOT, "packaging", "daisyvizz.spec")
+    spec = os.path.join(ROOT, "packaging", "direk.spec")
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                     "--distpath", DIST, "--workpath", WORK, spec], check=True)
     if sys.platform == "win32":
-        app = os.path.join(DIST, "DaisyVizz.exe")
+        app = os.path.join(DIST, "Direk.exe")
     elif sys.platform == "darwin":
-        app = os.path.join(DIST, "DaisyVizz.app")
-        shutil.rmtree(os.path.join(DIST, "DaisyVizz"), ignore_errors=True)   # tussenstap van BUNDLE
+        app = os.path.join(DIST, "Direk.app")
+        shutil.rmtree(os.path.join(DIST, "Direk"), ignore_errors=True)   # tussenstap van BUNDLE
     else:
-        app = os.path.join(DIST, "DaisyVizz")
-    zip_path = os.path.join(DIST, "DaisyVizz-%s.zip" % target_name())
+        app = os.path.join(DIST, "Direk")
+    zip_path = os.path.join(DIST, "Direk-%s.zip" % target_name())
     zip_tree(app, zip_path)
     print("klaar:", app)
     print("zip:  ", zip_path)

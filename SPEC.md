@@ -1,4 +1,4 @@
-# DaisyVizz: specificaties
+# Direk: specificaties
 
 specs
 * node editor die een audio mcu live configureerd

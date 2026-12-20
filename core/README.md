@@ -1,4 +1,4 @@
-# DaisyVizz core: integratie
+# Direk core: integratie
 
 De graph uit de node-editor draait hier als **float-graph per sample** (graph-snelheid = samplerate): `z` is een sample vertraging,
 `phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **10 audio-ingangen en 10 audio-uitgangen** (`adc 0..9`, `dac 0..9`),
@@ -7,11 +7,11 @@ De graph uit de node-editor draait hier als **float-graph per sample** (graph-sn
 De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `ng_types.h`, geen heap, geen exceptions, C++11.
 
 ## Toevoegen aan je eigen project
-1. Voeg DaisyVizz toe aan je project (bijv. als git-submodule) en verwijs naar `core/`.
+1. Voeg Direk toe aan je project (bijv. als git-submodule) en verwijs naar `core/`.
 2. Makefile (libDaisy-stijl):
    ```make
-   CPP_SOURCES += DaisyVizz/core/NodeGraph.cpp
-   C_INCLUDES  += -IDaisyVizz/core
+   CPP_SOURCES += Direk/core/NodeGraph.cpp
+   C_INCLUDES  += -IDirek/core
    ```
 3. In je code:
    ```cpp
@@ -109,14 +109,14 @@ zonder `dsy.` werken nog bij het laden, zodat oude patches blijven werken. De vo
 
 Aanzetten in je firmware (zonder deze stappen meldt de firmware de nodes niet en weigert de editor ze):
 ```make
-CPP_SOURCES += DaisyVizz/core/NodeGraphDaisySP.cpp
+CPP_SOURCES += Direk/core/NodeGraphDaisySP.cpp
 C_DEFS      += -DNG_DAISYSP -DNG_POOL_SDRAM   # optioneel: -DNG_POOL_FAST_BYTES=... -DNG_POOL_BIG_BYTES=...
 DAISYSP_DIR ?= pad/naar/DaisySP          # libDaisy-stijl; bouw DaisySP eerst (make in DAISYSP_DIR)
 C_INCLUDES  += -I$(DAISYSP_DIR)/Source
 LIBDIR      += -L$(DAISYSP_DIR)/build
 LIBS        += -ldaisysp
 APP_TYPE     = BOOT_SRAM                 # de code past niet meer in de interne flash, zie hieronder
-LDSCRIPT     = DaisyVizz/core/STM32H750IB_sram_bss.lds
+LDSCRIPT     = Direk/core/STM32H750IB_sram_bss.lds
 ```
 Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
 
@@ -127,7 +127,7 @@ Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
   (`APP_TYPE = BOOT_SRAM`, uit de originele libDaisy): flash eenmalig de bootloader met `make program-boot`, daarna je firmware met
   `make program-dfu` (de bootloader staat bij het opstarten even open voor DFU). `make program` (ST-Link naar de interne flash) werkt dan niet.
 - **Linkerscript:** libDaisy's eigen `STM32H750IB_sram.lds` zet `.bss` in het DTCM (128 kB), maar de statische data van een firmware met
-  DaisyVizz is groter (`sizeof(ng::NodeGraph)` ca. 80 kB, het snelle deel van de pool 48 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
+  Direk is groter (`sizeof(ng::NodeGraph)` ca. 80 kB, het snelle deel van de pool 48 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
   Het voorbeeld komt uit op ca. 423 kB SRAM (86%).
 - **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `ng::FlashStore` op offset 0
   (twee vakken van 32 kB) past daar.

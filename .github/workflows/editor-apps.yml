@@ -1,4 +1,4 @@
-# Bouwt de editor als losse app (zonder Python) voor Windows, macOS en Linux met PyInstaller (packaging/daisyvizz.spec).
+# Bouwt de editor als losse app (zonder Python) voor Windows, macOS en Linux met PyInstaller (packaging/direk.spec).
 # Start: met de hand (tab Actions -> "Editor apps" -> Run workflow), of door een tag editor-v* te pushen:
 # dan komen de zips ook bij een GitHub-release van die tag. Zonder tag staan ze als artifact bij de run.
 name: Editor apps
@@ -33,8 +33,8 @@ jobs:
         run: python packaging/build_app.py
       - uses: actions/upload-artifact@v7
         with:
-          name: DaisyVizz-${{ matrix.os }}
-          path: dist/DaisyVizz-*.zip
+          name: Direk-${{ matrix.os }}
+          path: dist/Direk-*.zip
           if-no-files-found: error
 
   release:

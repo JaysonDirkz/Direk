@@ -1,8 +1,8 @@
-# DaisyVizz
+# Direk
 
 Node-editor (Python, `editor/`) die patches compileert naar bytecode voor een interpreter op de Daisy Seed (C++, `core/`).
 
-`SPEC.md` beschrijft wat DaisyVizz moet kunnen (de wensen van de gebruiker); houd nieuw werk daaraan.
+`SPEC.md` beschrijft wat Direk moet kunnen (de wensen van de gebruiker); houd nieuw werk daaraan.
 **Lees en volg `DESIGN.md` bij elke wijziging**: doelplatform, geheugenbudgetten, realtime-regels, taakverdeling editor/MCU,
 bytecode/protocol en versiebeleid. Wijkt een wijziging daarvan af, werk `DESIGN.md` dan in dezelfde commit bij en zeg waarom.
 

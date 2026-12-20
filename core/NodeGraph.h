@@ -1,4 +1,4 @@
-// DaisyVizz NodeGraph: een patch uit de node-editor (PC) draait hier als per-sample float-graph.
+// Direk NodeGraph: een patch uit de node-editor (PC) draait hier als per-sample float-graph.
 //
 // Gebruik in je eigen project (zie README.md):
 //   1. voeg core/ toe aan C_INCLUDES en core/NodeGraph.cpp aan CPP_SOURCES

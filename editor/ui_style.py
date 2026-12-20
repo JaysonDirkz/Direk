@@ -3,6 +3,7 @@ MIDI-berichten als tekst. De kleurnamen (BG, BOX_FILL, ...) wisselen met de kleu
 roept use_palette(globals()) aan, dan zet set_palette ze ook daar."""
 import json
 import os
+import shutil
 import sys
 import dearpygui.dearpygui as dpg
 
@@ -273,7 +274,20 @@ def use_palette(g):
 set_palette("licht")
 
 
-PREFS_PATH = os.path.join(os.path.expanduser("~"), ".daisyvizz.json")   # voorkeuren van de editor (kleurmodus, breedte van de split)
+PREFS_PATH = os.path.join(os.path.expanduser("~"), ".direk.json")   # voorkeuren van de editor (kleurmodus, breedte van de split)
+OLD_PREFS_PATH = os.path.join(os.path.expanduser("~"), ".daisyvizz.json")   # van voor de naam Direk
+
+
+def _adopt_old_prefs():
+    """Eenmalig: de voorkeuren van voor de naam Direk overnemen (kopie; het oude bestand blijft voor een oudere versie)."""
+    try:
+        if not os.path.exists(PREFS_PATH) and os.path.exists(OLD_PREFS_PATH):
+            shutil.copyfile(OLD_PREFS_PATH, PREFS_PATH)
+    except OSError:
+        pass
+
+
+_adopt_old_prefs()
 
 
 def load_prefs():

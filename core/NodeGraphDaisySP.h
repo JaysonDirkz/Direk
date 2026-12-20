@@ -1,4 +1,4 @@
-// DaisyVizz: de DaisySP-objecten van Electrosmith als nodes (intern, gebruikt door NodeGraph.cpp).
+// Direk: de DaisySP-objecten van Electrosmith als nodes (intern, gebruikt door NodeGraph.cpp).
 //
 // Aanzetten: compileer core/NodeGraphDaisySP.cpp mee, link DaisySP (libDaisy-Makefile: DAISYSP_DIR) en zet -DNG_DAISYSP
 // (libDaisy: C_DEFS += -DNG_DAISYSP). Zonder NG_DAISYSP is dit bestand leeg en meldt de firmware de DaisySP-nodes niet

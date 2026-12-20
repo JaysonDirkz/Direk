@@ -1,4 +1,4 @@
-// DaisyVizz: de DaisySP-objecten van Electrosmith als nodes. Zie NodeGraphDaisySP.h.
+// Direk: de DaisySP-objecten van Electrosmith als nodes. Zie NodeGraphDaisySP.h.
 //
 // Alleen met -DNG_DAISYSP (en DaisySP in het include-pad); anders is dit bestand leeg.
 // Dit bestand kent alleen de typen: grootte, (her)start en een sample rekenen. Het geheugen komt uit de pool van NodeGraph, op

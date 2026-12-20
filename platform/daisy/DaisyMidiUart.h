@@ -15,7 +15,7 @@
 //   static ng::DaisyMidiUart midiPort;
 //   midiPort.Init(UartHandler::Config::Peripheral::UART_5, seed::D6, seed::D5);   // tx, rx
 //   host.setMidi(&midiPort);
-// Er kan maar een DaisyMidiUart zijn (een DMA-buffer). DaisyVizz' kern gebruikt dit bestand niet: alleen voor Daisy-firmware.
+// Er kan maar een DaisyMidiUart zijn (een DMA-buffer). de kern van Direk gebruikt dit bestand niet: alleen voor Daisy-firmware.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

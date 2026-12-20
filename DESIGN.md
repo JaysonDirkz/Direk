@@ -1,6 +1,6 @@
-# DaisyVizz: ontwerp en technische regels
+# Direk: ontwerp en technische regels
 
-Wat DaisyVizz moet kunnen (de wensen) staat in `SPEC.md`. Dit document beschrijft hoe het gebouwd is en waar elke wijziging zich aan moet houden. Verandert er iets aan een van deze punten, pas dan dit document in
+Wat Direk moet kunnen (de wensen) staat in `SPEC.md`. Dit document beschrijft hoe het gebouwd is en waar elke wijziging zich aan moet houden. Verandert er iets aan een van deze punten, pas dan dit document in
 dezelfde commit aan en zeg in de commit waarom. Getallen die uit `shared/nodes.json` komen staan daar; dit document noemt ze ter
 oriëntatie en verwijst naar de bron.
 
@@ -165,7 +165,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   zonder deling. Zelfde uitkomst (`test_delay_random` met 200 patches). Gemeten: echo 30934 -> 26994, Karplus 26931 -> 23126,
   patch.json (een gewone delay) 99135 -> 95933 cycli per blok; SRAM 94,1 %.
 - **Plek van de code (onderzocht na B).** Metingen schommelden tussen builds zonder dat de betrokken code veranderde. Met oude
-  DaisyVizz-versies in dezelfde bench (bs48): `phasor100` per blok 34,5 (stap 4, C) -> 44,7 na B, en `add100_isl` 19,7 (stap 4) ->
+  Direk-versies in dezelfde bench (bs48): `phasor100` per blok 34,5 (stap 4, C) -> 44,7 na B, en `add100_isl` 19,7 (stap 4) ->
   23,7 na C. Programma, data-indeling en de phasor-lus zelf waren instructie voor instructie gelijk; alle code 8..24 bytes
   verschuiven (bench `--pad`) gaf maar ~3 %, en `-falign-loops`/`-falign-jumps` (bench `--align`) hielp niet. Phasor: B maakte de code
   ervoor 2 bytes langer, de lus met drie sprongen per sample (omslag, phasor/lfo, vorm) werd 30 % trager. Opgelost door de lus
