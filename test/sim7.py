@@ -30,14 +30,14 @@ _EXE = {}
 
 
 def build_harness(dsp=False, defs=()):
-    """Bouwt de harnas (een keer per proces en variant); dsp=True: met DaisySP (-DNG_DAISYSP); defs: extra -D's (bijv. poolgroottes)."""
+    """Bouwt de harnas (een keer per proces en variant); dsp=True: met DaisySP (-DDIREK_DAISYSP); defs: extra -D's (bijv. poolgroottes)."""
     key = (dsp, tuple(defs))
     if key in _EXE:
         return _EXE[key]
     tmp = Path(tempfile.mkdtemp())
     exe = tmp / "harness7"
     lib = ROOT / "core"
-    cmd = ["g++", "-std=c++14", "-O1", "-Wall", "-DNG_PROFILE_EACH_INSTR", "-I", str(lib), "-o", str(exe), str(ROOT / "test" / "harness7.cpp"), str(lib / "NodeGraph.cpp")]
+    cmd = ["g++", "-std=c++14", "-O1", "-Wall", "-DDIREK_PROFILE_EACH_INSTR", "-I", str(lib), "-o", str(exe), str(ROOT / "test" / "harness7.cpp"), str(lib / "Engine.cpp")]
     if dsp:
         d = daisysp_dir()
         if d is None:
@@ -50,8 +50,8 @@ def build_harness(dsp=False, defs=()):
             subprocess.run(["g++", "-std=c++14", "-O1", "-c", "-D_USE_MATH_DEFINES", "-I", str(d / "Source"), "-I", str(d / "Source" / "Utility"), "-o", str(o), str(f)], check=True)
             objs.append(str(o))
         # op de PC is er geen SDRAM: geef het grote deel van de pool 16 MB (veel delays), tenzij de test zelf iets kiest
-        defs = list(defs) or ["NG_POOL_BIG_BYTES=16777216u"]
-        cmd = cmd[:-1] + ["-DNG_DAISYSP", "-D_USE_MATH_DEFINES"] + [f"-D{d}" for d in defs] + ["-isystem", str(d / "Source"), str(lib / "NodeGraph.cpp"), str(lib / "NodeGraphDaisySP.cpp")] + objs
+        defs = list(defs) or ["DIREK_POOL_BIG_BYTES=16777216u"]
+        cmd = cmd[:-1] + ["-DDIREK_DAISYSP", "-D_USE_MATH_DEFINES"] + [f"-D{d}" for d in defs] + ["-isystem", str(d / "Source"), str(lib / "Engine.cpp"), str(lib / "EngineDaisySP.cpp")] + objs
     else:
         cmd += [f"-D{d}" for d in defs]
     subprocess.run(cmd, check=True)

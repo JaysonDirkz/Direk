@@ -1,4 +1,4 @@
-// PC-testharnas rond de Daisy-bibliotheek (NodeGraph). Leest regels van stdin:
+// PC-testharnas rond de Daisy-bibliotheek (Engine). Leest regels van stdin:
 //   F <hex>          voer bytes in (seriele ontvangst)
 //   ADC <ch> <v..>   zet het ingangssignaal van kanaal ch (patroon, herhaalt zich over het blok)
 //   RUN <n>          draai n samples (alle 10 ingangen/uitgangen); print OUT <ch> <v..> voor elk kanaal
@@ -6,12 +6,12 @@
 //   POLL <ms>        poll(ms);  SER <0|1>  verzendbuffer vol (0) of vrij (1)
 //   SAVE             bewaar het laatste SAVE-beeld in het "flash"-geheugen is automatisch (saver)
 //   PROFILER 1/0     profiler beschikbaar (setProfiler) of niet; de kern meldt het aan/uitzetten van de timer als "TIMER 1/0"
-//   PTICK <n>        n steekproeven buiten process() (de timer-interrupt). Gebouwd met NG_PROFILE_EACH_INSTR: elke uitgevoerde
+//   PTICK <n>        n steekproeven buiten process() (de timer-interrupt). Gebouwd met DIREK_PROFILE_EACH_INSTR: elke uitgevoerde
 //                    instructie geeft ook een steekproef, zodat de tellingen vastliggen
 //   OVLDECL 1/0      overbelastingsmodi bekend (setOverloadModes) of niet;  OVLMODE   print "OVLMODE <n>" (overloadMode())
-//   REBOOT           nieuwe NodeGraph, deserialize uit het opgeslagen beeld ("BOOT 1/0")
+//   REBOOT           nieuwe Engine, deserialize uit het opgeslagen beeld ("BOOT 1/0")
 //   V                print "VAL <cellen>" en "PLEN <n>" (afsluiter)
-// ng::Host en ng::FlashStore (NodeGraphHost.h):
+// direk::Host en direk::FlashStore (Host.h):
 //   HRUN <n> <us>    host.audio over n samples, het blok "kost" us microseconden (nepklok); uitgangen beginnen op 777 (= niet
 //                    aangeraakt); print OUT-regels en "HP <hex>" (wat er naar de MIDI-poort ging, ook leeg)
 //   HCLOCK 0/1       klok uit/aan (setClock);  HMIN <hex>  bytes in de ontvangst van de MIDI-poort;  HROOM <n>  ruimte in de zendbuffer
@@ -24,8 +24,8 @@
 #include <cstring>
 #include <vector>
 #include <new>
-#include "NodeGraph.h"
-#include "NodeGraphHost.h"
+#include "Engine.h"
+#include "Host.h"
 
 static bool serOk = true;
 static std::vector<uint8_t> flash;
@@ -46,7 +46,7 @@ static bool sv(const uint8_t* d, size_t n, void*) { flash.assign(d, d + n); prin
 // ---- Host/FlashStore ----
 static uint32_t hcost = 0, hclock = 0;
 static uint32_t fakeTicks() { hclock += hcost; return hclock; }     // t0 en t1: het verschil is hcost
-struct FakePort : ng::MidiPort {
+struct FakePort : direk::MidiPort {
   std::vector<uint8_t> in, sent;
   size_t roomLeft = 1 << 20;
   size_t read(uint8_t* b, size_t cap) override {
@@ -57,7 +57,7 @@ struct FakePort : ng::MidiPort {
   void write(const uint8_t* b, size_t n) override { sent.insert(sent.end(), b, b + n); roomLeft -= n; }
 };
 static FakePort port;
-struct FakeFlash : ng::Flash {
+struct FakeFlash : direk::Flash {
   uint8_t m[65536];
   int erases = 0, writes = 0;
   FakeFlash() { memset(m, 0xFF, sizeof m); }
@@ -70,7 +70,7 @@ struct FakeFlash : ng::Flash {
   }
 };
 static FakeFlash fflash;
-static ng::FlashStore<256>* store = nullptr;
+static direk::FlashStore<256>* store = nullptr;
 static std::vector<uint8_t> unhex(const char* rest) {
   static char hex[8000]; std::vector<uint8_t> b;
   if (sscanf(rest, "%7999s", hex) == 1)
@@ -79,10 +79,10 @@ static std::vector<uint8_t> unhex(const char* rest) {
 }
 
 int main() {
-  ng::NodeGraph* g = new ng::NodeGraph();
+  direk::Engine* g = new direk::Engine();
   g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true);
   g->cellsDivMs = 0xFFFF;
-  ng::Host* host = new ng::Host(*g);
+  direk::Host* host = new direk::Host(*g);
   host->setClock(fakeTicks, 1); host->setMidi(&port);
   char line[8192];
   while (fgets(line, sizeof line, stdin)) {
@@ -128,7 +128,7 @@ int main() {
       }
     } else if (!strcmp(cmd, "MOUT")) { uint8_t m[3]; while (g->midiOut(m)) printf("MO %d %d %d\n", m[0], m[1], m[2]); }
     else if (!strcmp(cmd, "SXOUT")) {                      // sysex-uitgang: een regel per bericht, bytes in hex
-      uint8_t m[ng::NodeGraph::kSysexMax]; size_t n;
+      uint8_t m[direk::Engine::kSysexMax]; size_t n;
       while ((n = g->sysexOut(m, sizeof m)) > 0) { printf("SX "); for (size_t k = 0; k < n; k++) printf("%02x", m[k]); printf("\n"); }
     }
     else if (!strcmp(cmd, "POLL")) { unsigned ms; if (sscanf(rest, "%u", &ms) == 1) g->poll(ms); }
@@ -140,9 +140,9 @@ int main() {
     else if (!strcmp(cmd, "PTICK")) { int v; if (sscanf(rest, "%d", &v) == 1) while (v-- > 0) g->profileSample(); }
     else if (!strcmp(cmd, "LEARNING")) { printf("LEARNING %d\n", g->learning() ? 1 : 0); }
     else if (!strcmp(cmd, "REBOOT")) {
-      delete host; delete g; g = new ng::NodeGraph();
+      delete host; delete g; g = new direk::Engine();
       g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true); g->cellsDivMs = 0xFFFF;
-      host = new ng::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+      host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
       int n = 1; unsigned us = 0; sscanf(rest, "%d %u", &n, &us); hcost = us;
@@ -169,11 +169,11 @@ int main() {
       unsigned base = 0; sscanf(rest, "%u", &base);
       const bool reboot = !strcmp(cmd, "FSREBOOT");
       if (reboot) {
-        delete host; delete g; g = new ng::NodeGraph();
+        delete host; delete g; g = new direk::Engine();
         g->init(sr); g->setWriter(wr); g->setProfiler(fakeTimer); g->cellsDivMs = 0xFFFF;
-        host = new ng::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+        host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
       }
-      delete store; store = new ng::FlashStore<256>(fflash, base);
+      delete store; store = new direk::FlashStore<256>(fflash, base);
       printf(reboot ? "BOOT %d\n" : "FSB %d\n", store->begin(*g) ? 1 : 0);
     } else if (!strcmp(cmd, "FSSTAT")) { printf("FSSTAT %d %d\n", fflash.erases, fflash.writes); fflash.erases = fflash.writes = 0; }
     else if (!strcmp(cmd, "FSPOKE")) { unsigned o, v; if (sscanf(rest, "%u %u", &o, &v) == 2) fflash.m[o] = (uint8_t)v; }
@@ -182,7 +182,7 @@ int main() {
     else if (!strcmp(cmd, "CORRUPT")) { if (!flash.empty()) flash[flash.size() / 2] ^= 0x55; }
     else if (!strcmp(cmd, "V")) {
       printf("VAL");
-      for (int i = 0; i < NG_MAX_CELLS; i++) printf(" %.9g", g->cell(i));
+      for (int i = 0; i < DIREK_MAX_CELLS; i++) printf(" %.9g", g->cell(i));
       printf("\nPLEN %d\n", g->progLen());
     }
     fflush(stdout);

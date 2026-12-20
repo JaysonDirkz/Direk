@@ -136,7 +136,7 @@ OLD_NOTE = {"midi.gate": 0, "midi.pitch": 1, "midi.vel": 2}   # oude losse boxes
 
 # midi.sysexout("abc", , 65, ): sysex met vaste tekst/bytes en ingangen (elke lege plek is een ingang, als byte). Klapt open tot
 # een eigen buffer met midi.sysexoutbuf (modus verandering): per sample een write per ingang en de sysex-box zelf.
-SYSEX_MAX = 254                                    # hoogstens zoveel bytes tussen F0 en F7 (NodeGraph::kSysexMax - 2)
+SYSEX_MAX = 254                                    # hoogstens zoveel bytes tussen F0 en F7 (Engine::kSysexMax - 2)
 
 
 SYSEX_TEXT = dict(COMMENT, id=-8, cname="SYSEX_TEXT", name="midi.sysexout", aliases=[], kind="macro", strs=[], nums=[],

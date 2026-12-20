@@ -10,9 +10,9 @@ oriëntatie en verwijst naar de bron.
 |---|---|
 | MCU | Electrosmith Daisy Seed: STM32H750, Cortex-M7 op 480 MHz, enkele kern, FPU enkelvoudige precisie |
 | Geheugen | intern RAM (budget voor de kern: 128 kB, zie 3), 64 MB SDRAM, QSPI-flash voor opslag |
-| Audio | 48 kHz, blokgrootte 48 (1 ms per blok); 10 ingangen en 10 uitgangen in de kern (`NG_NADC`/`NG_NDAC`) |
+| Audio | 48 kHz, blokgrootte 48 (1 ms per blok); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
-| Bibliotheken | de originele libDaisy en DaisySP van Electro-Smith; DaisySP (optioneel, `-DNG_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
+| Bibliotheken | de originele libDaisy en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
 | Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `core/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
 | Editor | Python 3 met Dear PyGui (`editor/`); compiler en protocol hebben geen GUI-afhankelijkheden |
 
@@ -30,12 +30,12 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 ## 3. Geheugen
 
 - **Een pool** van woorden van 4 bytes, in twee stukken achter elkaar in een adresruimte:
-  - **snel** (intern RAM, `NG_POOL_FAST_BYTES`, standaard `limits.pool_fast_bytes` = 48 kB): eerst de cellen (`limits.cells`), daarna kleine objecten (tot 4 kB);
-  - **groot** (SDRAM met `-DNG_POOL_SDRAM`, `NG_POOL_BIG_BYTES`): grote objecten en buffers. Standaard de hele SDRAM min 4 MB voor de gebruiker
-    (`NG_SDRAM_RESERVE`) min het opslagbeeld.
+  - **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard `limits.pool_fast_bytes` = 48 kB): eerst de cellen (`limits.cells`), daarna kleine objecten (tot 4 kB);
+  - **groot** (SDRAM met `-DDIREK_POOL_SDRAM`, `DIREK_POOL_BIG_BYTES`): grote objecten en buffers. Standaard de hele SDRAM min 4 MB voor de gebruiker
+    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
-  - snel deel van de pool + `sizeof(ng::NodeGraph)` < 128 kB;
+  - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB;
   - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB.
 - **Vrijgeven:** geheugen dat bij een compilatie vrijkomt wordt pas bij de **volgende** compilatie weer uitgedeeld: het oude programma
   draait door tot de wissel, en de MCU start nieuwe objecten en wist nieuwe buffers vóór de wissel. De MCU weigert (`BAD_ADDR`) een
@@ -93,19 +93,19 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Na een seconde zet de hoofdlus `kProfFreeze`; de volgende steekproef telt niet en bevestigt met `kProfFrozen`, daarna leest de hoofdlus
   de tellers zonder dat de interrupt ertussen schrijft, stuurt ze en zet de meting weer aan. Een programmawissel in de meting (`profDirty_`)
   gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een patcher
-  alles erin op. De tests bouwen met `NG_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
+  alles erin op. De tests bouwen met `DIREK_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
   herstart overleeft. Zie `projects/seed_mch_node/main.cpp` (`AudioCallback`) voor de vier modi.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
-  elk type alles op een vaste afstand, zonder `NG_NIN`/`NG_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. Elke byte
+  elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. Elke byte
   bytecode wordt hooguit een woord, dus `dec_` past altijd. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per
   instructie per sample, voor en na deze indeling: `+` 27,5 -> 20,5; `phasor` 68 -> 58; DaisySP `ladder` 729 -> 690; patch.json 31 -> 27.
   Een grote `switch` tegenover computed goto scheelde in een prototype niets (13,2 tegen 12,9): wat per sample overblijft is de
   pointer per ingang (ook voor een constante) en de sprong. Blokuitvoering (een box rekent een heel blok) kwam in hetzelfde prototype op
   4,5 cycli voor `+` en 28 voor `phasor`; een `ladder` kost in DaisySP zelf al ~580.
-- **Blokuitvoering (ontwerp A, protocol 18).** `process()` rekent in stukken van `NG_BLOCK_MAX` (48) samples. Een instructie zonder
+- **Blokuitvoering (ontwerp A, protocol 18).** `process()` rekent in stukken van `DIREK_BLOCK_MAX` (48) samples. Een instructie zonder
   eilandbit rekent het hele stuk achter elkaar (`runProg`: per type een keer kiezen, dan een lus over de samples, `step<true>`); haar
   ingangen zijn cellen of tijdelijke buffers (`tmp_`, 32 x 48 floats; bit 0 van de ingangspointer = buffer, sample s lezen), haar
   uitgang gaat naar de cel en, als de kop bit 30 heeft, naar de buffer `ob`. Een reeks instructies met eilandbit (bit 31) draait samen
@@ -133,7 +133,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   z.blk adc dac`. Een ingang wordt een keer per blok bekeken (buffer: per sample; cel: het hele blok gelijk, want in het sampledeel
   komt een cel alleen uit het blokdeel of van de PC); geen test per sample, de cel krijgt aan het eind de laatste sample. Zonder ob
   rekent een type zonder toestand alleen de laatste sample (de cel is dan het enige dat telt); met toestand schrijft hij naar
-  `junk_`. Twee-ingangen-kernels hebben vier varianten (buffer/cel) en zijn vier keer uitgerold (`NG_UNROLL`, ~6 kB code, `+` 10,0 ->
+  `junk_`. Twee-ingangen-kernels hebben vier varianten (buffer/cel) en zijn vier keer uitgerold (`DIREK_UNROLL`, ~6 kB code, `+` 10,0 ->
   8,7). DaisySP: `dsp::processBlock` (ingangen als pointer + stap, een lus per blok; een bloklus per type kopieerde alle wrappers en
   kostte 9 kB). Dezelfde uitdrukkingen als in `step()`, dus `test_block_diff` blijft gelijk. Gemeten: `+` 21,6 -> 8,7 (waarvan ~2,4 de
   vaste kosten van `process()`); `phasor` 42,9 -> 34,5 (de Kahan-keten is per sample afhankelijk); `ladder` 716 -> 665 (voor stap 1:
@@ -237,11 +237,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 
 ## 5. Bytecode en protocol
 
-- **Een bron:** `shared/nodes.json`. `core/ng_types.h` (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`) worden
-  daaruit gegenereerd en **niet met de hand bewerkt**. Nieuwe DaisySP-nodes staan achteraan, in dezelfde volgorde als `NG_DSP_LIST`;
-  de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= NG_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
+- **Een bron:** `shared/nodes.json`. `core/direk_types.h` (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`) worden
+  daaruit gegenereerd en **niet met de hand bewerkt**. Nieuwe DaisySP-nodes staan achteraan, in dezelfde volgorde als `DIREK_DSP_LIST`;
+  de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= DIREK_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
   Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `editor/nodespec.py` (id -1): hij bestaat
-  alleen in de editor, en zo veranderen de type-id's en `ng_types.h` van de MCU niet. `flatten()` laat hem weg.
+  alleen in de editor, en zo veranderen de type-id's en `direk_types.h` van de MCU niet. `flatten()` laat hem weg.
   Net zo de loop-box (`for i 0 8`, type `for`, id -2): `flatten()` rolt hem uit tot een kopie per waarde; kopie k van loop-box
   f krijgt basis `f * 1000 + k` (`LOOP_MUL`), een box erin dus `(f * 1000 + k + 1) * 100000 + uid`. Een argument dat van een
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).
@@ -277,7 +277,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. De MCU houdt daarvoor per kanaal
   velocity en polyfone aftertouch per noot, kanaal-aftertouch en program change bij (≈ 4 kB).
 - **Instructie:** `[op][dst u16][toestand u16?][ingangen u16...][imm u8?][ruwe bytes]`; DaisySP: ruwe bytes `[adres u24][buffer-id?]`;
-  `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `NG_ILEN` (≤ 255).
+  `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `DIREK_ILEN` (≤ 255).
 - **Frames:** `COBS(cmd | payload | crc8) 0x00`, CRC-8 poly 0x07, little-endian, payload ≤ 200 bytes.
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een

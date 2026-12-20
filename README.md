@@ -7,15 +7,15 @@ en een kleine float-interpreter per sample op de MCU, verbonden via USB-CDC of U
 afhankelijkheden (geen libDaisy, geen heap, geen exceptions, C++11) en draait dus in elk C++-project; zie [core/README.md](core/README.md).
 Alle operatoren en DSP-nodes (`change`, `delta`, `counter`, `min`, `max`, `clip`, `wrap`, `fold`, `slide`, `map`, ...) staan in
 [NODES.md](NODES.md). Feedback (lussen) werkt. De objecten uit Electrosmiths **DaisySP** (oscillatoren, envelopes, drums, filters, effecten, physical modeling,
-delay/looper/granular) zijn ook nodes als je firmware met `-DNG_DAISYSP` gebouwd is: zie [core/README.md](core/README.md#daisysp-nodes) en [NODES.md](NODES.md#daisysp).
+delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebouwd is: zie [core/README.md](core/README.md#daisysp-nodes) en [NODES.md](NODES.md#daisysp).
 
 ## Mappen
-- `core/`: de bibliotheek (`NodeGraph.h/.cpp`; `ng_types.h` is gegenereerd). Integratie: [core/README.md](core/README.md)
-- `core/NodeGraphHost.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
-- `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `ng::Host`
+- `core/`: de bibliotheek (`Engine.h/.cpp`; `direk_types.h` is gegenereerd). Integratie: [core/README.md](core/README.md)
+- `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
+- `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
-- `tools/gen_header.py`: maakt `core/ng_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
+- `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
 - `editor/editor.py`: de GUI (Pure Data-stijl, eigen canvas op een Dear PyGui-drawlist); delen in `ed_draw.py` (tekenen),
   `ed_files.py` (bestanden), `ed_device.py` (de MCU, MIDI-learn), `ed_code.py` (code editor, paneel, hulp), `ui_style.py`
   (kleuren, voorkeuren, toetsen)
@@ -26,7 +26,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DNG_DAISYSP` gebouwd
   de code staat in `nodespec.py`, `graph.py`, `device.py`, `devcompile.py`, `adopt.py`, `devcommon.py` en `patchpack.py`
 - `editor/textmode.py`: de code editor zonder GUI; verzamelt alleen, de code staat in `textparse.py`, `text2graph.py` en `graph2text.py`
 - `editor/protocol.py` (framing en berichten), `editor/link.py` (serieel)
-- `core/NodeGraphDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DNG_DAISYSP`)
+- `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), canvas-logica en een smoketest van de editor
 
 Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel DaisySP) en verwijst naar `core/`.
@@ -280,7 +280,7 @@ MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte v
 `LEARN(3)` wacht op alles: CC (0), noot (1, pas bij het loslaten), bend (2), NRPN (3), kanaal-aftertouch (4), polyfone aftertouch (5, nummer = noot) en
 program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los.
 `ACTIVITY` (20 keer per seconde): piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
-De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `NG_NOUT`).
+De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
 
@@ -363,7 +363,7 @@ of de klikteller van een trigger). Zijn eigen cel onthoudt de laatst geziene MID
 `LEARNED`-soorten 4 t/m 6 (aftertouch, program change) zijn nieuw.
 
 Versie 13: **bedieningsboxen.** Nieuwe nodetypes `knob`, `toggle`, `trigger`, `numbox` en `meter` (nummers 80 t/m 84); de DaisySP-nodes schuiven
-daardoor vijf nummers op en beginnen nu bij 85 (ze moeten het laatste blok zijn: de MCU herkent ze aan `NG_DSP_FIRST`). Een `trigger` heeft twee
+daardoor vijf nummers op en beginnen nu bij 85 (ze moeten het laatste blok zijn: de MCU herkent ze aan `DIREK_DSP_FIRST`). Een `trigger` heeft twee
 toestandscellen: de editor schrijft bij elke klik een nieuwe stand van een teller in de eerste, de MCU geeft een sample lang 1 als die verandert.
 
 Versie 12: **celadressen zijn 2 bytes.** Een instructie is `[op][dst u16][toestand u16?][ingangen u16...][imm?][ruwe bytes]`; ook `MEM_WRITE`, `CELLS`, de `watch_n`
@@ -375,7 +375,7 @@ de cellen: in- en uitgangen, parameters, constanten, toestand) en groot (SDRAM).
 inneemt; de editor plaatst daarmee de DaisySP-objecten (`[op][dst][ingangen...][adres u24][buffer-id?]`, nodetypes 80 en hoger) en de buffers (`buffer`: `[id][adres u24][grootte u24]`).
 De MCU deelt zelf niets uit: hij controleert alleen of alles binnen de pool ligt, 8-byte uitgelijnd is en niets overlapt, en of een nieuw object of een nieuwe buffer
 niets overlapt wat het draaiende programma nog gebruikt (hij start/wist die voor de wissel); anders `ERROR(BAD_ADDR, offset)` en blijft het oude programma.
-Past iets niet, dan meldt de editor dat zelf bij de box. Een firmware zonder `NG_DAISYSP` meldt de nodes niet in de PONG-bitmap en weigert ze (`BAD_OP`).
+Past iets niet, dan meldt de editor dat zelf bij de box. Een firmware zonder `DIREK_DAISYSP` meldt de nodes niet in de PONG-bitmap en weigert ze (`BAD_OP`).
 Versies 9 t/m 11 zijn onderling niet compatibel.
 Versie 8 verschilde van 7 alleen in de nummering van de nodetypes (de Arduino Nano-nodes zijn eruit). Editor en firmware moeten dezelfde versie hebben;
 een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patchbestanden wel: die gebruiken namen).
@@ -395,7 +395,7 @@ Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (on
 ## Een nodetype toevoegen
 1. Regel in `shared/nodes.json` (naam, aliassen, ingangen met standaardwaarde en `arg`, `state`, `imm`, `"targets": ["daisy"]`)
 2. `python3 tools/gen_header.py` en `python3 tools/gen_docs.py`
-3. `case` in `runSample()` in `core/NodeGraph.cpp` en `ref_op7()` in `test/sim7.py`
+3. `case` in `runSample()` in `core/Engine.cpp` en `ref_op7()` in `test/sim7.py`
 4. Een nieuw nodetype dat geen DaisySP-node is, komt vóór de DaisySP-nodes (die moeten het laatste blok zijn); de nummers erna schuiven op. Patchbestanden
    gebruiken namen, dus die blijven werken, maar het is een protocolwijziging (versie ophogen).
 De editor en de tests pakken het nieuwe type automatisch op.

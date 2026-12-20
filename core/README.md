@@ -4,19 +4,19 @@ De graph uit de node-editor draait hier als **float-graph per sample** (graph-sn
 `phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **10 audio-ingangen en 10 audio-uitgangen** (`adc 0..9`, `dac 0..9`),
 **MIDI in/uit met learn**, en de editor uit `editor/`.
 
-De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `ng_types.h`, geen heap, geen exceptions, C++11.
+De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk_types.h`, geen heap, geen exceptions, C++11.
 
 ## Toevoegen aan je eigen project
 1. Voeg Direk toe aan je project (bijv. als git-submodule) en verwijs naar `core/`.
 2. Makefile (libDaisy-stijl):
    ```make
-   CPP_SOURCES += Direk/core/NodeGraph.cpp
+   CPP_SOURCES += Direk/core/Engine.cpp
    C_INCLUDES  += -IDirek/core
    ```
 3. In je code:
    ```cpp
-   #include "NodeGraph.h"
-   ng::NodeGraph graph;
+   #include "Engine.h"
+   direk::Engine graph;
 
    // eenmalig
    graph.init(hw.AudioSampleRate());
@@ -27,7 +27,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `ng_ty
                                          // graph.profileSample() ~20000x/s aanroept, met een hogere interruptprioriteit dan de audio
                                          // (zie projects/seed_mch_node/main.cpp: TIM5 op 19997 Hz)
    graph.setOverloadModes(true);         // optioneel: de editor kiest wat jouw audio-callback bij overbelasting doet;
-                                         // lees het met graph.overloadMode() (0..3; ng::Host doet het al, zie stap 4)
+                                         // lees het met graph.overloadMode() (0..3; direk::Host doet het al, zie stap 4)
    graph.deserialize(blob, len);         // optioneel: de bewaarde graph terugladen, voor de audio start
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
@@ -37,21 +37,21 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `ng_ty
    graph.feed(byte);                     // alles wat uit USB/UART van de editor komt
    graph.midiIn(status, d1, d2);         // MIDI die jij ontvangt (of graph.midiIn(bytes, n) voor een ruwe UART-stroom)
    uint8_t m[3]; while (graph.midiOut(m)) { /* stuur m (status, d1, d2) naar je MIDI-uitgang */ }
-   uint8_t sx[ng::NodeGraph::kSysexMax]; size_t n;
+   uint8_t sx[direk::Engine::kSysexMax]; size_t n;
    while ((n = graph.sysexOut(sx, sizeof sx)) > 0) { /* stuur sx[0..n) (F0 ... F7) */ }
    graph.poll(System::GetNow());         // waarden, dump, opslaan en statistieken naar de editor
    ```
    `examples/seed_basic/` is een volledig voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag, codec op kanaal 0/1).
 
-4. Of laat het werk rond de graph over aan `core/NodeGraphHost.h` (alleen een header, zonder libDaisy of HAL, dus ook voor andere MCU's).
-   Je levert alleen de aansluitingen: een klok, en kleine klassen voor je MIDI-poort (`ng::MidiPort`: ruwe bytes lezen, ruimte, schrijven,
-   flush) en je flash (`ng::Flash`: lezen, sector wissen, schrijven).
+4. Of laat het werk rond de graph over aan `core/Host.h` (alleen een header, zonder libDaisy of HAL, dus ook voor andere MCU's).
+   Je levert alleen de aansluitingen: een klok, en kleine klassen voor je MIDI-poort (`direk::MidiPort`: ruwe bytes lezen, ruimte, schrijven,
+   flush) en je flash (`direk::Flash`: lezen, sector wissen, schrijven).
    ```cpp
-   #include "NodeGraphHost.h"
-   ng::NodeGraph graph;
-   ng::Host host(graph);                              // audio + MIDI per blok, overbelastingsmodi, cpu-meting, editorring, hoofdlus
-   MijnFlash flash;                                   // : ng::Flash
-   ng::FlashStore<4096> store(flash, 0);              // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes
+   #include "Host.h"
+   direk::Engine graph;
+   direk::Host host(graph);                              // audio + MIDI per blok, overbelastingsmodi, cpu-meting, editorring, hoofdlus
+   MijnFlash flash;                                   // : direk::Flash
+   direk::FlashStore<4096> store(flash, 0);              // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes
 
    graph.init(sr); graph.setWriter(MijnUsbWrite);
    host.setClock(MijnTeller, tikkenPerUs);            // vrijlopende teller; zet ook de overbelastingsmodi aan
@@ -74,7 +74,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `ng_ty
    (DaisyMultichannel) op de Daisy.
 
 Threads: `process()` mag in de audio-interrupt, `feed`, `poll` en `serialize` in je hoofdlus. `midiIn`, `midiOut` en `sysexOut` horen bij elkaar:
-allemaal in de hoofdlus, of allemaal in de audio-callback (`midiIn` voor `process()`, de andere erna; zo doet `ng::Host` het). Een nieuw programma wordt in de ongebruikte
+allemaal in de hoofdlus, of allemaal in de audio-callback (`midiIn` voor `process()`, de andere erna; zo doet `direk::Host` het). Een nieuw programma wordt in de ongebruikte
 buffer opgebouwd en tussen twee audioblokken omgezet; cellen schrijven (sliders, constanten) gebeurt direct. Een patch kost dus geen stilte en de toestand (fases, filters) blijft behouden.
 Meer dan 10 kanalen of een andere audio-indeling? Wijzig `io.adc`/`io.dac` in `shared/nodes.json` en draai `python3 tools/gen_header.py`.
 
@@ -109,8 +109,8 @@ zonder `dsy.` werken nog bij het laden, zodat oude patches blijven werken. De vo
 
 Aanzetten in je firmware (zonder deze stappen meldt de firmware de nodes niet en weigert de editor ze):
 ```make
-CPP_SOURCES += Direk/core/NodeGraphDaisySP.cpp
-C_DEFS      += -DNG_DAISYSP -DNG_POOL_SDRAM   # optioneel: -DNG_POOL_FAST_BYTES=... -DNG_POOL_BIG_BYTES=...
+CPP_SOURCES += Direk/core/EngineDaisySP.cpp
+C_DEFS      += -DDIREK_DAISYSP -DDIREK_POOL_SDRAM   # optioneel: -DDIREK_POOL_FAST_BYTES=... -DDIREK_POOL_BIG_BYTES=...
 DAISYSP_DIR ?= pad/naar/DaisySP          # libDaisy-stijl; bouw DaisySP eerst (make in DAISYSP_DIR)
 C_INCLUDES  += -I$(DAISYSP_DIR)/Source
 LIBDIR      += -L$(DAISYSP_DIR)/build
@@ -127,9 +127,9 @@ Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
   (`APP_TYPE = BOOT_SRAM`, uit de originele libDaisy): flash eenmalig de bootloader met `make program-boot`, daarna je firmware met
   `make program-dfu` (de bootloader staat bij het opstarten even open voor DFU). `make program` (ST-Link naar de interne flash) werkt dan niet.
 - **Linkerscript:** libDaisy's eigen `STM32H750IB_sram.lds` zet `.bss` in het DTCM (128 kB), maar de statische data van een firmware met
-  Direk is groter (`sizeof(ng::NodeGraph)` ca. 80 kB, het snelle deel van de pool 48 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
+  Direk is groter (`sizeof(direk::Engine)` ca. 80 kB, het snelle deel van de pool 48 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
   Het voorbeeld komt uit op ca. 423 kB SRAM (86%).
-- **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `ng::FlashStore` op offset 0
+- **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `direk::FlashStore` op offset 0
   (twee vakken van 32 kB) past daar.
 
 Hoe het werkt:
@@ -137,9 +137,9 @@ Hoe het werkt:
   De MCU meldt in PONG hoe groot de pool is en hoeveel bytes elk DaisySP-object op deze firmware inneemt (`sizeof`); de editor kiest het adres van elk object en elke
   buffer en zet het in de instructie. De MCU deelt zelf niets uit en heeft geen allocator of heap: hij controleert alleen de indeling (binnen de pool, uitgelijnd,
   niets overlapt; anders `BAD_ADDR` en blijft het oude programma). Past iets niet, dan meldt de editor dat bij de box, voordat er iets verstuurd wordt.
-- De pool heeft twee stukken: **snel** (intern RAM, `NG_POOL_FAST_BYTES`, standaard 48 kB, begint met de 2048 cellen = 8 kB) voor kleine objecten (tot 4 kB: oscillatoren,
-  filters, envelopes, drums, ...) en **groot** (`NG_POOL_BIG_BYTES`) voor grote objecten en buffers; is het ene vol, dan kiest de editor het andere. Met `-DNG_POOL_SDRAM`
-  staat het grote stuk in de SDRAM en krijgt het standaard **alles van de 64 MB SDRAM van de Seed** op `NG_SDRAM_RESERVE` na (4 MB voor je eigen `DSY_SDRAM_BSS`) = 60 MB.
+- De pool heeft twee stukken: **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard 48 kB, begint met de 2048 cellen = 8 kB) voor kleine objecten (tot 4 kB: oscillatoren,
+  filters, envelopes, drums, ...) en **groot** (`DIREK_POOL_BIG_BYTES`) voor grote objecten en buffers; is het ene vol, dan kiest de editor het andere. Met `-DDIREK_POOL_SDRAM`
+  staat het grote stuk in de SDRAM en krijgt het standaard **alles van de 64 MB SDRAM van de Seed** op `DIREK_SDRAM_RESERVE` na (4 MB voor je eigen `DSY_SDRAM_BSS`) = 60 MB.
   Eigen geheugen: `graph.setPool(fast, n, big, m)` (voor de eerste commit). Ter indicatie (Cortex-M7): een `delay` kost 384 kB, `pitchshift` 128 kB, `phaser` 75 kB,
   `chorus` 19 kB, `string`/`stringvoice` 5 kB, een `osc` 72 bytes.
 - Een object houdt zijn plek en toestand zolang het in het programma blijft (zelfde type, adres en buffer). Patchen houdt dus fase, filter en delay-inhoud vast,
@@ -162,7 +162,7 @@ Hoe het werkt:
   Modus voor een index buiten de buffer: `clip` (vastzetten, standaard), `wrap` (omlopen), `fold` (heen en weer) of `zero` (niet schrijven / 0 lezen). De index wordt naar beneden afgerond.
   Een buffer houdt zijn inhoud bij patchen zolang zijn naam en grootte gelijk blijven; een nieuwe of van grootte veranderde buffer begint leeg. Na een herstart zijn buffers leeg.
   Buffers staan in de geheugenpool (meestal het grote stuk), op de plek die de editor kiest. Zonder SDRAM is het grote stuk 4 MB en past het niet in het interne RAM:
-  zet het in de SDRAM met `C_DEFS += -DNG_POOL_SDRAM` in je Makefile (let op: libDaisy's Makefile leest `C_DEFS`, niet `CPP_DEFS`), of geef eigen geheugen met
+  zet het in de SDRAM met `C_DEFS += -DDIREK_POOL_SDRAM` in je Makefile (let op: libDaisy's Makefile leest `C_DEFS`, niet `CPP_DEFS`), of geef eigen geheugen met
   `graph.setPool(...)`. Laad je de graph uit de Daisy terug in de editor, dan komen buffers met hun naam terug als de editor de patch in de Daisy bewaard had;
   anders als `b0`, `b1`, ... en `mc.read` als losse `read`-boxes.
 - **Meters in de editor:** de bibliotheek meldt 20 keer per seconde de piek van alle 10 ingangen en uitgangen, het aantal MIDI-berichten in/uit en het laatst ontvangen en verzonden MIDI-bericht; de editor toont dat bovenin, samen met samplerate, blokgrootte en cpu%.
@@ -170,10 +170,10 @@ Hoe het werkt:
 
 ## Limieten (shared/nodes.json, sectie `daisy`)
 2048 cellen waarvan 1024 boxcellen (celadressen zijn `u16`), programma 4096 bytes (twee keer: de programmawissel), meta 16384 bytes (posities en mc-tabel tot byte 4096,
-daarna de complete patch van de editor), 16-bit offsets in het protocol. De kern zelf (`sizeof(ng::NodeGraph)`) is ca. 80 kB (waarvan 32 kB het voorbereide programma, twee keer, en 6 kB tijdelijke buffers voor de blokuitvoering), plus 48 kB voor het snelle deel van de pool.
-Opslagbeeld: hooguit `ng::kBlobMax` (ca. 29 kB), meestal een paar kB: het programma, alleen de cellen die de editor beheert (een bitmap
+daarna de complete patch van de editor), 16-bit offsets in het protocol. De kern zelf (`sizeof(direk::Engine)`) is ca. 80 kB (waarvan 32 kB het voorbereide programma, twee keer, en 6 kB tijdelijke buffers voor de blokuitvoering), plus 48 kB voor het snelle deel van de pool.
+Opslagbeeld: hooguit `direk::kBlobMax` (ca. 29 kB), meestal een paar kB: het programma, alleen de cellen die de editor beheert (een bitmap
 van 256 bytes en hun waarden; toestand begint na een herstart op 0) en de meta tot de laatste gebruikte byte. De kern bouwt het in de SDRAM
-op, in `blobBuffer()`, die `ng::FlashStore` ook gebruikt om te laden (geen extra kopie in het RAM). Een beeld van een oudere versie wordt
+op, in `blobBuffer()`, die `direk::FlashStore` ook gebruikt om te laden (geen extra kopie in het RAM). Een beeld van een oudere versie wordt
 bij het opstarten geweigerd: de Daisy start dan een keer leeg.
 Alle waarden zijn float32; delen door 0 geeft 0, `%` is `fmodf`, bit-nodes werken op het gehele deel (naar beneden afgerond).
 

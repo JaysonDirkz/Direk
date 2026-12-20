@@ -1,4 +1,4 @@
-"""Tests voor de DaisySP-nodes: de echte C++-kern met DaisySP (-DNG_DAISYSP) gestuurd met de echte Python-compiler.
+"""Tests voor de DaisySP-nodes: de echte C++-kern met DaisySP (-DDIREK_DAISYSP) gestuurd met de echte Python-compiler.
 Draaien:  python3 test/test_daisysp.py   (DaisySP: $DAISYSP_DIR, of een clone naast deze repository)
 """
 import math
@@ -42,19 +42,19 @@ def finite(xs):
 def test_without_daisysp():
     h = Harness7(dsp=False)
     dev, pong = connect(h)
-    ok("zonder NG_DAISYSP: PONG meldt geen DaisySP-nodes", not set(pong["supported"]) & {n["id"] for n in DSP})
+    ok("zonder DIREK_DAISYSP: PONG meldt geen DaisySP-nodes", not set(pong["supported"]) & {n["id"] for n in DSP})
     g = Graph(); g.add_node("osc")
     try:
         dev.compile(g)
-        ok("zonder NG_DAISYSP: editor weigert osc", False)
+        ok("zonder DIREK_DAISYSP: editor weigert osc", False)
     except GraphError as e:
-        ok("zonder NG_DAISYSP: editor weigert osc", "kent 'dsy.osc' niet" in str(e), str(e))
+        ok("zonder DIREK_DAISYSP: editor weigert osc", "kent 'dsy.osc' niet" in str(e), str(e))
     # een programma met een DaisySP-instructie (zoals een oude of verkeerde editor het zou sturen) wordt geweigerd
     dev.supported = None
     c = dev.compile(g)
     h.events.clear()
     h.send_all(dev.frames(c))
-    ok("zonder NG_DAISYSP: firmware weigert het programma (BAD_OP)", any(e[0] == "BAD_OP" for e in h.errors()), str(h.errors()))
+    ok("zonder DIREK_DAISYSP: firmware weigert het programma (BAD_OP)", any(e[0] == "BAD_OP" for e in h.errors()), str(h.errors()))
     h.close()
 
 
@@ -223,7 +223,7 @@ def test_pool():
     """Een kleine pool: de editor deelt hem in en weigert wat niet past (het draaiende programma blijft); geheugen komt terug na verwijderen."""
     big = 3 * 384024 + 1024                              # drie delays (DelayLine<float, 96000> + wrapper) en wat ruimte
     fast = 4 * proto.SPEC["limits"]["cells"] + 1024      # de cellen en 1 kB voor kleine objecten
-    h = Harness7(dsp=True, defs=(f"NG_POOL_FAST_BYTES={fast}u", f"NG_POOL_BIG_BYTES={big}u"))
+    h = Harness7(dsp=True, defs=(f"DIREK_POOL_FAST_BYTES={fast}u", f"DIREK_POOL_BIG_BYTES={big}u"))
     g = Graph()
     a = g.add_node("adc", [0])
     dl = []
@@ -785,20 +785,20 @@ def test_memory_budget():
     root = Path(__file__).resolve().parent.parent
     o = Path(tempfile.mkdtemp()) / "dsp.o"
     subprocess.run(["arm-none-eabi-g++", "-std=gnu++14", "-O2", "-mcpu=cortex-m7", "-mthumb", "-mfpu=fpv5-d16", "-mfloat-abi=hard", "-fno-exceptions", "-fno-rtti",
-                    "-DNG_DAISYSP", "-DNG_POOL_SDRAM", "-I", str(root / "core"), "-isystem", str(daisysp_dir() / "Source"), "-c", str(root / "core" / "NodeGraph.cpp"), "-o", str(o)], check=True)
+                    "-DDIREK_DAISYSP", "-DDIREK_POOL_SDRAM", "-I", str(root / "core"), "-isystem", str(daisysp_dir() / "Source"), "-c", str(root / "core" / "Engine.cpp"), "-o", str(o)], check=True)
     sec = {}
     for line in subprocess.run(["arm-none-eabi-size", "-A", str(o)], capture_output=True, text=True).stdout.splitlines():
         p = line.split()
         if len(p) >= 2 and p[1].isdigit():
             sec[p[0]] = int(p[1])
-    # sizeof(ng::NodeGraph) (het object maak je zelf aan, dus het staat niet in .bss van NodeGraph.o)
+    # sizeof(direk::Engine) (het object maak je zelf aan, dus het staat niet in .bss van Engine.o)
     src = o.parent / "sz.cpp"
-    src.write_text('#include "NodeGraph.h"\nextern "C" const unsigned ng_sz = sizeof(ng::NodeGraph);\n')
+    src.write_text('#include "Engine.h"\nextern "C" const unsigned ng_sz = sizeof(direk::Engine);\n')
     asm = subprocess.run(["arm-none-eabi-g++", "-std=gnu++14", "-O2", "-mcpu=cortex-m7", "-mthumb", "-I", str(root / "core"), "-S", str(src), "-o", "-"],
                          capture_output=True, text=True, check=True).stdout
     sz = int(asm.split("ng_sz:")[1].split()[1])
-    print(f"(Cortex-M7, met NG_POOL_SDRAM: {sec.get('.bss', 0)} B pool + {sz} B NodeGraph intern RAM, {sec.get('.sdram_bss', 0)} B SDRAM)")
-    ok("Seed: snel deel van de pool + NodeGraph < 128 kB intern RAM", sec.get(".bss", 0) + sz < 128 * 1024, str((sec, sz)))
+    print(f"(Cortex-M7, met DIREK_POOL_SDRAM: {sec.get('.bss', 0)} B pool + {sz} B Engine intern RAM, {sec.get('.sdram_bss', 0)} B SDRAM)")
+    ok("Seed: snel deel van de pool + Engine < 128 kB intern RAM", sec.get(".bss", 0) + sz < 128 * 1024, str((sec, sz)))
     ok("Seed: het grote deel vult de SDRAM tot op 4 MB na", 64 * 2**20 - 4 * 2**20 - 64 <= sec.get(".sdram_bss", 0) <= 64 * 2**20 - 4 * 2**20, str(sec))
 
 

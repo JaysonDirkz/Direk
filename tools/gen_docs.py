@@ -54,7 +54,7 @@ def main():
               "noise": "Ruis", "physical": "Physical modeling", "time": "Delay, looper en samples"}
     L += ["", "## DaisySP", "",
           "De objecten uit [DaisySP](https://github.com/electro-smith/DaisySP) van Electrosmith. Ze werken alleen met een firmware die met",
-          "`-DNG_DAISYSP` en `core/NodeGraphDaisySP.cpp` gebouwd is (zie `core/README.md`); anders weigert de editor ze.",
+          "`-DDIREK_DAISYSP` en `core/EngineDaisySP.cpp` gebouwd is (zie `core/README.md`); anders weigert de editor ze.",
           "Er is geen vast aantal per type: elk object krijgt een plek in de geheugenpool van de MCU, die de editor indeelt (op de Daisy Seed standaard 60 MB SDRAM plus 48 kB intern RAM, gedeeld met cellen en buffers). Een trigger-ingang (`trig`, `sync`, `rec`, `clear`)",
           "reageert op de stijgende flank (van 0 of minder naar meer dan 0); een `gate` telt zolang hij meer dan 0 is. Frequenties zijn in Hz, tijden van envelopes in seconden.",
           "Hun namen beginnen altijd met `dsy.` (bijv. `dsy.ladder`, `dsy.looper`). De oude namen zonder `dsy.` (bijv. `ladder`) werken nog bij het laden en typen, zodat oude patches blijven werken, maar staan niet in de keuzelijst; de box krijgt dan de `dsy.`-naam. "

@@ -1,4 +1,4 @@
-// UART-MIDI voor ng::Host op een Daisy (STM32H7, libDaisy): een ng::MidiPort, zodat MIDI per audioblok loopt.
+// UART-MIDI voor direk::Host op een Daisy (STM32H7, libDaisy): een direk::MidiPort, zodat MIDI per audioblok loopt.
 // Alleen de gewone libDaisy (UartHandler) en de UART-registers; alleen een header.
 //
 //   ontvangen: DMA in een cirkelbuffer; bij een stilte op de lijn (of een halfvolle buffer) zet libDaisy's callback de bytes in
@@ -12,7 +12,7 @@
 // voor de audio start mag het ook in main, bijv. een opstartbericht).
 //
 // Gebruik:
-//   static ng::DaisyMidiUart midiPort;
+//   static direk::DaisyMidiUart midiPort;
 //   midiPort.Init(UartHandler::Config::Peripheral::UART_5, seed::D6, seed::D5);   // tx, rx
 //   host.setMidi(&midiPort);
 // Er kan maar een DaisyMidiUart zijn (een DMA-buffer). de kern van Direk gebruikt dit bestand niet: alleen voor Daisy-firmware.
@@ -21,9 +21,9 @@
 #include <stdint.h>
 
 #include "daisy_seed.h"
-#include "NodeGraphHost.h"
+#include "Host.h"
 
-namespace ng {
+namespace direk {
 
 class DaisyMidiUart : public MidiPort {
  public:
@@ -108,4 +108,4 @@ class DaisyMidiUart : public MidiPort {
   uint16_t txW_ = 0, txR_ = 0;
 };
 
-}  // namespace ng
+}  // namespace direk

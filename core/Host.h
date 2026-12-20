@@ -1,4 +1,4 @@
-// Direk host-hulpjes: wat elke firmware rond de NodeGraph nodig heeft. Zonder libDaisy of HAL, dus ook voor andere MCU's;
+// Direk host-hulpjes: wat elke firmware rond de Engine nodig heeft. Zonder libDaisy of HAL, dus ook voor andere MCU's;
 // alleen een header (niets extra te compileren).
 //
 //   Host        de audio-callback (MIDI in, het blok met cpu-meting en overbelastingsmodi, MIDI uit), een ontvangstring voor
@@ -9,7 +9,7 @@
 // De firmware levert alleen de aansluitingen op de hardware: een klok (Host::setClock), een MIDI-poort (MidiPort) en de
 // flash (Flash). Gebruik (zie projects/seed_mch_node/main.cpp of examples/seed_basic/main.cpp):
 //
-//   static ng::NodeGraph graph;   static ng::Host host(graph);   static MijnFlash flash;   static ng::FlashStore<> store(flash, 0);
+//   static direk::Engine graph;   static direk::Host host(graph);   static MijnFlash flash;   static direk::FlashStore<> store(flash, 0);
 //   main:        graph.init(sr); graph.setWriter(...); host.setClock(...); host.setMidi(&poort); store.begin(graph);
 //                start de audio en USB; daarna  for (;;) host.loop(ms);
 //   audio:       host.audio(in, out, n);
@@ -19,9 +19,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "NodeGraph.h"
+#include "Engine.h"
 
-namespace ng {
+namespace direk {
 
 // MIDI als ruwe bytes. Host roept alles aan vanuit de audio-callback, een keer per blok.
 class MidiPort {
@@ -34,7 +34,7 @@ class MidiPort {
 
 class Host {
  public:
-  explicit Host(NodeGraph& g) : g_(g) {}
+  explicit Host(Engine& g) : g_(g) {}
 
   // Klok voor de cpu-meting: een vrijlopende teller (overlopen mag) en zijn aantal tikken per microseconde. Zet ook de
   // overbelastingsmodi aan (de editor kiest er een, zie audio()). Zonder klok: geen cpu-meting en altijd gewoon doorrekenen.
@@ -42,7 +42,7 @@ class Host {
     ticks_ = ticks; tpu_ = ticksPerUs ? ticksPerUs : 1;
     g_.setOverloadModes(ticks != nullptr);
   }
-  // MIDI per blok in de audio-callback. Zonder poort (nullptr) doe je MIDI zelf, dan alles in de hoofdlus (zie NodeGraph.h).
+  // MIDI per blok in de audio-callback. Zonder poort (nullptr) doe je MIDI zelf, dan alles in de hoofdlus (zie Engine.h).
   void setMidi(MidiPort* p) { midi_ = p; }
 
   // De audio-callback: MIDI in (een bericht gaat mee in dit blok), het blok, MIDI uit. MIDI draait ook in een blok dat wordt
@@ -104,7 +104,7 @@ class Host {
 
   void block(const float* const* in, float* const* out, size_t n) {
     if (!ticks_) { g_.process(in, out, n); return; }
-    const uint8_t mode = n <= NG_BLOCK_MAX ? g_.overloadMode() : 0;   // langere blokken: geen opslag voor modus 2/3
+    const uint8_t mode = n <= DIREK_BLOCK_MAX ? g_.overloadMode() : 0;   // langere blokken: geen opslag voor modus 2/3
     const uint32_t blockUs = (uint32_t)(n * 1000000.0f / g_.sampleRate());
     if (!skipping_ && ((late_ && (mode == 1 || mode == 2)) || lateRun_ >= kLateRun)) { skipping_ = true; mainTick_ = false; }
     if (skipping_) {
@@ -147,15 +147,15 @@ class Host {
     }
   }
 
-  NodeGraph& g_;
+  Engine& g_;
   MidiPort* midi_ = nullptr;
   uint32_t (*ticks_)() = nullptr;
   uint32_t tpu_ = 1;
   uint8_t rxBuf_[kRx];
   volatile size_t rxW_ = 0, rxR_ = 0;
-  uint8_t sysex_[NodeGraph::kSysexMax];
-  float hold_[kAudioOut][NG_BLOCK_MAX];                              // modus 2: het laatste blok
-  float halfIn_[kAudioIn][NG_BLOCK_MAX], halfOut_[kAudioOut][NG_BLOCK_MAX];   // modus 3
+  uint8_t sysex_[Engine::kSysexMax];
+  float hold_[kAudioOut][DIREK_BLOCK_MAX];                              // modus 2: het laatste blok
+  float halfIn_[kAudioIn][DIREK_BLOCK_MAX], halfOut_[kAudioOut][DIREK_BLOCK_MAX];   // modus 3
   bool late_ = false, half_ = false, skipping_ = false;
   int lateRun_ = 0;                                                  // te late blokken op rij
   volatile bool mainTick_ = true;                                    // de hoofdlus heeft een ronde gedraaid
@@ -186,7 +186,7 @@ class FlashStore {
   FlashStore(Flash& f, uint32_t base) : f_(f), base_(base) {}
 
   // Eenmalig, na graph.init() en voor de audio start: SAVE aansluiten en de bewaarde patch laden. true als er een patch kwam.
-  bool begin(NodeGraph& g) {
+  bool begin(Engine& g) {
     g.setSaver(startFn, this, stepFn);
     uint8_t* buf = g.blobBuffer();
     Head h[2];
@@ -289,4 +289,4 @@ class FlashStore {
   uint8_t buf_[kSector];
 };
 
-}  // namespace ng
+}  // namespace direk

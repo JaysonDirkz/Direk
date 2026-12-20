@@ -1,25 +1,25 @@
-// Voorbeeld: NodeGraph in een libDaisy-project (Daisy Seed).
+// Voorbeeld: Engine in een libDaisy-project (Daisy Seed).
 //   - audio: 2 ingangen/2 uitgangen van de codec naar graph-kanaal 0/1; kanalen 2..9 zijn voor jouw eigen hardware
 //   - patchen: de node-editor op de PC praat via de USB-poort (CDC, de gewone Micro-USB van de Seed)
 //   - MIDI: UART-MIDI (rx = D14, tx = D13 op de Seed) gaat door de graph; learn werkt vanuit de editor (toets L)
 //   - bewaren: de graph blijft na uitzetten bewaard in de QSPI-flash
-// Het werk rond de graph doen ng::Host en ng::FlashStore (core/NodeGraphHost.h, zonder libDaisy); hier staan alleen de
+// Het werk rond de graph doen direk::Host en direk::FlashStore (core/Host.h, zonder libDaisy); hier staan alleen de
 // aansluitingen op libDaisy.
 //
 // LET OP: dit voorbeeld is niet op echte hardware getest; de API-namen van libDaisy kunnen per versie verschillen. De
 // bibliotheek zelf (core/) is onafhankelijk van libDaisy en wel op de PC getest. projects/seed_mch_node in de
 // DaisyMultichannel-repository is de geteste firmware met dezelfde Host, FlashStore en DaisyMidiUart.
 #include "daisy_seed.h"
-#include "NodeGraph.h"
-#include "NodeGraphHost.h"
+#include "Engine.h"
+#include "Host.h"
 #include "DaisyMidiUart.h"   // platform/daisy: UART-MIDI per audioblok
 
 using namespace daisy;
 
 static DaisySeed hw;
-static ng::DaisyMidiUart midi;
-static ng::NodeGraph graph;
-static ng::Host host(graph);
+static direk::DaisyMidiUart midi;
+static direk::Engine graph;
+static direk::Host host(graph);
 
 // ---- USB-CDC ----------------------------------------------------------------------------------------------------------
 static void UsbRx(uint8_t* buf, uint32_t* len) { host.rx(buf, *len); }   // interrupt: alleen in de ring van de Host
@@ -30,7 +30,7 @@ static bool UsbWrite(const uint8_t* data, size_t len, void*) {
 }
 
 // ---- opslaan in de QSPI-flash -----------------------------------------------------------------------------------------
-struct Qspi : ng::Flash {
+struct Qspi : direk::Flash {
   bool read(uint32_t off, uint8_t* dst, uint32_t n) override {
     uint8_t* p = (uint8_t*)hw.qspi.GetData(off);
     dsy_dma_invalidate_cache_for_buffer(p, n);
@@ -43,16 +43,16 @@ struct Qspi : ng::Flash {
   }
 };
 static Qspi qspi;
-static ng::FlashStore<4096> store(qspi, 0);     // QSPI-sectoren van 4 kB; de bootloader gebruikt de QSPI pas vanaf 256 kB
+static direk::FlashStore<4096> store(qspi, 0);     // QSPI-sectoren van 4 kB; de bootloader gebruikt de QSPI pas vanaf 256 kB
 
 // ---- audio ---------------------------------------------------------------------------------------------------------------
 static constexpr size_t kBlock = 48;
-static float extraOut[ng::kAudioOut][kBlock];   // uitgangen 2..9: hier eindigen ze (sluit je eigen DAC/codec hier op aan)
+static float extraOut[direk::kAudioOut][kBlock];   // uitgangen 2..9: hier eindigen ze (sluit je eigen DAC/codec hier op aan)
 
 static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
-  const float* inp[ng::kAudioIn] = {in[0], in[1]};   // ingangen 2..9: nullptr = stilte (of jouw eigen ADC-buffers)
-  float* outp[ng::kAudioOut];
-  for (int c = 0; c < ng::kAudioOut; c++) outp[c] = extraOut[c];
+  const float* inp[direk::kAudioIn] = {in[0], in[1]};   // ingangen 2..9: nullptr = stilte (of jouw eigen ADC-buffers)
+  float* outp[direk::kAudioOut];
+  for (int c = 0; c < direk::kAudioOut; c++) outp[c] = extraOut[c];
   outp[0] = out[0];
   outp[1] = out[1];
   host.audio(inp, outp, size);                  // MIDI in, het blok (cpu-meting, overbelastingsmodi uit de editor), MIDI uit

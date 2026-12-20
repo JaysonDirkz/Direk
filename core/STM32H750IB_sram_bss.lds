@@ -1,7 +1,7 @@
 /* Linkerscript voor een Daisy Seed-firmware met Direk en de DaisySP-nodes (APP_TYPE = BOOT_SRAM, Daisy-bootloader).
  * Kopie van libDaisy/core/STM32H750IB_sram.lds (originele libDaisy van Electro-Smith) met een wijziging:
  * .bss staat in het SRAM (AXI, 480 kB) in plaats van in het DTCM (128 kB). De statische data van een firmware met
- * Direk (sizeof(ng::NodeGraph), het snelle deel van de pool, PersistentStorage voor het opslagbeeld, ...) is
+ * Direk (sizeof(direk::Engine), het snelle deel van de pool, PersistentStorage voor het opslagbeeld, ...) is
  * groter dan 128 kB en past niet in het DTCM. .data, .dtcmram_bss (DSY_DTCM_BSS) en de stack blijven in het DTCM.
  * Gebruik in je Makefile:  APP_TYPE = BOOT_SRAM  en  LDSCRIPT = pad/naar/Direk/core/STM32H750IB_sram_bss.lds
  */

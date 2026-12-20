@@ -97,7 +97,7 @@ specs van de c++ core
 * zo veel mogelijk objecten kunnen gebruik
 * midi IO
 * aantal audio kanalen configureerbaar
-    - nu alleen bij het bouwen (`nodes.json` aanpassen, `ng_types.h` opnieuw maken); nog te doen: instelbaar zonder dat
+    - nu alleen bij het bouwen (`nodes.json` aanpassen, `direk_types.h` opnieuw maken); nog te doen: instelbaar zonder dat
 * bruikbaar op verschillende mcu's, sbc's of andere software zonder specifiek ondersteuning hiervoor moeten inbouwen en een makkelijk c++ interface is dan fijn. Dat houdt in, makkelijke connectie op:
     - audio callback
     - nvs geheugen

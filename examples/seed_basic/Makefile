@@ -1,11 +1,11 @@
 # Voorbeeld-Makefile voor libDaisy. Zet LIBDAISY_DIR op je libDaisy-map (bijv. via een git-submodule).
 TARGET = ng_basic
-CPP_SOURCES = main.cpp ../../core/NodeGraph.cpp
+CPP_SOURCES = main.cpp ../../core/Engine.cpp
 C_INCLUDES += -I../../core
 C_INCLUDES += -I../../platform/daisy
 # het grote stuk van de geheugenpool (buffers en grote DaisySP-objecten: de SDRAM op 4 MB na) staat in de SDRAM
-# (libDaisy's core Makefile leest alleen C_DEFS, niet CPP_DEFS). Andere grootte: C_DEFS += -DNG_POOL_BIG_BYTES=... of -DNG_SDRAM_RESERVE=...
-C_DEFS += -DNG_POOL_SDRAM
+# (libDaisy's core Makefile leest alleen C_DEFS, niet CPP_DEFS). Andere grootte: C_DEFS += -DDIREK_POOL_BIG_BYTES=... of -DDIREK_SDRAM_RESERVE=...
+C_DEFS += -DDIREK_POOL_SDRAM
 
 LIBDAISY_DIR ?= ../../../../libDaisy
 
@@ -14,8 +14,8 @@ LIBDAISY_DIR ?= ../../../../libDaisy
 USE_DAISYSP ?= 1
 DAISYSP_DIR ?= ../../../../DaisySP
 ifeq ($(USE_DAISYSP),1)
-CPP_SOURCES += ../../core/NodeGraphDaisySP.cpp
-C_DEFS += -DNG_DAISYSP
+CPP_SOURCES += ../../core/EngineDaisySP.cpp
+C_DEFS += -DDIREK_DAISYSP
 C_INCLUDES += -I$(DAISYSP_DIR)/Source
 LIBDIR += -L$(DAISYSP_DIR)/build
 LIBS += -ldaisysp

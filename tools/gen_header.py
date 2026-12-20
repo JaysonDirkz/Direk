@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genereert core/ng_types.h uit shared/nodes.json."""
+"""Genereert core/direk_types.h uit shared/nodes.json."""
 import sys
 from pathlib import Path
 
@@ -16,10 +16,10 @@ def instr_layout(n):
     imm = n["imm"]
     return 4 + (2 if n["state"] else 0) + 2 * nin + (1 if imm else 0) + n["immlen"], n["state"], nin, (0 if not imm else 1)
 
-IO_LIMIT = {"adc": "NG_NADC", "dac": "NG_NDAC"}
+IO_LIMIT = {"adc": "DIREK_NADC", "dac": "DIREK_NDAC"}
 
 def main_daisy():
-    """Genereert core/ng_types.h: alle nodetypes (id's als in nodes.json); wat alleen in de editor bestaat krijgt lengte 0."""
+    """Genereert core/direk_types.h: alle nodetypes (id's als in nodes.json); wat alleen in de editor bestaat krijgt lengte 0."""
     spec = load_spec()
     nodes = spec["nodes"]
     lim = spec["limits"]
@@ -34,58 +34,58 @@ def main_daisy():
         "#pragma once",
         "#include <stdint.h>",
         "",
-        f"#define NG_PROTOCOL_VERSION {spec['protocol_version']}",
-        f"#define NG_DEFAULT_SAMPLE_RATE {spec['sample_rate']}",
-        f"#define NG_REPORT_HZ {spec['report_hz']}",
-        f"#define NG_MAX_CELLS {lim['cells']}",
-        f"#define NG_OUT_CELLS {lim['out_cells']}",
-        f"#define NG_MAX_PROG {lim['prog_bytes']}",
-        f"#define NG_META_BYTES {lim['meta_bytes']}",
-        "// standaardgrootte van de geheugenpool (bytes): snel deel (intern RAM, begint met de cellen) en groot deel (SDRAM, met NG_POOL_SDRAM)",
-        f"#define NG_POOL_FAST_DEFAULT {lim['pool_fast_bytes']}u",
-        f"#define NG_POOL_BIG_DEFAULT {lim['pool_big_bytes']}u",
-        f"#define NG_NBUF {lim['buffers']}",
-        "// blokuitvoering: tijdelijke buffers (ingangsadres NG_TMP_ADDR + id, uitgang in de ob-byte) van NG_BLOCK_MAX samples;",
-        "// process() rekent in stukken van hooguit NG_BLOCK_MAX samples",
-        f"#define NG_TMP_BUFS {lim['tmp_bufs']}",
-        f"#define NG_BLOCK_MAX {lim['block_max']}",
-        "#define NG_TMP_ADDR 0xFF00u",
-        "#define NG_OB_NONE 0x7Fu",
-        "#define NG_OB_ISLAND 0x80u",
-        f"#define NG_NADC {spec['io']['adc']}",
-        f"#define NG_NDAC {spec['io']['dac']}",
+        f"#define DIREK_PROTOCOL_VERSION {spec['protocol_version']}",
+        f"#define DIREK_DEFAULT_SAMPLE_RATE {spec['sample_rate']}",
+        f"#define DIREK_REPORT_HZ {spec['report_hz']}",
+        f"#define DIREK_MAX_CELLS {lim['cells']}",
+        f"#define DIREK_OUT_CELLS {lim['out_cells']}",
+        f"#define DIREK_MAX_PROG {lim['prog_bytes']}",
+        f"#define DIREK_META_BYTES {lim['meta_bytes']}",
+        "// standaardgrootte van de geheugenpool (bytes): snel deel (intern RAM, begint met de cellen) en groot deel (SDRAM, met DIREK_POOL_SDRAM)",
+        f"#define DIREK_POOL_FAST_DEFAULT {lim['pool_fast_bytes']}u",
+        f"#define DIREK_POOL_BIG_DEFAULT {lim['pool_big_bytes']}u",
+        f"#define DIREK_NBUF {lim['buffers']}",
+        "// blokuitvoering: tijdelijke buffers (ingangsadres DIREK_TMP_ADDR + id, uitgang in de ob-byte) van DIREK_BLOCK_MAX samples;",
+        "// process() rekent in stukken van hooguit DIREK_BLOCK_MAX samples",
+        f"#define DIREK_TMP_BUFS {lim['tmp_bufs']}",
+        f"#define DIREK_BLOCK_MAX {lim['block_max']}",
+        "#define DIREK_TMP_ADDR 0xFF00u",
+        "#define DIREK_OB_NONE 0x7Fu",
+        "#define DIREK_OB_ISLAND 0x80u",
+        f"#define DIREK_NADC {spec['io']['adc']}",
+        f"#define DIREK_NDAC {spec['io']['dac']}",
     ]
-    for group, prefix in (("commands", "NG_CMD_"), ("events", "NG_EVT_"), ("errors", "NG_ERR_")):
+    for group, prefix in (("commands", "DIREK_CMD_"), ("events", "DIREK_EVT_"), ("errors", "DIREK_ERR_")):
         for name, val in spec[group].items():
             L.append(f"#define {prefix}{name} {val}")
-    L += ["", "enum NgNodeType {"] + [f"  NG_{n['cname']} = {n['id']}," for n in nodes] + ["};", f"#define NG_NTYPES {len(nodes)}", ""]
+    L += ["", "enum NgNodeType {"] + [f"  DIREK_{n['cname']} = {n['id']}," for n in nodes] + ["};", f"#define DIREK_NTYPES {len(nodes)}", ""]
     on = [("pc" not in n["targets"]) for n in nodes]
     lay = [instr_layout(n) if on[i] else (0, 0, 0, 0) for i, n in enumerate(nodes)]
     assert max(x[0] for x in lay) <= 255
-    L.append("static const uint8_t NG_ILEN[NG_NTYPES] = {" + ", ".join(str(x[0]) for x in lay) + "};")
-    L.append("static const uint8_t NG_NSTATE[NG_NTYPES] = {" + ", ".join(str(x[1]) for x in lay) + "};")
-    L.append("static const uint8_t NG_NIN[NG_NTYPES] = {" + ", ".join(str(x[2]) for x in lay) + "};")
-    L.append("static const uint8_t NG_IMMLIM[NG_NTYPES] = {" + ", ".join(IO_LIMIT[n["imm"]["io"]] if (n["imm"] and on[i]) else "0" for i, n in enumerate(nodes)) + "};")
+    L.append("static const uint8_t DIREK_ILEN[DIREK_NTYPES] = {" + ", ".join(str(x[0]) for x in lay) + "};")
+    L.append("static const uint8_t DIREK_NSTATE[DIREK_NTYPES] = {" + ", ".join(str(x[1]) for x in lay) + "};")
+    L.append("static const uint8_t DIREK_NIN[DIREK_NTYPES] = {" + ", ".join(str(x[2]) for x in lay) + "};")
+    L.append("static const uint8_t DIREK_IMMLIM[DIREK_NTYPES] = {" + ", ".join(IO_LIMIT[n["imm"]["io"]] if (n["imm"] and on[i]) else "0" for i, n in enumerate(nodes)) + "};")
     L.append("// aantal uitgangscellen (dst, dst+1, ...): 1, of meer bij een node met meerdere uitgangen (midi.in)")
-    L.append("static const uint8_t NG_NOUT[NG_NTYPES] = {" + ", ".join(str(max(1, len(n["outs"]))) for n in nodes) + "};")
+    L.append("static const uint8_t DIREK_NOUT[DIREK_NTYPES] = {" + ", ".join(str(max(1, len(n["outs"]))) for n in nodes) + "};")
     dsp = [bool(n.get("dsp")) for n in nodes]
     first = next((i for i, d in enumerate(dsp) if d), len(nodes))
     assert all(dsp[first:]), "DaisySP-nodes staan achteraan in nodes.json"
     assert all(n["immlen"] == 3 + len(n["strs"]) and not n["state"] and not n["imm"] for n in nodes if n.get("dsp"))
-    L.append("// DaisySP-nodes (alleen met -DNG_DAISYSP en core/NodeGraphDaisySP.cpp): [op][dst][ob][ingangen...][adres u24][buffer-id?]")
-    L.append(f"#define NG_DSP_FIRST {first}")
-    L.append(f"#define NG_DSP_MAXIN {max([len(n['inputs']) for n in nodes if n.get('dsp')] or [1])}")
-    L.append("// alle nodetypes van de kern (geen DaisySP), voor de uitvoerlus: X(NG_ADD) X(NG_SUB) ...")
-    L.append("#define NG_CORE_OPS(X) " + " ".join(f"X(NG_{n['cname']})" for i, n in enumerate(nodes) if lay[i][0] and not dsp[i]))
+    L.append("// DaisySP-nodes (alleen met -DDIREK_DAISYSP en core/EngineDaisySP.cpp): [op][dst][ob][ingangen...][adres u24][buffer-id?]")
+    L.append(f"#define DIREK_DSP_FIRST {first}")
+    L.append(f"#define DIREK_DSP_MAXIN {max([len(n['inputs']) for n in nodes if n.get('dsp')] or [1])}")
+    L.append("// alle nodetypes van de kern (geen DaisySP), voor de uitvoerlus: X(DIREK_ADD) X(DIREK_SUB) ...")
+    L.append("#define DIREK_CORE_OPS(X) " + " ".join(f"X(DIREK_{n['cname']})" for i, n in enumerate(nodes) if lay[i][0] and not dsp[i]))
     nb = (len(nodes) + 7) // 8
 
     def bitmap(sel):
         return [sum(1 << k for k in range(8) if 8 * b + k < len(nodes) and sel[8 * b + k]) for b in range(nb)]
-    L.append("// PONG: welke nodetypes deze firmware kent (bitmap, bit i = type i); de DaisySP-nodes alleen met NG_DAISYSP")
-    L.append(f"#define NG_BITMAP_BYTES {nb}")
-    L.append("static const uint8_t NG_SUPPORTED[NG_BITMAP_BYTES] = {" + ", ".join(str(b) for b in bitmap([o and not d for o, d in zip(on, dsp)])) + "};")
-    L.append("static const uint8_t NG_SUPPORTED_DSP[NG_BITMAP_BYTES] = {" + ", ".join(str(b) for b in bitmap([o and d for o, d in zip(on, dsp)])) + "};")
-    out = ROOT / "core" / "ng_types.h"
+    L.append("// PONG: welke nodetypes deze firmware kent (bitmap, bit i = type i); de DaisySP-nodes alleen met DIREK_DAISYSP")
+    L.append(f"#define DIREK_BITMAP_BYTES {nb}")
+    L.append("static const uint8_t DIREK_SUPPORTED[DIREK_BITMAP_BYTES] = {" + ", ".join(str(b) for b in bitmap([o and not d for o, d in zip(on, dsp)])) + "};")
+    L.append("static const uint8_t DIREK_SUPPORTED_DSP[DIREK_BITMAP_BYTES] = {" + ", ".join(str(b) for b in bitmap([o and d for o, d in zip(on, dsp)])) + "};")
+    out = ROOT / "core" / "direk_types.h"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(L) + "\n", encoding="utf-8")
     print("geschreven:", out, f"({len(nodes)} nodetypes, {sum(on)} op de MCU, waarvan {sum(dsp)} DaisySP)")

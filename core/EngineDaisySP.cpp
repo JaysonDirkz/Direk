@@ -1,14 +1,14 @@
-// Direk: de DaisySP-objecten van Electrosmith als nodes. Zie NodeGraphDaisySP.h.
+// Direk: de DaisySP-objecten van Electrosmith als nodes. Zie EngineDaisySP.h.
 //
-// Alleen met -DNG_DAISYSP (en DaisySP in het include-pad); anders is dit bestand leeg.
-// Dit bestand kent alleen de typen: grootte, (her)start en een sample rekenen. Het geheugen komt uit de pool van NodeGraph, op
+// Alleen met -DDIREK_DAISYSP (en DaisySP in het include-pad); anders is dit bestand leeg.
+// Dit bestand kent alleen de typen: grootte, (her)start en een sample rekenen. Het geheugen komt uit de pool van Engine, op
 // het adres dat de editor koos (de editor kent de groottes uit PONG); een object wordt daar met placement-new gebouwd als het (her)start.
 //
 // Elke wrapper roept een setter alleen aan als zijn ingang veranderd is (setters als Svf::SetFreq rekenen coefficienten uit),
 // en een trigger-ingang reageert op de stijgende flank (van <= 0 naar > 0).
-#ifdef NG_DAISYSP
+#ifdef DIREK_DAISYSP
 
-#include "NodeGraphDaisySP.h"
+#include "EngineDaisySP.h"
 
 #include <math.h>
 #include <new>
@@ -17,7 +17,7 @@
 
 using namespace daisysp;
 
-namespace ng {
+namespace direk {
 namespace dsp {
 namespace {
 
@@ -707,7 +707,7 @@ struct WLimiter {
 
 // ---- tabel ----------------------------------------------------------------------------------------------------------
 // X(cname, wrapper): in dezelfde volgorde als in shared/nodes.json (gecontroleerd door de static_assert hieronder)
-#define NG_DSP_LIST(X)                                                                                   \
+#define DIREK_DSP_LIST(X)                                                                                   \
   X(DSP_OSC, WOsc) X(DSP_FM2, WFm2) X(DSP_FORMANT, WFormant) X(DSP_HARM, WHarm) \
   X(DSP_OSCBANK, WOscBank) X(DSP_VARSAW, WVarSaw) X(DSP_VARSHAPE, WVarShape)          \
   X(DSP_VOSIM, WVosim) X(DSP_ZOSC, WZosc) X(DSP_GRAINLET, WGrainlet)                  \
@@ -735,19 +735,19 @@ struct Entry {
   void (*run)(void*, const float*, float*);
 };
 
-#define NG_ENTRY(C, W) {NG_##C, (uint32_t)((sizeof(W) + 7) & ~(size_t)7), &initT<W>, &runT<W>},
-const Entry kTable[] = {NG_DSP_LIST(NG_ENTRY)};
-#undef NG_ENTRY
+#define DIREK_ENTRY(C, W) {DIREK_##C, (uint32_t)((sizeof(W) + 7) & ~(size_t)7), &initT<W>, &runT<W>},
+const Entry kTable[] = {DIREK_DSP_LIST(DIREK_ENTRY)};
+#undef DIREK_ENTRY
 
-#define NG_OPS(C, W) NG_##C,
-constexpr uint8_t kOps[] = {NG_DSP_LIST(NG_OPS)};
-#undef NG_OPS
-constexpr bool inOrder(int i) { return i >= (int)sizeof kOps || (kOps[i] == NG_DSP_FIRST + i && inOrder(i + 1)); }
-static_assert(inOrder(0) && sizeof kOps == NG_NTYPES - NG_DSP_FIRST, "NG_DSP_LIST moet alle DaisySP-nodes uit nodes.json bevatten, in dezelfde volgorde");
+#define DIREK_OPS(C, W) DIREK_##C,
+constexpr uint8_t kOps[] = {DIREK_DSP_LIST(DIREK_OPS)};
+#undef DIREK_OPS
+constexpr bool inOrder(int i) { return i >= (int)sizeof kOps || (kOps[i] == DIREK_DSP_FIRST + i && inOrder(i + 1)); }
+static_assert(inOrder(0) && sizeof kOps == DIREK_NTYPES - DIREK_DSP_FIRST, "DIREK_DSP_LIST moet alle DaisySP-nodes uit nodes.json bevatten, in dezelfde volgorde");
 
 }  // namespace
 
-uint32_t size(uint8_t op) { return kTable[op - NG_DSP_FIRST].size; }
+uint32_t size(uint8_t op) { return kTable[op - DIREK_DSP_FIRST].size; }
 
 void delayWrite(void* obj, float in, float fb, float y) { static_cast<WDelay*>(obj)->write(in + fb * y); }
 
@@ -758,28 +758,28 @@ void delayWriteBlock(void* obj, const float* in, uint32_t si, const float* fb, u
 
 uint32_t delaySamples(float time) { return (uint32_t)(int32_t)delayClamp(time); }
 
-void init(uint8_t op, void* obj, float sampleRate, Buf buf) { kTable[op - NG_DSP_FIRST].init(obj, sampleRate, buf); }
+void init(uint8_t op, void* obj, float sampleRate, Buf buf) { kTable[op - DIREK_DSP_FIRST].init(obj, sampleRate, buf); }
 
-void process(uint8_t op, void* obj, const float* in, float* out) { kTable[op - NG_DSP_FIRST].run(obj, in, out); }
+void process(uint8_t op, void* obj, const float* in, float* out) { kTable[op - DIREK_DSP_FIRST].run(obj, in, out); }
 
 // een blok: de ingangen als pointer + stap (geen masker per sample), de wrapper via de tabel (een sprong die de M7 binnen een blok
 // goed voorspelt). Een bloklus per type zou de wrappers nog eens inline kopieren: +9 kB code voor een paar cycli.
 void processBlock(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
-  if (op == NG_DSP_DELAY) { static_cast<WDelay*>(obj)->runBlock(in, step, out, ob, n); return; }
-  if (op == NG_DSP_DELAY_RD) { static_cast<WDelay*>(obj)->readBlock(*in[0], out, ob, n); return; }
-  void (*const run)(void*, const float*, float*) = kTable[op - NG_DSP_FIRST].run;
-  const uint8_t nin = NG_NIN[op], nout = NG_NOUT[op];
-  const float* q[NG_DSP_MAXIN];
-  float x[NG_DSP_MAXIN];
+  if (op == DIREK_DSP_DELAY) { static_cast<WDelay*>(obj)->runBlock(in, step, out, ob, n); return; }
+  if (op == DIREK_DSP_DELAY_RD) { static_cast<WDelay*>(obj)->readBlock(*in[0], out, ob, n); return; }
+  void (*const run)(void*, const float*, float*) = kTable[op - DIREK_DSP_FIRST].run;
+  const uint8_t nin = DIREK_NIN[op], nout = DIREK_NOUT[op];
+  const float* q[DIREK_DSP_MAXIN];
+  float x[DIREK_DSP_MAXIN];
   for (uint8_t k = 0; k < nin; k++) q[k] = in[k];
   for (uint32_t s = 0; s < n; s++) {
     for (uint8_t k = 0; k < nin; k++) { x[k] = *q[k]; q[k] += step[k]; }
     run(obj, x, out);
-    if (ob) for (uint8_t k = 0; k < nout; k++) ob[k * NG_BLOCK_MAX + s] = out[k];
+    if (ob) for (uint8_t k = 0; k < nout; k++) ob[k * DIREK_BLOCK_MAX + s] = out[k];
   }
 }
 
 }  // namespace dsp
-}  // namespace ng
+}  // namespace direk
 
-#endif  // NG_DAISYSP
+#endif  // DIREK_DAISYSP

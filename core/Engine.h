@@ -1,12 +1,12 @@
-// Direk NodeGraph: een patch uit de node-editor (PC) draait hier als per-sample float-graph.
+// Direk Engine: een patch uit de node-editor (PC) draait hier als per-sample float-graph.
 //
 // Gebruik in je eigen project (zie README.md):
-//   1. voeg core/ toe aan C_INCLUDES en core/NodeGraph.cpp aan CPP_SOURCES
-//   2. ng.init(samplerate); ng.setWriter(...); ng.setSaver(...)           (eenmalig)
-//   3. in je audio-callback:  ng.process(in, out, size);                   (10 in, 10 uit)
-//   4. in je hoofdlus:        ng.feed(bytes, n) voor alles wat uit USB/UART komt, en ng.poll(System::GetNow());
-//   5. MIDI: ng.midiIn(...) voor elk bericht dat jij ontvangt; while (ng.midiOut(msg)) { stuur msg }
-// Of laat stap 3-5, opslaan en de overbelastingsmodi over aan NodeGraphHost.h (Host en FlashStore, zonder libDaisy).
+//   1. voeg core/ toe aan C_INCLUDES en core/Engine.cpp aan CPP_SOURCES
+//   2. engine.init(samplerate); engine.setWriter(...); engine.setSaver(...)           (eenmalig)
+//   3. in je audio-callback:  engine.process(in, out, size);                   (10 in, 10 uit)
+//   4. in je hoofdlus:        engine.feed(bytes, n) voor alles wat uit USB/UART komt, en engine.poll(System::GetNow());
+//   5. MIDI: engine.midiIn(...) voor elk bericht dat jij ontvangt; while (engine.midiOut(msg)) { stuur msg }
+// Of laat stap 3-5, opslaan en de overbelastingsmodi over aan Host.h (Host en FlashStore, zonder libDaisy).
 //
 // Threads: process() mag in de audio-interrupt draaien, feed/poll in je hoofdlus (niet tegelijk met elkaar). midiIn,
 // midiOut en sysexOut horen bij elkaar: of allemaal in de hoofdlus, of allemaal in de audio-callback (midiIn voor process(),
@@ -17,14 +17,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "ng_types.h"
+#include "direk_types.h"
 
-namespace ng {
+namespace direk {
 
 // grootste opslagbeeld (ca. 29 kB: programma, cellen, meta met de complete patch van de editor); meestal veel kleiner, zie serialize()
-constexpr size_t kBlobMax = 16 + NG_MAX_PROG + NG_MAX_CELLS / 8 + NG_MAX_CELLS * 4 + NG_META_BYTES + 1;
-constexpr int kAudioIn = NG_NADC;     // 10
-constexpr int kAudioOut = NG_NDAC;    // 10
+constexpr size_t kBlobMax = 16 + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
+constexpr int kAudioIn = DIREK_NADC;     // 10
+constexpr int kAudioOut = DIREK_NDAC;    // 10
 
 // Bytes naar de PC (USB-CDC of UART). Geef true terug als alles in de verzendbuffer is gekomen; false = busy, de kern probeert later opnieuw.
 typedef bool (*WriteFn)(const uint8_t* data, size_t len, void* user);
@@ -43,10 +43,10 @@ struct Stats {
                                // De editor rekent hier het cpu-percentage mee uit (t.o.v. de duur van een blok); 0 = niet gemeten
 };
 
-class NodeGraph {
+class Engine {
  public:
   union DWord { uintptr_t u; float* p; const uint8_t* b; void* v; };   // een woord van het voorbereide programma (intern; publiek voor de blokkernels)
-  NodeGraph();
+  Engine();
 
   void init(float sampleRate);                       // roep voor de eerste process() aan
   void setWriter(WriteFn fn, void* user = nullptr) { write_ = fn; write_user_ = user; }
@@ -61,7 +61,7 @@ class NodeGraph {
   // Optioneel: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt) kiest de editor (OVERLOAD):
   // 0 = gewoon doorrekenen (rafelig), 1 = een blok overslaan met stilte, 2 = overslaan en het vorige blok herhalen,
   // 3 = halve snelheid. De kern bewaart alleen de keuze (ook in het opslagbeeld); jouw audio-callback doet het werk
-  // (ng::Host in NodeGraphHost.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
+  // (direk::Host in Host.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
   void setOverloadModes(bool on) { ovlOn_ = on; }
   uint8_t overloadMode() const { return ovl_; }
 
@@ -101,11 +101,11 @@ class NodeGraph {
   // De EDITOR maakt de indeling; de MCU meldt in PONG hoe groot de pool is en hoeveel bytes elk DaisySP-object nodig heeft,
   // en controleert bij elke PROG_COMMIT alleen of de indeling klopt (binnen de pool, niets overlapt; anders ERROR(BAD_ADDR)).
   // Adressen zijn woorden van 4 bytes. De pool bestaat uit twee stukken achter elkaar in die adresruimte:
-  //   snel  (intern RAM)  woorden 0 .. fast/4-1: de cellen (0 .. NG_MAX_CELLS-1), daarna kleine objecten
+  //   snel  (intern RAM)  woorden 0 .. fast/4-1: de cellen (0 .. DIREK_MAX_CELLS-1), daarna kleine objecten
   //   groot (SDRAM)       woorden fast/4 .. (fast+big)/4-1: grote objecten en buffers
-  // Standaard eigen arrays van NG_POOL_FAST_BYTES (48 kB) en NG_POOL_BIG_BYTES (met -DNG_POOL_SDRAM in de SDRAM: 64 MB min
-  // NG_SDRAM_RESERVE = 4 MB voor je eigen DSY_SDRAM_BSS, dus 60 MB; zonder SDRAM 4 MB). Eigen geheugen: setPool() voor de eerste
-  // PROG_COMMIT / deserialize(); beide 8-byte uitgelijnd, `fast` minstens 4 * NG_MAX_CELLS bytes (anders false en blijft de oude pool).
+  // Standaard eigen arrays van DIREK_POOL_FAST_BYTES (48 kB) en DIREK_POOL_BIG_BYTES (met -DDIREK_POOL_SDRAM in de SDRAM: 64 MB min
+  // DIREK_SDRAM_RESERVE = 4 MB voor je eigen DSY_SDRAM_BSS, dus 60 MB; zonder SDRAM 4 MB). Eigen geheugen: setPool() voor de eerste
+  // PROG_COMMIT / deserialize(); beide 8-byte uitgelijnd, `fast` minstens 4 * DIREK_MAX_CELLS bytes (anders false en blijft de oude pool).
   bool setPool(void* fast, size_t fastBytes, void* big, size_t bigBytes);
   size_t poolBytes(int part) const { return (size_t)memW_[part] * 4; }    // 0: snel, 1: groot
 
@@ -189,10 +189,10 @@ class NodeGraph {
   NrpnSlot nrpn_[kNrpnSlots];
 
   float* m_ = nullptr;                     // de cellen: het begin van het snelle deel van de pool
-  uint8_t prog_[2][NG_MAX_PROG];
+  uint8_t prog_[2][DIREK_MAX_PROG];
   uint16_t plen_[2] = {};
   uint16_t clen_[2] = {};                  // de eerste clen_ bytes: het blokdeel (een keer per blok, zie process()); de rest per sample
-  DWord dec_[2][NG_MAX_PROG];              // voorbereid programma: celadressen als pointers (zie decode())
+  DWord dec_[2][DIREK_MAX_PROG];              // voorbereid programma: celadressen als pointers (zie decode())
   uint16_t dlen_[2] = {};
   uint16_t dctl_[2] = {};                  // kop van de eerste instructie na het blokdeel (of dlen_)
   uint16_t dfirst_[2] = {};                // kop van de eerste instructie (er kan toestand/extra voor staan)
@@ -204,7 +204,7 @@ class NodeGraph {
   uint8_t ndlim_[2] = {};
   // profiler: steekproeven per instructie over een meetvenster (ongeveer 1 s). profileSample() (timer-interrupt) telt zolang
   // profState_ = kProfRun; de hoofdlus vraagt kProfFreeze, profileSample() bevestigt met kProfFrozen, dan leest en wist alleen de hoofdlus.
-  static constexpr int kMaxInstr = NG_MAX_PROG / 3 + 1;   // de kortste instructie is 3 bytes
+  static constexpr int kMaxInstr = DIREK_MAX_PROG / 3 + 1;   // de kortste instructie is 3 bytes
   enum : uint8_t { kProfOff, kProfRun, kProfFreeze, kProfFrozen };
   uint32_t profAcc_[kMaxInstr];
   // De kop van de instructie die nu draait (bits 8..19 = haar nummer); nullptr = buiten process(), &restW_ = in process() maar
@@ -222,9 +222,9 @@ class NodeGraph {
   volatile uint8_t active_ = 0;
   bool patching_ = false;
   uint16_t watch_ = 0;
-  uint8_t meta_[NG_META_BYTES];
+  uint8_t meta_[DIREK_META_BYTES];
   struct BufDef { float* mem; uint32_t off, size; };
-  BufDef bufs_[2][NG_NBUF];                // per programma: waar elke buffer ligt (size 0 = geen)
+  BufDef bufs_[2][DIREK_NBUF];                // per programma: waar elke buffer ligt (size 0 = geen)
   const BufDef* curBuf_ = bufs_[0];        // tabel van het programma dat nu draait (alleen audio-kant)
   uint8_t* mem_[2];                        // de pool: 0 snel (intern RAM), 1 groot (SDRAM)
   uint32_t memW_[2];                       // grootte in woorden
@@ -233,9 +233,9 @@ class NodeGraph {
   volatile uint32_t midiInTot_ = 0, midiOutTot_ = 0;
   uint32_t midiInSent_ = 0, midiOutSent_ = 0;
   uint32_t lastAct_ = 0;
-  float invSr_ = 1.0f / NG_DEFAULT_SAMPLE_RATE;
-  float oscInv_ = 1.0f / NG_DEFAULT_SAMPLE_RATE;   // phasor/lfo: tijd per stap (blokdeel: een tick = het hele blok, anders een sample)
-  float sr_ = NG_DEFAULT_SAMPLE_RATE;
+  float invSr_ = 1.0f / DIREK_DEFAULT_SAMPLE_RATE;
+  float oscInv_ = 1.0f / DIREK_DEFAULT_SAMPLE_RATE;   // phasor/lfo: tijd per stap (blokdeel: een tick = het hele blok, anders een sample)
+  float sr_ = DIREK_DEFAULT_SAMPLE_RATE;
   float meterK_ = 0.99993f;          // meter: verval per sample (ca. 0,3 s tot 1/e bij 48 kHz); init() rekent het uit
   uint32_t blk_ = 0, uptime_ = 0;    // blokgrootte van de laatste process() (= samples per tick); samples sinds de start (24 bit)
 
@@ -247,18 +247,18 @@ class NodeGraph {
   // ruwe MIDI-ingang (midi.in, block-rate): de hoofdlus zet elk bericht in deze ring, process() haalt er een per tick uit
   volatile uint8_t mi_[64][3];
   volatile uint8_t mi_w_ = 0, mi_r_ = 0;
-  float rawSt_[NG_BLOCK_MAX] = {}, rawD1_[NG_BLOCK_MAX] = {}, rawD2_[NG_BLOCK_MAX] = {}, rawNew_[NG_BLOCK_MAX] = {}; // [0]: het bericht van deze tick
+  float rawSt_[DIREK_BLOCK_MAX] = {}, rawD1_[DIREK_BLOCK_MAX] = {}, rawD2_[DIREK_BLOCK_MAX] = {}, rawNew_[DIREK_BLOCK_MAX] = {}; // [0]: het bericht van deze tick
   float rawLast_[3] = {};                  // het laatst gehaalde bericht (blijft staan tot er een nieuw is)
   uint32_t up0_ = 0;                       // uptime_ bij de eerste sample van het stuk
-  float tmp_[NG_TMP_BUFS][NG_BLOCK_MAX];    // tijdelijke buffers: een draad tussen boxes die per blok rekenen
-  float junk_[NG_BLOCK_MAX];               // kernels met toestand zonder lezer in het blok schrijven hierheen (een lus, geen test)
+  float tmp_[DIREK_TMP_BUFS][DIREK_BLOCK_MAX];    // tijdelijke buffers: een draad tussen boxes die per blok rekenen
+  float junk_[DIREK_BLOCK_MAX];               // kernels met toestand zonder lezer in het blok schrijven hierheen (een lus, geen test)
   volatile uint8_t lastIn_[3] = {}, lastSeq_ = 0; // laatst ontvangen bericht en volgnummer, voor de editor (ACTIVITY)
   bool savedSend_ = false;                 // SAVED moet nog naar de editor (USB was bezig)
   bool saving_ = false;                    // opslaan in stappen loopt (SaveStepFn)
   SaveStepFn saveStep_ = nullptr;
   // cellen die de editor beheert (MEM_WRITE zonder toestandsvlag: constanten, standen van knoppen/sliders/numboxen, triggers):
   // alleen die gaan in het opslagbeeld. De rest is toestand (fases, tellers) of wordt elke sample opnieuw berekend; die begint na een herstart op 0.
-  uint8_t keep_[NG_MAX_CELLS / 8] = {};
+  uint8_t keep_[DIREK_MAX_CELLS / 8] = {};
   volatile uint8_t learnReq_ = 0;          // LEARN-commando (feed): modus + 1; de MIDI-kant neemt het over bij het volgende bericht
   volatile uint8_t lastOut_[3] = {}, lastOutSeq_ = 0; // laatst verzonden bericht en volgnummer (gezet in de audio-interrupt)
   volatile bool learn_ = false;
@@ -289,4 +289,4 @@ class NodeGraph {
   bool timeInit_ = false;
 };
 
-}  // namespace ng
+}  // namespace direk

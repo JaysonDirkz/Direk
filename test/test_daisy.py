@@ -1364,7 +1364,7 @@ def test_control_rate():
 
 
 def test_profiler():
-    """PROFILE: steekproeven per instructie. De harnas is gebouwd met NG_PROFILE_EACH_INSTR: elke uitgevoerde instructie is een
+    """PROFILE: steekproeven per instructie. De harnas is gebouwd met DIREK_PROFILE_EACH_INSTR: elke uitgevoerde instructie is een
     steekproef, dus het blokdeel telt een keer per blok en de rest per sample. PTICK = steekproeven buiten process()."""
     g = Graph()
     sl = g.add_node("slider", [0, 10], (0, 0)); g.nodes[sl]["val"] = 2.0
@@ -1445,7 +1445,7 @@ def test_overload():
 
 
 def test_host():
-    """ng::Host (NodeGraphHost.h): MIDI in voor het blok en uit erna, de editorring, en de overbelastingsmodi met een nepklok."""
+    """direk::Host (Host.h): MIDI in voor het blok en uit erna, de editorring, en de overbelastingsmodi met een nepklok."""
     g = Graph()
     g.connect(g.add_node("adc", [0], (0, 0)), g.add_node("dac", [0], (0, 40)), 0)
     g.connect(g.add_node("midi.cc", [0, 1], (100, 0)), g.add_node("dac", [1], (100, 40)), 0)
@@ -1520,7 +1520,7 @@ def test_host():
 
 
 def test_flashstore():
-    """ng::FlashStore: twee vakken met CRC32, opslaan in stappen (een sector wissen of schrijven per poll), alleen wat verandert,
+    """direk::FlashStore: twee vakken met CRC32, opslaan in stappen (een sector wissen of schrijven per poll), alleen wat verandert,
     bestand tegen stroomuitval; het slanke beeld (alleen cellen die de editor beheert). Nepflash met sectoren van 256 bytes."""
     g = Graph()
     ad = g.add_node("adc", [0], (0, 0)); k = g.add_node("knob", [0, 1], (100, 0)); m = g.add_node("*", [], (0, 40))
