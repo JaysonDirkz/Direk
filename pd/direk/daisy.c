@@ -4,9 +4,26 @@
    leeg object zelf de in- en uitgangen aan die een draad nodig heeft.
 
    Proef: de lijst staat vast in deze code, er is geen undo-stap, en weghalen van [direk/daisy] zet de objecten niet terug
-   (dat gebeurt bij het opnieuw openen van de patch zonder [direk/daisy]). Het vervangen gebeurt in de klok van Pd, dus met
-   de lock van Pd: plugdata leest de patch alleen met die lock. */
+   (dat gebeurt bij het opnieuw openen van de patch zonder [direk/daisy]).
+
+   Het controleren gebeurt in een eigen thread, niet in de klok van Pd: plugdata laat Pd (en dus zijn klok) alleen lopen
+   zolang het audioapparaat draait. De thread neemt sys_lock(); in plugdata is dat zijn eigen audio-lock (setup_lock in
+   plugdata-pd), dezelfde die de editor van plugdata neemt, dus de patch wordt nooit tegelijk gelezen en veranderd.
+   plugdata draait Pd met instanties per thread (PDINSTANCE): de thread kiest eerst de instantie van het object
+   (pd_setinstance, alleen in zo'n Pd aanwezig, daarom tijdens het draaien opgezocht).
+
+   Weghalen of sluiten: daisy_free draait met de lock en zet alleen stop = 1 (wachten op de thread zou vastlopen, want die
+   wacht op dezelfde lock). De thread ziet dat zodra hij de lock heeft, raakt de patch niet meer aan en ruimt het
+   gedeelde deel zelf op. */
 #include <string.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
+#include <dlfcn.h>
+#endif
 #include "m_pd.h"
 #include "m_imp.h"
 #include "g_canvas.h"
@@ -36,11 +53,35 @@ static const char *allowed[] = {
     0
 };
 
+/* Wat object en thread delen. Alleen aanraken met sys_lock(); de thread geeft het vrij nadat stop gezet is. */
+typedef struct _shared {
+    t_canvas *canvas;                       /* de patcher waarin het object staat: die gaat naar de Daisy */
+    void *instance;                         /* de Pd-instantie (plugdata), of 0 in een Pd zonder instanties */
+    int stop;                               /* 1: het object is weg, de thread stopt */
+} t_shared;
+
 typedef struct _daisy {
     t_object x_obj;
-    t_canvas *x_canvas;                     /* de patcher waarin het object staat: die gaat naar de Daisy */
-    t_clock *x_clock;
+    t_shared *x_sh;
 } t_daisy;
+
+/* pd_getinstance/pd_setinstance bestaan alleen in een Pd met instanties (plugdata); in Pd vanilla ontbreken ze. */
+typedef void *(*t_getinst)(void);
+typedef void (*t_setinst)(void *);
+static t_getinst get_instance;
+static t_setinst set_instance;
+
+static void *find_pd_func(const char *name)
+{
+#ifdef _WIN32
+    HMODULE m = GetModuleHandleA("pd.dll");
+    void *f = m ? (void *)GetProcAddress(m, name) : 0;
+    if (!f) f = (void *)GetProcAddress(GetModuleHandleA(0), name);
+    return f;
+#else
+    return dlsym(RTLD_DEFAULT, name);
+#endif
+}
 
 typedef struct { t_object *src; int out; t_object *dst; int in; } t_conn;
 
@@ -110,6 +151,13 @@ static void make_broken(t_canvas *cv, t_object *ob, t_symbol *name)
         pd_typedmess(&cv->gl_pd, gensym("connect"), 4, av);
     }
     pd_error(x, "direk/daisy: [%s] bestaat niet op de Daisy", name->s_name);
+
+    /* plugdata tekent een patcher opnieuw als er een bericht als connect of disconnect naar de canvas gaat (Canvas::
+       receiveMessage). Zonder draden is er geen connect, dus een disconnect die niets doet (geen object -1): in Pd vanilla
+       verandert die niets. */
+    t_atom none[4];
+    for (int i = 0; i < 4; i++) SETFLOAT(none + i, -1);
+    pd_typedmess(&cv->gl_pd, gensym("disconnect"), 4, none);
 }
 
 /* Loop door de patcher (en zijn subpatches en abstracties) en vervang wat niet mag. Na een vervanging begint de lijst
@@ -132,10 +180,39 @@ again:
     }
 }
 
-static void daisy_tick(t_daisy *x)
+static void sleep_ms(int ms)
 {
-    if (find_broken_class(x->x_canvas)) scan(x->x_canvas);
-    clock_delay(x->x_clock, POLL_MS);
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    usleep(ms * 1000);
+#endif
+}
+
+static void check(t_shared *sh)
+{
+    if (find_broken_class(sh->canvas)) scan(sh->canvas);
+}
+
+#ifdef _WIN32
+static DWORD WINAPI worker(LPVOID arg)
+#else
+static void *worker(void *arg)
+#endif
+{
+    t_shared *sh = (t_shared *)arg;
+    for (;;) {
+        sleep_ms(POLL_MS);
+        if (set_instance && sh->instance) set_instance(sh->instance);
+        sys_lock();
+        if (sh->stop) {
+            sys_unlock();
+            free(sh);
+            return 0;
+        }
+        check(sh);
+        sys_unlock();
+    }
 }
 
 static void daisy_bang(t_daisy *x)
@@ -146,16 +223,27 @@ static void daisy_bang(t_daisy *x)
 
 static void *daisy_new(void)
 {
+    t_shared *sh = (t_shared *)calloc(1, sizeof(t_shared));
+    if (!sh) return 0;
+    sh->canvas = canvas_getcurrent();
+    sh->instance = get_instance ? get_instance() : 0;
+#ifdef _WIN32
+    HANDLE h = CreateThread(0, 0, worker, sh, 0, 0);
+    if (!h) { free(sh); pd_error(0, "direk/daisy: kan geen thread starten"); return 0; }
+    CloseHandle(h);                         /* los: de thread ruimt zichzelf op */
+#else
+    pthread_t t;
+    if (pthread_create(&t, 0, worker, sh)) { free(sh); pd_error(0, "direk/daisy: kan geen thread starten"); return 0; }
+    pthread_detach(t);
+#endif
     t_daisy *x = (t_daisy *)pd_new(daisy_class);
-    x->x_canvas = canvas_getcurrent();
-    x->x_clock = clock_new(x, (t_method)daisy_tick);
-    clock_delay(x->x_clock, 0);             /* na het laden van de patch */
+    x->x_sh = sh;
     return x;
 }
 
 static void daisy_free(t_daisy *x)
 {
-    clock_free(x->x_clock);
+    x->x_sh->stop = 1;                      /* met de lock: de thread ziet het bij zijn volgende ronde */
 }
 
 #ifdef _WIN32
@@ -163,6 +251,8 @@ __declspec(dllexport)
 #endif
 void daisy_setup(void)          /* Pd laadt direk/daisy uit direk/daisy.dll; class_new maakt ook de naam direk/daisy */
 {
+    get_instance = (t_getinst)find_pd_func("pd_getinstance");
+    set_instance = (t_setinst)find_pd_func("pd_setinstance");
     daisy_class = class_new(gensym("daisy"), (t_newmethod)daisy_new, (t_method)daisy_free, sizeof(t_daisy), 0, 0);
     class_addbang(daisy_class, daisy_bang);
 }
