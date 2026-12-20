@@ -317,7 +317,7 @@ OK_GREEN, WARN_AMBER, ERR_RED = (90, 230, 130, 255), (255, 200, 80, 255), (255, 
 SEL_HL = (96, 156, 255, 255)         # regelnummer van een regel waarvan de boxes geselecteerd zijn
 
 
-VIEWPORT_TITLE = "Node-graph livecoding"
+VIEWPORT_TITLE = "Direk"
 
 
 IOBAR_W, IOBAR_H = 720, 22            # IO-balk bovenin: peilmeters, MIDI-lampjes, samplerate/cpu en het laatste MIDI-bericht
