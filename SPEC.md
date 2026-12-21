@@ -21,7 +21,7 @@ specs
     - van buiten toont de box alleen de naam van de subpatch
     - in- en uitgangen heten `[in 0]`, `[in 1 naam]`, `[out 0]`: het nummer bepaalt de in-/uitgang (niet de plek); een gat of
       twee keer hetzelfde nummer is een fout
-    - een patch staat in een projectmap (`naam/naam.json`); subpatches staan als bestand in `naam/subpatchers/`
+    - een patch staat in een projectmap (`naam/naam.pd`); subpatches staan als bestand in `naam/subpatchers/`
       (automatisch bij opslaan; een patch houdt een eigen kopie, en laat zien als hij niet synchroon is met het bestand)
 * parameters (alleen lezen, vast bij het compileren: een andere waarde = opnieuw compileren)
     - in de main patcher: `[time_ms 6]`, `[fb 0.5]`, ook met rekenen: `[n 5 * samplerate]`; net als een constante, maar overal
@@ -125,7 +125,7 @@ specs van de node editor:
     - openen knop voor een patch
     - cpu verbruik van de mcu
     - instellingen interval GUI weergave (nu alleen number box)
-* patch openen door de .json file erin te slepen
+* patch openen door de .pd file erin te slepen
 * delen van de patch kunnen kopieren/plakken, ook naar andere openstaande editors toe
 * objecten een nieuwe naam kunnen geven op deze verschillende manieren:
     - dubbelklik op text

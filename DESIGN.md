@@ -266,6 +266,16 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   `status` vergelijkt inhoud, bestand en synced: nieuw, ok, lokaal (wordt geschreven), nieuwer of beide (niet synchroon,
   wordt niet overschreven). `save_all` draait in `write_patch` voor het patchbestand geschreven wordt (synced staat er dan
   in); de editor ververst de status elke seconde voor het `*`-teken en de gele rand.
+  Bestandsformaat (sinds 2026-12-21, `editor/pdfile.py`): een patch en een subpatch-bestand zijn Pd-tekst (`.pd`), het enige
+  formaat voor alle editors (standalone, Pd/plugdata, later Max en web). Vertaald op het niveau van `Graph.to_dict()`, dus de rest
+  van de editor merkt er niets van. Een box is `#X obj x y naam args @attributen, f breedte;` (@name, @learn, @block/@sample, @val,
+  @w/@h, @synced, @nr); args: getal, woord, `=expr`, `=` (lege plek); parameters van een subpatch `k=v`. GUI-boxen worden
+  Pd-GUI-objecten (tgl, bng, vsl, nbx, vu, floatatom) met de naam in het label- en MIDI-learn in het receive-veld (@-attributen
+  kunnen daar niet: Pd negeert dan al hun velden); knob blijft een Direk-box. Een vertraagde draad wordt een box `[wire.z]` /
+  `[wire.zb]` in de draad en bij lezen weer een markering. Uid's worden bij lezen 1, 2, ... in bestandsvolgorde (zelfde volgorde,
+  dus zelfde programma). In/uitgangen: `[inlet naam @nr 1]`, want Pd maakt geen `[inlet 1]`. Pd zelf (0.52) opent en bewaart de
+  patches zonder verlies, behalve dat het getallen op 6 cijfers schrijft. `content_hash` rekent over de Pd-tekst, zodat patch en
+  bestand na afronden dezelfde hash geven. De patch op de MCU (`patchpack`, NGP1 + zlib(JSON)) is nog JSON.
   De code editor schrijft hem als gewone expressie (`inline_exprs`; de buitenste node houdt de uid van de box, zodat
   heen en terug de box zijn uid en plek houdt). Terug leest `_Builder.boxed` (met `boxes=True`, de editor) de grootste
   expressie vanaf elke waarde: wat er niet in mag (een naam, een bedieningsbox, een subpatch, `in(n)`, `blk(...)`) wordt
@@ -292,6 +302,7 @@ python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-
 python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, geheugenbudget op de Seed (DaisySP + arm-none-eabi-g++)
 python3 test/test_patchstore.py   # de complete patch in de meta
 python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
+python3 test/test_pdfile.py       # het bestandsformaat (.pd): lezen, schrijven, heen en terug, zelfde MCU-programma
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI
 python3 test/test_textmode.py     # code editor: lezen, schrijven, heen-en-terug (zelfde uid's en MCU-programma)

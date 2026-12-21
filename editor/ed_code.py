@@ -522,7 +522,7 @@ class EditorCode:
             lines.append("! niet beschikbaar op de MCU")
         st = self.sub_status.get(self.cv.sub_label(uid))
         if st in subfiles.OUT_OF_SYNC:
-            lines.append(f"* niet synchroon met subpatchers/{self.cv.sub_label(uid)}.json: {subfiles.TEXT[st]} "
+            lines.append(f"* niet synchroon met subpatchers/{self.cv.sub_label(uid)}.pd: {subfiles.TEXT[st]} "
                          f"(rechtsklik: opnieuw laden of opslaan naar bestand)")
         return lines
 

@@ -116,20 +116,26 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** = midden horizontaal / verticaal;
   **Alt+Shift+H** / **Alt+Shift+V** = horizontaal / verticaal verdelen (vanaf drie boxes).
 - **COM-poort**: precies een poort wordt automatisch gekozen en na 100 ms verbonden; bij meerdere kies je er een in het uitklapmenu, dat verbindt meteen. *Device > Refresh Ports* leest de poorten opnieuw.
-- **File > Load** (het bestand in het veld *File*) vraagt eerst of een niet opgeslagen patch bewaard moet worden (zonder eerdere naam wordt het `patch.json`, of `patch-<tijd>.json` als die al bestaat).
-- **Projecten:** een patch staat in een projectmap: `delay/delay.json` met de map `delay/subpatchers/` ernaast. **File > Save As...**
-  opent een bestandskiezer: kies een plek en typ een naam (`delay`), dan maakt de editor `delay/delay.json` en
+- **File > Load** (het bestand in het veld *File*) vraagt eerst of een niet opgeslagen patch bewaard moet worden (zonder eerdere naam wordt het `patch.pd`, of `patch-<tijd>.pd` als die al bestaat).
+- **Projecten:** een patch staat in een projectmap: `delay/delay.pd` met de map `delay/subpatchers/` ernaast. **File > Save As...**
+  opent een bestandskiezer: kies een plek en typ een naam (`delay`), dan maakt de editor `delay/delay.pd` en
   `delay/subpatchers/`. Kies je een bestaande projectmap, dan komt de patch daarin (een project kan meer patches hebben).
-  **Save** van een los bestand (zoals een oude `patch.json`) vraagt eerst om een projectmap (Save As); openen gaat gewoon.
+  **Save** van een los bestand (zoals een oude `patch.pd`) vraagt eerst om een projectmap (Save As); openen gaat gewoon.
+- **Bestandsformaat:** een patch is Pd-tekst (`.pd`); Direk is een dialect van Pd, dus Pd en plugdata openen hem ook (Direk-boxen
+  die Pd niet kent zijn daar rode boxen, maar ze en hun draden blijven bewaard). GUI-boxen zijn de Pd-GUI-objecten (toggle = `tgl`,
+  trigger = `bng`, slider = `vsl`, numbox = `nbx`, meter = `vu`, num = getalbox); hun naam staat in het label, MIDI-learn in het
+  receive-veld (`midi.cc.0.74`). Extra's op andere boxen zijn @-attributen (`[clip 0 1 @name lim @block]`), een vertraging op een
+  draad is een box `[wire.z]` / `[wire.zb]` in de draad. Alles staat in [editor/pdfile.py](editor/pdfile.py). Een oud `.json`-bestand
+  opent nog (Opslaan schrijft dan `.pd` ernaast); een hele map omzetten: `py -3 tools/json_to_pd.py <map>`.
 - **Subpatches als bestanden:** bij elke keer opslaan schrijft de editor elke subpatch van de patch als
-  `subpatchers/<naam>.json` (nieuwe, en die je in deze patch veranderd hebt). `[naam]` typen haalt een subpatch uit die map als
+  `subpatchers/<naam>.pd` (nieuwe, en die je in deze patch veranderd hebt). `[naam]` typen haalt een subpatch uit die map als
   hij nog niet in de patch zit; de namen staan ook in de suggesties. Een patch houdt zijn eigen kopie. Is het bestand
   intussen veranderd (door een andere patch), dan wordt het niet overschreven: de box toont `echo *` met een gele rand, de
   uitleg en de melding bij opslaan en laden zeggen wat er is ("het bestand is nieuwer" of "allebei veranderd"), en rechtsklik
   geeft *Reload from File* (Ctrl+Z zet terug) of *Save to File (Overwrite)*. Standen van knoppen en
   MIDI-learn in een subpatch horen bij de box en tellen niet als verandering.
 - **File > Open...** opent een bestandskiezer om een patch te openen (net als Load, dus met de vraag om eerst op te slaan); werkt op elk systeem.
-- **Slepen:** sleep een `.json`-patch uit de Verkenner op het venster om hem te openen (net als Laden). Op Windows getest; op Linux en
+- **Slepen:** sleep een `.pd`-patch uit de Verkenner op het venster om hem te openen (net als Laden). Op Windows getest; op Linux en
   macOS probeert de editor het via GLFW (de bibliotheek onder Dear PyGui). Dat is daar nog niet getest, en zonder OpenGL-context
   (macOS met Metal) lukt het niet; gebruik dan *File > Open...*.
 - **Draden** kun je ook van een ingang naar een uitgang slepen. **Herverbinden:** geselecteerde draden hebben een wit handvat aan beide
@@ -142,7 +148,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Uitlijnen tijdens slepen:** een ingang klikt recht onder de uitgang waar zijn draad vandaan komt (en een uitgang recht boven
   de ingang waar zijn draad heen gaat), binnen 10 px, zodat de draad recht omlaag loopt. Anders klikken randen, middens en in- en
   uitgangen vast op die van omringende boxes (binnen 6 px). Een doorzichtige roze lijn laat zien waarop.
-- **Klembord:** Ctrl+C zet de selectie als JSON-tekst op het systeemklembord; Ctrl+V plakt die weer, ook in een andere geopende editor. Je kunt ook de complete inhoud van een patchbestand (bijv. `patch.json`) kopieren en met Ctrl+V plakken: de boxes komen dan bij wat er al staat, in de weergave waar je bent (Ctrl+Z maakt het ongedaan). MIDI-learn-koppelingen gaan mee.
+- **Klembord:** Ctrl+C zet de selectie als JSON-tekst op het systeemklembord; Ctrl+V plakt die weer, ook in een andere geopende editor. Je kunt ook de complete inhoud van een patchbestand (bijv. `patch.pd`) kopieren en met Ctrl+V plakken: de boxes komen dan bij wat er al staat, in de weergave waar je bent (Ctrl+Z maakt het ongedaan). MIDI-learn-koppelingen gaan mee.
 - **Subpatch (Ctrl+E):** de selectie wordt een subpatch-box met een naam (`sub1`, `sub2`, ...; de box toont alleen de naam, dubbelklik bewerkt hem). Elke draad die de selectie in- of uitgaat wordt een `[in n]` of `[out n]`.
 - **Subpatch typen:** `[sub naam]` maakt een lege subpatch, `[naam code]` een met de code als losse boxen erin (de code zoals in
   een expressiebox, ook met meerdere regels: lege plekken en `in(n)` worden de ingangen, regels zonder `=` en `out(n) =` de
@@ -233,7 +239,7 @@ verandert niet; elk kanaal kost wel een boxcel en een instructie (maximaal 16 ka
   op uitgang 1 t/m 4; de laatste uitgang (altijd aanwezig, dus 5 bij dit voorbeeld) krijgt de rest, of niets als er niets overblijft.
 - Verschilt het aantal kanalen van uitgang en ingang, dan wordt het laatste kanaal herhaald naar de lege kanalen (een gewone draad gaat dus naar alle kanalen)
   en vallen overtollige kanalen af. Een gewone (niet-mc) node leest van een mc-draad alleen kanaal 1.
-- `mc.combine` en `mc.split` kosten geen cel of instructie. Draden via een split hebben een uitgangsnummer (in het patchbestand onder `outlets`).
+- `mc.combine` en `mc.split` kosten geen cel of instructie. Draden via een split hebben een uitgangsnummer (in het patchbestand het uitgangsnummer van de `#X connect`-regel).
 - Bij laden uit de MCU komen mc-boxen terug: de editor bewaart een kleine tabel (de mc-boxen, hun kanalen en alle draden eraan, 95 bytes) achter de posities in de meta-ruimte van de MCU. Past hij niet (grote mc-structuur) of klopt hij niet met het programma, dan komen het gewone boxes terug die hetzelfde doen; de editor meldt dat.
 
 ## Feedback
@@ -256,7 +262,7 @@ verandert niet; elk kanaal kost wel een boxcel en een instructie (maximaal 16 ka
   op uitgang 1 t/m 4; de laatste uitgang (altijd aanwezig, dus 5 bij dit voorbeeld) krijgt de rest, of niets als er niets overblijft.
 - Verschilt het aantal kanalen van uitgang en ingang, dan wordt het laatste kanaal herhaald naar de lege kanalen (een gewone draad gaat dus naar alle kanalen)
   en vallen overtollige kanalen af. Een gewone (niet-mc) node leest van een mc-draad alleen kanaal 1.
-- `mc.combine` en `mc.split` kosten geen cel of instructie. Draden via een split hebben een uitgangsnummer (in het patchbestand onder `outlets`).
+- `mc.combine` en `mc.split` kosten geen cel of instructie. Draden via een split hebben een uitgangsnummer (in het patchbestand het uitgangsnummer van de `#X connect`-regel).
 
 ## Feedback
 Een draad terug naar een eerdere box (of naar de box zelf, bijvoorbeeld `+` naar zijn eigen ingang) is toegestaan.

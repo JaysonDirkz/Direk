@@ -571,6 +571,8 @@ def patch_to_snapshot(data):
 def is_patch_json(text):
     """Is de tekst een compleet patchbestand (en geen selectie uit Ctrl+C)?"""
     try:
+        if text.lstrip().startswith("#N canvas"):         # Pd-tekst: het bestandsformaat
+            return True
         data = json.loads(text)
         return isinstance(data, dict) and "nodegui" not in data and bool(data.get("nodes")) and "uid" in data["nodes"][0]
     except Exception:                                      # noqa: BLE001  geen JSON of een andere vorm
@@ -579,8 +581,11 @@ def is_patch_json(text):
 
 def snapshot_from_json(text):
     """Omgekeerde van snapshot_to_json; None bij alles wat geen geldige selectie is.
-    Een compleet patchbestand (de inhoud van patch.json) wordt ook geaccepteerd."""
+    Een compleet patchbestand (Pd-tekst zoals Opslaan hem schrijft, of het oude JSON) wordt ook geaccepteerd."""
     try:
+        from pdfile import is_pd_text, pd_to_dict
+        if is_pd_text(text):
+            return patch_to_snapshot(pd_to_dict(text))
         data = json.loads(text)
         if isinstance(data, dict) and "nodegui" not in data:
             return patch_to_snapshot(data)

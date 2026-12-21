@@ -5,6 +5,7 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
+from pdfile import dict_to_pd, is_pd_text, pd_to_dict
 from compiler import Graph, GraphError
 
 
@@ -27,8 +28,9 @@ class EditorFiles:
         try:
             if subfiles.is_project(path):
                 left = subfiles.save_all(self.cv.root, subfiles.sub_dir(path))   # eerst: zet "synced" in de patch
+            text = dict_to_pd(dict(self.cv.root.to_dict(), update_hz=self.update_hz, rates=1))   # rates: block-rate-regels
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(dict(self.cv.root.to_dict(), update_hz=self.update_hz, rates=1), f, indent=1)   # rates: block-rate-regels
+                f.write(text)
         except OSError as e:
             self.set_msg(f"opslaan mislukt: {e}")
             return False
@@ -63,7 +65,7 @@ class EditorFiles:
 
     def save_as(self, *_):
         """Opent de bestandskiezer in de map van het huidige bestand, met de huidige naam voorgevuld."""
-        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch.json")
+        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch.pd")
         name = os.path.splitext(os.path.basename(cur))[0] or "patch"
         dpg.configure_item("saveas_dlg", default_path=os.path.dirname(cur), default_filename=name, show=True)
 
@@ -71,9 +73,9 @@ class EditorFiles:
         path = (app_data or {}).get("file_path_name", "")
         if not path:
             return
-        while path.lower().endswith(".json.json"):            # de kiezer plakt het filter er soms nog eens achter
-            path = path[:-5]
-        path = subfiles.project_path(path)                   # <map>/<naam>/<naam>.json, of in een bestaand project
+        while path.lower().endswith(".pd.pd"):                # de kiezer plakt het filter er soms nog eens achter
+            path = path[:-3]
+        path = subfiles.project_path(path)                   # <map>/<naam>/<naam>.pd, of in een bestaand project
         try:
             os.makedirs(subfiles.sub_dir(path), exist_ok=True)
         except OSError as e:
@@ -83,21 +85,21 @@ class EditorFiles:
 
     def open_file(self, *_):
         """Openen...: de bestandskiezer in de map van het huidige bestand."""
-        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch.json")
+        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch.pd")
         dpg.configure_item("open_dlg", default_path=os.path.dirname(cur), show=True)
 
     def on_open(self, sender, app_data, *_):
         path = (app_data or {}).get("file_path_name", "")
-        while path.lower().endswith(".json.json"):            # de kiezer plakt het filter er soms nog eens achter
-            path = path[:-5]
+        while path.lower().endswith((".pd.pd", ".json.json")):   # de kiezer plakt het filter er soms nog eens achter
+            path = os.path.splitext(path)[0]
         if path:
             self.open_dropped([path])
 
     def open_dropped(self, paths):
-        """Bestanden uit de Verkenner op het venster gesleept: open het eerste .json-bestand (met de vraag om eerst op te slaan)."""
-        js = [p for p in paths if p.lower().endswith(".json")]
+        """Bestanden uit de Verkenner op het venster gesleept: open het eerste .pd-bestand (of een oud .json-bestand) (met de vraag om eerst op te slaan)."""
+        js = [p for p in paths if p.lower().endswith((".pd", ".json"))]
         if not js:
-            return self.set_msg("losgelaten bestand is geen .json")
+            return self.set_msg("losgelaten bestand is geen .pd")
         if self._load_pending:
             return self.set_msg("beantwoord eerst de vraag over opslaan")
         dpg.set_value(self.file_name, js[0])
@@ -121,9 +123,9 @@ class EditorFiles:
         if what == "save":
             path = self.cur_path
             if not path:                                       # nog geen bestand: kies een naam die niets overschrijft
-                path = "patch.json"
+                path = "patch.pd"
                 if os.path.exists(path):
-                    path = time.strftime("patch-%Y%m%d-%H%M%S.json")
+                    path = time.strftime("patch-%Y%m%d-%H%M%S.pd")
             if not self.write_patch(path):
                 return
         self.load()
@@ -132,9 +134,10 @@ class EditorFiles:
         path = dpg.get_value(self.file_name)
         try:
             with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-                g = Graph.from_dict(data)
-        except (OSError, ValueError, KeyError, GraphError) as e:
+                text = f.read()
+            data = pd_to_dict(text) if is_pd_text(text) else json.loads(text)   # .json: het oude formaat
+            g = Graph.from_dict(data)
+        except (OSError, ValueError, KeyError, IndexError, GraphError) as e:
             return self.set_msg(f"laden mislukt: {e}")
         try:
             self.update_hz = max(1, min(100, int(data.get("update_hz", self.update_hz))))
@@ -143,9 +146,13 @@ class EditorFiles:
         dpg.set_value(self.update_input, self.update_hz)
         self.cv.set_graph(g)
         self.rate_check = data.get("rates") is None     # bewaard met de regels van voor block-rate: na het compileren melden wat verandert
-        self.cur_path, self._saved_snapshot = path, self._snapshot()
+        old = path.lower().endswith(".json")
+        if old:                                 # oud formaat: Opslaan schrijft <naam>.pd ernaast
+            path = os.path.splitext(path)[0] + ".pd"
+            dpg.set_value(self.file_name, path)
+        self.cur_path, self._saved_snapshot = path, (None if old else self._snapshot())
         self.set_project(path)
         self.cv.fix_overlaps()                  # na de momentopname: verschoven boxes tellen als niet opgeslagen (Ctrl+Z zet terug)
         self.cellvals.clear()
-        self.set_msg(f"geladen: {path}" + self.sync_note({k: v for k, v in self.sub_status.items() if v in subfiles.OUT_OF_SYNC}))
+        self.set_msg(f"geladen: {path}" + (" (oud .json-formaat: Opslaan schrijft dit .pd-bestand)" if old else "") + self.sync_note({k: v for k, v in self.sub_status.items() if v in subfiles.OUT_OF_SYNC}))
         self.mark_dirty()

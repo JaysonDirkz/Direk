@@ -184,11 +184,12 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         # Openen: bestandskiezer (werkt op elk systeem; slepen werkt niet overal)
         with dpg.file_dialog(directory_selector=False, show=False, modal=True, tag="open_dlg", width=640, height=420,
                              callback=self.on_open, cancel_callback=lambda *_: None):
-            dpg.add_file_extension(".json", color=(150, 255, 150, 255))
+            dpg.add_file_extension(".pd", color=(150, 255, 150, 255))
+            dpg.add_file_extension(".json", color=(150, 200, 150, 255))   # het oude formaat
         # Opslaan als: bestandskiezer (verborgen tot de knop)
         with dpg.file_dialog(directory_selector=False, show=False, modal=True, tag="saveas_dlg", width=640, height=420,
                              default_filename="patch", callback=self.on_save_as, cancel_callback=lambda *_: None):
-            dpg.add_file_extension(".json", color=(150, 255, 150, 255))
+            dpg.add_file_extension(".pd", color=(150, 255, 150, 255))
         with dpg.window(tag="main", menubar=True):
             with dpg.menu_bar():                           # de menubalk (Engelse namen)
                 with dpg.menu(label="File"):
@@ -238,7 +239,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
                 self.log_btn = dpg.add_menu_item(label="Messages", callback=lambda *_: self.toggle_log())
                 # rechts in de menubalk: het bestand, de poort en de verbinding (dat scheelt een regel)
                 dpg.add_spacer(width=16)
-                self.file_name = dpg.add_input_text(default_value="patch.json", width=180, hint="file")
+                self.file_name = dpg.add_input_text(default_value="patch.pd", width=180, hint="file")
                 with dpg.tooltip(self.file_name):
                     dpg.add_text("het patchbestand (File > Load leest dit bestand, Save schrijft het)")
                 dpg.add_spacer(width=8)

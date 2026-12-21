@@ -356,14 +356,14 @@ check("Delete verwijdert de box en zijn draad", m not in cv.graph.nodes and cv.g
 check("na Delete wordt het nieuwe programma gestuurd", len(ed.link.batches) > n_b)
 
 # 9. opslaan en laden
-loose = str(Path(tempfile.mkdtemp()) / "patch.json")
+loose = str(Path(tempfile.mkdtemp()) / "patch.pd")
 fake.values[ed.file_name] = loose
 fake.config.pop("saveas_dlg", None)
 ed.save()
 check("Opslaan van een los bestand: vraagt om een projectmap (Opslaan als)", not os.path.exists(loose)
       and fake.config.get("saveas_dlg", {}).get("show") is True, ed.note)
 ed.on_save_as("saveas_dlg", {"file_path_name": loose})
-path = os.path.join(os.path.dirname(loose), "patch", "patch.json")
+path = os.path.join(os.path.dirname(loose), "patch", "patch.pd")
 check("Opslaan als: een projectmap met de patch en subpatchers/", os.path.exists(path)
       and os.path.isdir(os.path.join(os.path.dirname(path), "subpatchers")) and fake.values[ed.file_name] == path, ed.note)
 ed.save()
@@ -374,7 +374,9 @@ ed2.build()
 fake.values[ed2.file_name] = path
 ed2.load()
 n_after = {u: (n["type"], n["args"], n["pos"]) for u, n in ed2.cv.graph.nodes.items()}
-check("opslaan en laden geeft dezelfde graph", n_before == n_after and ed2.dirty, (n_before, n_after))
+# het .pd-bestand nummert de boxes opnieuw 1, 2, ... (zelfde volgorde)
+check("opslaan en laden geeft dezelfde graph", [n_before[u] for u in sorted(n_before)] == [n_after[u] for u in sorted(n_after)]
+      and ed2.dirty, (n_before, n_after))
 
 # 10. kopieren: Ctrl+C / Ctrl+V en Alt+slepen, los en als groep
 ed = editor.Editor()
@@ -735,14 +737,14 @@ import os, tempfile as _tf
 _old = os.getcwd(); os.chdir(_tf.mkdtemp())
 edl = editor.Editor(); edl.build()
 edl.cv.graph.add_node("abs", pos=(50, 50))
-fake.values[edl.file_name] = "ander.json"
-open("ander.json", "w").write(__import__("json").dumps(compiler.Graph().to_dict()))
+fake.values[edl.file_name] = "ander.pd"
+open("ander.pd", "w").write(__import__("pdfile").dict_to_pd(compiler.Graph().to_dict()))
 edl.request_load()
 check("niet opgeslagen patch: eerst een vraag", edl._load_pending and fake.config["load_modal"].get("show") is True and len(edl.cv.graph.nodes) == 1)
 edl.load_answer("cancel")
 check("annuleren laat de patch staan", len(edl.cv.graph.nodes) == 1 and not edl._load_pending)
 edl.request_load(); edl.load_answer("save")
-check("opslaan en laden: patch.json geschreven, daarna ander.json geladen", os.path.exists("patch.json") and len(edl.cv.graph.nodes) == 0)
+check("opslaan en laden: patch.pd geschreven, daarna ander.pd geladen", os.path.exists("patch.pd") and len(edl.cv.graph.nodes) == 0)
 edl.request_load()
 check("geen vraag als er niets is veranderd", not edl._load_pending)
 edl.cv.graph.add_node("abs"); edl.request_load(); edl.load_answer("discard")
@@ -1021,15 +1023,15 @@ edt = editor.Editor(); edt.build(); edt.link = None
 ct = edt.cv
 a1 = ct.graph.add_node("adc", [], (10, 10)); s1 = ct.graph.add_node("slider", [], (10, 60)); m1 = ct.graph.add_node("*", [], (10, 110))
 ct.graph.connect(a1, m1, 0); ct.graph.connect(s1, m1, 1); ct.graph.nodes[s1]["val"] = 0.25
-cc = ct.graph.add_node("midi.cc", [2, 74], (200, 10)); ct.graph.nodes[cc]["learn"] = {"kind": "cc", "ch": 2, "cc": 74}
+cc = ct.graph.add_node("midi.cc", [2, 74], (200, 10)); ct.graph.nodes[cc]["learn"] = {"kind": "cc", "ch": 2, "num": 74}
 tmpd = tempfile.mkdtemp()
-edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn.json.json")})
-saved = os.path.join(tmpd, "mijn", "mijn.json")
-check("Opslaan als: projectmap mijn/mijn.json (dubbele .json eraf)", os.path.exists(saved) and fake.values.get(edt.file_name) == saved, os.listdir(tmpd))
+edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn.pd.pd")})
+saved = os.path.join(tmpd, "mijn", "mijn.pd")
+check("Opslaan als: projectmap mijn/mijn.pd (dubbele .pd eraf)", os.path.exists(saved) and fake.values.get(edt.file_name) == saved, os.listdir(tmpd))
 edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "zonder")})
-check("Opslaan als: ook zonder .json", os.path.exists(os.path.join(tmpd, "zonder", "zonder.json")), os.listdir(tmpd))
+check("Opslaan als: ook zonder .pd", os.path.exists(os.path.join(tmpd, "zonder", "zonder.pd")), os.listdir(tmpd))
 edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn", "tweede")})
-check("Opslaan als in een bestaande projectmap: de patch komt erin", os.path.exists(os.path.join(tmpd, "mijn", "tweede.json")),
+check("Opslaan als in een bestaande projectmap: de patch komt erin", os.path.exists(os.path.join(tmpd, "mijn", "tweede.pd")),
       os.listdir(os.path.join(tmpd, "mijn")))
 edt.on_save_as("saveas_dlg", {"file_path_name": saved})
 text = open(saved, encoding="utf-8").read()
@@ -1040,7 +1042,7 @@ g2 = edt2.cv.graph
 names = sorted(compiler.TYPES[n["type"]]["name"] for n in g2.nodes.values())
 check("patchbestand plakken: alle boxes erin", names == sorted(["adc", "slider", "*", "midi.cc"]), names)
 check("patchbestand plakken: draden, waarden en learn mee", len(g2.links) == 2 and any(n.get("val") == 0.25 for n in g2.nodes.values())
-      and any(n.get("learn", {}).get("cc") == 74 for n in g2.nodes.values()), (g2.links,))
+      and any(n.get("learn", {}).get("num") == 74 for n in g2.nodes.values()), (g2.links,))
 check("patchbestand plakken: melding", "patch geplakt" in edt2.note, edt2.note)
 edt2.do_undo()
 check("patchbestand plakken: Ctrl+Z haalt alles weg", not edt2.cv.graph.nodes)
@@ -1049,14 +1051,14 @@ before = len(edt2.cv.graph.nodes); edt2.do_paste(None)
 check("onzin op het klembord: er gebeurt niets", len(edt2.cv.graph.nodes) == before)
 ct.sel = {cc}; edt.do_copy(); ct.sel = set()
 edt.do_paste((400, 10))
-check("Ctrl+C/Ctrl+V houdt de MIDI-learn van een box", sum(1 for n in ct.graph.nodes.values() if n.get("learn", {}).get("cc") == 74) == 2)
+check("Ctrl+C/Ctrl+V houdt de MIDI-learn van een box", sum(1 for n in ct.graph.nodes.values() if n.get("learn", {}).get("num") == 74) == 2)
 edt3 = editor.Editor(); edt3.build(); edt3.link = None
 editor.dropfiles._dropped.append(saved)
 edt3.frame()
 check("bestand op het venster gesleept: geopend", len(edt3.cv.graph.nodes) == 4 and edt3.cur_path == saved, (edt3.note, edt3.cur_path))
 editor.dropfiles._dropped.append(os.path.join(tmpd, "x.txt"))
 edt3.frame()
-check("gesleept bestand dat geen .json is: melding", "geen .json" in edt3.note, edt3.note)
+check("gesleept bestand dat geen .pd is: melding", "geen .pd" in edt3.note, edt3.note)
 edt3.cv.graph.add_node("neg", [], (0, 0))
 editor.dropfiles._dropped.append(saved)
 edt3.frame()
@@ -1064,8 +1066,8 @@ check("slepen met niet-opgeslagen wijzigingen: eerst de vraag", edt3._load_pendi
 edt4 = editor.Editor(); edt4.build(); edt4.link = None
 edt4.open_file()
 check("Openen...: de bestandskiezer gaat open", fake.config.get("open_dlg", {}).get("show") is True)
-edt4.on_open("open_dlg", {"file_path_name": saved + ".json"})
-check("Openen...: kiezen opent het bestand (dubbele .json eraf)", len(edt4.cv.graph.nodes) == 4 and edt4.cur_path == saved, (edt4.note, edt4.cur_path))
+edt4.on_open("open_dlg", {"file_path_name": saved + ".pd"})
+check("Openen...: kiezen opent het bestand (dubbele .pd eraf)", len(edt4.cv.graph.nodes) == 4 and edt4.cur_path == saved, (edt4.note, edt4.cur_path))
 check("slepen: op Windows geinstalleerd of netjes False, nooit een fout", editor.dropfiles.install("bestaat niet") is False)
 
 # ---- bedieningsboxen tekenen: knob, toggle, trigger, numbox, meter -------------------------------------------
@@ -1516,7 +1518,7 @@ pdir = tempfile.mkdtemp()
 eds.on_save_as("saveas_dlg", {"file_path_name": os.path.join(pdir, "proj")})
 cs.new_box(10, 10); cs.commit_edit("echo wrap(in(0), , 100)"); se = max(cs.graph.nodes)
 eds.save()
-check("project opslaan: subpatch als bestand", os.path.exists(os.path.join(pdir, "proj", "subpatchers", "echo.json")), eds.note)
+check("project opslaan: subpatch als bestand", os.path.exists(os.path.join(pdir, "proj", "subpatchers", "echo.pd")), eds.note)
 other = compiler.Graph.from_dict(cs.graph.nodes[se]["sub"].to_dict()); other.add_node("+", [1.0], (300, 300))
 editor.subfiles.write(os.path.join(pdir, "proj", "subpatchers"), "echo", other)    # een andere patch veranderde echo
 CLOCK[0] += 2; eds.frame()

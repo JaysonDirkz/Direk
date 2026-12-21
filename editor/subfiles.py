@@ -1,4 +1,4 @@
-"""Subpatches als bestanden: een map 'subpatches' naast het patchbestand, een bestand <naam>.json per subpatch.
+"""Subpatches als bestanden: een map 'subpatches' naast het patchbestand, een bestand <naam>.pd per subpatch (een Pd-abstractie).
 
 Een patch houdt zijn eigen kopie van elke subpatch. Elke subpatch-box onthoudt in "synced" welke versie (een hash van de
 inhoud) hij het laatst met zijn bestand deelde. Daarmee is te zien wie er veranderd is:
@@ -10,10 +10,10 @@ inhoud) hij het laatst met zijn bestand deelde. Daarmee is te zien wie er verand
   - allebei veranderd (of onbekend)   -> "beide"   (niet synchroon: niets wordt overschreven)
 Zonder GUI, zodat het te testen is."""
 import hashlib
-import json
 import os
 import re
 
+from pdfile import graph_to_pd, pd_to_dict
 from compiler import INSTANCE_KEYS, TYPES, Graph, sub_name, walk_patchers
 
 DIR_NAME = "subpatchers"
@@ -23,7 +23,7 @@ TEXT = {"nieuwer": "het bestand is nieuwer", "beide": "de patch en het bestand z
 
 def sub_dir(patch_path):
     """De subpatch-map van het project waar het patchbestand in staat."""
-    return os.path.join(os.path.dirname(os.path.abspath(patch_path or "patch.json")), DIR_NAME)
+    return os.path.join(os.path.dirname(os.path.abspath(patch_path or "patch.pd")), DIR_NAME)
 
 
 def is_project(patch_path):
@@ -33,18 +33,18 @@ def is_project(patch_path):
 
 def project_path(chosen):
     """Opslaan als: het gekozen pad (map + naam). Is de map al een project, dan komt de patch erin; anders wordt het
-    een nieuwe projectmap met die naam: <map>/<naam>/<naam>.json."""
+    een nieuwe projectmap met die naam: <map>/<naam>/<naam>.pd."""
     folder, name = os.path.split(os.path.abspath(chosen))
-    stem = name[:-5] if name.lower().endswith(".json") else name
+    stem = os.path.splitext(name)[0] if name.lower().endswith((".pd", ".json")) else name
     stem = stem or "patch"
     if os.path.isdir(os.path.join(folder, DIR_NAME)):
-        return os.path.join(folder, stem + ".json")
-    return os.path.join(folder, stem, stem + ".json")
+        return os.path.join(folder, stem + ".pd")
+    return os.path.join(folder, stem, stem + ".pd")
 
 
 def file_of(folder, name):
     safe = re.sub(r"[^\w.-]", "_", name or "")
-    return os.path.join(folder, safe + ".json")
+    return os.path.join(folder, safe + ".pd")
 
 
 def _strip(d):
@@ -58,29 +58,29 @@ def _strip(d):
 
 
 def content_hash(g):
-    return hashlib.md5(json.dumps(_strip(g.to_dict()), sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    # over de Pd-tekst: die rondt af zoals het bestand, dus de patch en zijn bestand geven na opslaan dezelfde hash
+    return hashlib.md5(graph_to_pd(_strip(g.to_dict())).encode("utf-8")).hexdigest()[:16]
 
 
 def read(folder, name):
-    """De graph uit <naam>.json, of None (geen bestand of onleesbaar)."""
+    """De graph uit <naam>.pd, of None (geen bestand of onleesbaar)."""
     try:
         with open(file_of(folder, name), encoding="utf-8") as f:
-            data = json.load(f)
-        return Graph.from_dict(data["graph"])
-    except (OSError, ValueError, KeyError, TypeError):
+            return Graph.from_dict(pd_to_dict(f.read()))
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
 
 
 def write(folder, name, g):
     os.makedirs(folder, exist_ok=True)
     with open(file_of(folder, name), "w", encoding="utf-8") as f:
-        json.dump({"subpatch": 1, "name": name, "graph": _strip(g.to_dict())}, f, indent=1)
+        f.write(graph_to_pd(_strip(g.to_dict())))
 
 
 def names_in(folder):
     """Alle subpatchnamen in de map (voor de suggesties)."""
     try:
-        return sorted(f[:-5] for f in os.listdir(folder) if f.lower().endswith(".json"))
+        return sorted(f[:-3] for f in os.listdir(folder) if f.lower().endswith(".pd"))
     except OSError:
         return []
 
