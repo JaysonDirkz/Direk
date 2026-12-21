@@ -37,6 +37,7 @@ class Canvas(CanvasMouse, CanvasEdit):
         self.edit = None
         self.undo_stack, self.redo_stack = [], []
         self._pre = None          # toestand aan het begin van de lopende bewerking
+        self._good = None         # de graph na de laatste bewerking die goed afliep (herstelpunt na een fout)
         self.drag = None
         self.typing = None        # een getal typen in een numbox (zoals Max/Pd): {"uid", "text"}; Enter zet de waarde, Esc annuleert
         self.msg = ""
@@ -161,6 +162,7 @@ class Canvas(CanvasMouse, CanvasEdit):
         self.graph = graph
         self.sel, self.sel_links, self.edit, self.drag, self.msg = set(), set(), None, None, ""
         self.undo_stack, self.redo_stack, self._pre = [], [], None
+        self._good = None
         msgs = share_subpatches(graph)                     # oude patch: zelfde naam met een andere inhoud -> eigen naam
         if msgs:
             self.msg = msgs[-1]
@@ -187,6 +189,62 @@ class Canvas(CanvasMouse, CanvasEdit):
             self.undo_stack.append(pre)
             del self.undo_stack[:-self.UNDO_MAX]
             self.redo_stack.clear()
+            self._good = None                              # opnieuw vastleggen bij de volgende herstelpunt-vraag
+
+    # ---- herstel na een onverwachte fout ----------------------------------------------------------
+    def rollback(self):
+        """Een bewerking ging halverwege mis: terug naar de graph van voor de bewerking (niet op de ongedaan-maakstapel)."""
+        pre, self._pre, self._renamed = self._pre, None, []
+        if pre is not None:
+            self._restore(pre)
+
+    def intact(self):
+        """Is de graph heel: kan hij bewaard en weer gelezen worden, en bestaat het geopende subpatch?"""
+        try:
+            Graph.from_dict(self.root.to_dict())
+            self.graph
+            return True
+        except Exception:
+            return False
+
+    def mark_good(self):
+        """Legt de huidige graph vast als herstelpunt (alleen als hij heel is en er geen bewerking loopt)."""
+        if self._good is None and self._pre is None and self.intact():
+            self._good = self.root.to_dict()
+
+    def recover(self):
+        """Na een onverwachte fout: een halve bewerking terugdraaien; is de graph daarna niet heel, terug naar het laatste
+        herstelpunt (of de laatste goede stap op de ongedaan-maakstapel). Daarna bestaat alles wat geselecteerd of
+        geopend is. Geeft een korte beschrijving van wat er hersteld is."""
+        what = []
+        if self._pre is not None:
+            self.rollback()
+            what.append("de halve bewerking is teruggedraaid")
+        if not self.intact():
+            for data in ([self._good] if self._good is not None else []) + self.undo_stack[::-1]:
+                try:
+                    self._restore(data)
+                except Exception:
+                    continue
+                if self.intact():
+                    what.append("de graph is teruggezet naar de laatste goede toestand")
+                    break
+            else:
+                self.root.nodes, self.root.links, self.root.outlets = {}, [], {}
+                self.root.fixed_delays, self.root.block_delays = set(), set()
+                what.append("de graph was niet te herstellen en is leeggemaakt")
+        while self.path:
+            try:
+                self.graph
+                break
+            except (KeyError, TypeError, AttributeError):
+                self.path.pop()
+        g = self.graph
+        self.sel = {u for u in self.sel if u in g.nodes}
+        self.sel_links = {l for l in self.sel_links if l in set(g.links)}
+        self.edit, self.drag, self.typing = None, None, None
+        self.events.append(("structure",))
+        return ", ".join(what)
 
     def _share(self, renamed):
         """Subpatches met dezelfde naam zijn een definitie: wat in het geopende subpatch (en de subpatches eromheen)
@@ -240,6 +298,7 @@ class Canvas(CanvasMouse, CanvasEdit):
             return False
         self.redo_stack.append(self.root.to_dict())
         self._restore(self.undo_stack.pop())
+        self._good = None
         self.msg = "ongedaan gemaakt"
         return True
 
@@ -249,6 +308,7 @@ class Canvas(CanvasMouse, CanvasEdit):
             return False
         self.undo_stack.append(self.root.to_dict())
         self._restore(self.redo_stack.pop())
+        self._good = None
         self.msg = "opnieuw gedaan"
         return True
 

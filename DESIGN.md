@@ -22,6 +22,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 
 - **Editor** (PC): compileert de graph naar bytecode, deelt **al het geheugen** in (cellen, DaisySP-objecten, buffers), weigert wat
   niet past (bij de box), en houdt bij wat de MCU heeft, zodat hij alleen verschillen stuurt.
+  De editor valt nooit om en blijft nooit half staan: elke stap van de hoofdlus en elke callback (die met
+  `manual_callback_management` ook in de hoofdlus lopen) is bewaakt; een onverwachte fout komt met traceback in Messages,
+  een halve bewerking wordt teruggedraaid (een bewerking is een transactie) en een graph die niet meer heel is gaat terug
+  naar het laatste herstelpunt. Daarna werkt de editor gewoon door.
 - **MCU** (`core/`): voert de bytecode uit, **deelt zelf niets uit** (geen allocator, geen heap) en **controleert** alles wat binnenkomt:
   een ongeldig programma geeft een `ERROR` en het draaiende programma blijft ongemoeid.
 - De MCU meldt in `PONG` wat de editor moet weten: versie, limieten, ondersteunde nodetypes, poolgroottes en de grootte van elk

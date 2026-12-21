@@ -132,11 +132,13 @@ class EditorCode:
         root.nodes, root.links, root.outlets = g.nodes, g.links, g.outlets
         root.fixed_delays, root.block_delays = g.fixed_delays, g.block_delays
         root._next_uid = max(root._next_uid, g._next_uid)
-        new = {u for u in built.new if u in root.nodes}
-        if new:
-            cv._untangle(new, set(root.nodes) - new)        # nieuwe boxes niet over andere heen
+        new = {u for u in built.new if u in root.nodes}     # nieuwe boxes van het hoofdpatch
         keep = cv.path
-        try:                                                # in subs en loops: boxes die echt overlappen uit elkaar
+        try:
+            if new:                                         # nieuwe boxes niet over andere heen; _untangle werkt op
+                cv.path = []                                # cv.graph, en de split kan een subpatch tonen
+                cv._untangle(new, set(root.nodes) - new)
+            # in subs en loops: boxes die echt overlappen uit elkaar
             for path in cv._graph_paths():
                 if path:
                     cv.path = path
@@ -384,8 +386,22 @@ class EditorCode:
             dpg.draw_text((4, y), f"{i + 1:>3}", size=lh, color=(20, 20, 20, 255) if (i + 1 == err or i + 1 in hl)
                           else TOOL_GRAY, parent="gutter")
 
+    def on_root(self, fn, *args):
+        """Roept fn aan met het hoofdpatch als zichtbare graph. Het paneel toont de bedieningsboxen van het hoofdpatch,
+        maar de canvas-functies (waarde, MIDI-label, naar de MCU sturen) werken op cv.graph, en de split kan een subpatch
+        tonen."""
+        cv = self.cv
+        keep, cv.path = cv.path, []
+        try:
+            return fn(*args)
+        finally:
+            cv.path = keep
+
     def update_panel(self):
         """Het paneel met de bedieningsboxen naast de tekst: opbouwen als er andere zijn, en de standen bijwerken."""
+        self.on_root(self._update_panel)
+
+    def _update_panel(self):
         g, cv = self.cv.root, self.cv
         order = {u: k for k, (key, u) in enumerate((k, u) for k, u in self.tm_keys.items() if main_key(k))}
         ws = sorted((u for u, n in g.nodes.items() if TYPES[n["type"]].get("widget") or TYPES[n["type"]]["name"] == "num"),
@@ -407,23 +423,23 @@ class EditorCode:
                     lo, hi = cv.widget_limits(u)
                     dpg.add_slider_float(label=label, tag=tag, parent="gui_panel", width=150, min_value=min(lo, hi),
                                          max_value=max(lo, hi), default_value=cv.widget_value(u),
-                                         callback=lambda s, v, u=u: cv.set_value(u, float(v)))
+                                         callback=lambda s, v, u=u: self.on_root(cv.set_value, u, float(v)))
                 elif w == "numbox":
                     lims = cv.widget_limits(u)
                     if lims is None or not math.isfinite(lims[1]):
                         dpg.add_input_float(label=label, tag=tag, parent="gui_panel", width=150, step=0,
                                             default_value=cv.widget_value(u),
                                             min_value=lims[0] if lims else 0.0, min_clamped=lims is not None,
-                                            callback=lambda s, v, u=u: cv.set_value(u, float(v)))
+                                            callback=lambda s, v, u=u: self.on_root(cv.set_value, u, float(v)))
                     else:
                         dpg.add_drag_float(label=label, tag=tag, parent="gui_panel", width=150, min_value=lims[0],
                                            max_value=lims[1], default_value=cv.widget_value(u), speed=(lims[1] - lims[0]) / 200,
-                                           callback=lambda s, v, u=u: cv.set_value(u, float(v)))
+                                           callback=lambda s, v, u=u: self.on_root(cv.set_value, u, float(v)))
                 elif w == "toggle":
                     dpg.add_checkbox(label=label, tag=tag, parent="gui_panel", default_value=bool(cv.widget_value(u)),
-                                     callback=lambda s, v, u=u: cv.set_value(u, 1.0 if v else 0.0))
+                                     callback=lambda s, v, u=u: self.on_root(cv.set_value, u, 1.0 if v else 0.0))
                 elif w == "trigger":
-                    dpg.add_button(label=label, tag=tag, parent="gui_panel", width=150, callback=lambda s, a, u=u: cv.click_widget(u))
+                    dpg.add_button(label=label, tag=tag, parent="gui_panel", width=150, callback=lambda s, a, u=u: self.on_root(cv.click_widget, u))
                 elif w == "meter":
                     dpg.add_progress_bar(tag=tag, parent="gui_panel", width=150, overlay=label)
                 else:                                        # num: de waarde die de MCU terugstuurt

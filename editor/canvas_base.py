@@ -538,13 +538,17 @@ ALIGN_MENU = [("links", "Align Left", "Alt+Left"), ("rechts", "Align Right", "Al
 
 
 def _action(fn):
-    """Een bewerking die als een geheel ongedaan gemaakt kan worden (Ctrl+Z)."""
+    """Een bewerking die als een geheel ongedaan gemaakt kan worden (Ctrl+Z). Gaat er halverwege iets mis, dan gaat de
+    graph terug naar hoe hij voor de bewerking was (een halve bewerking blijft nooit staan)."""
     def wrapper(self, *a, **kw):
         self._begin()
         try:
-            return fn(self, *a, **kw)
-        finally:
-            self._end()
+            out = fn(self, *a, **kw)
+        except Exception:
+            self.rollback()
+            raise
+        self._end()
+        return out
     wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
     return wrapper
 

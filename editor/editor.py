@@ -35,10 +35,12 @@ toetsen).
 """
 import collections
 import datetime
+import inspect
 import math
 import os
 import sys
 import time
+import traceback
 import dearpygui.dearpygui as dpg
 
 import canvas as canvas_mod
@@ -47,6 +49,7 @@ import subfiles
 from canvas import ALIGN_MENU, Canvas, box_width, suggestions
 from compiler import Device
 from link import list_port_names
+from textparse import TextError
 from protocol import SPEC
 from ed_code import EditorCode
 from ed_device import EditorDevice
@@ -136,6 +139,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
             self.mode = "donker" if self.prefs.get("dark") else "licht"
         set_palette(self.mode)
         self._was_editing = False
+        self._crash_count = {}          # (stap, foutregel) -> hoe vaak: een fout die blijft terugkomen niet elk frame melden
         self.log = collections.deque(maxlen=LOG_MAX)   # (tijd, tekst, soort): alle meldingen, voor het meldingenvenster
         self.log_open, self._log_shown, self._log_unseen = False, None, 0
         self._last_cv_msg = ""
@@ -161,6 +165,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
     # ---- UI opbouw ---------------------------------------------------------------
     def build(self):
         dpg.create_context()
+        dpg.configure_app(manual_callback_management=True)   # callbacks in de hoofdlus, zie run_callbacks()
         self.build_help()
         self.build_log()
         with dpg.window(tag="sync_modal", modal=True, show=False, no_close=True, label="Verbonden met de MCU",
@@ -868,28 +873,87 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
 
     # ---- hoofdlus ---------------------------------------------------------------------------------
     def frame(self):
+        """Een frame van de hoofdlus. Elke stap staat los: gaat er in een stap iets onverwachts mis, dan meldt guarded()
+        het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
+        for step in (self.run_callbacks, self.auto_connect, self.take_dropped, self.show_load_modal, self.check_sub_files,
+                     self.handle_input, self.update_text_mode, self.process_canvas_events, self.sync_edit_widget,
+                     self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw,
+                     self.update_log, self.cv.mark_good):
+            self.guarded(step)
+        self._was_editing = self.cv.edit is not None         # stond er aan het eind van dit frame een bewerking open?
+
+    def auto_connect(self):
         if self.auto_connect_at is not None and time.time() >= self.auto_connect_at:
             self.auto_connect_at = None
             if not self.link:
                 label = dpg.get_value(self.port_combo)
                 self.connect_to(self._port_map.get(label, label))
+
+    def take_dropped(self):
         dropped = dropfiles.take()
         if dropped:
             self.open_dropped(dropped)
+
+    def check_sub_files(self):
         if self.cv.sub_folder and time.time() - self._sub_check > 1.0:   # ook een ander programma kan een bestand veranderen
             self.refresh_sub_status()
-        self.handle_input()
-        self.update_text_mode()
-        self.process_canvas_events()
-        self.sync_edit_widget()
-        self.update_suggestions()
-        self.poll_events()
-        self.maybe_save()
+
+    def maybe_push(self):
         if self.dirty and time.time() >= self.push_at:
             self.push_program()
-        self.draw()
-        self.update_log()
-        self._was_editing = self.cv.edit is not None         # stond er aan het eind van dit frame een bewerking open?
+
+    def run_callbacks(self):
+        """De callbacks van knoppen, menu's en velden lopen in de hoofdlus (manual_callback_management), elk bewaakt
+        door guarded(): niet in een eigen thread van Dear PyGui, waar een fout ongezien een halve toestand achterliet."""
+        for job in dpg.get_callback_queue() or []:
+            if job and job[0] is not None:
+                self.guarded(_call_job, job, where=getattr(job[0], "__name__", "callback"))
+
+    # ---- onverwachte fouten -------------------------------------------------------------------
+    def guarded(self, fn, *args, where=None):
+        """Roept fn aan; een onverwachte fout komt met traceback in de meldingen, daarna herstelt de editor zich."""
+        try:
+            return fn(*args)
+        except Exception as e:
+            self.on_crash(where or getattr(fn, "__name__", "callback"), e)
+
+    def recover_ui(self, where, graph_changed):
+        """De editor na een onverwachte fout weer in een kloppende toestand: geen halve bewerking of sleepactie, en de MCU
+        krijgt de herstelde graph."""
+        if graph_changed:
+            self.mark_dirty()
+        if where == "update_text_mode" and self.view != "nodes":     # de code werd de graph niet: zeggen, net als bij een
+            self.tm_err = TextError("interne fout bij het verwerken van deze code; de nodes zijn niet veranderd")  # tikfout
+            dpg.set_value(self.code_err, str(self.tm_err))
+            dpg.configure_item(self.code_err, show=True)
+
+    def on_crash(self, where, exc):
+        tb = traceback.format_exc()
+        first = tb.strip().splitlines()[-1]
+        key = (where, first)
+        n = self._crash_count.get(key, 0) + 1
+        self._crash_count[key] = n
+        try:
+            fixed = self.cv.recover()
+        except Exception:                                 # het herstel zelf mag ook nooit de editor laten vallen
+            fixed = "herstellen mislukt"
+        try:
+            self.recover_ui(where, bool(fixed))
+        except Exception:
+            pass
+        if n == 1 or n in (10, 100, 1000) or n % 10000 == 0:   # een fout die elk frame terugkomt: niet elk frame melden
+            text = f"interne fout in {where}: {first}" + (f" ({n}x)" if n > 1 else "") + (f"; {fixed}" if fixed else "") \
+                   + "; de editor werkt door (details in Messages)"
+            try:
+                self.set_msg(text, True)
+                if n == 1:
+                    self.add_log(tb.rstrip(), "err")
+            except Exception:
+                pass
+            try:
+                sys.stderr.write(tb)                  # een exe zonder console heeft geen stderr
+            except Exception:
+                pass
 
     def run(self):
         self.build()
@@ -899,14 +963,26 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         dpg.render_dearpygui_frame()                                # het venster moet bestaan voordat we het slepen aanzetten
         dropfiles.install(VIEWPORT_TITLE)
         dpg.set_primary_window("main", True)
-        self.auto_select_port()                                    # precies een poort: die kiezen en verbinden
+        self.guarded(self.auto_select_port)                        # precies een poort: die kiezen en verbinden
         while dpg.is_dearpygui_running():
             self.frame()
-            dpg.render_dearpygui_frame()
-        self.flush_save()                    # bewaren afmaken; verder sturen we bij het sluiten niets: de graph blijft draaien
+            self.guarded(dpg.render_dearpygui_frame)
+        self.guarded(self.flush_save)        # bewaren afmaken; verder sturen we bij het sluiten niets: de graph blijft draaien
         if self.link:
             self.link.close()
         dpg.destroy_context()
+
+
+def _call_job(job):
+    """Een callback uit de wachtrij van Dear PyGui, met zoveel argumenten als de functie vraagt (zoals dpg.run_callbacks)."""
+    fn, args = job[0], list(job[1:4])
+    try:
+        ps = inspect.signature(fn).parameters.values()
+        if not any(p.kind == p.VAR_POSITIONAL for p in ps):
+            args = args[:len(ps)]
+    except (TypeError, ValueError):                    # ingebouwde functie zonder handtekening: alle argumenten
+        pass
+    fn(*args)
 
 
 if __name__ == "__main__":

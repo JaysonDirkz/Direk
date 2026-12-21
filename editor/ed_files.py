@@ -110,10 +110,19 @@ class EditorFiles:
         if self.unsaved():
             dpg.set_value(self.load_text, f"De huidige patch ({self.cur_path or 'nog zonder naam'}) is niet opgeslagen. "
                                           f"Wil je hem opslaan voordat je '{dpg.get_value(self.file_name)}' opent?")
-            dpg.configure_item("load_modal", show=True)
-            self._load_pending = True
+            self._load_pending = True                        # show_load_modal() toont de vraag in de hoofdlus
         else:
             self.load()
+
+    def show_load_modal(self):
+        """Elk frame: staat de vraag over opslaan open maar is het venster dicht, dan opnieuw tonen. Een modaal venster dat
+        opengaat terwijl een ander modaal venster sluit (de Open-dialoog roept on_open aan terwijl hij sluit) gaat in
+        Dear PyGui meteen weer dicht; dan bleef de editor wachten op een vraag die niet te zien was."""
+        if not self._load_pending or self.sync_state == "ask":
+            return
+        shown = lambda tag: dpg.get_item_configuration(tag)["show"]
+        if not shown("load_modal") and not shown("open_dlg") and not shown("saveas_dlg"):
+            dpg.configure_item("load_modal", show=True)
 
     def load_answer(self, what):
         dpg.configure_item("load_modal", show=False)

@@ -59,6 +59,11 @@ class FakeDPG(types.ModuleType):
     def get_value(self, t): return self.values.get(t, "")
     def set_value(self, t, v): self.values[t] = v
     def configure_item(self, t, **kw): self.config.setdefault(t, {}).update(kw)
+    callback_queue = []
+    def get_callback_queue(self):                   # manual_callback_management: de wachtrij leeghalen
+        q, FakeDPG.callback_queue[:] = list(FakeDPG.callback_queue), []
+        return q
+    def get_item_configuration(self, t): return {"show": False, **self.config.get(t, {})}
     def get_item_rect_size(self, i): return [1000, 600]
     def get_item_rect_min(self, i):
         if i == "area":                             # zoals de echte: een child window heeft geen rect_min
@@ -736,10 +741,11 @@ key(KEY_ESC)
 import os, tempfile as _tf
 _old = os.getcwd(); os.chdir(_tf.mkdtemp())
 edl = editor.Editor(); edl.build()
+fake.configure_item("open_dlg", show=False); fake.configure_item("saveas_dlg", show=False)   # de echte kiezers sluiten zichzelf
 edl.cv.graph.add_node("abs", pos=(50, 50))
 fake.values[edl.file_name] = "ander.pd"
 open("ander.pd", "w").write(__import__("pdfile").dict_to_pd(compiler.Graph().to_dict()))
-edl.request_load()
+edl.request_load(); edl.show_load_modal()             # de hoofdlus toont de vraag
 check("niet opgeslagen patch: eerst een vraag", edl._load_pending and fake.config["load_modal"].get("show") is True and len(edl.cv.graph.nodes) == 1)
 edl.load_answer("cancel")
 check("annuleren laat de patch staan", len(edl.cv.graph.nodes) == 1 and not edl._load_pending)
@@ -749,6 +755,19 @@ edl.request_load()
 check("geen vraag als er niets is veranderd", not edl._load_pending)
 edl.cv.graph.add_node("abs"); edl.request_load(); edl.load_answer("discard")
 check("laden zonder opslaan gooit de wijziging weg", len(edl.cv.graph.nodes) == 0)
+# Openen... met een niet-opgeslagen patch: de kiezer roept on_open aan terwijl hij sluit, en een modaal venster dat dan
+# opengaat sluit Dear PyGui meteen weer. De vraag moet daarna toch verschijnen, anders blijft laden geblokkeerd.
+edl.cv.graph.add_node("abs")
+fake.configure_item("open_dlg", show=True)
+edl.on_open("open_dlg", {"file_path_name": "ander.pd"})
+edl.show_load_modal()
+check("Openen... terwijl de kiezer nog open is: vraag wacht", edl._load_pending and not fake.config["load_modal"].get("show"))
+fake.configure_item("open_dlg", show=False); edl.show_load_modal()
+check("kiezer dicht: de vraag verschijnt", fake.config["load_modal"].get("show") is True)
+fake.configure_item("load_modal", show=False); edl.show_load_modal()     # door een ander modaal venster weggedrukt
+check("weggedrukte vraag komt terug", fake.config["load_modal"].get("show") is True)
+edl.load_answer("discard")
+check("daarna laadt het bestand", len(edl.cv.graph.nodes) == 0 and not edl._load_pending)
 os.chdir(_old)
 
 # 14. Daisy: verbinden, limieten, MIDI-learn
@@ -1063,6 +1082,7 @@ editor.dropfiles._dropped.append(os.path.join(tmpd, "x.txt"))
 edt3.frame()
 check("gesleept bestand dat geen .pd is: melding", "geen .pd" in edt3.note, edt3.note)
 edt3.cv.graph.add_node("neg", [], (0, 0))
+fake.configure_item("saveas_dlg", show=False)          # de echte kiezer sluit zichzelf na het kiezen
 editor.dropfiles._dropped.append(saved)
 edt3.frame()
 check("slepen met niet-opgeslagen wijzigingen: eerst de vraag", edt3._load_pending and fake.config.get("load_modal", {}).get("show"), "")
@@ -1334,6 +1354,15 @@ check("paneel met een num-box (tekst, zonder 'active'): geen fout", len(edt._pan
 type_code("sub half(x) {\n    return x * 0.5\n}\ndac(0) = half(adc(0))\ndac(1) = half(adc(1))\n")
 pats = [n for n in edt.cv.root.nodes.values() if n.get("sub") is not None]
 check("sub in de tekst: twee subpatch-boxes", len(pats) == 2 and all(n["args"] == ["half"] for n in pats), pats)
+# een subpatch open (zoals in de split) en in de code nieuwe boxes in het hoofdpatch: die worden in het hoofdpatch
+# uit elkaar gezet, niet in het subpatch dat je bekijkt (daar bestaan hun uid's niet: KeyError, de editor viel om)
+edt.cv.path = [next(u for u, n in edt.cv.root.nodes.items() if n.get("sub") is not None)]
+sub_path = list(edt.cv.path)
+type_code("sub half(x) {\n    return x * 0.5\n}\ndac(0) = half(adc(0))\ndac(1) = half(adc(1))\n"
+          + "".join(f"k{i} = knob({i}, 2)\ndac({i + 2}) = k{i}\n" for i in range(6)))
+check("nieuwe boxes in het hoofdpatch terwijl een subpatch open staat: geen fout, het subpatch blijft open",
+      edt.cv.path == sub_path and sum(_T[n["type"]]["name"] == "knob" for n in edt.cv.root.nodes.values()) == 6)
+edt.cv.path = []
 type_code("sub ongebruikt(x) {\n    return x\n}\ndac(0) = adc(0)\n")
 check("sub die nergens gebruikt wordt: melding", "ongebruikt" in edt.note, edt.note)
 type_code("// uitleg\ndac(0) = adc(0)\n")
@@ -1533,6 +1562,79 @@ eds.save()
 check("opslaan meldt wat niet synchroon is", "niet synchroon: echo (het bestand is nieuwer)" in eds.note, eds.note)
 eds.load()
 check("laden meldt het ook", "niet synchroon: echo" in eds.note, eds.note)
+
+# ---- onverwachte fouten: melden, herstellen, doorwerken (de editor valt nooit om en blijft niet half staan) ---------
+edc = editor.Editor(); edc.build(); edc.link = None; cc = edc.cv
+fake.configure_item("open_dlg", show=False); fake.configure_item("saveas_dlg", show=False)
+cc.new_box(10, 10); cc.commit_edit("abs"); cc.new_box(10, 80); cc.commit_edit("neg")
+edc.frame()
+good = cc._key(cc.root.to_dict()); n_undo = len(cc.undo_stack)
+
+
+def boom(*_):
+    raise RuntimeError("kapot")
+
+
+FakeDPG.callback_queue.append((boom, "knop", None, None))
+edc.frame()
+check("fout in een callback: melding, de editor werkt door", "interne fout in boom" in edc.note and "kapot" in edc.note, edc.note)
+check("... met de traceback in de meldingen", any("Traceback" in t for _, t, _k in edc.log))
+FakeDPG.callback_queue.append((lambda s, a: cc.__setattr__("msg", f"{s}:{a}"), "knop2", 7, None))
+edc.frame()
+check("callbacks uit de wachtrij krijgen hun argumenten", cc.msg == "knop2:7", cc.msg)
+
+
+from canvas_base import _action as canvas_mod_action  # noqa: E402
+import ed_code as editor_code  # noqa: E402
+
+
+@canvas_mod_action
+def half_kapot(self):
+    self.graph.add_node("abs", [], (300, 300))
+    self.graph.links.append((999, 998, 0))
+    raise RuntimeError("halverwege")
+
+
+try:
+    half_kapot(cc)
+except RuntimeError:
+    pass
+check("bewerking die halverwege misgaat: de graph gaat terug, geen halve stap om ongedaan te maken",
+      cc._key(cc.root.to_dict()) == good and len(cc.undo_stack) == n_undo)
+
+
+def corrupt_step():
+    cc.graph.links.append((999, 998, 0))                 # buiten een bewerking om: de graph is niet meer heel
+    raise KeyError(999)
+
+
+edc.guarded(corrupt_step)
+check("graph kapot buiten een bewerking: terug naar het laatste herstelpunt", cc._key(cc.root.to_dict()) == good and cc.intact())
+check("... en de MCU krijgt de herstelde graph", edc.dirty)
+cc.sel, cc.edit, cc.path = {12345}, {"uid": 12345}, [777]
+edc.guarded(boom)
+check("na een fout: niets geselecteerd of geopend wat niet bestaat", cc.sel == set() and cc.edit is None and cc.path == [])
+n_log = len(edc.log)
+for _ in range(50):
+    edc.guarded(boom)
+check("een fout die blijft terugkomen vult de meldingen niet", len(edc.log) - n_log <= 2, len(edc.log) - n_log)
+_orig_draw = edc.draw
+edc.draw = boom
+edc.frame()
+edc.draw = _orig_draw
+check("fout in een stap van de hoofdlus: de andere stappen lopen door", True)
+_orig_t2g = editor_code.text_to_graph
+editor_code.text_to_graph = boom
+edc.set_view("code"); edc.frame()
+fake.values["code"] = "abs1 = abs()\nneg1 = neg()\nk = knob(0, 1)\n"; fake.callbacks["code"]()
+CLOCK[0] += editor.CODE_DELAY + 0.05; edc.frame()
+editor_code.text_to_graph = _orig_t2g
+check("fout bij het verwerken van de code: de nodes blijven, de code editor zegt het",
+      cc._key(cc.root.to_dict()) == good and edc.tm_err is not None and "interne fout" in str(edc.tm_err), edc.tm_err)
+fake.values["code"] = "abs1 = abs()\nneg1 = neg()\nk = knob(0, 1)\n"; fake.callbacks["code"]()
+CLOCK[0] += editor.CODE_DELAY + 0.05; edc.frame()
+check("... daarna werkt de code editor weer", edc.tm_err is None and any(_T[n["type"]]["name"] == "knob" for n in cc.root.nodes.values()), edc.tm_err)
+edc.set_view("nodes"); edc.frame()
 
 for name, pal in editor.PALETTES.items():
     check("palet compleet: " + name, set(pal) == set(editor.PALETTES["licht"])
