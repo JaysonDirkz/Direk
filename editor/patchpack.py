@@ -12,8 +12,7 @@ from nodespec import GraphError, LOOP_MUL, MAX_LOOP, SYSTEM_CONSTS, TYPES, arg_v
 # ---- de complete patch in de meta-ruimte ------------------------------------------------------------
 # Meta: [posities 2 x out_cells][mc-tabel ... tot PATCH_OFF][NGP2][lengte u32][zlib(Pd-tekst NUL JSON)]. Alleen als de meta-ruimte groot
 # genoeg is (16 kB); anders alleen posities en de mc-tabel. Verwijzingen in de mc-tabel zijn u16: een cel, of VREF + i voor de i-de virtuele box.
-PATCH_MAGIC = b"NGP2"                                  # NGP2: zlib(Pd-tekst NUL JSON); NGP1: zlib(JSON), alleen nog lezen
-OLD_MAGIC = b"NGP1"
+PATCH_MAGIC = b"NGP2"                                  # NGP2: zlib(Pd-tekst NUL JSON)
 
 
 PATCH_OFF = 4096
@@ -120,21 +119,18 @@ def pack_patch(root: Graph, c: Compiled, bufs: dict, extra=None) -> bytes:
 
 def unpack_patch(meta):
     """Omgekeerde van pack_patch, uit de hele meta-ruimte; None als er geen (geldige) patch in staat. Geeft
-    {"patch": graph-dict met de uid's van toen, "cells", "bufs", eventueel "file"}. Leest ook NGP1 (zlib(JSON), van voor .pd)."""
+    {"patch": graph-dict met de uid's van toen, "cells", "bufs", eventueel "file"}."""
     off = patch_offset(len(meta))
     if off is None:
         return None
     t = bytes(meta[off:])
-    if t[:4] not in (PATCH_MAGIC, OLD_MAGIC) or len(t) < 8:
+    if t[:4] != PATCH_MAGIC or len(t) < 8:
         return None
     n = struct.unpack_from("<I", t, 4)[0]
     if 8 + n > len(t):
         return None
     try:
         body = zlib.decompress(t[8:8 + n])
-        if t[:4] == OLD_MAGIC:
-            data = json.loads(body.decode("utf-8"))
-            return data if isinstance(data, dict) and data.get("v") == 1 and "patch" in data and "cells" in data else None
         text, _, rest = body.partition(b"\0")
         book = json.loads(rest.decode("utf-8"))
         if not isinstance(book, dict) or book.get("v") != 2 or "cells" not in book or "uids" not in book:

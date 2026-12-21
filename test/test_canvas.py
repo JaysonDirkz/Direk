@@ -64,7 +64,7 @@ check("min en plus blijven nodes", parse_box_text("-")[0]["name"] == "-" and par
 check("geen suggesties bij een getal", __import__("canvas").suggestions("0.5") == [])
 check("lege tekst geweigerd", perr("   ") is not None)
 check("tekstnotatie met haakjes: een node, getoond in de gewone notatie", parse_box_text("clip(, 0, 1)")[1] == [0.0, 1.0]
-      and box_text(NAMES["clip"], [0.0, 1.0]) == "clip 0 1")
+      and box_text(NAMES["clip"], [0.0, 1.0]) == "clip~ 0 1")
 check("tekstnotatie: lege plek blijft leeg en wordt zo getoond", parse_box_text("if(, , 5)")[1] == [None, 5.0]
       and box_text(NAMES["?"], [None, 5.0]) == "if(, , 5)")
 check("tekstnotatie: geen namen van draden", "geen namen" in (perr("clip(x, 0, 1)") or ""))
@@ -141,7 +141,7 @@ cv.begin_edit(m); cv.commit_edit("neg")
 check("minder ingangen: draad naar slot 1 vervalt", (k, m, 1) not in cv.graph.links and cv.graph.nodes[m]["args"] == [])
 cv.pop_events()
 cv.begin_edit(m); cv.commit_edit("clip 0 2")
-check("argumenten worden bewaard als lijst", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.text_of(m) == "clip 0 2")
+check("argumenten worden bewaard als lijst (getoond met de Pd-naam)", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.text_of(m) == "clip~ 0 2")
 cv.begin_edit(m); cv.commit_edit("   ")
 check("lege tekst bij bestaande box: ongewijzigd", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.edit is None)
 
@@ -981,7 +981,7 @@ check("plakken neemt de grootte mee", cv.rect(newsl)[2:] == cv.rect(sl)[2:])
 
 # snap-geleiders
 cv = Canvas()
-a = make(cv, "abs", 100, 100); m = make(cv, "neg", 300, 200)
+a = make(cv, "neg", 100, 100); m = make(cv, "neg", 300, 200)
 ax, ay, aw, ah = cv.rect(m)
 cv.mouse_down(318, 211); cv.mouse_move(318 - 195, 211 - 97)       # bijna op x=100 en bijna op y=100+...
 check("geleider: x klikt vast op de linkerrand van de buur", cv.graph.nodes[m]["pos"][0] == 100.0, cv.graph.nodes[m]["pos"])
@@ -1366,7 +1366,7 @@ cv.mouse_up(target + 5, y_ + 12)
 check("snappen: de draad loopt nu recht omlaag", len(cv.routes()[(src, dst, 1)]) == 2, cv.routes()[(src, dst, 1)])
 # zonder draad: een uitgang klikt vast op de rechteringang van een buur
 cv = Canvas()
-nb = make(cv, "* 1", 100, 100); mv = make(cv, "neg", 400, 300)
+nb = make(cv, "^ 1", 100, 100); mv = make(cv, "neg", 400, 300)
 in1 = cv.inlet_anchor(nb, 1)[0]
 x_, y_, _, _ = cv.rect(mv)
 cv.mouse_down(x_ + 5, y_ + 12); cv.mouse_move(x_ + 5 + (in1 - cv.outlet_anchor(mv)[0]) + 4, y_ + 12)

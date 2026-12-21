@@ -14,9 +14,9 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `num` | `number` | v | getalbox: toont de waarde van de aangesloten uitgang (geen uitgang zelf) |
 | `+` | `add` | a, b = 0 | a + b, verzadigend |
 | `-` | `sub` | a, b = 0 | a - b, verzadigend |
-| `*` | `mul` | a, b = 1 | a * b, verzadigend |
-| `/` | `div` | a, b = 1 | a / b; delen door 0 geeft 0 |
-| `%` | `mod` | a, b = 1 | rest van a / b (teken van a, zoals fmod); b = 0 geeft 0 |
+| `*` | `mul` | a, b = 0 | a * b, verzadigend |
+| `/` | `div` | a, b = 0 | a / b; delen door 0 geeft 0 |
+| `%` | `mod` | a, b = 0 | rest van a / b (teken van a, zoals fmod); b = 0 geeft 0 |
 | `neg` |  | a | -a |
 | `abs` |  | a | absolute waarde |
 | `==` | `eq` | a, b = 0 | a == b |
@@ -37,10 +37,10 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `?` | `if` | c, a = 1, b = 0 | c ? a : b (ook: if c a b) |
 | `min` |  | a, b = 0 | kleinste van a en b |
 | `max` |  | a, b = 0 | grootste van a en b |
-| `clip` |  | in, lo = 0, hi = 1 | begrenst in tot lo..hi |
+| `clip` |  | in, lo = 0, hi = 0 | begrenst in tot lo..hi |
 | `wrap` |  | in, lo = 0, hi = 1 | vouwt in modulo-gewijs naar lo..hi |
 | `fold` |  | in, lo = 0, hi = 1 | spiegelt in heen en weer tussen lo en hi |
-| `map` |  | in, inlo = 0, inhi = 1, outlo = 0, outhi = 1 | schaalt in van inlo..inhi naar outlo..outhi (zonder begrenzing) |
+| `map` |  | in, inlo = 0, inhi = 127, outlo = 0, outhi = 1 | schaalt in van inlo..inhi naar outlo..outhi (zonder begrenzing) |
 | `slide` |  | in, up = 1, down = 1 | loopt naar in toe: omhoog met vertraging up, omlaag met vertraging down (1 = direct) |
 | `z` |  | in | een sample vertraging (op block-rate: een tick); maakt feedback expliciet |
 | `delta` |  | in | in minus de vorige waarde van in |
@@ -48,7 +48,7 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `counter` |  | inc, min = 0, max = 16, reset | telt per sample inc op (op block-rate: per tick) en geeft meteen de nieuwe stand; begint op min, blijft binnen min..max (max exclusief) en begint dan opnieuw bij min; reset > 0 zet hem op min |
 | `acc` |  | in, lo = 0, hi = 1 | telt in op bij de som (per sample, op block-rate per tick), begrensd op lo..hi |
 | `latch` |  | in, trig | neemt in over bij een stijgende flank van trig, en houdt die vast |
-| `phasor` |  | freq = 1 | ramp 0..1 met freq Hz |
+| `phasor` |  | freq = 0 | ramp 0..1 met freq Hz |
 | `lfo` |  | freq = 1 | driehoek 0..1 met freq Hz |
 | `sin` |  | phase | sinus van fase 0..1 (een periode), geeft -1..1 |
 | `mc.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. mc.== 4 3 6 7 |

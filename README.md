@@ -122,9 +122,16 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   `delay/subpatchers/`. Kies je een bestaande projectmap, dan komt de patch daarin (een project kan meer patches hebben).
   **Save** van een los bestand (zoals een oude `patch.pd`) vraagt eerst om een projectmap (Save As); openen gaat gewoon.
 - **Bestandsformaat:** een patch is Pd-tekst (`.pd`); Direk is een dialect van Pd, dus Pd en plugdata openen hem ook (Direk-boxen
-  die Pd niet kent zijn daar rode boxen, maar ze en hun draden blijven bewaard). GUI-boxen zijn de Pd-GUI-objecten (toggle = `tgl`,
+  die Pd niet kent zijn daar rode boxen, maar ze en hun draden blijven bewaard). Heeft Pd of cyclone een box met dezelfde
+  betekenis, dan heet de box zo, ook in de editor: `phasor~`, `+~`, `clip~`, `scale~` (map), `delta~`, `table` (buffer),
+  `tabread~` (read), `adc~`/`dac~` (Pd telt kanalen vanaf 1: `dac~ 1` = `dac 0`), een constante is `[sig~ 0.5]`. Een ingang zonder
+  draad of argument heeft de standaardwaarde van Pd/cyclone (meestal 0: `[*~]` vermenigvuldigt met 0). De oude namen
+  typ je nog gewoon. Een box met een uitdrukking (`adc i+2` in een lus) houdt zijn Direk-naam, net als een `dac` waarvan je de
+  uitgang gebruikt (`dac~` heeft er geen). Het bestand eindigt met `[direk/daisy version 3 update_hz 10]`: in plugdata zet
+  dat de controle van [direk/daisy] aan. GUI-boxen zijn de Pd-GUI-objecten (toggle = `tgl`,
   trigger = `bng`, slider = `vsl`, numbox = `nbx`, meter = `vu`, num = getalbox); hun naam staat in het label, MIDI-learn in het
-  receive-veld (`midi.cc.0.74`). Extra's op andere boxen zijn @-attributen (`[clip 0 1 @name lim @block]`), een vertraging op een
+  receive-veld (`midi.cc.0.74`). Extra's op andere boxen zijn @-attributen (`[clip~ 0 1 @block]`; `@name lfo` alleen voor een naam die je zelf in de
+  code editor gaf, verzonnen namen als `mul1` komen niet in het bestand), een vertraging op een
   draad is een box `[wire.z]` / `[wire.zb]` in de draad. Alles staat in [editor/pdfile.py](editor/pdfile.py). Een oud `.json`-bestand
   opent nog (Opslaan schrijft dan `.pd` ernaast); een hele map omzetten: `py -3 tools/json_to_pd.py <map>`.
 - **Subpatches als bestanden:** bij elke keer opslaan schrijft de editor elke subpatch van de patch als

@@ -13,18 +13,19 @@ Zo staat het in het bestand:
   receive-veld (midi.<kind>.<ch>.<num>). Kan een GUI-box niet zo (bijv. een geforceerde rate), dan wordt het een gewone box.
 - vertraging op een draad: een eigen box in de draad, [wire.z] (vaste vertraging) of [wire.zb] (blokvertraging); bij het
   lezen weer een gemarkeerde draad.
-- de patch zelf: [direk/meta version 3 update_hz 10 rates 1], als laatste box van het bovenste canvas.
+- de patch zelf: [direk/daisy version 4 update_hz 10 rates 1], als laatste box van het bovenste canvas.
 
 Argumenten: een getal, een woord, {"expr": e} = "=e", een lege plek (None) = "=". Attributen: @name n, @learn kind ch num,
 @block / @sample, @val v, @w px, @h px, @synced hash, @nr n (in- of uitgang van een subpatch: Pd maakt geen
 [inlet 1], wel [inlet @nr 1]; Pd zelf nummert ze van links naar rechts). Parameters van een subpatch: k=v (zoals [echo time_ms=6]).
 De uid's worden bij het lezen 1, 2, 3, ... in de volgorde van het bestand (de volgorde van de uid's bij het schrijven)."""
 import math
+import re
 
-from nodespec import LOOKUP, NO_NUM
+from nodespec import LOOKUP, NO_NUM, arg_slots, pd_name
 
-FORMAT_VERSION = 3                     # 2 = het JSON-formaat
-META = "direk/meta"
+FORMAT_VERSION = 4                     # 2 = het JSON-formaat; 4: standaardwaarden van ingangen zoals in Pd/cyclone
+META = "direk/daisy"                   # het platform en de instellingen van de patch
 WIRE_Z, WIRE_ZB = "wire.z", "wire.zb"
 RATE_WORDS = ("block", "sample")
 CANVAS = "#N canvas 0 50 1000 700 12;"
@@ -50,7 +51,10 @@ def parse_messages(text):
     while i < len(text):
         c = text[i]
         if c == "\\" and i + 1 < len(text):
-            word.append(text[i + 1])
+            nxt = text[i + 1]
+            if nxt == "\\" and i + 2 < len(text) and text[i + 2] == "\\" and i + 3 < len(text) and text[i + 3] in ",;":
+                nxt, i = text[i + 3], i + 2       # Pd 0.52 schrijft een komma in een woord als \\\, terug: lees weer een komma
+            word.append(nxt)
             has, i = True, i + 2
             continue
         if c in " \t\r\n;,":
@@ -156,8 +160,48 @@ def _learn_from_rcv(s):
     return lr
 
 
+_AUTO_STEMS = None
+
+
+def _auto_stems():
+    """Wat de code editor als naam verzint: de tekstnaam van elk type (mul, knob, ...), de namen van uitgangen, en c/uit/in/
+    out/x/sub. Een naam is automatisch als hij zo'n stam is met een nummer erachter (mul1, split_01, metro1_01)."""
+    global _AUTO_STEMS
+    if _AUTO_STEMS is None:
+        from textparse import text_name                       # hier: pdfile wordt geladen voor textparse
+        st = {"c", "uit", "in", "out", "x", "sub"}
+        for spec in LOOKUP.values():
+            try:
+                st.add(text_name(spec).split(".")[-1])
+            except ValueError:
+                pass
+            st.update(o["name"] for o in spec.get("outs", []) if o.get("name"))
+        _AUTO_STEMS = st
+    return _AUTO_STEMS
+
+
+_AUTO_RE = re.compile(r"^([A-Za-z_]*?[A-Za-z])(\d*)(?:_\d+)?\d+$")
+
+
+def own_name(n):
+    """De naam van een box zoals hij in het bestand komt: alleen een zelfgekozen naam (uit de code editor). Namen die de code
+    editor zelf verzint (mul1, knob3, c12, ...) maakt hij bij het openen opnieuw; die schrijven we niet weg."""
+    name = n.get("name")
+    if not name:
+        return None
+    stems = set(_auto_stems())
+    if n.get("type") == "patcher" and n.get("args") and isinstance(n["args"][0], str):
+        stems.add(n["args"][0])                               # een subpatch heet naar zijn naam (metro1_01)
+    for part in str(name).split(","):
+        m = _AUTO_RE.match(part)
+        if part and not (m and m.group(1) in stems):
+            return name                                       # een deel is zelfgekozen: alles bewaren (de volgorde telt)
+    return None
+
+
 def _label(n):
-    return esc(n["name"]) if n.get("name") else "empty"
+    nm = own_name(n)
+    return esc(nm) if nm else "empty"
 
 
 def _iem(n):
@@ -196,8 +240,9 @@ def _iem(n):
 
 def _attrs(n, width_attr):
     out = []
-    if n.get("name"):
-        out += ["@name", esc(n["name"])]
+    nm = own_name(n)
+    if nm:                                            # zelfgekozen namen uit de code editor: "a,b" als losse woorden (Pd 0.52 bewaart geen komma in een woord)
+        out += ["@name"] + [esc(v) for v in str(nm).split(",") if v]
     lr = n.get("learn")
     if lr:
         out += ["@learn", esc(lr.get("kind", "cc")), num(lr.get("ch", 0))] + ([num(lr["num"])] if "num" in lr else [])
@@ -235,18 +280,63 @@ def _comment_text(words):
     return text.replace(" ,", ",").replace(" ;", ";").strip()
 
 
-def _box_words(n):
-    """De woorden van een gewone box of van de restore-regel van een subpatch (zonder positie)."""
+def _pd_form(n, spec, wired, outs_used):
+    """(Pd-naam, argumenten) als de box in Pd/cyclone een box met dezelfde betekenis heeft, anders None.
+    Pd telt kanalen vanaf 1 (adc~ 1 = adc 0). De standaardwaarden van de ingangen zijn die van Pd/cyclone (nodes.json)."""
+    pd = spec.get("pd") if spec else None
+    if not pd:
+        return None
+    if pd.get("outs") is not None and outs_used > pd["outs"]:   # dac geeft zijn signaal door, dac~ heeft geen uitgang
+        return None
+    args = list(n.get("args") or [])
+    if any(a is None or isinstance(a, dict) for a in args):    # lege plek of uitdrukking (dac i+2): kan Pd niet
+        return None
+    strs = [a for a in args if isinstance(a, str)]
+    if len(strs) > len(spec["strs"]) - len(pd.get("no_strs", [])):   # read met een modus: tabread~ kent dat niet
+        return None
+    args = args[len(strs):]
+    slots = arg_slots(spec)
+    base = pd.get("imm_base", 0)
+    if spec["imm"]:
+        k = len(slots)
+        if len(args) == k:
+            args.append(float(spec["imm"]["default"]))
+        if k < len(args):
+            args[k] = float(args[k]) + base
+    return pd["name"], strs + args
+
+
+def _from_pd_form(node, spec):
+    """Omgekeerde van _pd_form: kanalen terug vanaf 0, en standaardwaarden van ingangen achteraan weg (zoals de box ze
+    zelf zou hebben; [*~ 1] wordt [*])."""
+    args = node["args"]
+    strs = [a for a in args if isinstance(a, str)]
+    rest = args[len(strs):]
+    slots = arg_slots(spec)
+    if spec["imm"] and len(slots) < len(rest) and isinstance(rest[len(slots)], float):
+        rest[len(slots)] -= (spec.get("pd") or {}).get("imm_base", 0)   # het kanaal blijft staan: [dac~ 1] = [dac 0]
+    if len(rest) <= len(slots):
+        while rest and isinstance(rest[-1], float) and rest[-1] == float(spec["inputs"][slots[len(rest) - 1]]["default"]):
+            rest.pop()
+    node["args"] = strs + rest
+
+
+def _box_words(n, wired=frozenset(), outs_used=0):
+    """De woorden van een gewone box of van de restore-regel van een subpatch (zonder positie). wired: de ingangen met een
+    draad, outs_used: het aantal uitgangen dat gebruikt wordt (de hoogste + 1)."""
     t = n["type"]
     spec = LOOKUP.get(t.lower())
     kind = spec["kind"] if spec else None
+    form = _pd_form(n, spec, wired, outs_used) if kind != "port" else None
     if t == "patcher":
         words = ["pd"] + [arg_out(a) for a in n.get("args") or []]
     elif t == "const" and len(n.get("args") or []) == 1 and isinstance(n["args"][0], float):
-        words = [num(n["args"][0])]                    # een constante is gewoon het getal, zoals in de box
-    elif kind == "port":                               # [inlet mix @nr 1]: Pd maakt geen [inlet 1], wel een met een woord ervoor
+        words = ["sig~", num(n["args"][0])]            # een constante: in Pd [sig~ 0.5]
+    elif form is not None:
+        words = [esc(form[0])] + [arg_out(a) for a in form[1]]
+    elif kind == "port":                               # [inlet~ mix @nr 1]: Pd maakt geen [inlet~ 1], wel een met een woord ervoor
         args = n.get("args") or []
-        words = [esc(t)] + [arg_out(a) for a in args if isinstance(a, str)]
+        words = [esc(pd_name(spec))] + [arg_out(a) for a in args if isinstance(a, str)]
         for a in args:
             if not isinstance(a, str):
                 words += ["@nr", arg_out(a)]
@@ -275,6 +365,11 @@ def _canvas_lines(g, top_name, meta=None):
     """Regels van een canvas (zonder de #N-regel en de restore): boxes, draadboxes, meta, draden."""
     lines, idx = [], {}
     nodes = g.get("nodes", [])
+    wired, used = {}, {}                              # per box: ingangen met een draad, en hoeveel uitgangen gebruikt worden
+    _outs = {tuple(o[:3]): o[3] for o in g.get("outlets", [])}
+    for l in g.get("links", []):
+        wired.setdefault(l[1], set()).add(l[2])
+        used[l[0]] = max(used.get(l[0], 0), _outs.get(tuple(l), 0) + 1)
     for k, n in enumerate(nodes):
         idx[n["uid"]] = k
         x, y = (round(float(c)) for c in n.get("pos", (0, 0)))
@@ -294,14 +389,14 @@ def _canvas_lines(g, top_name, meta=None):
             continue
         if t == "num" and not n.get("args") and not n.get("learn") and not n.get("rate") and n.get("val") is None:
             width = _chars(n["w"]) if n.get("w") is not None else 0
-            label = esc(n["name"]) if n.get("name") else "-"
+            label = esc(own_name(n)) if own_name(n) else "-"
             lines.append(_line(["#X", "floatatom", str(x), str(y), str(width), "0", "0", "0", label, "-", "-", "0"]))
             continue
         iem = _iem(n)
         if iem is not None:
             lines.append(_line(["#X", "obj", str(x), str(y)] + iem))
             continue
-        lines.append(_line(["#X", "obj", str(x), str(y)] + _box_words(n)))
+        lines.append(_line(["#X", "obj", str(x), str(y)] + _box_words(n, wired.get(n["uid"], frozenset()), used.get(n["uid"], 0))))
     links = [tuple(l) for l in g.get("links", [])]
     outs = {tuple(o[:3]): o[3] for o in g.get("outlets", [])}
     delays = {tuple(l): WIRE_Z for l in g.get("fixed_delays", [])}
@@ -337,8 +432,8 @@ def dict_to_pd(data):
 
 
 def graph_to_pd(g):
-    """Alleen een graph-dict (een subpatch-bestand, een abstractie): zonder meta."""
-    return "\n".join([CANVAS] + _canvas_lines(g, "patch")) + "\n"
+    """Alleen een graph-dict (een subpatch-bestand, een abstractie): de meta alleen met de versie."""
+    return "\n".join([CANVAS] + _canvas_lines(g, "patch", ["version", str(FORMAT_VERSION)])) + "\n"
 
 
 # ---- lezen -----------------------------------------------------------------------------------------------------------
@@ -375,7 +470,15 @@ def _take_attrs(words, node):
             if len(vals) > 2:
                 lr["num"] = int(float(vals[2]))
             node["learn"] = lr
-        elif key in ("name", "synced"):
+        elif key == "name":
+            vals = []
+            while i < len(words) and not isinstance(words[i], _Comma) and not (words[i].startswith("@") and len(words[i]) > 1):
+                vals.append(words[i])
+                i += 1
+            if not vals:
+                raise PdFileError("@name zonder waarde")
+            node["name"] = ",".join(vals)
+        elif key == "synced":
             if i >= len(words):
                 raise PdFileError(f"@{key} zonder waarde")
             node[key], i = words[i], i + 1
@@ -463,6 +566,9 @@ def _box_node(words, x, y, restore=False):
     node = {"pos": [x, y]}
     words = _take_attrs(words, node)
     t = words[0]
+    if t == "sig~" and len(words) <= 2 and all(is_num(w) for w in words[1:]):   # [sig~ 0.5]: een constante
+        words = [words[1] if len(words) > 1 else "0"]
+        t = words[0]
     if is_num(t) and len(words) == 1:                  # een los getal: een constante
         node.update(type="const", args=[float(t)])
         if width is not None:
@@ -479,7 +585,9 @@ def _box_node(words, x, y, restore=False):
             params[k] = arg_in(v)
         else:
             args.append(arg_in(w))
-    node.update(type=t, args=args + node.pop("nrs", []))
+    node.update(type=spec["name"] if spec else t, args=args + node.pop("nrs", []))
+    if spec is not None and spec.get("pd") and t.lower() == spec["pd"]["name"].lower() and spec["kind"] != "port":
+        _from_pd_form(node, spec)                      # Pd-naam (phasor~, dac~ 1): terug naar de Direk-vorm
     if params:
         node["params"] = params
     if width is not None:
@@ -588,7 +696,7 @@ def _finish(items, conns):
 
 
 def pd_to_dict(text):
-    """Pd-tekst -> patch-dict zoals Graph.from_dict hem leest (met update_hz/rates uit [direk/meta] als die er zijn)."""
+    """Pd-tekst -> patch-dict zoals Graph.from_dict hem leest (met update_hz/rates uit [direk/daisy] als die er zijn)."""
     msgs = parse_messages(text)
     if not msgs or msgs[0][:2] != ["#N", "canvas"]:
         raise PdFileError("geen Pd-bestand (het begint niet met #N canvas)")

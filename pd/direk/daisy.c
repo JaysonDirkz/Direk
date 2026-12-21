@@ -3,7 +3,7 @@
    niet bestaat. plugdata (en Pd) tekenen dat met een rode rand. Draden naar zo'n object blijven bestaan: Pd maakt bij een
    leeg object zelf de in- en uitgangen aan die een draad nodig heeft.
 
-   Proef: de lijst staat vast in deze code, er is geen undo-stap, en weghalen van [direk/daisy] zet de objecten niet terug
+   Proef: de lijst komt uit shared/nodes.json (daisy_names.h), er is geen undo-stap, en weghalen van [direk/daisy] zet de objecten niet terug
    (dat gebeurt bij het opnieuw openen van de patch zonder [direk/daisy]).
 
    Het controleren gebeurt in een eigen thread, niet in de klok van Pd: plugdata laat Pd (en dus zijn klok) alleen lopen
@@ -37,21 +37,10 @@ EXTERN int glist_getindex(t_glist *x, t_gobj *y);
 static t_class *daisy_class;
 static t_class *broken_class;               /* text_class van Pd (niet geexporteerd): gehaald uit een tijdelijk commentaar */
 
-/* De objecten die de Daisy (in deze proef) kent: de getypte naam (eerste woord van de box). */
-static const char *allowed[] = {
-    "direk/daisy", "daisy",
-    "pd", "inlet", "outlet", "inlet~", "outlet~", "block~", "switch~",
-    "osc~", "phasor~", "noise~", "+~", "-~", "*~", "/~", "clip~", "wrap~", "abs~", "min~", "max~",
-    "lop~", "hip~", "bp~", "vcf~", "delwrite~", "delread~", "delread4~", "vd~",
-    "dac~", "adc~", "sig~", "snapshot~", "line~", "mtof~", "ftom~",
-    "+", "-", "*", "/", "mod", "%", "div", "min", "max", "clip", "abs", "mtof", "ftom", "==", "!=", "<", ">", "<=", ">=",
-    "&&", "||", "&", "|", "<<", ">>", "moses", "spigot", "change",
-    "f", "float", "i", "int", "t", "trigger", "b", "bang", "sel", "select", "route", "pack", "unpack", "line",
-    "metro", "del", "delay", "loadbang", "s", "send", "r", "receive", "random",
-    "notein", "ctlin", "bendin", "noteout", "ctlout",
-    "hsl", "vsl", "hslider", "vslider", "tgl", "toggle", "bng", "nbx", "knob",
-    0
-};
+/* De objecten die de Daisy kent: de getypte naam (eerste woord van de box). Gegenereerd uit shared/nodes.json
+   (tools/gen_header.py): Direk-namen, aliassen en Pd-/cyclone-namen met dezelfde betekenis (phasor~, scale~, ...). */
+#include "daisy_names.h"
+static const char **allowed = direk_names;
 
 /* Wat object en thread delen. Alleen aanraken met sys_lock(); de thread geeft het vrij nadat stop gezet is. */
 typedef struct _shared {
@@ -221,8 +210,11 @@ static void daisy_bang(t_daisy *x)
     for (const char **a = allowed; *a; a++) post("  %s", *a);
 }
 
-static void *daisy_new(void)
+/* Argumenten zijn de instellingen van de patch ([direk/daisy version 3 update_hz 10]): het object zelf gebruikt ze (nog)
+   niet, de editors lezen ze uit het bestand. */
+static void *daisy_new(t_symbol *s, int argc, t_atom *argv)
 {
+    (void)s; (void)argc; (void)argv;
     t_shared *sh = (t_shared *)calloc(1, sizeof(t_shared));
     if (!sh) return 0;
     sh->canvas = canvas_getcurrent();
@@ -253,6 +245,6 @@ void daisy_setup(void)          /* Pd laadt direk/daisy uit direk/daisy.dll; cla
 {
     get_instance = (t_getinst)find_pd_func("pd_getinstance");
     set_instance = (t_setinst)find_pd_func("pd_setinstance");
-    daisy_class = class_new(gensym("daisy"), (t_newmethod)daisy_new, (t_method)daisy_free, sizeof(t_daisy), 0, 0);
+    daisy_class = class_new(gensym("daisy"), (t_newmethod)daisy_new, (t_method)daisy_free, sizeof(t_daisy), 0, A_GIMME, 0);
     class_addbang(daisy_class, daisy_bang);
 }

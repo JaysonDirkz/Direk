@@ -165,14 +165,11 @@ check("pack/unpack: patch en bestandsnaam", rec is not None and rec["file"] == "
 check("ingepakt klein genoeg (zlib)", len(pack_patch(g, c, dev._s.bufs)) < 1500, len(pack_patch(g, c, dev._s.bufs)))
 # NGP2: de patch is Pd-tekst tot de NUL, leesbaar voor elke editor; daarna de boekhouding (uid's, cellen) van deze editor
 import json as _json, struct as _struct, zlib as _zlib  # noqa: E401,E402
-from patchpack import OLD_MAGIC, PATCH_OFF  # noqa: E402
+from patchpack import PATCH_OFF  # noqa: E402
 from pdfile import pd_to_dict  # noqa: E402
 _pk = pack_patch(g, c, dev._s.bufs)
 _text = _zlib.decompress(_pk[8:]).partition(b"\0")[0].decode("utf-8")
 check("NGP2: Pd-tekst voor de NUL", _pk[:4] == b"NGP2" and _text.startswith("#N canvas") and len(pd_to_dict(_text)["nodes"]) == len(g.nodes), _pk[:4])
-_old = _zlib.compress(_json.dumps({"v": 1, "patch": g.to_dict(), "cells": {str(f): list(cl) for f, cl in c.chan.items()}, "bufs": {}}).encode(), 9)
-_meta = bytearray(len(meta)); _meta[PATCH_OFF:PATCH_OFF + 8 + len(_old)] = OLD_MAGIC + _struct.pack("<I", len(_old)) + _old
-check("NGP1 (van voor .pd) is nog te lezen", (unpack_patch(bytes(_meta)) or {}).get("patch") == g.to_dict())
 _bad = bytearray(meta); _bad[PATCH_OFF + 4:PATCH_OFF + 8] = _struct.pack("<I", 10 ** 6)
 check("kapotte lengte: geen patch", unpack_patch(bytes(_bad)) is None)
 # de MCU-stand van de slider wijkt af van het patchbestand (na het bewaren nog geschoven): de MCU telt

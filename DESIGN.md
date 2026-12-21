@@ -273,12 +273,23 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Pd-GUI-objecten (tgl, bng, vsl, nbx, vu, floatatom) met de naam in het label- en MIDI-learn in het receive-veld (@-attributen
   kunnen daar niet: Pd negeert dan al hun velden); knob blijft een Direk-box. Een vertraagde draad wordt een box `[wire.z]` /
   `[wire.zb]` in de draad en bij lezen weer een markering. Uid's worden bij lezen 1, 2, ... in bestandsvolgorde (zelfde volgorde,
-  dus zelfde programma). In/uitgangen: `[inlet naam @nr 1]`, want Pd maakt geen `[inlet 1]`. Pd zelf (0.52) opent en bewaart de
+  dus zelfde programma). In/uitgangen: `[inlet~ naam @nr 1]`, want Pd maakt geen `[inlet~ 1]`. Pd-namen (sinds 2026-12-21): een
+  node met `"pd": {"name", "lib", "imm_base", "outs", "no_strs"}` in nodes.json heet in de editor en het bestand zoals in Pd of
+  cyclone (alleen bij dezelfde betekenis en volgorde van ingangen); `imm_base` 1 = Pd telt kanalen vanaf 1, `outs` = uitgangen
+  van het Pd-object (gebruikt de box er meer, dan blijft de Direk-naam), een uitdrukking of lege plek houdt ook de Direk-naam.
+  De standaardwaarde van een ongekoppelde ingang is die van Pd/cyclone (`[*~]` = maal 0, `[phasor~]` = 0 Hz, `[mtof~]` = 0,
+  `[scale~]` inhi 127; sinds bestandsversie 4); standaardwaarden achteraan worden niet geschreven. Een constante is `[sig~ v]`.
+  Meta-object `[direk/daisy ...]`. Direk is niet in productie: bij een wijziging worden de patches omgezet, er is geen
+  leescode voor oude formaten.
+  `[direk/daisy]` keurt goed wat in `pd/direk/daisy_names.h` staat (gegenereerd door `tools/gen_header.py`). Namen uit de code
+  editor met een komma gaan als losse woorden (`@name a b`): Pd 0.52 bewaart geen komma in een woord. Alleen zelfgekozen
+  namen gaan in het bestand (`pdfile.own_name`): een naam die stam + nummer is (mul1, knob3, c12, split_01) verzint de code editor
+  bij openen zelf opnieuw. Zo krijgen bijna geen boxen een @-attribuut dat Pd of cyclone kan weigeren. Pd zelf (0.52) opent en bewaart de
   patches zonder verlies, behalve dat het getallen op 6 cijfers schrijft. `content_hash` rekent over de Pd-tekst, zodat patch en
   bestand na afronden dezelfde hash geven. De patch op de MCU (`patchpack`, in de meta vanaf byte 4096) is `NGP2` + lengte + zlib(Pd-tekst, NUL, JSON): de Pd-tekst is
   dezelfde als in een .pd-bestand (elke editor kan hem lezen tot de NUL), de JSON erachter is de boekhouding van deze editor
   (uid's per box in bestandsvolgorde, celindeling, buffers, bestandsnaam), zodat `recall` de uid's en cellen terugvindt. Kleiner
-  dan NGP1 (patch.pd: 3,1 kB tegen 4,4 kB). `NGP1` (zlib(JSON)) wordt nog gelezen. De firmware ziet de meta als ondoorzichtige
+  dan NGP1 (patch.pd: 3,1 kB tegen 4,4 kB). De firmware ziet de meta als ondoorzichtige
   bytes, dus geen firmware-wijziging. Getest op de Daisy: META_WRITE (zonder SAVE) en DUMP geven de complete patch terug.
   De code editor schrijft hem als gewone expressie (`inline_exprs`; de buitenste node houdt de uid van de box, zodat
   heen en terug de box zijn uid en plek houdt). Terug leest `_Builder.boxed` (met `boxes=True`, de editor) de grootste
