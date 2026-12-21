@@ -21,7 +21,6 @@ Argumenten: een getal, een woord, {"expr": e} = "=e", een lege plek (None) = "="
 De uid's worden bij het lezen 1, 2, 3, ... in de volgorde van het bestand (de volgorde van de uid's bij het schrijven)."""
 import math
 
-from canvas_base import CHAR_W, TEXT_PAD, WIDGET_SIZE
 from nodespec import LOOKUP, NO_NUM
 
 FORMAT_VERSION = 3                     # 2 = het JSON-formaat
@@ -121,11 +120,20 @@ def arg_in(tok):
 
 
 # ---- schrijven -------------------------------------------------------------------------------------------------------
+def _wsize(widget):
+    """Standaardmaat (breedte, hoogte) van een GUI-box in de editor. Pas hier geladen: canvas_base laadt via de code editor
+    compiler, en compiler laadt (via patchpack) dit bestand."""
+    from canvas_base import WIDGET_SIZE
+    return WIDGET_SIZE[widget][0]
+
+
 def _chars(w):
+    from canvas_base import CHAR_W, TEXT_PAD
     return max(1, round((float(w) - 2 * TEXT_PAD) / CHAR_W))
 
 
 def _px(chars):
+    from canvas_base import CHAR_W, TEXT_PAD
     return float(int(chars) * CHAR_W + 2 * TEXT_PAD)
 
 
@@ -161,14 +169,14 @@ def _iem(n):
     snd, rcv, lbl = "empty", _learn_rcv(n.get("learn")), _label(n)
     lab = [lbl, "0", "-8", "0", "10"]
     if t == "toggle" and not args:                     # tgl size init snd rcv lbl ldx ldy font fs bcol fcol lcol on nonzero
-        size = round(w) if w is not None else WIDGET_SIZE["toggle"][0][0]
+        size = round(w) if w is not None else _wsize("toggle")[0]
         return ["tgl", str(size), "1", snd, rcv] + lab + IEM_COLORS + [num(val or 0), "1"]
     if t == "trigger" and not args and val is None:    # bng size hold interrupt init snd rcv lbl ldx ldy font fs bcol fcol lcol
-        size = round(w) if w is not None else WIDGET_SIZE["trigger"][0][0]
+        size = round(w) if w is not None else _wsize("trigger")[0]
         return ["bng", str(size), "250", "50", "0", snd, rcv] + lab + IEM_COLORS
     if t == "slider" and len(args) in (0, 2) and all(isinstance(a, float) for a in args):
         lo, hi = (args or [0.0, 1.0])
-        dw, dh = WIDGET_SIZE["slider"][0]
+        dw, dh = _wsize("slider")
         sw, sh = (round(w) if w is not None else dw), (round(h) if h is not None else dh)
         pos = 0 if val is None or hi == lo else round((float(val) - lo) / (hi - lo) * (sh - 1) * 100)
         # vsl w h min max log init snd rcv lbl ldx ldy font fs bcol fcol lcol val steady
@@ -180,7 +188,7 @@ def _iem(n):
         # nbx digits h min max log init snd rcv lbl ldx ldy font fs bcol fcol lcol val log_height
         return ["nbx", str(digits), str(sh), lo, hi, "0", "1", snd, rcv] + lab + IEM_COLORS + [num(val or 0), "256"]
     if t == "meter" and not args and val is None and not n.get("learn"):
-        dw, dh = WIDGET_SIZE["meter"][0]
+        dw, dh = _wsize("meter")
         sw, sh = (round(w) if w is not None else dw), (round(h) if h is not None else dh)
         return ["vu", str(sw), str(sh), "empty", lbl, "-1", "-8", "0", "10", "#404040", "#000000", "1", "0"]
     return None
@@ -398,9 +406,9 @@ def _iem_node(words, x, y):
         return n
 
     if t == "tgl":
-        size = round(float(a[0])) if a else WIDGET_SIZE["toggle"][0][0]
+        size = round(float(a[0])) if a else _wsize("toggle")[0]
         n = {"type": "toggle", "args": [], "pos": [x, y]}
-        if size != WIDGET_SIZE["toggle"][0][0]:
+        if size != _wsize("toggle")[0]:
             n["w"] = n["h"] = float(size)
         if len(a) > 12 and is_num(a[12]) and float(a[12]) != 0:
             n["val"] = float(a[12])
@@ -408,16 +416,16 @@ def _iem_node(words, x, y):
             n["val"] = 0.0
         return common(n, a[3] if len(a) > 3 else "empty", a[4] if len(a) > 4 else "empty")
     if t == "bng":
-        size = round(float(a[0])) if a else WIDGET_SIZE["trigger"][0][0]
+        size = round(float(a[0])) if a else _wsize("trigger")[0]
         n = {"type": "trigger", "args": [], "pos": [x, y]}
-        if size != WIDGET_SIZE["trigger"][0][0]:
+        if size != _wsize("trigger")[0]:
             n["w"] = n["h"] = float(size)
         return common(n, a[5] if len(a) > 5 else "empty", a[6] if len(a) > 6 else "empty")
     if t == "vsl":
-        sw, sh = (round(float(a[0])), round(float(a[1]))) if len(a) > 1 else WIDGET_SIZE["slider"][0]
+        sw, sh = (round(float(a[0])), round(float(a[1]))) if len(a) > 1 else _wsize("slider")
         lo, hi = (float(a[2]), float(a[3])) if len(a) > 3 else (0.0, 1.0)
         n = {"type": "slider", "args": [] if (lo, hi) == (0.0, 1.0) else [lo, hi], "pos": [x, y]}
-        dw, dh = WIDGET_SIZE["slider"][0]
+        dw, dh = _wsize("slider")
         if sw != dw:
             n["w"] = float(sw)
         if sh != dh:
@@ -436,9 +444,9 @@ def _iem_node(words, x, y):
             n["val"] = float(a[16])
         return common(n, a[7] if len(a) > 7 else "empty", a[8] if len(a) > 8 else "empty")
     if t == "vu":
-        sw, sh = (round(float(a[0])), round(float(a[1]))) if len(a) > 1 else WIDGET_SIZE["meter"][0]
+        sw, sh = (round(float(a[0])), round(float(a[1]))) if len(a) > 1 else _wsize("meter")
         n = {"type": "meter", "args": [], "pos": [x, y]}
-        dw, dh = WIDGET_SIZE["meter"][0]
+        dw, dh = _wsize("meter")
         if sw != dw:
             n["w"] = float(sw)
         if sh != dh:

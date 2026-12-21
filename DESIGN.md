@@ -275,7 +275,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   `[wire.zb]` in de draad en bij lezen weer een markering. Uid's worden bij lezen 1, 2, ... in bestandsvolgorde (zelfde volgorde,
   dus zelfde programma). In/uitgangen: `[inlet naam @nr 1]`, want Pd maakt geen `[inlet 1]`. Pd zelf (0.52) opent en bewaart de
   patches zonder verlies, behalve dat het getallen op 6 cijfers schrijft. `content_hash` rekent over de Pd-tekst, zodat patch en
-  bestand na afronden dezelfde hash geven. De patch op de MCU (`patchpack`, NGP1 + zlib(JSON)) is nog JSON.
+  bestand na afronden dezelfde hash geven. De patch op de MCU (`patchpack`, in de meta vanaf byte 4096) is `NGP2` + lengte + zlib(Pd-tekst, NUL, JSON): de Pd-tekst is
+  dezelfde als in een .pd-bestand (elke editor kan hem lezen tot de NUL), de JSON erachter is de boekhouding van deze editor
+  (uid's per box in bestandsvolgorde, celindeling, buffers, bestandsnaam), zodat `recall` de uid's en cellen terugvindt. Kleiner
+  dan NGP1 (patch.pd: 3,1 kB tegen 4,4 kB). `NGP1` (zlib(JSON)) wordt nog gelezen. De firmware ziet de meta als ondoorzichtige
+  bytes, dus geen firmware-wijziging. Getest op de Daisy: META_WRITE (zonder SAVE) en DUMP geven de complete patch terug.
   De code editor schrijft hem als gewone expressie (`inline_exprs`; de buitenste node houdt de uid van de box, zodat
   heen en terug de box zijn uid en plek houdt). Terug leest `_Builder.boxed` (met `boxes=True`, de editor) de grootste
   expressie vanaf elke waarde: wat er niet in mag (een naam, een bedieningsbox, een subpatch, `in(n)`, `blk(...)`) wordt

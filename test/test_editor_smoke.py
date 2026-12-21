@@ -844,7 +844,10 @@ check("Ctrl+E geeft het subpatch een naam", edd.cv.graph.nodes[pp]["args"] == ["
 edd.cv.set_args(pp, ["mijn_ingang"])
 edd.push_program()
 meta7 = edd.meta_bytes()
-check("Daisy-meta bevat de ingepakte patch", meta7[compiler.patch_offset(len(meta7)):compiler.patch_offset(len(meta7)) + 4] == b"NGP1" and compiler.unpack_patch(meta7)["patch"] == edd.cv.root.to_dict())
+_rec7, _pd = compiler.unpack_patch(meta7), __import__("pdfile").dict_to_pd
+# NGP2: de patch als Pd-tekst (die rondt posities af) plus de uid's; dus vergelijken als Pd-tekst en op uid's
+check("Daisy-meta bevat de ingepakte patch (NGP2, .pd-tekst)", meta7[compiler.patch_offset(len(meta7)):compiler.patch_offset(len(meta7)) + 4] == b"NGP2"
+      and _pd(_rec7["patch"]) == _pd(edd.cv.root.to_dict()) and [n["uid"] for n in _rec7["patch"]["nodes"]] == sorted(edd.cv.root.nodes))
 prog7, cells7 = edd.compiled.program, [0.0] * _D["cells"]
 for a_, r_ in edd.compiled.writes:
     cells7[a_] = r_
