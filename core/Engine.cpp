@@ -401,6 +401,7 @@ static bool hasReader(const uint8_t* p, size_t len, uint8_t rdOp, uint32_t a) {
 
 // een matrix (sliders, knobs, nums, toggles, triggers)
 static constexpr bool gridOp(uint8_t op) { return op >= DIREK_SLIDERS && op <= DIREK_TRIGGERS; }
+static constexpr unsigned kMaxStates = 64;                 // standen van een toggle (toggle 0 5 7)
 
 // ctl: het blokdeel (bytes); daar geen tijdelijke buffers en geen eiland (het draait een keer, op sample 0)
 bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const {
@@ -432,10 +433,15 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
       if (pc >= ctl || skipEnd > ctl) FAIL(DIREK_ERR_BAD_ADDR);
     }
     if (gridOp(op)) {                                      // [draden][rijen][kolommen]: de cellen staan achter de drie uitgangen
-      const uint8_t* g = p + pc + immAt(op);
-      const unsigned cells = (unsigned)g[1] * g[2];
-      if (g[0] > 7 || cells < 1 || cells > 64) FAIL(DIREK_ERR_BAD_IMM);
-      if ((unsigned)rd16(p + pc + 1) + 3 + cells > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
+      const uint8_t* g = p + pc + immAt(op);               // (toggles: ook [standen], met hun waarden achter de cellen)
+      const unsigned cells = (unsigned)g[1] * g[2], ns = op == DIREK_TOGGLES ? g[3] : 0;
+      if (g[0] > (op == DIREK_TOGGLES ? 15 : 7) || cells < 1 || cells > 64 || ns == 1 || ns > kMaxStates) FAIL(DIREK_ERR_BAD_IMM);
+      if ((unsigned)rd16(p + pc + 1) + 3 + cells + ns > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
+    }
+    if (op == DIREK_TOGGLE) {                              // [standen | 128 als index een draad heeft]: stand en waarden achter de uitgang
+      const unsigned ns = p[pc + immAt(op)] & 127u;
+      if (ns == 1 || ns > kMaxStates) FAIL(DIREK_ERR_BAD_IMM);
+      if (ns && (unsigned)rd16(p + pc + 1) + 2 + ns > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
     }
     // if.hold vult altijd een tijdelijke buffer (dus nooit in het blokdeel of een eiland)
     if (op == DIREK_IF_HOLD && (rd16(p + pc + 4) >= DIREK_MAX_CELLS || obuf == DIREK_OB_NONE)) FAIL(DIREK_ERR_BAD_ADDR);
@@ -1190,9 +1196,27 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_KNOB: v = *dst; break;                      // de pc schrijft de stand in de eigen cel
       case DIREK_TOGGLE: {                                   // idem; een stijgende flank op de ingang zet hem om. ST(0): 0 = net gemaakt
         const float hi = IN(0) > 0.0f ? 2.0f : 1.0f;         // (dan alleen onthouden: niet omzetten bij het laden), 1 = laag, 2 = hoog
-        if (hi == 2.0f && ST(0) == 1.0f) *dst = *dst != 0.0f ? 0.0f : 1.0f;
+        const bool step = hi == 2.0f && ST(0) == 1.0f;
+        const uint8_t im = IMM[0];
+        if (im == 0) {
+          if (step) *dst = *dst != 0.0f ? 0.0f : 1.0f;
+          ST(0) = hi;
+          v = *dst;
+          break;
+        }
+        // Met standen (toggle 0 5 7): dst[1] = de gekozen stand (vanaf 0), dst[2 + k] = de waarde van stand k. IMM: aantal, + 128 als er een
+        // draad op index zit: alleen een verandering daarvan telt (ST(1) = de vorige waarde).
+        const uint32_t n = im & 127u;
+        uint32_t k = gridIndex(dst[1], n);
+        if (step) k = k + 1 < n ? k + 1 : 0;
+        if (im & 128u) {
+          const float x = IN(1);
+          if (ST(0) != 0.0f && x != ST(1) && x == x) k = gridIndex(x, n);
+          ST(1) = x;
+        }
         ST(0) = hi;
-        v = *dst;
+        dst[1] = (float)k;
+        v = dst[2 + k];
         break;
       }
       case DIREK_TRIGGER: {                                  // de pc telt per klik ST(0) op; een nieuwe stand geeft een sample lang 1
@@ -1207,7 +1231,8 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         // gekozen cel kost tijd. IMM: [welke ingangen een draad hebben (bit 0..2)][rijen][kolommen]. Toestand: ST(0) aanraking in de editor
         // (volgnummer x 128 + cel + 1), ST(1) wat daarvan gezien is, ST(2) 0 = net gemaakt, -1 = tweede tick, 1 = niets, k + 2 = MIDI raakte
         // cel k aan, ST(3) de vorige waarde op de ingang. De eerste twee ticks alleen onthouden, zodat er bij het laden niets verandert (een
-        // audio-ingang levert pas in de tweede tick zijn waarde).
+        // audio-ingang levert pas in de tweede tick zijn waarde). Toggles met standen: IMM[3] = hoeveel, een cel is dan het nummer van zijn
+        // stand (vanaf 0) en de waarden staan achter de cellen; index is ingang 3 (bit 3), ST(4) de vorige waarde daarvan.
         const uint8_t* const g = IMM;
         const uint32_t cols = g[2], cells = (uint32_t)g[1] * cols;
         const bool made = ST(2) == 0.0f, fresh = ST(2) <= 0.0f, click = ST(0) != ST(1);
@@ -1228,7 +1253,13 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
             if (!fresh && x > 0.0f && !(ST(3) > 0.0f)) { pulse = true; cell[k] += 1.0f; }
           } else if (!fresh && x != ST(3) && x == x) {
             float y = x;
-            if (op == DIREK_TOGGLES) y = x > 0.0f ? 1.0f : 0.0f;
+            if (op == DIREK_TOGGLES) {
+              y = x > 0.0f ? 1.0f : 0.0f;
+              if (g[3] > 2) {                                  // drie of meer standen: een flank geeft de volgende
+                y = (float)gridIndex(cell[k], g[3]);
+                if (x > 0.0f && !(ST(3) > 0.0f)) y = y + 1.0f < (float)g[3] ? y + 1.0f : 0.0f;
+              }
+            }
             else if (IN(3) != IN(4)) {                         // min = max: geen grenzen
               const float a = IN(3), b = IN(4), lo = a < b ? a : b, hi = a < b ? b : a;
               y = x < lo ? lo : (x > hi ? hi : x);
@@ -1239,6 +1270,17 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         }
         v = (float)r;
         dst[1] = (float)c;
+        if (op == DIREK_TOGGLES && g[3]) {
+          if (g[0] & 8) {
+            const float x = IN(3);
+            if (!fresh && x != ST(4) && x == x) cell[k] = x;
+            ST(4) = x;
+          }
+          const uint32_t s_ = gridIndex(cell[k], g[3]);
+          cell[k] = (float)s_;
+          dst[2] = cell[cells + s_];
+          break;
+        }
         dst[2] = op == DIREK_TRIGGERS ? b2f(pulse) : cell[k];
         break;
       }
@@ -1275,7 +1317,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         if (act == 0) *t = IN(3) + x / full * (IN(4) - IN(3));        // schalen naar lo..hi
         else if (act == 3) *t = x;                                      // ruwe waarde (getalbox zonder grenzen)
         else if (x > 0.0f && last <= 1.0f)                              // indrukken (van 0 naar meer)
-          *t = act == 1 ? (*t != 0.0f ? 0.0f : 1.0f) : *t + (op == DIREK_MIDI_BINDC ? 1.0f : 0.5f);   // toggle omzetten / klikteller van een trigger
+          *t = act == 1 ? (*t + 1.0f < IN(4) ? *t + 1.0f : 0.0f) : *t + (op == DIREK_MIDI_BINDC ? 1.0f : 0.5f);   // toggle: de volgende van IN(4) standen / klikteller van een trigger
         else break;                                                     // loslaten
         if (op == DIREK_MIDI_BINDC) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen
         break;
@@ -1571,9 +1613,9 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   }
   h.D = D;
   // de toestand in een lokale kopie (zo houdt de compiler hem in een register in plaats van elke sample in het geheugen); na de lus terug
-  float st[4];
+  float st[5];                                           // (gen_header.py controleert dat geen type er meer heeft)
   float* const S = DIREK_NSTATE[OP] ? w[-1].p : nullptr;
-  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 4; k++) st[k] = S[k];
+  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 5; k++) st[k] = S[k];
   h.S = st;
   const bool extra = DIREK_ILEN[OP] > immAt(OP) || OP == DIREK_NOISE;
   if (extra) h.X = w[-2].u;
@@ -1592,7 +1634,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
     else for (uint32_t s = 0; s < n; s++) o[s] = v = step<true>(OP, w, s, in, out, &h);
   }
   else { v = 0.0f; for (uint32_t s = 0; s < n; s++) v = step<true>(OP, w, s, in, out, &h); }
-  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 4; k++) S[k] = st[k];
+  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 5; k++) S[k] = st[k];
   *D = v;
 }
 

@@ -1497,18 +1497,20 @@ def test_idle():
 
     # willekeurige patches met bediening, MIDI en gewone boxen: met en zonder idle.skip precies hetzelfde, ook na opslaan en laden
     r, bad, used = random.Random(5), [], 0
-    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("trigger", []), ("midi.cc", [0, 1]), ("midi.gate", [0]), ("midi.pitch", [0]),
+    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("toggle", [0, 5, 9]), ("toggles", [1, 3, 2, 4, 6]), ("trigger", []), ("midi.cc", [0, 1]), ("midi.gate", [0]), ("midi.pitch", [0]),
             ("midi.bend", [0]), ("sliders", [2, 2]), ("triggers", [3]), ("adc", [0]), ("blocksize", [])]
     ops = ["+", "*", "?", "max", "mtof", "counter", "delta", "z", "toggle", "trigger", "num", "sah", "gate", "selector", "sliders", "toggles", "triggers", "knob"]
-    for gi in range(12):
+    with_args = {"toggle": [[], [3, 4], [1, 5, 2, 0.5]], "toggles": [[], [2, 2, 3, 4], [1, 3, 1, 2, 3]]}
+    from compiler import n_inputs_of
+    for gi in range(16):
         g = Graph(); us = []
         for k in range(6):
             nm, args = r.choice(srcs)
             us.append(g.add_node(nm, args, (60 * k, 0)))
         for k in range(12):
             nm = r.choice(ops)
-            u = g.add_node(nm, [], (60 * k, 50 + 30 * k))
-            for i in range(min(3, 1 if nm in ("knob", "num") else len(TYPES[g.nodes[u]["type"]]["inputs"]))):
+            u = g.add_node(nm, r.choice(with_args.get(nm, [[]])), (60 * k, 50 + 30 * k))
+            for i in range(min(4 if nm == "toggles" else 3, 1 if nm in ("knob", "num") else n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]))):
                 if r.random() < 0.8:
                     s_ = r.choice(us)
                     g.connect(s_, u, i, r.randrange(3) if TYPES[g.nodes[s_]["type"]].get("grid") else 0)
@@ -1547,6 +1549,7 @@ def test_idle():
                     for u in us:
                         if e == "click" and w[u].get("widget") == "trigger": g.nodes[u]["hits"] = int(x * 1000)
                         if e == "val" and w[u].get("widget") in ("knob", "slider"): g.nodes[u]["val"] = x
+                        if e == "val" and w[u].get("widget") == "toggle" and g.nodes[u]["args"]: g.nodes[u]["val"] = float(int(x * len(g.nodes[u]["args"])))
                         if e == "touch" and w[u].get("grid"): g.nodes[u]["touch"] = int(x * 1000) * 128 + 1 + int(x * 3)
                     h.send_all(dev.frames(dev.compile(g)))
                 h.adc(0, [x if e == "bend" else 0.0] * 4)
@@ -1625,6 +1628,171 @@ def test_press_inputs():
     out = h.run(40)
     ok("toggle met draad in een blok: per sample", out[0] == [2.0 * w for w in want], str(out[0]))
     h.close()
+
+
+def test_states():
+    """toggle en toggles met standen: toggle 5 10 (knop) en toggle 0 5 7 (schuifregelaar met een ingang index)."""
+    from compiler import n_inputs_of, pack_patch, unpack_patch, PATCH_OFF
+    FB = 100000
+
+    def last(h, vals=None, n=2):
+        for k, v in (vals or {}).items():
+            h.adc(k, [v] * n)
+        return [o[-1] for o in h.run(n)]
+
+    def takeover(h, dev, g, c, what):
+        """Overnemen (adopt, plat en recall) geeft hetzelfde programma en dezelfde standen; er is niets opnieuw te sturen."""
+        meta = bytearray(dev.meta_bytes)
+        pk = pack_patch(g, c, dev._s.bufs); meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
+        d = get_dump(h); prog = bytes(d["prog"][:d["plen"]])
+        dev2, _ = connect(h)
+        g2 = dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        if not any(n.get("rate") for n in g.nodes.values()):          # (een geforceerde rate staat alleen in de bewaarde patch)
+            ok(f"adopt {what}: niets opnieuw te sturen", not dev2.frames(dev2.compile(g2)))
+        dev2, _ = connect(h)
+        dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        try:
+            g3 = dev2.recall(unpack_patch(bytes(meta)), prog, d["cells"])
+            ok(f"recall {what}: niets opnieuw te sturen", not dev2.frames(dev2.compile(g3)))
+        except GraphError as e:
+            g3 = None
+            ok(f"recall {what}", False, str(e))
+        return next(n for n in g2.nodes.values() if TYPES[n["type"]]["states"]), g3
+
+    # twee standen: een knop met twee waarden, geen ingang erbij
+    g = Graph()
+    ad = g.add_node("adc", [0], (0, 0)); tg = g.add_node("toggle", [5, 10], (0, 50)); pl = g.add_node("toggle", [], (90, 50))
+    g.connect(ad, tg, 0)
+    g.connect(tg, g.add_node("dac", [0], (0, 200)), 0); g.connect(pl, g.add_node("dac", [1], (60, 200)), 0)
+    ok("toggle 5 10: een ingang", n_inputs_of(g.nodes[tg], TYPES[g.nodes[tg]["type"]]) == 1)
+    h, dev, c = setup(g)
+    ok("toggle 5 10: begint op de eerste waarde", last(h)[:2] == [5.0, 0.0])
+    g.nodes[tg]["val"] = 1.0; h.send_all(dev.frames(dev.compile(g)))
+    ok("toggle 5 10: aan", last(h)[0] == 10.0)
+    ok("toggle 5 10: een flank zet hem om", (last(h, {0: 1.0})[0], last(h, {0: 0.0})[0], last(h, {0: 1.0})[0]) == (5.0, 5.0, 10.0))
+    n2, _ = takeover(h, dev, g, c, "toggle 5 10")
+    h.close()
+
+    # drie standen: volgende en rond, index; sample-rate en block-rate
+    for rate in ("sample", "block"):
+        g = Graph()
+        a0 = g.add_node("adc", [0], (0, 0)); a1 = g.add_node("adc", [1], (60, 0)); tg = g.add_node("toggle", [0, 5, -7.5, 5], (0, 50))
+        if rate == "block":                                           # (met een audio-ingang is hij vanzelf sample-rate)
+            g.nodes[tg]["rate"] = rate
+        g.connect(a0, tg, 0); g.connect(a1, tg, 1); mu = g.add_node("*", [2], (0, 100)); g.connect(tg, mu, 0)
+        g.connect(tg, g.add_node("dac", [0], (0, 200)), 0); g.connect(mu, g.add_node("dac", [1], (60, 200)), 0)
+        g.nodes[tg]["val"] = 1.0
+        h, dev, c = setup(g)
+        def go(a=0.0, i=0.0):
+            """Twee keer dezelfde ingangen (een audio-ingang op een block-rate box is een tick later), dan de uitgang."""
+            last(h, {0: a, 1: i}); r = last(h, {0: a, 1: i})
+            return r[0] if r[1] == 2 * r[0] else r
+        ok(f"toggle met 4 standen ({rate}): bij het laden de bewaarde stand", go() == 5.0)
+        seq = [go(a) for a in (1, 1, 0, 1, 0, 1, 0, 1)]
+        ok(f"toggle met 4 standen ({rate}): elke flank de volgende, dan rond", seq == [-7.5, -7.5, -7.5, 5, 5, 0, 0, 5], str(seq))
+        seq = [go(0, i) for i in (2, 1.9, 99, -3, 2)]
+        ok(f"toggle met 4 standen ({rate}): index kiest (afgerond, begrensd)", seq == [-7.5, 5, 5, 0, -7.5], str(seq))
+        ok(f"toggle ({rate}): dezelfde index verandert niets na een flank", (go(1, 2), go(0, 2)) == (5, 5))
+        ok(f"toggle ({rate}): de stand gaat terug naar de editor", get_dump(h)["cells"][c.views[tg]] == 3.0 and tg in c.mcu_sets)
+        g.nodes[tg]["val"] = 0.0; dev._s.shadow[c.views[tg]] = 3.0
+        h.send_all(dev.frames(dev.compile(g)))
+        ok(f"toggle ({rate}): de editor kiest ook met een draad op index", go(0, 2) == 0)
+        n2, g3 = takeover(h, dev, g, c, f"toggle 0 5 -7.5 5 ({rate})")
+        ok(f"adopt ({rate}): de standen terug", n2["args"] == [0, 5, -7.5, 5] and n2["val"] == 0, str(n2))
+        before = c.program
+        g.nodes[tg]["args"] = [1, 5, -7.5, 5]; c = dev.compile(g); h.send_all(dev.frames(c))
+        ok(f"toggle ({rate}): een andere waarde stuurt alleen die cel", go(0, 2) == 1 and c.program == before and len(c.writes) == 1, str(c.writes))
+        g.disconnect(a1, tg, 1); h.send_all(dev.frames(dev.compile(g)))
+        g.nodes[tg]["val"] = 2.0; h.send_all(dev.frames(dev.compile(g)))
+        ok(f"toggle ({rate}): de draad van index weg, dan springt hij niet", go(0, 1) == -7.5)
+        ok(f"toggle ({rate}): geen fouten", not h.errors(), str(h.errors()))
+        h.close()
+
+    g = Graph(); t2 = g.add_node("toggle", [1, 2, 3]); g.connect(t2, g.add_node("dac", [0]), 0)
+    h, dev, c = setup(g)
+    a1 = g.add_node("adc", [1]); g.connect(a1, t2, 1); last(h, {1: 0.0}); h.send_all(dev.frames(dev.compile(g)))
+    ok("toggle: van 3 standen naar gewoon", last(h)[0] == 1)
+    g.nodes[t2]["args"] = []; g.prune_links(); g.nodes[t2]["val"] = 1.0
+    h.send_all(dev.frames(dev.compile(g)))
+    ok("toggle: zonder standen vervalt de draad op index", len(g.links) == 1 and last(h)[0] == 1.0 and not h.errors())
+    h.close()
+
+    # MIDI: een noot is de volgende stand, een regelaar verdeelt zijn bereik
+    g = Graph()
+    for k, lr in enumerate(({"kind": "note", "ch": 0, "num": 60}, {"kind": "cc", "ch": 0, "num": 7}, {"kind": "nrpn", "ch": 0, "num": 1000})):
+        u = g.add_node("toggle", [10, 20, 30], (60 * k, 0)); g.nodes[u]["learn"] = lr
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
+    h, dev, c = setup(g); last(h)
+    seen = []
+    for _ in range(4):
+        h.cmd("MIDI 144 60 100"); seen.append(last(h)[0]); h.cmd("MIDI 128 60 0"); seen.append(last(h)[0])
+    ok("learn noot -> volgende stand, loslaten niets, dan rond", seen == [20, 20, 30, 30, 10, 10, 20, 20], str(seen))
+    seen = []
+    for x in (0, 42, 43, 84, 85, 127, 1):
+        h.cmd(f"MIDI 176 7 {x}"); seen.append(last(h)[1])
+    ok("learn CC -> elke stand een derde van het bereik", seen == [10, 10, 20, 20, 30, 30, 10], str(seen))
+    for m in ("176 99 7", "176 98 104", "176 6 64", "176 38 1"):
+        h.cmd("MIDI " + m)
+    ok("learn NRPN -> de middelste", last(h)[2] == 20)
+    takeover(h, dev, g, c, "toggle met MIDI-learn")
+    h.close()
+
+    # de matrix: dezelfde standen voor elke cel, een vierde ingang index
+    g = Graph(); u = g.add_node("toggles", [2, 2, 10, 20, 30], (0, 50))
+    g.nodes[u]["cells"] = [{}, {"val": 2.0}, {"learn": {"kind": "note", "ch": 0, "num": 60}}, {"learn": {"kind": "cc", "ch": 0, "num": 7}}]
+    ok("toggles met 3 standen: vier ingangen", n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]) == 4)
+    for k in range(4):
+        g.connect(g.add_node("adc", [k], (60 * k, 0)), u, k)
+    for k in range(3):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0, k)
+    h, dev, c = setup(g)
+
+    def at(r=0.0, k=0.0, x=0.0, i=0.0):
+        v = {0: r, 1: k, 2: x, 3: i}
+        last(h, v); last(h, v)
+        return tuple(last(h, v)[:3])
+    ok("toggles: de waarde van de gekozen cel", (at(), at(0, 1)) == ((0, 0, 10), (0, 1, 30)))
+    seq = [at(0, 1, x)[2] for x in (1, 1, 0, 1, 0, 1)]
+    ok("toggles: een flank op waarde geeft de volgende stand", seq == [10, 10, 10, 20, 20, 30], str(seq))
+    seq = [at(0, 0, 1, i)[2] for i in (1, 2, 7, 0.5)]
+    ok("toggles: index kiest de stand", seq == [20, 30, 30, 10], str(seq))
+    ok("toggles: een andere cel kiezen schrijft niets", at(0, 1, 1, 0.5)[2] == 30 and at(1, 0, 1, 0.5)[2] == 10)
+    h.cmd("MIDI 144 60 100"); a = at(1, 0, 1, 0.5)[2]; h.cmd("MIDI 176 7 127"); b = at(1, 1, 1, 0.5)[2]
+    ok("toggles: noot en CC per cel", (a, b) == (20, 30), str((a, b)))
+    cells = get_dump(h)["cells"]
+    ok("toggles: de standen gaan terug naar de editor", [cells[c.views[(u + 1) * FB + k + 1]] for k in range(4)] == [0, 2, 1, 2])
+    n2, g3 = takeover(h, dev, g, c, "toggles met standen")
+    ok("adopt toggles: maat, waarden en standen terug", n2["args"] == [2, 2, 10, 20, 30] and [x["val"] for x in n2["cells"]] == [0, 2, 1, 2], str(n2))
+    # kapotte bytes
+    prog = bytearray(c.program); o_ = next(o for o, x in c.offsets.items() if x == u and prog[o] == LOOKUP["toggles"]["id"]) + 6 + 8
+    n_ok = 0
+    for off, v in ((0, 16), (3, 1), (3, 65)):
+        p2 = bytearray(prog); p2[o_ + off] = v
+        h.events.clear()
+        for o in range(0, len(p2), proto.PROG_CHUNK):
+            h.send(proto.msg_prog_write(o, bytes(p2[o:o + proto.PROG_CHUNK])))
+        h.send(proto.msg_prog_commit(len(p2), c.watch_n, c.ctrl_len))
+        n_ok += bool(h.errors())
+    ok("toggles met kapotte bytes: geweigerd", n_ok == 3, str(n_ok))
+    h.close()
+
+    g = Graph(); u = g.add_node("toggles", [1, 2, -1, 1]); g.nodes[u]["cells"] = [{"val": 1.0}, {}]; ad = g.add_node("adc", [0])
+    g.connect(ad, u, 2); g.connect(u, g.add_node("dac", [0]), 0, 2)
+    h, dev, c = setup(g)
+    seq = []
+    for x in (0.0, 1.0, 0.0):
+        last(h, {0: x}); last(h, {0: x}); seq.append(last(h, {0: x})[0])
+    ok("toggles met 2 standen: aan bij > 0, anders uit, met hun waarden", seq == [1, 1, -1], str(seq))
+    h.close()
+
+    bad = 0
+    for name, args in (("toggle", [1]), ("toggle", list(range(65))), ("toggle", [1, None, 2]), ("toggles", [2, 2, 5])):
+        g = Graph(); g.add_node(name, args)
+        try:
+            Device().compile(g)
+        except GraphError:
+            bad += 1
+    ok("een stand, een lege plek of te veel standen: een melding", bad == 4, str(bad))
 
 
 def test_widget_learn():
@@ -2293,7 +2461,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_idle, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_idle, test_press_inputs, test_states, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

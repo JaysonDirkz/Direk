@@ -1,9 +1,10 @@
 """Device: overnemen wat er al op de MCU staat (adopt, recall), uit een DUMP van programma, cellen en meta."""
+import math
 import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
 from graph import cell_fid, has_lamp, lamp_fid, Graph, flatten
-from nodespec import (BINDC, GRID_IN, GRID_OUT, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BINDC, GRID_IN, GRID_OUT, STATE_OUT, states_of, grid_shape, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
@@ -96,7 +97,7 @@ class DeviceAdopt:
                         s.dsp[f] = a.dsp[au]
                     if au in a.binds:
                         s.binds[f] = a.binds[au]
-                    for k in range(len(cl) - GRID_OUT if TYPES[n["type"]].get("grid") else 0):
+                    for k in range(math.prod(grid_shape(n)) if TYPES[n["type"]].get("grid") else 0):
                         if cell_fid(au, k) in a.binds:
                             s.binds[cell_fid(f, k)] = a.binds[cell_fid(au, k)]
                     used.add(au)
@@ -128,7 +129,7 @@ class DeviceAdopt:
                     for k, cell in enumerate(grid_cells(n)):
                         cell["val"] = from_raw(cells[s.out[f][0] + GRID_OUT + k])
                 if TYPES[n["type"]].get("widget") in VALUE_WIDGETS and f in s.out and not flat.nodes[f].get("follow"):
-                    n["val"] = from_raw(cells[s.out[f][0]])
+                    n["val"] = from_raw(cells[s.out[f][0] + (STATE_OUT if states_of(n, TYPES[n["type"]]) else 0)])
             self._s = s
             c = self.compile(g, dry=True)
             if c.program != bytes(prog):
@@ -266,11 +267,14 @@ class _Adoption:
         by_cell, index, first_cell = self.by_cell, self.index, self.first_cell = {}, {}, {}
         for k, ins in enumerate(self.instrs):
             ccells = ins.get("mc_cells", [ins["dst"]])
-            if "mc_cells" not in ins and ins["spec"]["outs"]:
+            if "mc_cells" not in ins and self.n_cells(ins) > 1:
                 ccells = list(range(ins["dst"], ins["dst"] + self.n_cells(ins)))
             if any(c in by_cell for c in ccells):
                 raise GraphError("twee nodes op de MCU delen een uitgangscel")
-            uid = g.add_node(ins["spec"]["name"], [float(count_max(ins["spec"]))] if ins["spec"]["count"] else None)
+            args = [float(count_max(ins["spec"]))] if ins["spec"]["count"] else None
+            if ins["spec"]["states"]:                     # (nu al: het aantal standen bepaalt de ingangen)
+                args = ([float(v) for v in ins["raw"][1:3]] if ins["spec"].get("grid") else []) + self.states(ins)
+            uid = g.add_node(ins["spec"]["name"], args)
             ins["uid"] = uid
             for c in ccells:
                 by_cell[c] = uid
@@ -291,8 +295,22 @@ class _Adoption:
 
     @staticmethod
     def n_cells(ins):
-        """Zoveel uitgangscellen heeft instructie ins (een matrix: ook een per cel; [draden][rijen][kolommen] staat erachter)."""
-        return GRID_OUT + ins["raw"][1] * ins["raw"][2] if ins["spec"].get("grid") else n_outs(ins["spec"])
+        """Zoveel uitgangscellen heeft instructie ins (een matrix: ook een per cel; [draden][rijen][kolommen] staat erachter), met de standen
+        van een toggle erbij."""
+        k = _Adoption.n_states(ins)
+        if ins["spec"].get("grid"):
+            return GRID_OUT + ins["raw"][1] * ins["raw"][2] + k
+        return n_outs(ins["spec"]) + (STATE_OUT + k if k else 0)
+
+    @staticmethod
+    def n_states(ins):
+        """Hoeveel standen een toggle (of matrix van toggles) in het programma heeft; 0 = gewoon 0 en 1."""
+        return ins["raw"][-1] & 127 if ins["spec"]["states"] else 0
+
+    def states(self, ins):
+        """De waarden van die standen: ze staan in de laatste uitgangscellen."""
+        end = ins["dst"] + self.n_cells(ins)
+        return [from_raw(v) for v in self.cells[end - self.n_states(ins):end]]
 
     def is_box(self, c):
         meta = self.meta
@@ -402,7 +420,9 @@ class _Adoption:
                 vals.append(cells[c])
         for l in links:
             g.connect(*l)
-        if ins["spec"].get("grid"):
+        if ins["spec"]["states"]:                         # toggle, toggles: al gedaan in make_boxes
+            pass
+        elif ins["spec"].get("grid"):
             args = [float(v) for v in ins["raw"][1:3]] + [from_raw(v) for v in vals[GRID_IN:]]
             if len(args) == 4 and args[2] == args[3]:             # geen grenzen
                 args = args[:2]
@@ -470,7 +490,7 @@ class _Adoption:
             if ins_ is not None and "mc_cells" in ins_:
                 s.chs[uid] = list(ins_["mc_cells"])
                 s.free -= set(ins_["mc_cells"])
-            elif ins_ is not None and ins_["spec"]["outs"]:
+            elif ins_ is not None and self.n_cells(ins_) > 1:
                 s.chs[uid] = list(range(c, c + self.n_cells(ins_)))
                 s.free -= set(s.chs[uid])
             if TYPES[n["type"]].get("grid"):
@@ -478,7 +498,11 @@ class _Adoption:
                     if TYPES[cell["type"]]["widget"] in VALUE_WIDGETS:
                         s.shadow[c + GRID_OUT + k] = cells[c + GRID_OUT + k]
                         cell["val"] = from_raw(cells[c + GRID_OUT + k])
+            k = len(states_of(n, TYPES[n["type"]]))
+            for x in s.chs[uid][-k:] if k else ():
+                s.shadow[x] = cells[x]
             if holds_value(n, TYPES[n["type"]]) and not is_level(self.g, uid):
+                c += STATE_OUT if k else 0
                 s.shadow[c] = cells[c]
                 if TYPES[n["type"]].get("widget") in VALUE_WIDGETS:
                     n["val"] = from_raw(cells[c])

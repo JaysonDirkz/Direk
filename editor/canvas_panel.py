@@ -4,7 +4,7 @@ box van dat subpatch te zien en te bedienen zijn.
 Zo'n onderdeel heeft een pad: (box, onderdeel, ...), met de nummers van de boxen in elkaar en als laatste bij een matrix het nummer
 van de cel (vanaf 0). De functies van Canvas die over bediening gaan (widget, rect, set_value, ...) nemen een nummer of zo'n pad."""
 from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_shape, is_expr, is_level
-from nodespec import GraphError
+from nodespec import GraphError, is_stepped
 from patchpack import with_params
 from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, PANEL_GAP, PANEL_KINDS, SQUARE, memo
 
@@ -121,9 +121,14 @@ class CanvasPanel:
         return dict(n, args=args)
 
     # ---- indeling ------------------------------------------------------------------------------------
+    def grid_kind(self, p):
+        """De bediening in de cellen van matrix p; toggles met drie of meer standen zijn schuiven."""
+        n, spec = self.node(p), self.kind_of(p)
+        return "slider" if spec["states"] and is_stepped(n, spec) else spec["grid"]
+
     def grid_layout(self, p):
         """((breedte, hoogte), [de rechthoek van elke cel binnen de box]) van een matrix. Knoppen en schakelaars blijven vierkant."""
-        n, kind = self.node(p), self.kind_of(p)["grid"]
+        n, kind = self.node(p), self.grid_kind(p)
         rows, cols = grid_shape(n)
         (dw, dh), (mw, mh) = CELL_SIZE[kind]
 
@@ -137,7 +142,7 @@ class CanvasPanel:
 
     def grid_resize(self, uid, w, h):
         """Maat van een matrix zetten; w of h None: die kant verandert niet (bij vierkante cellen volgt hij)."""
-        n, kind = self.graph.nodes[uid], self.kind_of(uid)["grid"]
+        n, kind = self.graph.nodes[uid], self.grid_kind(uid)
         rows, cols = grid_shape(n)
         (_, _), (mw, mh) = CELL_SIZE[kind]
 

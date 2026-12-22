@@ -219,6 +219,13 @@ except pf.PatchFileError:
 check("with_ext", [pf.with_ext(v) for v in ("x", "x.pd", "m/x.json", "x.direk", "x.direk.direk", "a.b", ".direk", "")]
       == ["x.direk", "x.direk", os.path.join("m", "x.direk"), "x.direk", "x.direk", "a.b.direk", "patch.direk", "patch.direk"])
 
+# ---- standen van een toggle --------------------------------------------------------------------------------------------
+gs = Graph()
+ts, ms, kn_ = gs.add_node("toggle", [0, 5, 7.5], (0, 100)), gs.add_node("toggles", [2, 2, 10, 20, 30], (100, 100)), gs.add_node("num", [], (0, 0))
+gs.nodes[ts]["val"] = 2.0; gs.nodes[ms]["cells"] = [{}, {"val": 1.0}]; gs.connect(kn_, ts, 1); gs.connect(kn_, ms, 3)
+ps = os.path.join(tmp, "standen.direk"); pf.write(ps, gs.to_dict()); g2_ = Graph.from_dict(pf.read(ps))
+check("toggle en toggles met standen: bewaren en laden", Graph.to_dict(g2_)["nodes"] == gs.to_dict()["nodes"] and sorted(g2_.links) == sorted(gs.links), g2_.to_dict())
+
 # ---- oude formaten omzetten --------------------------------------------------------------------------------------------
 proj = os.path.join(tmp, "proj")
 os.makedirs(os.path.join(proj, "subpatchers"))

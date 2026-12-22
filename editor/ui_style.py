@@ -68,6 +68,7 @@ HELP_KEYS = [
     ("knob / getalbox", "verticaal slepen verandert de waarde (Shift = fijn). Bij een getalbox bepaalt het cijfer dat je vastpakt de stap: links groot, rechts klein, voorbij het laatste cijfer nog kleiner. De kop van de knob en de linkerrand van de getalbox (of Ctrl+slepen) slepen de box"),
     ("getalbox: getal typen", "kies de getalbox (klik) en typ cijfers, '.' of '-'; Enter zet de waarde (binnen de grenzen), Esc of een klik elders annuleert"),
     ("toggle / trigger", "(altijd vierkant) klikken, of een flank op de ingang (van <= 0 naar > 0), zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
+    ("toggle 0 5 7", "standen: twee waarden is een knop, drie of meer een schuifregelaar met een ingang index (vanaf 0); een flank op de eerste ingang geeft de volgende stand"),
     ("slider", "slepen zet de waarde; aan de linker- of bovenrand (of met Ctrl) versleep je de box. Breder dan hoog is hij horizontaal (ook via rechtsklik). Met een draad op de ingang is hij een statusbalk"),
     ("T", "in- en uitgangen van de geselecteerde boxen draaien: ingangen links en uitgangen rechts, of weer boven en onder (ook via rechtsklik)"),
     ("matrix: sliders 3 4 0 10", "rijen, kolommen, min, max; ook knobs, nums, toggles en triggers. Een getal = een rij. Rij en kolom kiezen een cel, waarde geeft of zet zijn stand; een ingang zonder draad verandert niets (de cel is dan die je het laatst aanraakte). De rand of Ctrl+slepen versleept hem"),

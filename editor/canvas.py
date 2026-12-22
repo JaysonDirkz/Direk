@@ -14,6 +14,7 @@ import re
 import time
 
 import router
+from nodespec import is_stepped, state_index, states_of
 from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, grid_cells, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
 from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, EDGE, HIT, IO_OUT, IO_PAD_X, IO_PAD_Y, IO_W, KNOB_HEAD, MIDI_BIND,
@@ -424,12 +425,25 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return TYPES[self.node(uid)["type"]]
 
     def is_slider(self, uid):
-        return self.kind_of(uid).get("widget") == "slider"
+        return self.widget(uid) == "slider"
 
     def widget(self, uid):
         """'slider', 'knob', 'toggle', 'trigger', 'num', 'meter' of None (een gewone box). Net als bij de andere functies over
-        bediening mag uid ook het pad van een onderdeel zijn (zie canvas_panel.py)."""
-        return self.kind_of(uid).get("widget")
+        bediening mag uid ook het pad van een onderdeel zijn (zie canvas_panel.py). Een toggle met drie of meer standen is een slider
+        (zie stepped)."""
+        w = self.kind_of(uid).get("widget")
+        return "slider" if w == "toggle" and self.stepped(uid) else w
+
+    def stepped(self, uid):
+        """Een toggle met drie of meer standen (toggle 0 5 7): een schuifregelaar die in stappen gaat; zijn stand is een nummer vanaf 0."""
+        spec = self.kind_of(uid)
+        return spec["states"] and not spec.get("grid") and is_stepped(self.node(uid), spec)
+
+    def shown_value(self, uid):
+        """De waarde die een bedieningsbox geeft: zijn stand, of bij een toggle met standen de waarde daarvan (None: niet te berekenen)."""
+        v, n = self.widget_value(uid), self.plain_node(uid)
+        states = states_of(n, TYPES[n["type"]])
+        return states[int(v)] if states else v
 
     # ---- in-/uitgangen en MIDI-koppeling (voor de kleuren en het label naast een midi-box) -------------------
     @memo
@@ -516,7 +530,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             return ""
         lr = n["learn"]
         num = int(lr.get("num", 0))
-        note = "noot" if self.widget(uid) in ("toggle", "trigger") else "velocity noot"
+        note = "noot" if self.kind_of(uid)["widget"] in ("toggle", "trigger") else "velocity noot"
         what = {"cc": f"CC {num}", "nrpn": f"NRPN {num}", "note": f"{note} {num}", "bend": "pitch bend",
                 "at": "aftertouch", "pat": f"aftertouch noot {num}", "prog": "program change"}[lr["kind"]]
         return f"<- {what}, kanaal {int(lr.get('ch', 0)) + 1}"
@@ -791,8 +805,10 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
     def set_slider_at(self, uid, px, py):
         """De stand van een slider volgt de muis (langs zijn lengte)."""
         x0, y0, x1, y1 = self.slider_track(uid)
-        lo, hi = self.slider_limits(uid)
+        lo, hi = self.widget_limits(uid)
         t = (px - x0) / (x1 - x0) if self.slider_horizontal(uid) else (py - y0) / (y1 - y0)
+        if self.stepped(uid):                              # elke stand een even groot stuk
+            return self.set_value(uid, float(state_index(t * (hi + 1), int(hi) + 1)))
         self.set_value(uid, lo + (hi - lo) * max(0.0, min(1.0, t)))
 
     @memo

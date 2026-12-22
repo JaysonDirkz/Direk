@@ -107,6 +107,8 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Toggle** (`toggle`): een vierkante drukknop: een klik zet hem aan (1, gekleurd) of uit (0). **Trigger** (`trigger`, ook `bang`): een klik geeft een puls van een tick (0, 1, 0) en de bliksemschicht licht even op. Beide zijn altijd vierkant.
   Beide hebben een ingang die werkt als een druk op de knop: elke stijgende flank (van <= 0 naar > 0) zet de toggle om of geeft een puls van de trigger. Klikken en MIDI-learn blijven ernaast werken. Met een sample-rate ingang (audio) rekenen ze per sample en duurt de puls een sample. Staat de ingang al hoog bij het laden, dan telt dat niet als flank.
   Bij beide verplaatst slepen de box; alleen een klik zonder slepen bedient hem.
+- **Toggle met standen** (`toggle 5 10`, `toggle 0 5 7`): de argumenten zijn de waarden die hij geeft. Met twee blijft het een knop: uit is de eerste waarde, aan de tweede. Met drie of meer (hoogstens 64) wordt het een **schuifregelaar** met een vak per stand, de eerste onderaan (of links, als de box breder is dan hoog); klik of sleep naar een stand.
+  Hij heeft dan twee ingangen. **in**: elke stijgende flank geeft de volgende stand, en na de laatste weer de eerste. **index**: een *verandering* van dit signaal kiest de stand, vanaf 0 (naar beneden afgerond, begrensd); bij het laden verandert er niets, en met de muis bedienen blijft kunnen.
 - **VU-meter** (`meter`, ook `vu`): verticale balk met de piek van het aangesloten signaal, van -60 dB (leeg) tot 0 dB (vol), rood vanaf 0 dB. De MCU houdt de piek bij en laat hem
   in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *values/s* in het menu **Device**).
 - De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger heeft geen stand.
@@ -114,6 +116,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   Er zijn drie in- en uitgangen: **rij**, **kolom** en **waarde** (rij en kolom tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
   - rij en kolom met een draad: die cel is gekozen (naar beneden afgerond, buiten het veld de laatste). Zonder draad: de cel die je het laatst aanraakte, met de muis of via MIDI. Je kunt ook maar een van de twee aansluiten.
   - waarde met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
+  - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vierde ingang **index** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
 
   De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje, en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
   Oude patches met `bus.slider`, `bus.knob`, `bus.toggle`, `bus.trigger`, `bus.num` of `bus.meter` blijven werken: zo'n box wordt bij het laden een subpatch met losse bediening en een bus.
@@ -222,6 +225,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Een reeks inleren:** selecteer meer boxen en druk een keer op **L**: ze komen een voor een langs in leesvolgorde (rij voor rij, van links naar rechts), ook alle cellen van een matrix en de bediening in een subpatch. Na elk bericht knippert de volgende en de melding telt mee (`3 van 12`). Een regelaar die in de reeks al gebruikt is telt niet nog een keer, dus je kunt gerust doordraaien. **L** of **Esc** stopt; wat al geleerd is blijft.
   Rechtsklik op een cel of op bediening in een subpatch: MIDI-learn (of loskoppelen) van alleen dat onderdeel.
 - **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls.
+  Een **toggle met drie of meer standen** neemt beide: een noot geeft de volgende stand, een regelaar (CC, NRPN, enz.) verdeelt zijn bereik gelijk over de standen.
   Een **slider**, **knob** of **num** neemt een regelaar (CC), een NRPN (14 bit als er CC 38 komt), pitch bend, kanaal- of polyfone aftertouch, program change of de
   velocity van een noot; de waarde wordt geschaald naar de grenzen van de box (een num zonder grenzen krijgt de ruwe waarde, 0..127 of 0..16383).
   Een noot telt pas als je hem loslaat: geef je terwijl je hem vasthoudt aftertouch, dan wordt het aftertouch. De MCU zet de stand zelf
@@ -282,7 +286,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 31)
+## Protocol (versie 32)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -295,6 +299,12 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 32: **standen voor toggle en toggles.** `toggle` is nu `[op][dst][ob][toestand][in][index][n]` met twee toestandscellen. `n` is het aantal
+standen (0 = gewoon 0 en 1), + 128 als `index` een draad heeft. Met standen is `dst` de waarde, `dst+1` de gekozen stand (vanaf 0; die schrijft de editor)
+en `dst+2...` zijn de waarden. `toggles` heeft een ingang `index` erbij (bit 3 van `draden`), een vijfde toestandscel en een byte `n` achteraan; de waarden
+staan achter de cellen. `midi.bind` met actie 1 zet zijn doel op de volgende van `hi` standen (een gewone toggle: 2). De nummers van de nodes veranderen
+niet. Een opgeslagen beeld van versie 31 wordt bij het opstarten geweigerd.
 
 Versie 31: **matrices en `idle.skip`.** Nieuw: `idle.skip` (98) `[op][0][ob][n u16]`, alleen als eerste instructie van het blokdeel: slaat de n bytes erachter
 over zolang er geen MIDI, `MEM_WRITE` of programmawissel was; `midi.bindc` (99), een `midi.bind` op een cel van een matrix; en de matrices `sliders` (100),

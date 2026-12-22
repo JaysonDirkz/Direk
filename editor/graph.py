@@ -483,7 +483,7 @@ class Graph:
         err = count_error(spec, args)
         if err:
             raise GraphError(err, uid)
-        if spec.get("grid") and len(raws) > GRID_IN:
+        if spec.get("grid") and len(spec["nums"]) > 2:         # min en max (niet bij toggles en triggers)
             raws[GRID_IN:] = [to_raw(v) for v in grid_limits(n, spec)]
         for j, d in enumerate(spec["nums"]):
             v = args[k + j] if k + j < len(args) else d["default"]

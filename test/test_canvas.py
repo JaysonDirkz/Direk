@@ -74,7 +74,7 @@ for n in [n for n in SPEC["nodes"] if not n.get("internal") and n["kind"] != "su
     args = (["nm"] + [float(d["default"]) for d in n["nums"]]) if n["strs"] else [0.0] if mc and mc != "combine" else [float(a["default"]) for a in n["args"]] if (n["kind"] == "const" or mc) else (
         [float(n["inputs"][i]["default"]) for i in arg_slots(n)] + ([float(n["imm"]["default"])] if n["imm"] else []) + [float(d["default"]) for d in n["nums"]])
     sp, got = parse_box_text(box_text(n, args))
-    ok = ok and sp["id"] == n["id"] and got == args and (bool(mc) or bool(n["strs"]) or len(args) == max_args(n))
+    ok = ok and sp["id"] == n["id"] and got == args and (bool(mc) or bool(n["strs"]) or n["states"] or len(args) == max_args(n))
 check("tekst <-> argumenten rondreis voor alle nodetypes", ok)
 check("subpatch-box toont alleen de naam; [sub naam] maakt er een", box_text(NAMES["patcher"], ["nm"]) == "nm"
       and parse_box_text("sub nm") == (NAMES["patcher"], ["nm"]) and parse_box_text("sub 3")[0]["name"] == "-")
@@ -550,7 +550,7 @@ check("toggles: indrukken zet die cel om", [cv.widget_value((bt, k)) for k in ra
 bn = make(cv, "nums 2 2", 500, 300); nx, ny, *_ = cv.rect((bn, 3)); cv.mouse_down(nx + 5, ny + 5); cv.mouse_up(nx + 5, ny + 5)
 [cv.type_num(ch) for ch in "42"]; cv.type_num_done()
 check("nums: klik een cel en typ een getal", cv.widget_value((bn, 3)) == 42 and cv.widget_value((bn, 0)) == 0)
-for bad in ("knobs 0 4", "knobs 9 9", "knobs 1.5 2", "toggles 2 2 0 1"):
+for bad in ("knobs 0 4", "knobs 9 9", "knobs 1.5 2", "toggles 2 2 1", "toggle 1"):
     cv.new_box(900, 900); check(f"[{bad}]: melding", not cv.commit_edit(bad) and bad.split()[0] in cv.msg, cv.msg); cv.cancel_edit()
 try:
     parse_box_text("+(knobs(3), 1)"); e_ = ""
@@ -664,6 +664,37 @@ cv.graph.nodes[tg]["w"], cv.graph.nodes[tg]["h"] = 60.0, 30.0
 check("toggle uit een oude patch: ook vierkant", cv.rect(tg)[2:] == (30, 30))
 cv.graph.nodes[tg].pop("w"), cv.graph.nodes[tg].pop("h")
 check("toggle: slepen verplaatst zonder om te zetten", cv.widget_value(tg) == 0 and cv.rect(tg)[0] > tx)
+
+# toggle met standen: twee waarden is een knop, vanaf drie een schuifregelaar met een ingang index
+t2 = make(cv, "toggle 5 10", 1200, 100); x, y, w, h = cv.rect(t2)
+check("toggle 5 10: een knop met een ingang", cv.pins(t2) == [0] and w == h and cv.widget(t2) == "toggle" and cv.shown_value(t2) == 5)
+cv.mouse_down(x + w / 2, y + h / 2); cv.mouse_up(x + w / 2, y + h / 2)
+check("toggle 5 10: klik geeft de tweede waarde", cv.widget_value(t2) == 1 and cv.shown_value(t2) == 10)
+cv.begin_edit(t2); cv.commit_edit("toggle 0 5 7.5 9"); x, y, w, h = cv.rect(t2)
+check("toggle 0 5 7.5 9: een schuif met twee ingangen; de stand blijft", cv.pins(t2) == [0, 1] and h > w and cv.is_slider(t2) and cv.shown_value(t2) == 5, cv.rect(t2))
+seen = []
+cv.mouse_down(x + w / 2, y + h - 12)
+for f in (0.1, 0.3, 0.6, 0.9, 1.5, -1):
+    cv.mouse_move(x + w / 2, y + h * (1 - f)); seen.append(cv.shown_value(t2))
+cv.mouse_up(x + w / 2, y + h * 0.1)
+check("toggle met standen: slepen kiest een stand, elk een even groot stuk", seen == [0, 5, 7.5, 9, 9, 0] and cv.widget_value(t2) == 3, seen)
+cv.graph.nodes[t2]["w"], cv.graph.nodes[t2]["h"] = 120.0, 24.0; x, y, w, h = cv.rect(t2)
+cv.mouse_down(x + 40, y + h / 2); cv.mouse_up(x + 40, y + h / 2)
+check("toggle met standen: liggend van links naar rechts", cv.slider_horizontal(t2) and cv.shown_value(t2) == 5, cv.shown_value(t2))
+src_ = make(cv, "adc 0", 1200, 20); cv.graph.connect(src_, t2, 0); cv.graph.connect(src_, t2, 1)
+check("toggle met draden: blijft te bedienen", not cv.is_level(t2) and cv.hit(x + 60, y + h / 2)[0] == "slider")
+cv.graph.nodes[t2]["learn"] = {"kind": "note", "ch": 0, "num": 60}
+check("toggle met standen: label van een noot", cv.midi_label(t2) == "<- noot 60, kanaal 1", cv.midi_label(t2))
+cv.graph.nodes[t2]["learn"] = {"kind": "cc", "ch": 0, "num": 7}
+check("toggle met standen: ook een CC", cv.is_learned(t2))
+cv.begin_edit(t2); cv.commit_edit("toggle 0 5")
+check("terug naar twee standen: weer een knop, de draad op index vervalt", cv.pins(t2) == [0] and cv.widget(t2) == "toggle"
+      and [l[2] for l in cv.graph.links if l[1] == t2] == [0] and cv.shown_value(t2) == 5 and not cv.is_learned(t2))
+tm = make(cv, "toggles 2 3 10 20 30", 1400, 100); x, y, w, h = cv.rect((tm, 4))
+check("toggles met drie standen: schuiven, vier ingangen", cv.pins(tm) == [0, 1, 2, 3] and h > w and cv.widget((tm, 4)) == "slider")
+cv.mouse_down(x + w / 2, y + h / 2); cv.mouse_up(x + w / 2, y + h / 2)
+check("toggles met standen: een cel in het midden", [cv.shown_value((tm, k)) for k in range(6)] == [10, 10, 10, 10, 20, 10] and cv.node(tm)["touch"] % 128 == 5)
+cv.graph.remove_node(src_)
 
 tr = make(cv, "trigger", 400, 100)
 rx, ry, rw, rh = cv.rect(tr)

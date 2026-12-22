@@ -22,11 +22,12 @@ class EditorHelp:
         if n is None:
             return []
         spec = TYPES[n["type"]]
+        inputs = spec["inputs"][:self.cv.n_inputs(uid)] if spec["states"] else spec["inputs"]    # toggle: index alleen bij drie of meer standen
         if kind == "inlet":
             if spec.get("hidden_inputs") or slot >= len(spec["inputs"]):
                 return [f"ingang van {spec['name']}: {spec['level_in']}"] if spec.get("level_in") else [f"ingang {slot + 1} van {spec['name']}"]
             i = spec["inputs"][slot]
-            n_in = sum(1 for x in spec["inputs"] if not x.get("hidden"))
+            n_in = sum(1 for x in inputs if not x.get("hidden"))
             lines = [f"ingang {slot + 1}/{n_in}: {i['name']}" + (f" - {i['doc']}" if i.get("doc") else "")]
             src = [l for l in self.cv.graph.links if l[1] == uid and l[2] == slot]
             if src:
@@ -56,10 +57,10 @@ class EditorHelp:
                 lines.append(f"nu: {v:.4g}")
             return lines
         lines = [" ".join([spec["name"]] + arg_names(spec)), spec["doc"]]
-        ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"] if not i.get("hidden")]
+        ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in inputs if not i.get("hidden")]
         if ins and not spec.get("hidden_inputs"):
             lines.append("ingangen: " + ", ".join(ins))
-        if spec.get("level_in"):
+        if spec.get("level_in") or self.cv.stepped(uid):
             lines += self.value_tip(uid)
         if spec.get("imm"):
             lines.append(f"vast nummer: {spec['imm']['name']}")
@@ -84,6 +85,9 @@ class EditorHelp:
     def value_tip(self, p):
         """De regel met bereik en waarde van een bedieningsbox of onderdeel ([] als er niets bekend is)."""
         cv = self.cv
+        if cv.stepped(p):
+            v = cv.shown_value(p)
+            return [f"stand {cv.widget_value(p):g} (van 0 .. {cv.widget_limits(p)[1]:g}); nu: " + ("?" if v is None else f"{v:.4g}")]
         shown = cv.is_level(p) or cv.kind_of(p).get("viewer")
         v = self.view_value(p) if shown else (None if cv.widget(p) == "trigger" else cv.widget_value(p))
         lims = cv.widget_limits(p)

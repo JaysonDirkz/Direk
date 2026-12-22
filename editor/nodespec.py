@@ -141,6 +141,37 @@ GRID_OUT = 3                                       # zoveel uitgangscellen voor 
 GRID_IN = 3                                        # rij, kolom, waarde (min en max zijn alleen argumenten)
 
 
+# Standen van een toggle: toggle 0 5 7, en voor elke cel van een matrix toggles 4 2 0 5 7. De stand (`val`) is dan het nummer vanaf 0; op de
+# MCU staat die in een eigen cel achter de uitgang (STATE_OUT), met de waarden daar weer achter (bij een matrix: achter zijn cellen).
+STATES_MAX = 64
+STATE_OUT = 1
+
+
+def states_of(node, spec) -> list:
+    """De waarden van de standen van een toggle of een matrix van toggles; [] is gewoon 0 en 1."""
+    return list(node["args"][2 if spec.get("grid") else 0:]) if spec["states"] else []
+
+
+def is_stepped(node, spec) -> bool:
+    """Drie of meer standen: een schuifregelaar in plaats van een drukknop, met een ingang index."""
+    return len(states_of(node, spec)) > 2
+
+
+def state_index(v, n) -> int:
+    """De stand die waarde v kiest van n standen: naar beneden afgerond en begrensd (zoals gridIndex op de MCU)."""
+    return n - 1 if v >= n else int(v) if v >= 1 else 0
+
+
+def states_error(spec, states):
+    """Melding als de standen van een toggle niet kunnen, anders None."""
+    name = spec["name"]
+    if any(a is None or isinstance(a, str) for a in states):
+        return f"{name}: de standen zijn getallen, bijv. {name} {'2 2 ' if spec.get('grid') else ''}0 5 7"
+    if len(states) == 1:
+        return f"{name}: geef minstens twee standen, bijv. {name} {'2 2 ' if spec.get('grid') else ''}0 5"
+    return f"{name}: hoogstens {STATES_MAX} standen" if len(states) > STATES_MAX else None
+
+
 NO_LIMIT = 3e38                                    # bovengrens van een matrix met alleen een ondergrens (nums 2 4 0)
 
 
@@ -158,7 +189,7 @@ def grid_cells(node) -> list:
     cells = node.setdefault("cells", [])
     del cells[rows * cols:]
     cells += [{} for _ in range(rows * cols - len(cells))]
-    ty, lims = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:4]
+    ty, lims = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:]
     for c in cells:
         c["type"], c["args"], c["pos"] = ty, lims, node["pos"]
     return cells
@@ -170,7 +201,7 @@ def grid_cell(node, k) -> dict:
     if cells is None or len(cells) != rows * cols:
         return grid_cells(node)[k]
     c = cells[k]
-    c["type"], c["args"], c["pos"] = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:4], node["pos"]
+    c["type"], c["args"], c["pos"] = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:], node["pos"]
     return c
 
 
@@ -377,8 +408,8 @@ def const_value(node, spec) -> float:
     """Waarde van een const-box (het argument) of van een bedieningsbox (de ingestelde stand, binnen zijn grenzen)."""
     args = node["args"]
     widget = spec.get("widget")
-    if widget == "toggle":
-        return 1.0 if node.get("val") else 0.0
+    if widget == "toggle":                                 # het nummer van de stand
+        return float(state_index(node.get("val") or 0.0, len(args))) if args else 1.0 if node.get("val") else 0.0
     if widget in VALUE_WIDGETS:
         lims = widget_limits(node, spec)
         v = node.get("val")
@@ -405,16 +436,19 @@ NO_NUM = ("bend", "at", "prog")                    # berichten zonder nummer
 
 def midi_bind(node, spec):
     """(kanaal, nummer, modus, lo, hi) van midi.bind voor een bedieningsbox met MIDI-learn, of None.
-    modus = bron + 8 x actie (0 schalen naar lo..hi, 1 toggle omzetten, 2 trigger-teller, 3 ruwe waarde)."""
+    modus = bron + 8 x actie (0 schalen naar lo..hi, 1 toggle: de volgende van hi standen, 2 trigger-teller, 3 ruwe waarde)."""
     widget, lr = spec.get("widget"), node.get("learn")
     if widget not in LEARN_WIDGETS or not isinstance(lr, dict):
         return None
     kind = lr.get("kind")
-    if kind not in LEARN_KINDS_OF.get(widget, tuple(BIND_SRC)):
+    stepped = widget == "toggle" and is_stepped(node, spec)
+    if not stepped and kind not in LEARN_KINDS_OF.get(widget, tuple(BIND_SRC)):
         return None
     ch, num = int(lr.get("ch", 0)) & 15, 0 if kind in NO_NUM else int(lr.get("num", 0))
+    if stepped and kind != "note":                         # een regelaar: elke stand een even groot deel van zijn bereik
+        return ch, num, BIND_SRC[kind], 0.0, float(len(node["args"]))
     if widget in ("toggle", "trigger"):
-        return ch, num, 3 + 8 * (1 if widget == "toggle" else 2), 0.0, 1.0
+        return ch, num, 3 + 8 * (1 if widget == "toggle" else 2), 0.0, float(len(node["args"]) if stepped else 2) if widget == "toggle" else 1.0
     lims = widget_limits(node, spec)
     if lims is None or lims[1] == float("inf"):
         return ch, num, BIND_SRC[kind] + 8 * 3, 0.0, 1.0
@@ -430,6 +464,8 @@ def slider_limits(node, spec):
 def widget_limits(node, spec):
     """(min, max) van een slider, knob of getalbox; None voor een getalbox zonder grenzen (of een box zonder grenzen)."""
     widget = spec.get("widget")
+    if widget == "toggle" and is_stepped(node, spec):      # het nummer van de stand
+        return (0.0, len(node["args"]) - 1.0)
     if widget in ("slider", "knob"):
         return slider_limits(node, spec)
     if widget == "num":
@@ -750,7 +786,11 @@ def grid_error(spec, args):
         return f"{name}: rijen en kolommen, bijv. {name} 3 4"
     if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in args[:2]):
         return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
-    if len(args) > len(spec["nums"]):
+    if spec["states"]:
+        err = states_error(spec, args[2:])
+        if err:
+            return err
+    elif len(args) > len(spec["nums"]):
         return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
     if args and math.prod(args[:2]) > MAXCH:
         return f"{name}: hoogstens {MAXCH} cellen"
@@ -771,6 +811,8 @@ def count_error(spec, args):
     """Melding als het aantal in- of uitgangen van een selector of gate niet kan (of de maat van een matrix), anders None."""
     if spec.get("grid"):
         return grid_error(spec, args)
+    if spec["states"]:
+        return states_error(spec, args)
     if spec["count"] and any(a is None or isinstance(a, str) or is_expr(a) or a != int(a) or not 1 <= a <= count_max(spec) for a in args[:1]):
         return f"{spec['name']}: kies 1 t/m {count_max(spec)} {'ingangen' if spec['count'] == 'in' else 'uitgangen'}"
     return None
@@ -793,6 +835,8 @@ def n_inputs_of(node, spec) -> int:
         return bank_size(node)
     if spec is SYSEX_TEXT:
         return sum(1 for a in node["args"] if a is None)
+    if spec["states"]:                               # toggle, toggles: index alleen bij drie of meer standen
+        return len(spec["inputs"]) - (0 if is_stepped(node, spec) else 1)
     if spec.get("grid"):
         return GRID_IN
     if spec["count"] == "in":
@@ -862,8 +906,12 @@ def n_outs(spec) -> int:
 
 
 def box_cells(node, spec) -> int:
-    """Aantal uitgangscellen van een box (niet van een multikanaals box): zijn uitgangen, en bij een matrix de cellen erachter."""
-    return GRID_OUT + math.prod(grid_shape(node)) if spec.get("grid") else n_outs(spec)
+    """Aantal uitgangscellen van een box (niet van een multikanaals box): zijn uitgangen, en bij een matrix de cellen erachter; bij een toggle
+    met standen ook die stand (niet bij een matrix: dat zijn de cellen) en de waarden."""
+    n = len(states_of(node, spec))
+    if spec.get("grid"):
+        return GRID_OUT + math.prod(grid_shape(node)) + n
+    return n_outs(spec) + (STATE_OUT + n if n else 0)
 
 
 def mc_args_error(spec, args, partial=False):
@@ -917,7 +965,7 @@ def max_args(spec) -> int:
         return MAXCH if spec["mc"].get("param") != "buf" else len(spec["strs"]) + len(spec["nums"])
     if spec["kind"] == "const":
         return len(spec["args"])
-    return len(arg_slots(spec)) + (1 if spec["imm"] else 0) + len(spec["strs"]) + len(spec["nums"])
+    return len(arg_slots(spec)) + (1 if spec["imm"] else 0) + len(spec["strs"]) + len(spec["nums"]) + (STATES_MAX if spec["states"] else 0)
 
 
 def arg_names(spec) -> list:
@@ -938,4 +986,4 @@ def arg_names(spec) -> list:
     names += [spec["inputs"][i]["name"] for i in arg_slots(spec)]
     if spec["imm"]:
         names.append(spec["imm"]["name"])
-    return names + [d["name"] for d in spec["nums"]]
+    return names + [d["name"] for d in spec["nums"]] + (["stand0", "stand1", "..."] if spec["states"] else [])

@@ -1280,6 +1280,29 @@ check("toggle met een draad: neemt de stand van de MCU over, blijft te bedienen"
       and not edw.device.compile(cw.root, dry=True).writes)
 check("meter: groene balk", any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.GREEN for d in cd))
 
+# ---- toggle met standen: tekenen, uitleg, terugmelden en MIDI-learn ----------------------------------------------
+eds_ = editor.Editor(); eds_.build(); eds_.link = FakeLink(); eds_.link.events.put(("pong", PONG7)); eds_.poll_events(); cs_ = eds_.cv
+st = cs_.graph.add_node("toggle", [0, 5, 7], (10, 10)); cs_.graph.nodes[st]["val"] = 1.0
+sg = cs_.graph.add_node("toggles", [1, 2, 0, 5, 7], (100, 10)); ast = cs_.graph.add_node("adc", [0], (10, 200)); cs_.graph.connect(ast, st, 1)
+eds_.dirty = True; eds_.push_program()
+check("toggle met standen compileert", eds_.compiled is not None and st in eds_.compiled.mcu_sets, eds_.note)
+fake.draws.clear(); eds_.draw_steps(st, (0, 0, 32, 92), 1.0)
+check("toggle met standen: het vak van de stand gekleurd, lijnen ertussen", [(d[0], d[1][0], d[1][1]) for d in fake.draws]
+      == [("draw_rectangle", (1, 31), (31, 61)), ("draw_line", (1, 31), (31, 31)), ("draw_line", (1, 61), (31, 61))], fake.draws)
+eds_.draw()
+tip_ = " | ".join(eds_.tip_lines(("box", st, 0)))
+check("toggle met standen: uitleg", "stand 1 (van 0 .. 2); nu: 5" in tip_ and "in, index" in tip_, tip_)
+check("toggle: index alleen bij standen", "index" not in [x for x in eds_.tip_lines(("box", cs_.graph.add_node("toggle", [], (300, 300)), 0)) if x.startswith("ingangen")][0])
+check("toggle: uitleg van de ingang index", "ingang 2/2: index" in eds_.tip_lines(("inlet", st, 1))[0])
+eds_.dirty = True; eds_.push_program(); eds_.dirty = False
+eds_.link.events.put(("cells", eds_.compiled.views[st], [2.4])); eds_.poll_events()
+check("toggle met standen: neemt de stand van de MCU over", cs_.shown_value(st) == 7 and cs_.graph.nodes[st]["val"] == 2.0
+      and not eds_.device.compile(cs_.root, dry=True).writes, cs_.graph.nodes[st])
+cs_.sel = {st}; eds_.start_learn()
+check("toggle met standen: wacht op een regelaar of noot", "volgende stand" in eds_.note, eds_.note)
+eds_.link.events.put(("learned", 0, 0, 7)); eds_.poll_events()
+check("toggle met standen: gekoppeld aan een CC", cs_.midi_label(st) == "<- CC 7, kanaal 1", eds_.note)
+
 # ---- MIDI-learn op bedieningsboxen ----------------------------------------------------------------------------
 edl = editor.Editor(); edl.build(); edl.link = FakeLink(); edl.link.events.put(("pong", PONG7)); edl.poll_events()
 kl = edl.cv.graph.add_node("knob", [0, 10], (10, 10)); edl.cv.graph.nodes[kl]["val"] = 2.0

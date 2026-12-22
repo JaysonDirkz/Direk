@@ -7,6 +7,7 @@ import dearpygui.dearpygui as dpg
 
 import canvas_base
 import protocol as proto
+from nodespec import state_index, states_of
 from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_table, flatten, macro_sub, pack_patch,
     patch_offset, to_raw, unpack_patch, walk_fids)
 from link import SerialLink, list_port_labels
@@ -672,12 +673,17 @@ class EditorDevice:
                         n["flash"] = time.time()
                     n["pulses"] = v
                 continue
+            states = states_of(n, TYPES[n["type"]])
+            if v is not None and states:                            # het nummer van de stand (MIDI zet het tussen twee standen in)
+                v = float(state_index(v, len(states)))
             if v is not None and n.get("val") != v:
                 n["val"] = v
                 shadow[cell] = to_raw(v)
 
     def learn_wait_text(self, uid):
         mode = self.learn_mode(uid)
+        if self.cv.stepped(uid):
+            return "wacht op een regelaar (CC/NRPN), pitch bend, aftertouch, program change of noot (volgende stand)..."
         return {"cc": "wacht op een regelaar (CC)...", "nrpn": "wacht op een NRPN (CC 99/98 + 6)...",
                 "gate": "wacht op een noot...",
                 "value": "wacht op een regelaar (CC/NRPN), pitch bend, aftertouch, program change of noot (velocity)..."}.get(

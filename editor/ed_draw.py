@@ -407,6 +407,8 @@ class EditorDraw:
         hoog). Met een draad op zijn ingang een statusbalk: hij toont die waarde. Tijdens het slepen staat de waarde ernaast."""
         cv = self.cv
         x, y, w, h = rect
+        if cv.stepped(uid):
+            return self.draw_steps(uid, rect, z)
         lo, hi = cv.slider_limits(uid)
         v = self.view_value(uid) if cv.is_level(uid) else cv.slider_value(uid)
         t = 0.0 if v is None or hi == lo else max(0.0, min(1.0, (v - lo) / (hi - lo)))
@@ -416,10 +418,25 @@ class EditorDraw:
             a, b = ((x, y), (x + w * t, y + h)) if w > h else ((x, y + h * (1 - t)), (x + w, y + h))
             self.put("draw_rectangle", (a[0] * z, a[1] * z), (b[0] * z, b[1] * z), color=c, fill=c)
 
+    def draw_steps(self, uid, rect, z):
+        """Toggle met drie of meer standen: een vak per stand (de eerste onderaan, of links als de box breder is dan hoog); dat van de
+        gekozen stand is gekleurd."""
+        x, y, w, h = rect
+        x, y, w, h = x + 1, y + 1, w - 2, h - 2                     # binnen de rand
+        n, k = int(self.cv.widget_limits(uid)[1]) + 1, self.cv.widget_value(uid)
+        s = (w if w > h else h) / n
+        c = blend(SEL, BOX_FILL, 0.25)
+        a, b = ((x + s * k, y), (x + s * (k + 1), y + h)) if w > h else ((x, y + h - s * (k + 1)), (x + w, y + h - s * k))
+        self.put("draw_rectangle", (a[0] * z, a[1] * z), (b[0] * z, b[1] * z), color=c, fill=c)
+        for i in range(1, n) if s >= 4 else ():                     # (bij heel smalle vakken geen lijnen ertussen)
+            a, b = ((x + s * i, y), (x + s * i, y + h)) if w > h else ((x, y + s * i), (x + w, y + s * i))
+            self.put("draw_line", (a[0] * z, a[1] * z), (b[0] * z, b[1] * z), color=BOX_LINE)
+
     def draw_slider_value(self, uid, z):
         """De waarde van een slider (of cel van een matrix) die je versleept, rechts ernaast (over de andere boxen heen)."""
         x, y, w, _ = self.cv.rect(uid)
-        txt = f"{self.cv.widget_value(uid):.4g}"
+        v = self.cv.shown_value(uid)
+        txt = "?" if v is None else f"{v:.4g}"
         p = ((x + w + 6) * z, y * z)
         dpg.draw_rectangle(p, (p[0] + (len(txt) * CHAR_W + 8) * z, p[1] + 18 * z), color=BOX_LINE, fill=TIP_FILL, parent="canvas")
         dpg.draw_text((p[0] + 4 * z, p[1] + 2 * z), txt, color=TEXT, size=FONT_PX * z, parent="canvas")

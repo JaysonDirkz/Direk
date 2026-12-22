@@ -2,7 +2,7 @@
 de volgorde, de blokplanning en de bytes van het programma."""
 from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
 from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
-from nodespec import (BINDC, GRID_IN, GRID_OUT, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BINDC, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
 
@@ -218,14 +218,15 @@ class Compilation:
             if uid in s.out:
                 continue
             cells = []
-            if spec["outs"]:                             # meerdere uitgangen: aaneengesloten cellen (de MCU schrijft dst, dst+1, ...)
+            multi = spec["outs"] or states_of(nodes[uid], spec)
+            if multi:                                    # meerdere uitgangen (of standen): aaneengesloten cellen (de MCU schrijft dst, dst+1, ...)
                 base = dev._lowest(s.free, nch[uid], below=dev.out_cells - nch[uid] + 1)
                 if base is None:
                     raise GraphError("geen vrije cellen voor een box", uid)
                 cells = list(range(base, base + nch[uid]))
                 for cell in cells:
                     self.take_cell(cell)
-            for _ in range(0 if spec["outs"] else nch[uid]):
+            for _ in range(0 if multi else nch[uid]):
                 cell = dev._lowest(s.free, below=dev.out_cells)
                 if cell is None:
                     raise GraphError("geen vrije cel voor een box", uid)
@@ -281,7 +282,7 @@ class Compilation:
                 continue
             if dev.supported is not None and BIND["id"] not in dev.supported:
                 raise GraphError("de MCU-firmware kent MIDI-learn op bedieningsboxen niet (firmware bijwerken)", uid)
-            target = s.blocks[uid][0] if spec_of[uid]["widget"] == "trigger" else s.out[uid][0]
+            target = s.blocks[uid][0] if spec_of[uid]["widget"] == "trigger" else self.value_cell(uid)
             binds[uid] = tuple(to_raw(x) for x in b) + (target,)
             self.bind_box[uid] = uid
         for uid in list(s.binds):
@@ -290,6 +291,10 @@ class Compilation:
         for uid in sorted(binds):
             if uid not in s.binds:
                 s.binds[uid] = (self.lowest_cell("MIDI-learn", uid), binds[uid])
+
+    def value_cell(self, uid):
+        """De cel met de stand van een bedieningsbox: zijn uitgang, of bij een toggle met standen de cel erachter."""
+        return self.s.out[uid][0] + (STATE_OUT if states_of(self.nodes[uid], self.spec_of[uid]) else 0)
 
     # ---- kanaallijsten en instructies -----------------------------------------------
     def cells_of(self, u):
@@ -305,6 +310,8 @@ class Compilation:
             r = list(self.cells_of(u))
             if spec_of[u]["outs"]:                       # node met meerdere uitgangen: elke uitgang is een eigen cel
                 r = r[outlet:outlet + 1]
+            elif states_of(nodes[u], spec_of[u]):        # (de cellen achter de uitgang van een toggle met standen zijn geen kanalen)
+                r = r[:1]
         elif key in stack:
             r = []                                       # een lus die alleen uit draadwerk bestaat levert niets
         elif mc_role(spec_of[u]) == "combine":
@@ -390,7 +397,11 @@ class Compilation:
         if spec["imm"]:
             ins_bytes.append(imm)
         if spec.get("grid"):                             # welke ingangen een draad hebben: de andere veranderen niets
-            ins_bytes += [sum(1 << i for i in range(GRID_IN) if (uid, i) in by_dst), *grid_shape(n)]
+            ins_bytes += [sum(1 << i for i in range(n_inputs_of(n, spec)) if (uid, i) in by_dst), *grid_shape(n)]
+            if spec["states"]:
+                ins_bytes.append(len(states_of(n, spec)))
+        elif spec["states"]:                             # toggle: hoeveel standen, en of index een draad heeft
+            ins_bytes.append(len(states_of(n, spec)) + (128 if (uid, 1) in by_dst else 0))
         elif spec["immlen"]:
             ins_bytes += self.bufbytes(uid)
         return [ins_bytes]
@@ -779,13 +790,16 @@ class Compilation:
             if spec.get("grid"):
                 self.write_grid(uid, n, spec)
             elif holds_value(n, spec):
-                cell = s.out[uid][0]
+                cell = self.value_cell(uid)
                 if spec["kind"] == "const" and len(n["args"]) > len(spec["args"]):
                     raise GraphError(f"'{spec['name']}' heeft maar {len(spec['args'])} argument(en)", uid)
-                raw = to_raw(const_value(n, spec))
-                if s.shadow.get(cell) != raw:
-                    writes[cell] = raw
-                    s.shadow[cell] = raw
+                states = states_of(n, spec)
+                if states:                               # de uitgang zelf is van de MCU
+                    s.shadow.pop(s.out[uid][0], None)
+                for cell, raw in [(cell, to_raw(const_value(n, spec)))] + [(cell + 1 + k, to_raw(v)) for k, v in enumerate(states)]:
+                    if s.shadow.get(cell) != raw:
+                        writes[cell] = raw
+                        s.shadow[cell] = raw
             else:
                 for c in self.cells_of(uid):
                     s.shadow.pop(c, None)
@@ -809,6 +823,7 @@ class Compilation:
         for k, c in enumerate(grid_cells(n)):            # (bij triggers een teller van de MCU)
             if spec["grid"] in VALUE_WIDGETS:
                 vals.append((base + k, to_raw(const_value(c, TYPES[c["type"]]))))
+        vals += [(base + len(n["cells"]) + k, to_raw(v)) for k, v in enumerate(states_of(n, spec))]
         if n.get("touch") is not None:
             vals.append((s.blocks[uid][0], to_raw(float(n["touch"]))))
         for cell, raw in vals:
@@ -833,7 +848,7 @@ class Compilation:
         mcu_sets = set()
         for u in s.binds:                                # MIDI-learn: de editor leest de stand terug die de MCU zet
             if self.bind_box[u] == u and spec_of[u].get("widget") in VALUE_WIDGETS:
-                views[u] = out_cell[u]
+                views[u] = self.value_cell(u)
                 mcu_sets.add(u)
         wired = {l[1:] for l in self.eg.links}
         for u in real:                                   # matrix: de cellen die de MCU kan zetten, en als er een draad aan zit welke cel er gekozen is
@@ -841,14 +856,14 @@ class Compilation:
                 continue
             if any(u in l[:2] for l in self.eg.links):
                 views[u] = out_cell[u]
-            for k in range(self.nch[u] - GRID_OUT):
+            for k in range(len(grid_cells(self.nodes[u]))):
                 f = cell_fid(u, k)
-                if (u, 2) in wired or f in s.binds:
+                if (u, 2) in wired or (u, 3) in wired or f in s.binds:
                     views[f] = out_cell[u] + GRID_OUT + k
                     mcu_sets.add(f)
         for u in real:                                   # een toggle met een draad zet de MCU ook zelf om
             if spec_of[u].get("widget") == "toggle" and any(l[1] == u for l in self.eg.links):
-                views[u] = out_cell[u]
+                views[u] = self.value_cell(u)
                 mcu_sets.add(u)
         watch_n = max(c + (2 if spec_of.get(u, {}).get("grid") else 1) for u, c in views.items()) if views else 0
         return Compiled(bytes(prog), self.seq, out_cell, watch_n, set(self.an.broken), sorted(self.writes.items()), self.fresh,

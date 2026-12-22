@@ -81,11 +81,14 @@ specs
         * number box: een node voor invoer en weergave; met een draad op zijn ingang toont hij die waarde en is er niets in te vullen.
           Zoveel cijfers als er in de box passen, zonder nullen aan het eind; slepen telt in stappen van het cijfer dat je vastpakt
         * toggle switch die 0 of 1 geeft (vierkante drukknop); een flank op de ingang (van <= 0 naar > 0) werkt als een klik
+          [toggle waarde0 waarde1] geeft die twee waarden. Met drie of meer waarden is het een schuifregelaar met die standen: een flank op de eerste
+          ingang geeft de volgende stand (na de laatste de eerste), een verandering op de tweede ingang kiest de stand (index vanaf 0)
         * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick; een flank op de ingang (van <= 0 naar > 0) werkt als een klik
         * alle GUI-boxen hebben een ingang
         * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles] en [triggers]. In- en uitgangen: rij, kolom en waarde.
           Een ingang zonder draad is niet 0 maar wordt niet geschreven: met rij en kolom kies je een cel en komt zijn waarde op de uitgang; zonder draad is
-          het de cel die je het laatst aanraakte. Een verandering op de ingang waarde zet de gekozen cel. (Vervangt de [bus]-varianten.)
+          het de cel die je het laatst aanraakte. Een verandering op de ingang waarde zet de gekozen cel.
+          [toggles rijen kolommen waarde0 waarde1 ...]: dezelfde standen voor elke cel, vanaf drie met een vierde ingang index. (Vervangt de [bus]-varianten.)
         * GUI- en MIDI-boxen werken alleen als er iets binnenkomt van MIDI of van de editor (scheelt cpu)
         * bediening in een subpatch is altijd zichtbaar en te bedienen in de patch erboven
     * GUI weergave objecten

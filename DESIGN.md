@@ -286,9 +286,13 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Een toggle of trigger met een draad blijft wel te bedienen: een flank op de ingang werkt als een klik. De MCU zet de stand van zo'n
   toggle, dus hij staat in `views` en de editor neemt hem over (zoals bij MIDI-learn). Een puls van een trigger is te kort om terug te melden:
   `flatten()` zet er een `meter` aan (`lamp_fid`), waaraan de editor ziet dat hij afging; `adopt()` laat die meter weer weg.
+  Een toggle met standen (`toggle 0 5 7`, `states` in `nodes.json`) is dezelfde node: achter zijn uitgang staan een cel met het nummer van de stand
+  (`STATE_OUT`; `val` in de editor, en waar `midi.bind` in schrijft) en een cel per waarde. Zo kost het geen extra instructie, en een andere waarde stuurt
+  alleen die cel. Vanaf drie standen (`is_stepped`) is hij voor het canvas een slider (`Canvas.widget`, `stepped`). MIDI schrijft bij een regelaar een
+  waarde van 0 t/m n in die cel; de MCU en de editor (`state_index`) ronden die naar beneden af, zodat elke stand een even groot deel krijgt.
   Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
   `[op][dst][ob][toestand][rij][kolom][waarde][min][max][draden][rijen][kolommen]` (min en max niet bij toggles en triggers). De uitgangscellen zijn rij, kolom,
-  waarde en daarachter een cel per stand; `draden` zegt welke van rij, kolom en waarde een draad hebben, de andere worden niet gelezen. De eerste
+  waarde en daarachter een cel per stand; `draden` zegt welke van rij, kolom en waarde (en index, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
   toestandscel schrijft de editor: volgnummer x 128 + cel + 1 van de cel die je aanraakte; de derde schrijft `midi.bindc`. Zo is een veld van
   64 cellen een instructie in plaats van tientallen boxes. (Tot versie 30 was een matrix een veld losse boxes met een bus: `bus.knob`
   e.d. Kiezen op rij en kolom vroeg dan een `bus.read` erbij en alle cellen kostten elke tick rekentijd. `patchfile.py` zet zo'n oude box om in
