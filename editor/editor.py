@@ -125,6 +125,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         self._port_map = {}
         self.cur_path, self._saved_snapshot, self._load_pending = None, None, False
         self.sub_status, self._sub_check = {}, 0.0      # subpatch-naam -> status t.o.v. zijn bestand (zie subfiles)
+        self.link_port = None           # de poort van de huidige (of laatste) verbinding
+        self.reconnect_port = None      # poort weggevallen: deze opnieuw proberen (tot het lukt of de gebruiker iets kiest)
+        self.reconnect_pong, self.reconnect_at, self.reconnect_tries = None, None, 0   # PONG van voor het wegvallen
         self.auto_connect_at = None
         self._mc_warned = False
         self._canvas_size = (2000, 1200)
@@ -875,7 +878,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
     def frame(self):
         """Een frame van de hoofdlus. Elke stap staat los: gaat er in een stap iets onverwachts mis, dan meldt guarded()
         het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
-        for step in (self.run_callbacks, self.auto_connect, self.take_dropped, self.show_load_modal, self.check_sub_files,
+        for step in (self.run_callbacks, self.auto_connect, self.maybe_reconnect, self.take_dropped, self.show_load_modal, self.check_sub_files,
                      self.handle_input, self.update_text_mode, self.process_canvas_events, self.sync_edit_widget,
                      self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw,
                      self.update_log, self.cv.mark_good):

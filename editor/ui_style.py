@@ -113,6 +113,7 @@ SPLIT_MIN = 200                       # zo smal kan een helft van de split hoogu
 
 
 PING_TRIES = 6
+RECONNECT_S = 1.0                     # na het wegvallen van de poort: zo vaak opnieuw proberen te verbinden
 
 
 SAVE_DELAY = 10.0                     # seconden rust voordat de graph in het geheugen van de MCU wordt bewaard

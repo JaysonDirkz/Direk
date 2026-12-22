@@ -672,6 +672,92 @@ ed4 = editor.Editor(); ed4.build(); fake.values.pop(ed4.port_combo, None)
 ed4.auto_select_port(); CLOCK[0] += 0.5; ed4.frame()
 check("meerdere poorten: niets gekozen, niets verbonden", not made and ed4.link is None and not fake.values.get(ed4.port_combo))
 
+# ---- poort weggevallen: elke seconde opnieuw verbinden; terug bij hetzelfde apparaat gaat de editorpatch zonder vraag mee --
+made.clear()
+port_gone = [False]
+class _RL(FakeLink):
+    def __init__(self, port, baud):
+        if port_gone[0]:
+            raise RuntimeError(f"poort '{port}' niet gevonden")
+        super().__init__(); made.append(port)
+edset("SerialLink", _RL)
+edr = editor.Editor(); edr.build(); cr = edr.cv
+fake.configure_item("sync_modal", show=False)
+cr.new_box(10, 10); cr.commit_edit("abs")
+
+
+def rframe(n=1, dt=0.05):
+    for _ in range(n):
+        CLOCK[0] += dt
+        edr.frame()
+
+
+def pong_in(p):
+    rframe(10, 0.1)                                     # RESET_WAIT, dan een PING
+    edr.link.events.put(("pong", p))
+    rframe(5, 0.1)
+
+
+edr.connect_to("COM6"); pong_in(dict(PONG, prog_len=0))
+check("verbonden met COM6", edr.link is not None and edr.pong is not None and edr.compiled is not None)
+first_link = edr.link
+edr.link.events.put(("closed", "poort weg")); port_gone[0] = True
+rframe()
+check("poort weg: niet verbonden, opnieuw verbinden met dezelfde poort", edr.link is None and edr.reconnect_port == "COM6"
+      and "opnieuw" in edr.note, edr.note)
+rframe(3, 0.4)
+check("... elke seconde een poging, ook als die mislukt (geen melding per poging)", edr.link is None and edr.reconnect_tries >= 1
+      and "mislukt" not in edr.note, (edr.reconnect_tries, edr.note))
+port_gone[0] = False
+rframe(3, 0.4)
+check("poort terug: weer verbonden", edr.link is not None and edr.link is not first_link and made.count("COM6") == 2, made)
+n_b = len(edr.link.batches)
+pong_in(dict(PONG, prog_len=40))                        # hetzelfde apparaat, met een patch erop
+check("hetzelfde apparaat: geen vraag, de patch uit de editor gaat mee", edr.sync_state is None
+      and not fake.config["sync_modal"].get("show") and any("opnieuw gestuurd" in t for _, t, _k in edr.log)
+      and any(c == proto.CMD["PROG_COMMIT"] for b in edr.link.batches[n_b:] for c, _ in decode(b)), edr.note)
+check("... en het opnieuw verbinden is klaar", edr.reconnect_port is None)
+
+# ander apparaat terug (andere limieten): toch de vraag
+edr.link.events.put(("closed", "poort weg")); rframe(); rframe(3, 0.4)
+pong_in(dict(PONG, prog_len=40, cells=PONG["cells"] // 2))
+check("ander apparaat terug: wel de vraag", edr.sync_state == "ask" and "anders" in edr.note, (edr.sync_state, edr.note))
+edr.choose_upload(); rframe(3, 0.1)
+
+# versturen mislukt telt ook als wegvallen
+class _Broken(_RL):
+    def send_frames(self, frames): raise OSError("schrijven mislukt")
+edset("SerialLink", _Broken)
+edr.link = _Broken("COM6", 0); edr.link_port = "COM6"
+cr.new_box(10, 80); cr.commit_edit("neg"); rframe(3, 0.2)
+check("versturen mislukt: ook opnieuw verbinden", edr.reconnect_port == "COM6" and edr.link is None, edr.note)
+edset("SerialLink", _RL)
+
+# Disconnect terwijl hij opnieuw verbindt: stoppen
+edr.toggle_connect()
+check("Disconnect stopt het opnieuw verbinden", edr.reconnect_port is None and edr.link is None)
+rframe(5, 0.4)
+check("... en er wordt niet meer geprobeerd", edr.link is None)
+
+# poort terug maar de MCU antwoordt niet (nog aan het opstarten): verbinding dicht en verder proberen
+edr.connect_to("COM6"); pong_in(dict(PONG, prog_len=0))
+edr.link.events.put(("closed", "poort weg")); rframe(); rframe(3, 0.4)
+check("terug verbonden, wacht op PONG", edr.link is not None and edr.reconnect_port == "COM6")
+rframe(60, 0.1)                                         # alle PINGs zonder antwoord
+check("geen antwoord na opnieuw verbinden: blijft proberen", edr.reconnect_port == "COM6", (edr.reconnect_port, edr.note))
+pong_in(dict(PONG, prog_len=0)) if edr.link else None
+rframe(20, 0.1)
+if edr.link is not None and edr.pong is None:
+    pong_in(dict(PONG, prog_len=0))
+check("... en verbindt alsnog als de MCU antwoordt", edr.pong is not None and edr.reconnect_port is None, edr.note)
+
+# zelf verbinden of een poort kiezen stopt het opnieuw verbinden
+edr.link.events.put(("closed", "poort weg")); rframe()
+port_gone[0] = True
+edr.connect_to("COM9")
+check("zelf een (andere) poort kiezen stopt het opnieuw verbinden", edr.reconnect_port is None)
+port_gone[0] = False
+
 
 # ---- zoom, schuifgebied, opnieuw bewerken -----------------------------------------------------------------
 ed.zoom = 1.0

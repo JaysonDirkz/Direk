@@ -27,7 +27,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   een halve bewerking wordt teruggedraaid (een bewerking is een transactie) en een graph die niet meer heel is gaat terug
   naar het laatste herstelpunt. Daarna werkt de editor gewoon door. Ook de leesthread van de seriele verbinding stopt
   alleen als de poort weg is (`closed`); een fout bij het ontleden of ontcijferen komt als `fault` in Messages, de parser
-  begint schoon en de thread leest door.
+  begint schoon en de thread leest door. Valt de poort weg (of mislukt versturen), dan verbindt de editor elke seconde
+  opnieuw met dezelfde poort, tot het lukt of de gebruiker zelf verbindt, op Disconnect klikt of een andere poort kiest.
+  Is het daarna hetzelfde apparaat (zelfde PONG-limieten), dan gaat de patch uit de editor zonder vraag mee; bij een
+  ander apparaat komt de gewone vraag (laden of uploaden).
 - **MCU** (`core/`): voert de bytecode uit, **deelt zelf niets uit** (geen allocator, geen heap) en **controleert** alles wat binnenkomt:
   een ongeldig programma geeft een `ERROR` en het draaiende programma blijft ongemoeid.
 - De MCU meldt in `PONG` wat de editor moet weten: versie, limieten, ondersteunde nodetypes, poolgroottes en de grootte van elk

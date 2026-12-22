@@ -11,7 +11,8 @@ from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_
     patch_offset, to_raw, unpack_patch, walk_fids)
 from link import SerialLink, list_port_labels
 from protocol import SPEC
-from ui_style import DUMP_TIMEOUT, ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RESET_WAIT, SAVE_DELAY, WARN_AMBER
+from ui_style import (DUMP_TIMEOUT, ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RECONNECT_S, RESET_WAIT, SAVE_DELAY,
+                      WARN_AMBER)
 
 
 class EditorDevice:
@@ -37,21 +38,33 @@ class EditorDevice:
         dpg.configure_item(self.port_combo, items=[label for _, label in ports])
 
     def toggle_connect(self, *_):
+        if self.reconnect_port and not self.link:              # aan het opnieuw verbinden: Disconnect stopt dat
+            self.stop_reconnect()
+            return self.set_msg("opnieuw verbinden gestopt")
         if self.link:
             self.flush_save()
             return self.disconnect("verbinding gesloten; de graph blijft op de MCU draaien")
         label = dpg.get_value(self.port_combo)
         self.connect_to(self._port_map.get(label, label))
 
-    def connect_to(self, port):
+    def connect_to(self, port, quiet=False):
+        """Opent de poort. quiet: opnieuw verbinden na het wegvallen (geen melding als het (nog) niet lukt, en het
+        opnieuw verbinden loopt door). Anders kiest de gebruiker deze verbinding: een lopend opnieuw verbinden stopt.
+        True als de poort open is."""
         port = (str(port) if port else "").split(" - ")[0].strip()          # lijsttekst -> apparaatnaam (COM4)
+        if not quiet:
+            self.stop_reconnect()
         if not port or port == "None":
-            return self.set_msg("kies eerst een COM-poort")
+            self.set_msg("kies eerst een COM-poort")
+            return False
         try:
             self.link = SerialLink(port, SPEC["baud"])
         except Exception as e:
             self.link = None
-            return self.set_msg(f"openen van {port} mislukt: {e}")
+            if not quiet:
+                self.set_msg(f"openen van {port} mislukt: {e}")
+            return False
+        self.link_port = port
         dpg.set_item_label(self.connect_btn, "Disconnect")
         self.set_status(f"o verbinden met {port}...", WARN_AMBER)
         self.pong, self.ping_tries = None, 0
@@ -59,8 +72,12 @@ class EditorDevice:
         self._meta_sent = None                                  # onbekend wat er in de meta van deze MCU staat: de eerste opslag stuurt alles
         self.device.reset()                                     # nieuwe sessie: eerst RESET, dan alles opnieuw
         self.mark_dirty(RESET_WAIT)
+        return True
 
-    def disconnect(self, text):
+    def disconnect(self, text, lost=False):
+        """Sluit de verbinding. lost: de poort viel weg (niet de gebruiker): dan elke seconde opnieuw verbinden met
+        dezelfde poort, tot het lukt of de gebruiker zelf verbindt, op Disconnect klikt of een andere poort kiest."""
+        port, pong = self.link_port, self.pong
         if self.link:
             self.link.close()
             self.link = None
@@ -76,7 +93,40 @@ class EditorDevice:
         self.pong = None
         self.sync_state, self.dump, self.save_at, self.save_inflight = None, None, None, False
         dpg.configure_item("sync_modal", show=False)
+        if lost and port:
+            if self.reconnect_port != port:                     # het vorige apparaat onthouden (een mislukte poging
+                self.reconnect_pong = pong                      # na het wegvallen heeft er geen PONG van)
+            self.reconnect_port, self.reconnect_tries = port, 0
+            self.reconnect_at = time.time() + RECONNECT_S
+            dpg.set_item_label(self.connect_btn, "Disconnect")  # Disconnect stopt het opnieuw verbinden
+            self.set_status(f"o verbinding weg, opnieuw verbinden met {port}...", WARN_AMBER)
+            text += f"; Direk verbindt opnieuw met {port} zodra hij terug is"
+        else:
+            self.stop_reconnect()
         self.set_msg(text)
+
+    def stop_reconnect(self):
+        self.reconnect_port, self.reconnect_pong, self.reconnect_at, self.reconnect_tries = None, None, None, 0
+        if not self.link:
+            dpg.set_item_label(self.connect_btn, "Connect")
+
+    def maybe_reconnect(self):
+        """Elke seconde: de weggevallen poort opnieuw proberen (hoofdlus)."""
+        if not self.reconnect_port or self.link or self.reconnect_at is None or time.time() < self.reconnect_at:
+            return
+        self.reconnect_tries += 1
+        self.reconnect_at = time.time() + RECONNECT_S
+        port = self.reconnect_port
+        if self.connect_to(port, quiet=True):
+            self.set_msg(f"{port} is terug: opnieuw verbinden...")
+        else:
+            dpg.set_item_label(self.connect_btn, "Disconnect")
+            self.set_status(f"o verbinding weg, opnieuw verbinden met {port} (poging {self.reconnect_tries})...", WARN_AMBER)
+
+    def same_device(self, old, new):
+        """Is het apparaat na opnieuw verbinden hetzelfde als ervoor (zelfde firmware en limieten)?"""
+        keys = ("cells", "out_cells", "prog_bytes", "meta_bytes", "supported", "sample_rate", "dsp_size", "pool_fast", "pool_big")
+        return old is not None and all(old.get(k) == new.get(k) for k in keys)
 
     # ---- programma sturen en terugkoppeling ----------------------------------------------------
     def mark_dirty(self, delay=0.05):
@@ -114,7 +164,7 @@ class EditorDevice:
             try:
                 self.link.send_frames([proto.msg_settings(cur)])
             except Exception as e:
-                return self.disconnect(f"versturen mislukt: {e}")
+                return self.disconnect(f"versturen mislukt: {e}", lost=True)
             self._settings_sent = cur
 
     def push_program(self):
@@ -123,6 +173,8 @@ class EditorDevice:
         self.dirty = False
         if self.link and self.pong is None:                     # eerst weten wat de firmware kan
             if self.ping_tries >= PING_TRIES:
+                if self.reconnect_port:                         # opnieuw verbinden: de MCU start misschien nog op
+                    return self.disconnect("geen antwoord van de MCU na opnieuw verbinden", lost=True)
                 return self.set_msg("geen antwoord van de MCU: staat de firmware erop en klopt de baudrate?")
             self.ping_tries += 1
             self.link.ping()
@@ -149,7 +201,7 @@ class EditorDevice:
                 self.link.send_frames(self.device.frames(c))
             except Exception as e:
                 self.device.reset()
-                return self.disconnect(f"versturen mislukt: {e}")
+                return self.disconnect(f"versturen mislukt: {e}", lost=True)
             self.send_settings(force=fresh)
             self.schedule_save()
             self.set_msg(f"{len(c.order)} nodes gestuurd ({len(c.program)} bytes)"
@@ -322,7 +374,7 @@ class EditorDevice:
         try:
             self.link.send_frames(frames)
         except Exception as e:
-            return self.disconnect(f"versturen mislukt: {e}")
+            return self.disconnect(f"versturen mislukt: {e}", lost=True)
         self._meta_sent = meta
         self.save_inflight = True
 
@@ -366,6 +418,7 @@ class EditorDevice:
                     self.set_msg(f"firmware spreekt protocol {ev[1]['version']}, deze editor {SPEC['protocol_version']}: "
                                  "bouw de firmware opnieuw met deze Direk-versie")
                     self.ping_tries = PING_TRIES
+                    self.stop_reconnect()                       # opnieuw proberen helpt dan niet
                 else:
                     self.pong = ev[1]
                     self.device.configure(self.pong)            # limieten en ondersteunde nodes, en nieuwe sessie
@@ -375,7 +428,17 @@ class EditorDevice:
                         self.link.profile(False)                # een profiler van een vorige sessie stoppen
                     dpg.configure_item(self.ovl_combo, show=bool(self.pong["flags"] & 4))
                     theirs, mine = self.pong["prog_len"] > 0, len(self.cv.root.nodes) > 0
-                    if theirs and mine:
+                    back = self.reconnect_port is not None
+                    same = back and self.same_device(self.reconnect_pong, self.pong)
+                    if back:
+                        self.stop_reconnect()
+                    if same and mine:                           # opnieuw verbonden met hetzelfde apparaat: de editor
+                        self.send_overload()                    # was net nog verbonden, zijn patch gaat zonder vraag mee
+                        self.mark_dirty(0.0)
+                        self.set_msg(f"opnieuw verbonden met {self.link_port}; de patch uit de editor is opnieuw gestuurd")
+                    elif theirs and mine:
+                        if back:
+                            self.set_msg(f"opnieuw verbonden met {self.link_port}, maar het apparaat is anders dan ervoor")
                         self.ask_sync()
                     elif theirs:
                         self.request_dump()                     # neemt ook de overbelastingsmodus van de MCU over
@@ -423,7 +486,7 @@ class EditorDevice:
                     self._last_out_seq = a["last_out_seq"]
                     self.last_midi_out = (a["last_out"], now if fresh else now - 10.0)
             elif kind == "closed":
-                self.disconnect(f"verbinding verbroken: {ev[1]}")
+                self.disconnect(f"verbinding verbroken: {ev[1]}", lost=True)
             elif kind == "fault":                               # fout in de leesthread; de verbinding werkt door
                 where, first, n, tb = ev[1:5]
                 self.set_msg(f"interne fout in de leesthread ({where}): {first}" + (f" ({n}x)" if n > 1 else "")
@@ -527,7 +590,7 @@ class EditorDevice:
         try:
             self._arm_learn(self.learn_mode(sel[0]))
         except Exception as e:
-            return self.disconnect(f"versturen mislukt: {e}")
+            return self.disconnect(f"versturen mislukt: {e}", lost=True)
         self.learn = {"path": tuple(self.cv.path), "uid": sel[0], "t": time.time()}
         self.set_msg(f"MIDI-learn: '{self.cv.text_of(sel[0])}' {self.learn_wait_text(sel[0])} (L of Esc stopt)", False)
 
@@ -609,7 +672,7 @@ class EditorDevice:
                         self._arm_learn(mode)
                     except Exception as e:                      # noqa: BLE001
                         self.learn = None
-                        return self.disconnect(f"versturen mislukt: {e}")
+                        return self.disconnect(f"versturen mislukt: {e}", lost=True)
                     return self.set_msg(f"MIDI-learn: dat was een {self.LEARN_KINDS[min(kind, 6)]}; druk een toets (noot) "
                                         "voor deze box", False)
                 cv.set_learn(uid, {"kind": self.LEARN_KEYS[kind], "ch": ch, "num": num})
@@ -622,7 +685,7 @@ class EditorDevice:
                         self._arm_learn(mode)
                     except Exception as e:                      # noqa: BLE001
                         self.learn = None
-                        return self.disconnect(f"versturen mislukt: {e}")
+                        return self.disconnect(f"versturen mislukt: {e}", lost=True)
                     return self.set_msg(f"MIDI-learn: dat was een {self.LEARN_KINDS[min(kind, 3)]}, geen {self.LEARN_KINDS[want]}; "
                                         f"beweeg een {'regelaar (CC)' if mode == 'cc' else 'NRPN-regelaar'} voor deze box", False)
                 args = [ch, num] + (args[2:] if mode == "nrpn" else [])   # nrpn: 'bits' blijft staan
