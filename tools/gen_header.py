@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genereert core/direk_types.h en pd/direk/daisy_names.h uit shared/nodes.json."""
+"""Genereert core/direk_types.h uit shared/nodes.json."""
 import sys
 from pathlib import Path
 
@@ -18,7 +18,7 @@ def instr_layout(n):
 
 IO_LIMIT = {"adc": "DIREK_NADC", "dac": "DIREK_NDAC"}
 
-def main_daisy():
+def main():
     """Genereert core/direk_types.h: alle nodetypes (id's als in nodes.json); wat alleen in de editor bestaat krijgt lengte 0."""
     spec = load_spec()
     nodes = spec["nodes"]
@@ -75,8 +75,8 @@ def main_daisy():
     L.append("// DaisySP-nodes (alleen met -DDIREK_DAISYSP en core/EngineDaisySP.cpp): [op][dst][ob][ingangen...][adres u24][buffer-id?]")
     L.append(f"#define DIREK_DSP_FIRST {first}")
     L.append(f"#define DIREK_DSP_MAXIN {max([len(n['inputs']) for n in nodes if n.get('dsp')] or [1])}")
-    L.append("// alle nodetypes van de kern (geen DaisySP), voor de uitvoerlus: X(DIREK_ADD) X(DIREK_SUB) ...")
-    L.append("#define DIREK_CORE_OPS(X) " + " ".join(f"X(DIREK_{n['cname']})" for i, n in enumerate(nodes) if lay[i][0] and not dsp[i]))
+    L.append("// alle nodetypes van de kern (geen DaisySP, geen IF_SKIP: die springt en staat zelf in de uitvoerlus): X(DIREK_ADD) X(DIREK_SUB) ...")
+    L.append("#define DIREK_CORE_OPS(X) " + " ".join(f"X(DIREK_{n['cname']})" for i, n in enumerate(nodes) if lay[i][0] and not dsp[i] and n["cname"] != "IF_SKIP"))
     nb = (len(nodes) + 7) // 8
 
     def bitmap(sel):
@@ -89,29 +89,6 @@ def main_daisy():
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(L) + "\n", encoding="utf-8")
     print("geschreven:", out, f"({len(nodes)} nodetypes, {sum(on)} op de MCU, waarvan {sum(dsp)} DaisySP)")
-
-def main_pd():
-    """Genereert pd/direk/daisy_names.h: de objectnamen die [direk/daisy] goedkeurt (wat de Daisy kent): alle Direk-namen,
-    hun aliassen en Pd-/cyclone-namen (nodes.json, plus de types die alleen in de editor bestaan), en wat het .pd-bestand
-    verder gebruikt (subpatches, Pd-GUI-objecten, draadvertragingen, [sig~] voor een constante)."""
-    from nodespec import LOOKUP
-    from pdfile import WIRE_Z, WIRE_ZB, META
-    extra = ["pd", "inlet", "outlet", "sig~", "tgl", "bng", "vsl", "nbx", "vu", WIRE_Z, WIRE_ZB, META, "daisy"]
-    names = sorted(set(LOOKUP) | set(extra))
-    def c_str(n):
-        return '"' + n.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    L = ["// Gegenereerd door tools/gen_header.py uit shared/nodes.json -- niet met de hand bewerken.",
-         "// De objectnamen die [direk/daisy] goedkeurt: wat de Daisy kent (Direk-namen, aliassen, Pd-/cyclone-namen).",
-         "static const char *direk_names[] = {"]
-    L += ["    " + ", ".join(c_str(n) for n in names[i:i + 8]) + "," for i in range(0, len(names), 8)]
-    L += ["    0", "};"]
-    out = ROOT / "pd" / "direk" / "daisy_names.h"
-    out.write_text("\n".join(L) + "\n", encoding="utf-8")
-    print("geschreven:", out, f"({len(names)} namen)")
-
-def main():
-    main_daisy()
-    main_pd()
 
 if __name__ == "__main__":
     main()

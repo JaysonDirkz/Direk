@@ -2,9 +2,9 @@
 import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
-from graph import Graph, flatten
-from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
-    VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, n_outs, to_raw)
+from graph import has_lamp, lamp_fid, Graph, flatten
+from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+    VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
 
@@ -62,6 +62,8 @@ class DeviceAdopt:
         self._need_reset = False
         self._sent = (a.prog, watch, ctrl)
         a.place()
+        a.fold_lamps(self._s)
+        a.g.has_if = a.has_if
         return a.g
 
     def recall(self, rec: dict, prog: bytes, cells: list) -> Graph:
@@ -100,7 +102,7 @@ class DeviceAdopt:
                     # leest zijn cel als ingang. adopt() zag die cel dan als anonieme constante (in consts, of in pend als
                     # die waarde al een cel had). Hij hoort bij de box: een andere waarde in de box mag geen andere ingang raken.
                     owned = {v: k for k, v in s.consts.items()}
-                    if any(c not in s.free and c not in s.pend and c not in owned for c in cl) or not holds_value(TYPES[n["type"]]):
+                    if any(c not in s.free and c not in s.pend and c not in owned for c in cl) or not holds_value(n, TYPES[n["type"]]):
                         raise GraphError("opgeslagen patch klopt niet met het programma op de MCU")
                     for c in cl:
                         if c in owned:                      # een andere cel met dezelfde waarde (uit pend) wordt de anonieme constante
@@ -119,7 +121,7 @@ class DeviceAdopt:
                 raise GraphError("op de MCU staan boxes die niet in de opgeslagen patch zitten")
             s.bw = {(au2f[src], au2f[dst], slot): v for (src, dst, slot), v in a.bw.items()}   # blokdraden: zelfde cel en ring
             for f, n in walk_fids(g):                       # bedieningsboxen: de stand op de MCU telt
-                if TYPES[n["type"]].get("widget") in VALUE_WIDGETS and f in s.out:
+                if TYPES[n["type"]].get("widget") in VALUE_WIDGETS and f in s.out and not flat.nodes[f].get("follow"):
                     n["val"] = from_raw(cells[s.out[f][0]])
             self._s = s
             c = self.compile(g, dry=True)
@@ -153,6 +155,7 @@ class _Adoption:
 
     def __init__(self, dev, prog, cells, meta):
         self.dev, self.prog, self.cells, self.meta = dev, prog, cells, meta
+        self.has_if = False                           # er staan if-boxen in het programma: de graph van adopt mist die
 
     # ---- het programma lezen ---------------------------------------------------------
     def read_program(self):
@@ -182,6 +185,10 @@ class _Adoption:
             if spec is TMP_GET or spec is TMP_PUT:    # alleen vervoer tussen blokken en eilanden, geen box
                 if spec is TMP_PUT:
                     tmp_cell[obuf] = ins[0]
+                pc += il
+                continue
+            if spec is IF_SKIP or spec is IF_HOLD:    # een if-box: alleen terug te halen met de bewaarde patch (recall)
+                self.has_if = True
                 pc += il
                 continue
             if spec is ZB_RD or spec is ZB_WR:        # draad met blokvertraging: wordt weer een draad (met die markering)
@@ -294,7 +301,7 @@ class _Adoption:
         return self.vref[r] if r >= VREF else self.box_at(r)
 
     def connect(self):
-        """De draden en argumenten van elke box, de draden naar mc.combine/mc.split, en welke draden vertraagd zijn."""
+        """De draden en argumenten van elke box, de draden naar bus.join/bus.split, en welke draden vertraagd zijn."""
         g, index = self.g, self.index
         edge_in = {(d, slot): (src, out) for src, out, d, slot in self.edges}
         for ins in self.instrs:
@@ -302,7 +309,7 @@ class _Adoption:
                 self.connect_mc(ins, edge_in)
             else:
                 self.connect_box(ins, edge_in)
-        for src, out, d, slot in self.edges:          # draden naar mc.combine / mc.split
+        for src, out, d, slot in self.edges:          # draden naar bus.join / bus.split
             if d >= VREF:
                 g.connect(self.ref_uid(src), self.vref[d], slot, out)
         g.block_delays = set(self.zb_links)
@@ -345,6 +352,8 @@ class _Adoption:
         """Gewone box: elke ingang wordt een draad (van een box of een blokdraad) of een waarde (een gedeelde constante)."""
         g, cells, consts, by_cell, is_box, box_at = self.g, self.cells, self.consts, self.by_cell, self.is_box, self.box_at
         vals, links = [], []
+        if ins["spec"]["name"] == "num" and ins["ins"] == [ins["dst"]]:   # een getalbox zonder draad leest zijn eigen cel
+            return
         for slot, c in enumerate(ins["ins"]):
             if c in self.zb_src:                      # leest een blokdraad: de draad komt van de bron van zb.wr
                 c_rd, (c, b) = c, self.zb_src[c]
@@ -435,7 +444,7 @@ class _Adoption:
             elif ins_ is not None and ins_["spec"]["outs"]:
                 s.chs[uid] = list(range(c, c + n_outs(ins_["spec"])))
                 s.free -= set(s.chs[uid])
-            if holds_value(TYPES[n["type"]]):
+            if holds_value(n, TYPES[n["type"]]) and not is_level(self.g, uid):
                 s.shadow[c] = cells[c]
                 if TYPES[n["type"]].get("widget") in VALUE_WIDGETS:
                     n["val"] = from_raw(cells[c])
@@ -481,12 +490,23 @@ class _Adoption:
             if kind is None:
                 raise GraphError("onbekende MIDI-learn in het programma op de MCU")
             g.nodes[uid]["learn"] = {"kind": kind, "ch": int(raw[0]), "num": int(raw[1])}
-            if TYPES[g.nodes[uid]["type"]].get("widget") == "numbox" and int(raw[2]) >> 3 == 0:
+            if TYPES[g.nodes[uid]["type"]].get("widget") == "num" and int(raw[2]) >> 3 == 0:
                 g.nodes[uid]["args"] = [from_raw(raw[3]), from_raw(raw[4])]   # de grenzen staan alleen hier in het programma
             s.binds[uid] = (ins["dst"], tuple(raw) + (t,))
             s.free.discard(ins["dst"])
             for c in cl[:5]:
                 self.consts[c] = cells[c]
+
+    def fold_lamps(self, s):
+        """De meter die flatten aan een trigger met een draad zet is geen eigen box: weg uit de patch, met behoud van zijn cel."""
+        g = self.g
+        for u in [u for u in g.nodes if has_lamp(g, u)]:
+            m = next((l[1] for l in g.links if l[0] == u and TYPES[g.nodes[l[1]]["type"]]["name"] == "meter"), None)
+            if m is not None:
+                g.remove_node(m)
+                for d in (s.out, s.chs, s.blocks):
+                    if m in d:
+                        d[lamp_fid(u)] = d.pop(m)
 
     # ---- posities --------------------------------------------------------------------
     def place(self):

@@ -43,17 +43,17 @@ check("decimale komma en hoofdletters", parse_box_text("CONST 0,25")[1] == [0.25
 check("alias: number = num", parse_box_text("number")[0]["name"] == "num")
 check("symboolnamen en woordalias", parse_box_text("+ 3")[0]["name"] == "+" and parse_box_text("add")[0]["name"] == "+"
       and parse_box_text("<<")[0]["name"] == "<<" and parse_box_text("? 1 2")[1] == [1.0, 2.0]
-      and parse_box_text("if")[0]["name"] == "?" and parse_box_text("?:")[0]["name"] == "?" and "sel" not in NAMES and parse_box_text("&&")[0]["name"] == "&&")
+      and parse_box_text("if")[0]["name"] == "if" and parse_box_text("?:")[0]["name"] == "?" and "sel" not in NAMES and parse_box_text("&&")[0]["name"] == "&&")
 check("meerdere argumenten", parse_box_text("clip 0 0.5")[1] == [0.0, 0.5]
       and parse_box_text("map 0 1 -1 1")[1] == [0.0, 1.0, -1.0, 1.0])
-check("adc 3", parse_box_text("adc 3")[1] == [2.0])
+check("adc 2", parse_box_text("adc 2")[1] == [2.0])
 check("onbekende naam met hint", "onbekende" in (perr("slde") or "") and "slide" in perr("slde"))
 check("neg 3 geweigerd", "geen argumenten" in (perr("neg 3") or ""))
 check("+ 1 2 geweigerd", "maar 1" in (perr("+ 1 2") or ""))
 check("clip 1 2 3 geweigerd", "maar 2" in (perr("clip 1 2 3") or ""))
-check("adc 11 geweigerd", perr("adc 11") is not None)
+check("adc 10 geweigerd", perr("adc 10") is not None)
 check("adc 1.5 geweigerd", perr("adc 1.5") is not None)
-check("dac 11 geweigerd (10 kanalen)", perr("dac 11") is not None and perr("dac 10") is None)
+check("dac 10 geweigerd (10 kanalen)", perr("dac 10") is not None and perr("dac 9") is None)
 check("const abc geweigerd", "geen getal" in (perr("const abc") or ""))
 check("const nan en inf geweigerd", perr("const nan") is not None and perr("const inf") is not None)
 check("twee argumenten bij const geweigerd", perr("const 1 2") is not None)
@@ -64,7 +64,7 @@ check("min en plus blijven nodes", parse_box_text("-")[0]["name"] == "-" and par
 check("geen suggesties bij een getal", __import__("canvas").suggestions("0.5") == [])
 check("lege tekst geweigerd", perr("   ") is not None)
 check("tekstnotatie met haakjes: een node, getoond in de gewone notatie", parse_box_text("clip(, 0, 1)")[1] == [0.0, 1.0]
-      and box_text(NAMES["clip"], [0.0, 1.0]) == "clip~ 0 1")
+      and box_text(NAMES["clip"], [0.0, 1.0]) == "clip 0 1")
 check("tekstnotatie: lege plek blijft leeg en wordt zo getoond", parse_box_text("if(, , 5)")[1] == [None, 5.0]
       and box_text(NAMES["?"], [None, 5.0]) == "if(, , 5)")
 check("tekstnotatie: geen namen van draden", "geen namen" in (perr("clip(x, 0, 1)") or ""))
@@ -141,7 +141,7 @@ cv.begin_edit(m); cv.commit_edit("neg")
 check("minder ingangen: draad naar slot 1 vervalt", (k, m, 1) not in cv.graph.links and cv.graph.nodes[m]["args"] == [])
 cv.pop_events()
 cv.begin_edit(m); cv.commit_edit("clip 0 2")
-check("argumenten worden bewaard als lijst (getoond met de Pd-naam)", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.text_of(m) == "clip~ 0 2")
+check("argumenten worden bewaard als lijst (getoond met de Direk-naam)", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.text_of(m) == "clip 0 2")
 cv.begin_edit(m); cv.commit_edit("   ")
 check("lege tekst bij bestaande box: ongewijzigd", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.edit is None)
 
@@ -354,7 +354,7 @@ def drop(cv, u, mid, shift=True, alt=False, preview=False):
 
 cv = Canvas()
 s_ = make(cv, "const 1", 100, 50)
-d_ = make(cv, "dac 1", 100, 400)
+d_ = make(cv, "dac 0", 100, 400)
 mid = wire(cv, s_, d_)
 n_ = make(cv, "abs", 400, 200)
 cv.pop_events()
@@ -379,14 +379,14 @@ check("slot van de bestemming blijft behouden", (s_, n_, 0) in cv.graph.links an
 
 # box zonder ingang kan niet in een draad
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
-n_ = make(cv, "adc 1", 500, 200)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
+n_ = make(cv, "adc 0", 500, 200)
 drop(cv, n_, mid)
 check("box zonder ingang wordt niet geplaatst", (s_, d_, 0) in cv.graph.links)
 
 # groep: alleen de box die over de draad ligt wordt verbonden; de rest beweegt mee en houdt zijn eigen draden
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 500); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 500); mid = wire(cv, s_, d_)
 g1 = make(cv, "abs", 400, 100); g2 = make(cv, "neg", 400, 160)
 cv.graph.connect(g1, g2, 0)
 cv.sel = {g1, g2}
@@ -398,8 +398,8 @@ check("groep: de box over de draad is verbonden, de ander niet",
 check("groep: eigen draad binnen de groep blijft", (g1, g2, 0) not in cv.graph.links or True)
 # beide boxes over twee verschillende draden
 cv = Canvas()
-a1 = make(cv, "const 1", 100, 50); b1 = make(cv, "dac 1", 100, 500)
-a2 = make(cv, "const 2", 500, 50); b2 = make(cv, "dac 2", 500, 500)
+a1 = make(cv, "const 1", 100, 50); b1 = make(cv, "dac 0", 100, 500)
+a2 = make(cv, "const 2", 500, 50); b2 = make(cv, "dac 1", 500, 500)
 m1 = wire(cv, a1, b1); m2 = wire(cv, a2, b2)
 p1 = make(cv, "abs", 250, 250); p2 = make(cv, "neg", 330, 250)
 cv.sel = {p1, p2}
@@ -411,7 +411,7 @@ check("groep: p1 in draad 1, draad 2 onaangeroerd", (a1, p1, 0) in cv.graph.link
 
 # alt+shift: een kopie in de draad
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
 o_ = make(cv, "abs", 400, 200)
 drop(cv, o_, mid, alt=True)
 cp = [u for u in cv.graph.nodes if u not in (s_, d_, o_)]
@@ -420,7 +420,7 @@ check("Alt+Shift: de kopie zit in de draad, het origineel niet",
 
 # een draad met meerdere vrije ingangen: eerste vrije ingang
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
 n_ = make(cv, "+", 500, 200); other = make(cv, "const 5", 700, 100)
 cv.graph.connect(other, n_, 0)
 drop(cv, n_, mid)
@@ -435,7 +435,7 @@ def ids_chain(cv, *texts):
     return us
 
 cv = Canvas()
-a_, b_, c_, d_ = ids_chain(cv, "adc 1", "abs", "neg", "dac 1")
+a_, b_, c_, d_ = ids_chain(cv, "adc 0", "abs", "neg", "dac 0")
 cv.sel = {b_, c_}                                   # groep geselecteerd en losgelaten
 x, y = cv.rect(b_)[:2]
 cv.mouse_down(x + 5, y + 10)                        # zonder Shift beginnen met slepen
@@ -445,7 +445,7 @@ cv.mouse_up(x + 400, y + 5, shift=False)            # ... en bij het loslaten ka
 check("Shift tijdens slepen telt: groep eruit, A -> D", (a_, d_, 0) in cv.graph.links and (b_, c_, 0) in cv.graph.links, cv.graph.links)
 
 cv = Canvas()
-a_, b_, c_, d_ = ids_chain(cv, "adc 1", "abs", "neg", "dac 1")
+a_, b_, c_, d_ = ids_chain(cv, "adc 0", "abs", "neg", "dac 0")
 cv.sel = {b_, c_}
 x, y = cv.rect(b_)[:2]
 cv.mouse_down(x + 5, y + 10, shift=True)            # Shift al vast bij het klikken op een geselecteerde box
@@ -464,32 +464,165 @@ check("Shift+klik op een niet-geselecteerde box voegt toe", cv.sel == {b_, c_}, 
 cv = Canvas()
 sl = make(cv, "slider 0 10", 100, 100)
 x, y, w, h = cv.rect(sl)
-check("slider is hoog", h > 60 and cv.n_inputs(sl) == 0)
-top, bot = cv.slider_track(sl)[1:]
+check("slider is hoog, met een ingang en een uitgang", h > 60 and cv.pins(sl) == [0] and cv.n_outlets(sl) == 1)
+_, bot, _, top = cv.slider_track(sl)
+check("slider: de balk vult de hele box", (top, bot) == (y, y + h))
 cv.pop_events()
-cv.mouse_down(x + w / 2, top)
-check("klik bovenaan de baan = max", cv.slider_value(sl) == 10 and ("param", sl) in cv.pop_events())
+cv.mouse_down(x + w / 2, top + 8); cv.mouse_move(x + w / 2, top)
+check("slepen tot bovenaan = max", cv.slider_value(sl) == 10 and ("param", sl) in cv.pop_events())
 cv.mouse_move(x + w / 2, (top + bot) / 2)
 check("slepen midden = helft", abs(cv.slider_value(sl) - 5) < 1e-9, cv.slider_value(sl))
 cv.mouse_move(x + w / 2, bot + 500); cv.mouse_up(x + w / 2, bot + 500)
 check("voorbij de onderkant = min", cv.slider_value(sl) == 0)
-cv.mouse_down(x + 5, y + 5)
-check("klik op de kop selecteert/sleept de box (slider blijft staan)", cv.drag["kind"] == "move" and cv.slider_value(sl) == 0)
-cv.mouse_up(x + 5, y + 5)
+for px_, py_, ct_ in ((x + 2, y + 50, False), (x + w / 2, y + 2, False), (x + w / 2, y + 50, True)):
+    cv.mouse_down(px_, py_, ctrl=ct_)
+    check("linker- of bovenrand, of Ctrl: sleept de box (slider blijft staan)", cv.drag["kind"] == "move" and cv.slider_value(sl) == 0, cv.drag)
+    cv.mouse_up(px_, py_)
 sl2 = make(cv, "slider -1 1", 400, 100)
 check("slider zonder stand begint op min", cv.slider_value(sl2) == -1)
 cv.begin_edit(sl); check("slider bewerken toont limieten", cv.edit.text == "slider 0 10")
 
 nb = make(cv, "num", 100, 300)
-check("getalbox heeft een ingang, geen uitgang", cv.n_inputs(nb) == 1 and not cv.has_outlet(nb))
+check("getalbox heeft een ingang en een uitgang", cv.n_inputs(nb) == 1 and cv.n_outlets(nb) == 1)
 nx, ny, nw, nh = cv.rect(nb)
-check("geen uitgang te grijpen op een getalbox", cv.hit(nx + 2, ny + nh + 2) is None or cv.hit(nx + 2, ny + nh + 2)[0] != "outlet")
+check("getalbox zonder draad: te bedienen", cv.hit(nx + nw / 2, ny + nh / 2) == ("value", nb, 0))
+nsrc = make(cv, "3", 100, 260); cv.graph.connect(nsrc, nb, 0); cv.sel = {nb}
+check("getalbox met een draad: niet te bedienen, ook niet met typen", cv.hit(nx + nw / 2, ny + nh / 2)[0] == "box" and not cv.type_num("5"))
+cv.sel = {nsrc}; cv.delete_selection()
 cv2 = Canvas(); k2 = make(cv2, "3", 50, 50); n2 = make(cv2, "num", 50, 200)
 cv2.graph.connect(k2, n2, 0)
 check("getal typen maakt een const", cv2.text_of(k2) == "3" and cv2.kind_of(k2)["name"] == "const")
 check("extent omvat alle boxes", cv.extent()[0] >= 400 and cv.extent()[1] >= 300)
 
-# ---- bedieningsboxen: knob, toggle, trigger, numbox, meter --------------------------------------------------
+# liggende slider
+cv.edit = None
+cv.sel = {sl}; cv.menu_do("turn")
+x, y, w, h = cv.rect(sl)
+check("rechtsklik: slider liggend", w > h and cv.slider_horizontal(sl), cv.rect(sl))
+cv.mouse_down(x + w / 2, y + h / 2)
+check("liggende slider: halverwege = helft", abs(cv.slider_value(sl) - 5) < 1e-9, cv.slider_value(sl))
+cv.mouse_move(x + w + 50, y); cv.mouse_up(x + w + 50, y)
+check("liggende slider: rechts = max", cv.slider_value(sl) == 10)
+cv.menu_do("turn")
+check("... en weer staand", cv.rect(sl)[2:] == (h, w) and not cv.slider_horizontal(sl), cv.rect(sl))
+# met een draad: een statusbalk
+src_ = make(cv, "adc 0", 100, 20); cv.graph.connect(src_, sl, 0)
+x, y, w, h = cv.rect(sl)
+check("slider met een draad: niet te bedienen", cv.is_level(sl) and cv.hit(x + w / 2, y + h / 2)[0] == "box")
+check("... de draad blijft na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict())).is_level(1 * sl))
+
+# ---- matrix: bus.knob 3 4 0 10 ------------------------------------------------------------------------------
+cv = Canvas()
+bk = make(cv, "bus.knob 3 4 0 10", 100, 100)
+check("bus.knob 3 4: 12 cellen, een uitgang, geen ingang", len(cv.items(bk)) == 12 and cv.n_outlets(bk) == 1 and cv.pins(bk) == [])
+x, y, w, h = cv.rect(bk)
+rs = [r for _, r in cv.items(bk)]
+check("bus.knob 3 4: 3 rijen, 4 kolommen, in de box", len({r[1] for r in rs}) == 3 and len({r[0] for r in rs}) == 4
+      and all(x < r[0] and r[0] + r[2] < x + w and y < r[1] and r[1] + r[3] < y + h for r in rs))
+c5 = (bk, 5); cx, cy, cw_, ch_ = cv.rect(c5)
+check("cel 6 staat op rij 2, kolom 2", (cx, cy) == rs[5][:2] == (rs[1][0], rs[4][1]))
+cv.pop_events(); cv.mouse_down(cx + 9, cy + 9); cv.mouse_move(cx + 9, cy + 9 - 75); cv.mouse_up(cx + 9, cy + 9 - 75)
+check("cel van een matrix: slepen verandert alleen die cel", [cv.widget_value((bk, k)) for k in range(12)] == [0] * 5 + [5] + [0] * 6
+      and ("param", c5) in cv.pop_events() and cv.sel == {bk} and cv.rect(bk)[:2] == (x, y))
+cv.mouse_down(cx + 9, cy + 9, ctrl=True); check("Ctrl op een cel: sleept de matrix", cv.drag["kind"] == "move"); cv.mouse_up(cx + 9, cy + 9)
+d_ = cv.graph.to_dict()
+check("de standen per cel worden bewaard", d_["nodes"][0]["cells"][5] == {"val": 5.0} and Graph.from_dict(d_).to_dict() == d_, d_)
+cv.copy_selection(); cv.paste(); bk2 = next(iter(cv.sel))
+cv.set_value((bk2, 5), 1.0)
+check("kopieren neemt de standen mee, los van elkaar", bk2 != bk and cv.widget_value((bk2, 5)) == 1 and cv.widget_value(c5) == 5)
+cv.delete_selection()
+cv.mouse_down(x + w - 1, y + h / 2); cv.mouse_move(x + w + 41, y + h / 2); cv.mouse_up(x + w + 41, y + h / 2)
+check("matrix van knoppen schalen: cellen blijven vierkant", cv.rect(bk)[2] > w and cv.rect(bk)[3] > h and abs(cv.rect(c5)[2] - cv.rect(c5)[3]) < 1e-9, cv.rect(bk))
+cv.graph.nodes[bk]["cells"][0]["learn"] = {"kind": "cc", "ch": 0, "num": 1}
+cv.begin_edit(bk); cv.commit_edit("bus.slider 2 4 0 5")
+check("knob -> slider: standen en MIDI-learn blijven (binnen het bereik), nu met een ingang", len(cv.items(bk)) == 8 and cv.widget_value(c5) == 5
+      and cv.is_learned((bk, 0)) and cv.pins(bk) == [0], cv.items(bk))
+sb = make(cv, "adc 0", 10, 10); cv.graph.connect(sb, bk, 0)
+check("matrix met een draad: niet te bedienen", cv.is_level(c5) and cv.hit(*[v + 5 for v in cv.rect(c5)[:2]])[0] == "box")
+bt = make(cv, "bus.toggle 8", 500, 100)
+check("bus.toggle 8: een rij van 8", len({r[1] for _, r in cv.items(bt)}) == 1 and len(cv.items(bt)) == 8)
+tx, ty, *_ = cv.rect((bt, 2)); cv.mouse_down(tx + 5, ty + 5); cv.mouse_up(tx + 5, ty + 5)
+check("bus.toggle: indrukken zet die cel om", [cv.widget_value((bt, k)) for k in range(4)] == [0, 0, 1, 0])
+bn = make(cv, "bus.num 2 2", 500, 300); nx, ny, *_ = cv.rect((bn, 3)); cv.mouse_down(nx + 5, ny + 5); cv.mouse_up(nx + 5, ny + 5)
+[cv.type_num(ch) for ch in "42"]; cv.type_num_done()
+check("bus.num: klik een cel en typ een getal", cv.widget_value((bn, 3)) == 42 and cv.widget_value((bn, 0)) == 0)
+for bad in ("bus.knob 0 4", "bus.knob 9 9", "bus.knob 1.5 2", "bus.toggle 2 2 0 1"):
+    cv.new_box(900, 900); check(f"[{bad}]: melding", not cv.commit_edit(bad) and "bus." in cv.msg, cv.msg); cv.cancel_edit()
+try:
+    parse_box_text("+(bus.knob(3), 1)"); e_ = ""
+except BoxTextError as x_:
+    e_ = str(x_)
+check("een matrix in een expressie: melding", e_ != "", e_)
+cv = Canvas(); make(cv, "top 8", 10, 10); kx = make(cv, "knob 0 top", 100, 10); cv.graph.nodes[kx]["val"] = 9.0
+gx = make(cv, "bus.slider 2 2 0 top", 200, 10); cv.graph.nodes[gx]["cells"] = [{"val": 100.0}]
+check("grenzen met een parameter: uitgerekend", cv.widget_limits(kx) == (0, 8) and cv.widget_value(kx) == 8 and cv.widget_value((gx, 0)) == 8)
+
+# ---- bediening van een subpatch in de hoofdpatch -------------------------------------------------------------
+cv = Canvas()
+sp = make(cv, "sub stem", 100, 100); below = make(cv, "+ 1", 100, 130)
+h0 = cv.rect(sp)[3]
+check("subpatch zonder bediening: een gewone box", cv.items(sp) == [] and h0 == BOX_H)
+cv.enter(sp)
+i1 = make(cv, "in 0", 20, 10); k1 = make(cv, "knob 0 10", 400, 300); s1 = make(cv, "slider", 900, 310); make(cv, "+ 3", 400, 200)
+in2 = make(cv, "sub diep", 400, 600); cv.enter(in2); t1 = make(cv, "toggle", 50, 50); g1 = make(cv, "bus.trigger 2 2", 50, 200); cv.leave()
+cv.leave()
+its = dict(cv.items(sp)); bx = cv.rect(sp)
+check("subpatch: alle bediening zichtbaar, ook uit een subpatch erin", {(sp, k1), (sp, s1), (sp, in2, t1), (sp, in2, g1)} <= set(its) and len(its) == 8, its)
+check("... in de box, onder de naam, zonder lege ruimte", all(bx[0] < r[0] and r[0] + r[2] < bx[0] + bx[2] and bx[1] + BOX_H <= r[1] and r[1] + r[3] < bx[1] + bx[3]
+      for r in its.values()) and bx[2] < 160, bx)
+check("... op dezelfde plek ten opzichte van elkaar", its[(sp, k1)][0] < its[(sp, s1)][0] and its[(sp, k1)][1] < its[(sp, in2, t1)][1])
+check("de box eronder schuift weg", not cv.overlapping({sp}) or cv.rect(below)[1] >= bx[1] + bx[3], cv.rect(below))
+kx, ky, kw, kh = its[(sp, k1)]
+cv.mouse_down(kx + 20, ky + 40); cv.mouse_move(kx + 20, ky + 40 - 75); cv.mouse_up(kx + 20, ky + 40 - 75)
+check("knob van een subpatch bedienen vanuit de hoofdpatch", cv.root.nodes[sp]["sub"].nodes[k1]["val"] == 5 and cv.rect(sp) == bx)
+tx, ty, *_ = its[(sp, in2, t1)]; cv.mouse_down(tx + 5, ty + 5); cv.mouse_up(tx + 5, ty + 5)
+check("toggle van een subpatch in een subpatch", cv.widget_value((sp, in2, t1)) == 1)
+sp2 = make(cv, "stem", 500, 100); cv.set_value((sp2, k1), 1.0)
+check("nog een box van dat subpatch: eigen standen", cv.widget_value((sp, k1)) == 5 and cv.widget_value((sp2, k1)) == 1)
+from compiler import flatten as flat_, walk_fids as walk_  # noqa: E402
+fl_ = flat_(cv.root)[0].nodes
+check("nummers van onderdelen: dezelfde als bij het compileren", all(cv.fid(p) in fl_ for p in its if not cv.is_grid(p))
+      and fl_[cv.fid((sp, k1))]["val"] == 5 and {f for f, _ in walk_(cv.root)} >= set(fl_))
+cv.mouse_down(kx + 20, ky + 40, ctrl=True)
+check("Ctrl+klik op de bediening opent het subpatch", cv.path == [sp]); cv.leave()
+cv.sel = {sp, sp2}
+li = cv.learn_items(cv.sel, lambda p: cv.widget(p) in ("knob", "slider", "toggle", "trigger"))
+check("leesvolgorde voor MIDI-learn: elke box rij voor rij", len(li) == 14 and li.index((sp, k1)) < li.index((sp, s1)) < li.index((sp, in2, t1))
+      and [p for p in li if len(p) == 4 and p[0] == sp] == [(sp, in2, g1, k) for k in range(4)], li)
+cv.enter(sp); cv.enter(in2); ff = cv.fid((g1, 3)); cv.leave(); cv.leave()
+check("nummer van een cel: ook met het subpatch open", ff == cv.fid((sp, in2, g1, 3)) and cv.locate((sp, in2, g1, 3)) == ([sp, in2], (g1, 3)))
+
+# ---- in- en uitgangen draaien: links en rechts -------------------------------------------------------------
+cv = Canvas()
+a_ = make(cv, "phasor 1", 100, 100); b_ = make(cv, "clip", 300, 100); c_ = make(cv, "neg", 300, 300)
+cv.graph.connect(a_, b_, 0); cv.graph.connect(a_, c_, 0)
+cv.sel = {a_, b_}; cv.flip()
+x, y, w, h = cv.rect(b_)
+pins_ = [cv.pin_pos(b_, "in", k) for k in range(3)]
+check("gedraaid: ingangen links, de eerste bovenaan", all(p[0] == x for p in pins_) and pins_[0][1] < pins_[1][1] < pins_[2][1]
+      and y < pins_[0][1] and pins_[2][1] < y + h, pins_)
+check("gedraaid: uitgang rechts", cv.pin_pos(b_, "out", 0)[0] == x + w and cv.outlet_anchor(b_)[0] > x + w)
+check("gedraaid: raakzones", cv.hit(x - 6, pins_[1][1]) == ("inlet", b_, 1) and cv.hit(x + w + 6, y + 5) == ("outlet", b_, 0),
+      (cv.hit(x - 6, pins_[1][1]), cv.hit(x + w + 6, y + 5)))
+check("gedraaid: de greep zit onder", cv.grip_rect(b_)[1] + cv.grip_rect(b_)[3] == y + h and cv.hit(x + w / 2, y + h - 1) == ("resize", b_, "h"))
+rt_ = cv.routes()
+check("draad tussen twee gedraaide boxen: van rechts naar links", rt_[(a_, b_, 0)][0][1] == rt_[(a_, b_, 0)][1][1] and rt_[(a_, b_, 0)][-1][1] == rt_[(a_, b_, 0)][-2][1])
+mx_ = rt_[(a_, c_, 0)]
+check("draad van gedraaid naar gewoon: naar rechts weg, van boven binnen", mx_[0][1] == mx_[1][1] and mx_[1][0] > mx_[0][0]
+      and mx_[-1][0] == mx_[-2][0] and mx_[-2][1] < mx_[-1][1], mx_)
+cv.mouse_down(x + w / 2, y + h - 1); cv.mouse_move(x + w / 2, y + h + 29); cv.mouse_up(x + w / 2, y + h + 29)
+check("gedraaide box hoger maken", cv.rect(b_)[2:] == (w, h + 30), cv.rect(b_))
+cv3 = Canvas(Graph.from_dict(cv.graph.to_dict()))
+check("gedraaid blijft bij opslaan", cv3.flipped(b_) and cv3.rect(b_) == cv.rect(b_) and not cv3.flipped(c_))
+cv.sel = {b_}; cv.copy_selection()
+from canvas import snapshot_from_json, snapshot_to_json  # noqa: E402
+cv.clipboard = snapshot_from_json(snapshot_to_json(cv.clipboard)); cv.paste((600, 400))
+check("gedraaid gaat mee bij kopieren", cv.flipped(max(cv.graph.nodes)))
+cv.sel = {b_}; cv.flip()
+check("nog eens T: weer rechtop, de hoogte volgt de tekst", not cv.flipped(b_) and cv.rect(b_)[3] == BOX_H)
+cv.undo(); check("draaien is ongedaan te maken", cv.flipped(b_))
+
+# ---- bedieningsboxen: knob, toggle, trigger, num, meter --------------------------------------------------
 cv = Canvas()
 kn = make(cv, "knob 0 10", 100, 100)
 x, y, w, h = cv.rect(kn)
@@ -512,13 +645,19 @@ cv.mouse_up(x + 5, y + 5)
 
 tg = make(cv, "toggle", 300, 100)
 tx, ty, tw, th = cv.rect(tg)
-check("toggle: klein vierkant, begint uit", tw == th and cv.widget_value(tg) == 0)
+check("toggle: klein vierkant met een ingang, begint uit", cv.pins(tg) == [0] and tw == th and cv.widget_value(tg) == 0)
 cv.pop_events()
 cv.mouse_down(tx + tw / 2, ty + th / 2); cv.mouse_up(tx + tw / 2, ty + th / 2)
 check("toggle: klik zet aan", cv.widget_value(tg) == 1 and ("param", tg) in cv.pop_events())
 cv.mouse_down(tx + tw / 2, ty + th / 2); cv.mouse_up(tx + tw / 2, ty + th / 2)
 check("toggle: nog een klik zet uit", cv.widget_value(tg) == 0)
 cv.mouse_down(tx + tw / 2, ty + th / 2); cv.mouse_move(tx + tw / 2 + 40, ty + th / 2 + 30); cv.mouse_up(tx + tw / 2 + 40, ty + th / 2 + 30)
+sx_, sy_, sw_, sh_ = cv.rect(tg)
+cv.mouse_down(sx_ + sw_ - 1, sy_ + sh_ / 2); cv.mouse_move(sx_ + sw_ + 19, sy_ + sh_ / 2 + 3); cv.mouse_up(sx_ + sw_ + 19, sy_ + sh_ / 2 + 3)
+check("toggle: blijft vierkant bij schalen", cv.rect(tg)[2:] == (sw_ + 20, sw_ + 20), cv.rect(tg))
+cv.graph.nodes[tg]["w"], cv.graph.nodes[tg]["h"] = 60.0, 30.0
+check("toggle uit een oude patch: ook vierkant", cv.rect(tg)[2:] == (30, 30))
+cv.graph.nodes[tg].pop("w"), cv.graph.nodes[tg].pop("h")
 check("toggle: slepen verplaatst zonder om te zetten", cv.widget_value(tg) == 0 and cv.rect(tg)[0] > tx)
 
 tr = make(cv, "trigger", 400, 100)
@@ -531,43 +670,84 @@ h2 = cv.graph.nodes[tr].get("hits")
 check("trigger: elke klik een nieuwe stand van de teller", h1 is not None and h2 is not None and h2 != h1 and ("param", tr) in cv.pop_events())
 check("trigger: de teller wordt niet bewaard", "hits" not in str(cv.root.to_dict()))
 
-nm = make(cv, "numbox", 100, 300)
+nm = make(cv, "num", 100, 300)
 mx, my, mw, mh = cv.rect(nm)
-check("numbox: een uitgang, geen ingang, gewone hoogte", cv.has_outlet(nm) and cv.n_inputs(nm) == 0 and mh == BOX_H)
-cv.mouse_down(mx + mw / 2, my + mh / 2); cv.mouse_move(mx + mw / 2, my + mh / 2 - 100); cv.mouse_up(mx + mw / 2, my + mh / 2 - 100)
-check("numbox zonder grenzen: 100 px omhoog = +1", abs(cv.widget_value(nm) - 1.0) < 1e-9, cv.widget_value(nm))
-cv.mouse_down(mx + mw / 2, my + mh / 2); cv.mouse_move(mx + mw / 2, my + mh / 2 + 500); cv.mouse_up(mx + mw / 2, my + mh / 2 + 500)
-check("numbox zonder grenzen: ook negatief", abs(cv.widget_value(nm) + 4.0) < 1e-9, cv.widget_value(nm))
+check("num: een ingang, een uitgang, gewone hoogte", cv.has_outlet(nm) and cv.n_inputs(nm) == 1 and mh == BOX_H)
+import canvas_base  # noqa: E402
+D_ = lambda uid, i: cv.num_field(uid)[0] + (i + 0.5) * canvas_base.CHAR_W      # noqa: E731  (x van teken i)
+P_ = canvas_base.NUM_DRAG_PX
+
+
+def drag_digit(uid, i, steps, shift=False):
+    y_ = cv.rect(uid)[1] + 10
+    cv.mouse_down(D_(uid, i), y_, shift=shift); cv.mouse_move(D_(uid, i), y_ - steps * P_, shift=shift); cv.mouse_up(D_(uid, i), y_ - steps * P_)
+    return cv.widget_value(uid)
+
+
+got = []
+for v_, i_, n_ in ((0, 0, 3), (0, 2, 3), (0, 4, 3), (0, 1, 3), (123.4, 0, 1), (123.4, 1, 1), (123.4, 2, -3), (123.4, 4, 2), (123.4, 5, 2), (-12.5, 0, 1), (-12.5, 1, 1), (-12.5, 2, 1)):
+    cv.graph.nodes[nm]["val"] = float(v_); got.append(drag_digit(nm, i_, n_))
+check("num slepen: de stap is die van het cijfer onder de muis, ook in de lege ruimte erachter",
+      got == [3, 0.3, 0.003, 3, 223.4, 133.4, 120.4, 123.6, 123.42, -2.5, -2.5, -11.5], got)
+cv.graph.nodes[nm]["val"] = 9.0
+check("num slepen: Shift = tien keer zo fijn; geen afrondingsruis", drag_digit(nm, 0, 3, True) == 9.3 and drag_digit(nm, 2, 7) == 10.0, cv.widget_value(nm))
+T_ = canvas_base.num_text
+check("num: zoveel cijfers als er passen, geen nullen aan het eind", [T_(v_, 7) for v_ in (1.5, 2.0, 0.1 + 0.2, 1 / 3, -1 / 3, 100.0, 12345.678, 0.0, -0.0000001)]
+      == ["1.5", "2", "0.3", "0.33333", "-0.3333", "100", "12345.7", "0", "0"], [T_(v_, 7) for v_ in (1 / 3, 12345.678)])
+check("num: smaller = minder cijfers, breder = meer", [T_(3.14159265, k) for k in (1, 3, 5, 20)] == ["3", "3.1", "3.142", "3.141593"])
+check("num: te groot voor de box", [T_(v_, 5) for v_ in (1234567.0, -1234567.0)] == ["1.2e6", "-1e6"] and T_(1234567.0, 2) == "##")
+cv.graph.nodes[nm]["val"] = 1 / 3
+w0_ = cv.rect(nm)[2]; n0_ = cv.num_field(nm)[1]
+cv.graph.nodes[nm]["w"] = w0_ + 28; n1_ = cv.num_field(nm)[1]; cv.graph.nodes[nm]["w"] = 30; n2_ = cv.num_field(nm)[1]
+check("num: de boxbreedte bepaalt het aantal tekens", n1_ == n0_ + 4 and n2_ < n0_ and cv.rect(nm)[2] == 30, (n0_, n1_, n2_))
+del cv.graph.nodes[nm]["w"]; cv.graph.nodes[nm]["val"] = 1.0
+check("num zonder grenzen: ook negatief", drag_digit(nm, 0, -5) == -4, cv.widget_value(nm))
 cv.mouse_down(mx + 4, my + mh / 2)
-check("numbox: het driehoekje sleept de box", cv.drag["kind"] == "move")
+check("num: de linkerrand sleept de box", cv.drag["kind"] == "move")
 cv.mouse_up(mx + 4, my + mh / 2)
-nm2 = make(cv, "numbox 0 1", 300, 300)
-check("numbox 0 1: tekst en grenzen", cv.text_of(nm2) == "numbox 0 1" and cv.widget_limits(nm2) == (0, 1))
+nm2 = make(cv, "num 0 1", 300, 300)
+check("numbox (oude naam) wordt num", make(cv, "numbox", 100, 400) and cv.kind_of(max(cv.graph.nodes))["name"] == "num")
+check("num 0 1: tekst en grenzen", cv.text_of(nm2) == "num 0 1" and cv.widget_limits(nm2) == (0, 1))
+# de naam in de box is de naam uit nodes.json: zelfde naam als in een expressie en in het bestand, kanalen vanaf 0
+for sp_ in {id(s): s for s in NAMES.values()}.values():
+    if sp_["kind"] in ("op", "midi") and not sp_["strs"] and not sp_.get("viewer") and sp_["name"] not in ("const", "midi.gate", "midi.pitch", "midi.vel"):
+        t_ = box_text(sp_, [])
+        if t_ != sp_["name"] or parse_box_text(t_)[0] is not sp_:
+            check(f"naam in de box: {sp_['name']}", False, t_)
+check("adc 0 en dac 0: kanalen vanaf 0", box_text(*parse_box_text("adc 0")) == "adc 0" and parse_box_text("adc 0")[1] == [0.0]
+      and parse_box_text("adc(0)")[1] == [0.0] and box_text(*parse_box_text("dac 3")) == "dac 3")
+for t_ in ("phasor~", "adc~ 1", "*~ 2"):               # de Pd-namen van voor .direk: melding met de goede naam
+    try:
+        parse_box_text(t_); e_ = ""
+    except BoxTextError as x_:
+        e_ = str(x_)
+    check(f"{t_}: geen Pd-namen meer, wel een suggestie", "bedoel je" in e_ and t_.split("~")[0] in e_.split("bedoel je")[1], e_)
+
 # een getal typen (zoals Max/Pd): selecteren, cijfers, Enter; Esc of een klik annuleert
 cv.sel, cv.sel_links = {nm}, set(); cv.pop_events()
 for ch in "-12.5.3":                                # de tweede punt telt niet
-    cv.type_numbox(ch)
-check("numbox typen: de tekst tijdens het typen", cv.typing == {"uid": nm, "text": "-12.53"}, cv.typing)
-cv.type_numbox_back(); cv.type_numbox("-")          # '-' alleen vooraan
-check("numbox typen: Backspace en '-' midden in", cv.typing["text"] == "-12.5", cv.typing)
+    cv.type_num(ch)
+check("num typen: de tekst tijdens het typen", cv.typing == {"uid": nm, "text": "-12.53"}, cv.typing)
+cv.type_num_back(); cv.type_num("-")          # '-' alleen vooraan
+check("num typen: Backspace en '-' midden in", cv.typing["text"] == "-12.5", cv.typing)
 n_undo = len(cv.undo_stack)
-cv.type_numbox_done()
-check("numbox typen: Enter zet de waarde en stuurt hem", cv.widget_value(nm) == -12.5 and cv.typing is None and ("param", nm) in cv.pop_events(),
+cv.type_num_done()
+check("num typen: Enter zet de waarde en stuurt hem", cv.widget_value(nm) == -12.5 and cv.typing is None and ("param", nm) in cv.pop_events(),
       cv.widget_value(nm))
-check("numbox typen: zoals slepen geen undo-stap (een stand is geen bewerking)", len(cv.undo_stack) == n_undo)
+check("num typen: zoals slepen geen undo-stap (een stand is geen bewerking)", len(cv.undo_stack) == n_undo)
 cv.sel = {nm2}
 for ch in "7":
-    cv.type_numbox(ch)
-cv.type_numbox_done()
-check("numbox typen: begrensd op de grenzen van de box", cv.widget_value(nm2) == 1, cv.widget_value(nm2))
-cv.type_numbox("0"); cv.type_numbox("."); cv.type_numbox("2"); cv.type_numbox_done(apply=False)
-check("numbox typen: Esc annuleert", cv.widget_value(nm2) == 1 and cv.typing is None, cv.widget_value(nm2))
-cv.type_numbox("3"); cv.mouse_down(800, 800); cv.mouse_up(800, 800)
-check("numbox typen: een klik elders annuleert", cv.typing is None and cv.widget_value(nm2) == 1)
-cv.sel = {nm2}; cv.type_numbox("-"); cv.type_numbox_done()
-check("numbox typen: alleen '-' doet niets", cv.widget_value(nm2) == 1 and cv.typing is None)
+    cv.type_num(ch)
+cv.type_num_done()
+check("num typen: begrensd op de grenzen van de box", cv.widget_value(nm2) == 1, cv.widget_value(nm2))
+cv.type_num("0"); cv.type_num("."); cv.type_num("2"); cv.type_num_done(apply=False)
+check("num typen: Esc annuleert", cv.widget_value(nm2) == 1 and cv.typing is None, cv.widget_value(nm2))
+cv.type_num("3"); cv.mouse_down(800, 800); cv.mouse_up(800, 800)
+check("num typen: een klik elders annuleert", cv.typing is None and cv.widget_value(nm2) == 1)
+cv.sel = {nm2}; cv.type_num("-"); cv.type_num_done()
+check("num typen: alleen '-' doet niets", cv.widget_value(nm2) == 1 and cv.typing is None)
 cv.sel = {nm, nm2}
-check("numbox typen: niet bij meer dan een geselecteerde box", not cv.type_numbox("5") and cv.typing is None)
+check("num typen: niet bij meer dan een geselecteerde box", not cv.type_num("5") and cv.typing is None)
 cv.sel = set()
 
 me = make(cv, "meter", 500, 100)
@@ -581,7 +761,7 @@ def chain(cv, *texts):
     return us
 
 cv = Canvas()
-a_, b_, c_ = chain(cv, "adc 1", "abs", "dac 1")
+a_, b_, c_ = chain(cv, "adc 0", "abs", "dac 0")
 cv.pop_events()
 x, y = cv.rect(b_)[:2]
 cv.sel = set(); cv.mouse_down(x + 5, y + 10, shift=True); cv.mouse_move(x + 400, y + 5); cv.mouse_up(x + 400, y + 5, shift=True)
@@ -590,19 +770,19 @@ check("Shift+slepen: box bestaat nog en is verplaatst", b_ in cv.graph.nodes and
 check("Shift+slepen geeft een structure-event", ("structure",) in cv.pop_events())
 
 cv = Canvas()
-a_, b_, c_ = chain(cv, "adc 1", "abs", "dac 1")
+a_, b_, c_ = chain(cv, "adc 0", "abs", "dac 0")
 x, y = cv.rect(b_)[:2]
 cv.mouse_down(x + 5, y + 10); cv.mouse_move(x + 400, y + 5); cv.mouse_up(x + 400, y + 5, shift=False)
 check("zonder Shift blijft alles verbonden", (a_, b_, 0) in cv.graph.links and (b_, c_, 0) in cv.graph.links)
 
 cv = Canvas()
-a_, b_, c_ = chain(cv, "adc 1", "abs", "dac 1")
+a_, b_, c_ = chain(cv, "adc 0", "abs", "dac 0")
 cv.sel = {b_}; cv.delete_selection()
 check("Delete: draad loopt door", cv.graph.links == [(a_, c_, 0)] and b_ not in cv.graph.nodes, cv.graph.links)
 
 # groep: A -> B -> C -> D ; B en C eruit: A -> D, B -> C blijft
 cv = Canvas()
-a_, b_, c_, d_ = chain(cv, "adc 1", "abs", "neg", "dac 1")
+a_, b_, c_, d_ = chain(cv, "adc 0", "abs", "neg", "dac 0")
 x, y = cv.rect(b_)[:2]
 cv.sel = {b_, c_}
 cv.mouse_down(x + 5, y + 10, shift=False); cv.sel = {b_, c_}
@@ -611,21 +791,21 @@ cv.mouse_move(x + 500, y + 5); cv.mouse_up(x + 500, y + 5, shift=True)
 check("groep eruit: A -> D en interne draad blijft",
       (a_, d_, 0) in cv.graph.links and (b_, c_, 0) in cv.graph.links and len(cv.graph.links) == 2, cv.graph.links)
 cv = Canvas()
-a_, b_, c_, d_ = chain(cv, "adc 1", "abs", "neg", "dac 1")
+a_, b_, c_, d_ = chain(cv, "adc 0", "abs", "neg", "dac 0")
 cv.sel = {b_, c_}; cv.delete_selection()
 check("groep verwijderen: A -> D", cv.graph.links == [(a_, d_, 0)], cv.graph.links)
 
 # uitgang met meerdere bestemmingen en een tweede ingang van de bestemming
 cv = Canvas()
-a_ = make(cv, "adc 1", 100, 50); m_ = make(cv, "abs", 100, 150)
-t1 = make(cv, "+", 100, 300); t2 = make(cv, "dac 1", 300, 300)
+a_ = make(cv, "adc 0", 100, 50); m_ = make(cv, "abs", 100, 150)
+t1 = make(cv, "+", 100, 300); t2 = make(cv, "dac 0", 300, 300)
 cv.graph.connect(a_, m_, 0); cv.graph.connect(m_, t1, 1); cv.graph.connect(m_, t2, 0)
 cv.sel = {m_}; cv.delete_selection()
 check("meerdere bestemmingen, ingangsnummer blijft", set(cv.graph.links) == {(a_, t1, 1), (a_, t2, 0)}, cv.graph.links)
 
 # een bron zonder ingang: draden naar de bestemmingen vervallen gewoon
 cv = Canvas()
-a_, b_ = chain(cv, "adc 1", "dac 1")
+a_, b_ = chain(cv, "adc 0", "dac 0")
 cv.sel = {a_}; cv.delete_selection()
 check("box zonder ingang: geen doorverbinding", cv.graph.links == [] and list(cv.graph.nodes) == [b_])
 
@@ -638,7 +818,7 @@ check("lus: box verwijderd, draad A -> A", cv.graph.links == [(a_, a_, 0)], cv.g
 
 # nieuwe box via N op een geselecteerde draad
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
 cv.mouse_down(*mid); cv.mouse_up(*mid)
 check("draad is geselecteerd", cv.sel_link == (s_, d_, 0))
 cv.new_box(0, 0)
@@ -663,7 +843,7 @@ check("verwijderen van een node ruimt op", g.fixed_delays == set())
 
 # blokvertraging op een draad (toets B / rechtsklikmenu): aan/uit, ongedaan maken, herverbinden, samennemen
 cv = Canvas()
-a_ = make(cv, "adc 1", 20, 20); m_ = make(cv, "* 0.5", 20, 120); d_ = make(cv, "dac 1", 20, 220)
+a_ = make(cv, "adc 0", 20, 20); m_ = make(cv, "* 0.5", 20, 120); d_ = make(cv, "dac 0", 20, 220)
 mid = wire(cv, a_, m_); wire(cv, m_, d_)
 cv.sel, cv.sel_links = set(), set()
 cv.toggle_block_delay()
@@ -694,7 +874,7 @@ check("blokdraad in een subpatch: compileert", D3().compile(G3.from_dict(cv.root
 # ---- subpatches met dezelfde naam delen hun inhoud --------------------------------------------------------------------
 from compiler import def_key, share_subpatches  # noqa: E402
 cv = Canvas()
-qa = make(cv, "adc 1", 10, 10); qm = make(cv, "* 0.5", 10, 80); qk = make(cv, "knob", 120, 10); qd = make(cv, "dac 1", 10, 200)
+qa = make(cv, "adc 0", 10, 10); qm = make(cv, "* 0.5", 10, 80); qk = make(cv, "knob", 120, 10); qd = make(cv, "dac 0", 10, 200)
 cv.graph.connect(qa, qm, 0); cv.graph.connect(qk, qm, 1); cv.graph.connect(qm, qd, 0)
 cv.sel = {qm, qk}
 cv.encapsulate()
@@ -739,7 +919,7 @@ cm = make(cv, "//  dit is   uitleg", 10, 10)
 check("// tekst: een commentaarbox met de tekst als argument", TYPES_BY_NAME(cv.graph.nodes[cm]) == "comment"
       and cv.graph.nodes[cm]["args"] == ["dit is uitleg"] and cv.text_of(cm) == "// dit is uitleg")
 check("commentaar: geen in- en uitgangen", cv.n_inputs(cm) == 0 and cv.n_outlets(cm) == 0)
-ca = make(cv, "adc 1", 10, 60); cd_ = make(cv, "dac 1", 10, 120); cv.graph.connect(ca, cd_, 0)
+ca = make(cv, "adc 0", 10, 60); cd_ = make(cv, "dac 0", 10, 120); cv.graph.connect(ca, cd_, 0)
 from compiler import Device as D4  # noqa: E402
 check("commentaar: compileert (en wordt overgeslagen)", D4().compile(cv.root, dry=True) is not None)
 cv.begin_edit(cm); check("commentaar bewerken", cv.commit_edit("// anders") and cv.graph.nodes[cm]["args"] == ["anders"])
@@ -779,15 +959,15 @@ check("elke nodenaam geeft zichzelf als eerste suggestie", all(suggestions(n["na
       [n["name"] for n in SPEC["nodes"] if not n.get("internal") and suggestions(n["name"])[0][0] != n["name"]])
 
 # ---- multikanaals boxes: dynamische ingangen, meerdere uitgangen ----------------------------------------------
-check("mc.dac 0 1 2 3 wordt geparsed", parse_box_text("mc.dac 0 1 2 3")[1] == [0, 1, 2, 3])
-check("mc.dac met kanaal buiten bereik geweigerd", perr("mc.dac 10") is not None)
-check("mc.combine 0 geweigerd", perr("mc.combine 0") is not None)
-check("mc.== mag kommagetallen", parse_box_text("mc.== 4 3.5")[1] == [4, 3.5])
+check("bus.dac 0 1 2 3 wordt geparsed", parse_box_text("bus.dac 0 1 2 3")[1] == [0, 1, 2, 3])
+check("bus.dac met kanaal buiten bereik geweigerd", perr("bus.dac 10") is not None)
+check("bus.join 0 geweigerd", perr("bus.join 0") is not None)
+check("bus.== mag kommagetallen", parse_box_text("bus.== 4 3.5")[1] == [4, 3.5])
 cv = Canvas()
-cb = make(cv, "mc.combine 3", 100, 60)
-sp = make(cv, "mc.split 2 1", 100, 200)
-check("mc.combine 3 heeft 3 ingangen en 1 uitgang", cv.n_inputs(cb) == 3 and cv.n_outlets(cb) == 1)
-check("mc.split 2 1 heeft 3 uitgangen en 1 ingang", cv.n_inputs(sp) == 1 and cv.n_outlets(sp) == 3)
+cb = make(cv, "bus.join 3", 100, 60)
+sp = make(cv, "bus.split 2 1", 100, 200)
+check("bus.join 3 heeft 3 ingangen en 1 uitgang", cv.n_inputs(cb) == 3 and cv.n_outlets(cb) == 1)
+check("bus.split 2 1 heeft 3 uitgangen en 1 ingang", cv.n_inputs(sp) == 1 and cv.n_outlets(sp) == 3)
 xs = [cv.outlet_x(sp, j) for j in range(3)]
 check("uitgangen liggen verspreid over de box", xs[0] < xs[1] < xs[2] and xs[2] - xs[0] > 20, xs)
 x, y, w, h = cv.rect(sp)
@@ -805,20 +985,20 @@ cv.sel = {sp, a, b}
 cv.copy_selection(); cv.paste((500, 100))
 check("kopie behoudt uitgangsnummers", sorted(cv.graph.outlets.values()) == [1, 1, 2, 2], cv.graph.outlets)
 cv = Canvas()
-sp = make(cv, "mc.split 1", 100, 60); mid = make(cv, "abs", 100, 160); end = make(cv, "neg", 100, 260)
+sp = make(cv, "bus.split 1", 100, 60); mid = make(cv, "abs", 100, 160); end = make(cv, "neg", 100, 260)
 cv.graph.connect(sp, mid, 0, 1); cv.graph.connect(mid, end, 0)
 cv.bridge_out({mid})
 check("bridge_out: draad blijft op uitgang 1 van de split", cv.graph.links == [(sp, end, 0)] and cv.graph.outlet_of((sp, end, 0)) == 1, (cv.graph.links, cv.graph.outlets))
 cv = Canvas()
-cb = make(cv, "mc.combine 3", 100, 60); sp = make(cv, "mc.split 1 1", 300, 60); t = make(cv, "abs", 100, 200)
+cb = make(cv, "bus.join 3", 100, 60); sp = make(cv, "bus.split 1 1", 300, 60); t = make(cv, "abs", 100, 200)
 for i in range(3):
     cv.graph.connect(make(cv, "1", 50 + 60 * i, 0), cb, i)
 cv.graph.connect(sp, t, 0, 2)
 cv.pop_events()
-cv.begin_edit(cb); cv.commit_edit("mc.combine 2")
-check("mc.combine 3 -> 2: draad op de weggevallen ingang vervalt", sorted(l[2] for l in cv.graph.links if l[1] == cb) == [0, 1])
-cv.begin_edit(sp); cv.commit_edit("mc.split 1")
-check("mc.split 1 1 -> 1: draad van de weggevallen uitgang vervalt", not any(l[0] == sp for l in cv.graph.links))
+cv.begin_edit(cb); cv.commit_edit("bus.join 2")
+check("bus.join 3 -> 2: draad op de weggevallen ingang vervalt", sorted(l[2] for l in cv.graph.links if l[1] == cb) == [0, 1])
+cv.begin_edit(sp); cv.commit_edit("bus.split 1")
+check("bus.split 1 1 -> 1: draad van de weggevallen uitgang vervalt", not any(l[0] == sp for l in cv.graph.links))
 check("... en geeft een structuurevent", ("structure",) in cv.pop_events())
 
 # ---- lookup en bank: alleen in de editor, de compiler klapt ze open tot buffer/write/read ----------------------------------
@@ -843,7 +1023,7 @@ check("bank en lookup compileren", bool(D3().compile(cv.graph, dry=True).program
 
 # ---- draad slepen van een ingang naar een uitgang ----------------------------------------------------------------
 cv = Canvas()
-src = make(cv, "adc 1", 100, 60); dst = make(cv, "abs", 100, 200); sp = make(cv, "mc.split 1", 300, 60)
+src = make(cv, "adc 0", 100, 60); dst = make(cv, "abs", 100, 200); sp = make(cv, "bus.split 1", 300, 60)
 ix, iy = cv.inlet_anchor(dst, 0)
 ox, oy = cv.outlet_anchor(src)
 cv.mouse_down(ix, iy - 1); cv.mouse_move((ix + ox) / 2, (iy + oy) / 2)
@@ -978,6 +1158,43 @@ cv.copy_selection(); cv.sel = {sl}; cv.copy_selection()
 cv.paste((500, 400))
 newsl = max(cv.graph.nodes)
 check("plakken neemt de grootte mee", cv.rect(newsl)[2:] == cv.rect(sl)[2:])
+
+# smaller maken: de tekst loopt over meer regels; de greep is de rechterkant
+from canvas import LINE_H, RESIZE_ZONE, wrap_text  # noqa: E402
+
+
+def drag_w(cv_, u_, dx_):
+    x_, y_, w_, h_ = cv_.rect(u_)
+    cv_.mouse_down(x_ + w_ - 1, y_ + h_ / 2); cv_.mouse_move(x_ + w_ - 1 + dx_, y_ + h_ / 2); cv_.mouse_up(x_ + w_ - 1 + dx_, y_ + h_ / 2)
+
+
+cv = Canvas(); b = make(cv, "map 0 100 200 4000", 100, 100); below = make(cv, "neg", 100, 260); cv.graph.connect(b, below, 0)
+w0 = cv.rect(b)[2]
+drag_w(cv, b, -60)
+check("smaller: tekst over meer regels, box hoger", cv.shown_text(b) == "map 0 100\n200 4000" and cv.rect(b)[2] == w0 - 60
+      and cv.rect(b)[3] == BOX_H + LINE_H, (cv.shown_text(b), cv.rect(b)))
+check("... de uitgang en de draad schuiven mee", cv.outlet_anchor(b)[1] > cv.rect(b)[1] + BOX_H + LINE_H
+      and cv.routes()[(b, below, 0)][0] == cv.outlet_anchor(b))
+check("... de tekst zelf verandert niet", cv.text_of(b) == "map 0 100 200 4000" and cv.graph.nodes[b]["args"] == [0, 100, 200, 4000])
+check("... en blijft zo na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict())).rect(b) == cv.rect(b))
+drag_w(cv, b, -500)
+check("niet smaller dan het langste woord", max(map(len, cv.shown_text(b).split("\n"))) <= 5, cv.shown_text(b))
+drag_w(cv, b, w0 - cv.rect(b)[2] + 2)
+check("terug op zijn gewone breedte: volgt de tekst weer", cv.graph.nodes[b].get("w") is None and cv.rect(b)[2:] == (w0, BOX_H), cv.graph.nodes[b])
+for _ in range(3):
+    cv.undo()
+check("... Ctrl+Z zet elke stap terug", cv.rect(b)[2:] == (w0, BOX_H) and cv.graph.nodes[b].get("w") is None)
+cv.graph.nodes[b]["w"] = len("map 0 100 200 4000") * 7 + 10.0
+check("een breedte van voor de dikke zijkanten: geen onnodige tweede regel", cv.rect(b)[2:] == (w0, BOX_H), cv.rect(b))
+check("expressie: breekt achter een komma of haakje, zonder iets te verliezen", all(
+    "".join(wrap_text(t_, w_).split()) == "".join(t_.split()) and max(map(len, wrap_text(t_, w_).split("\n"))) * 7 <= max(w_, 70)
+    for t_ in ("wrap(adc(0) + 5, change(), 100)", "a b", "// een lang stuk commentaar") for w_ in range(0, 300, 7)), wrap_text("wrap(adc(0) + 5, change(), 100)", 90))
+c3 = make(cv, "clip", 400, 100); x, y, w, h = cv.rect(c3)
+check("de greep gaat voor een ingang ernaast", cv.hit(x + w - 1, y + 2)[0] == "resize" and cv.hit(x + w - RESIZE_ZONE - 1, y + 2)[0] == "inlet")
+check("een ingang staat tegen de box aan", cv.pin_pos(c3, "in", 0)[1] == y and cv.pin_pos(c3, "out", 0)[1] == y + h)
+for old_, new_ in (("mc.combine 3", "bus.join 3"), ("mc.split 4 3", "bus.split 4 3"), ("mc.adc 0 1", "bus.adc 0 1"), ("mc.== 4 3", "bus.== 4 3")):
+    check(f"oude naam {old_} -> {new_}", box_text(*parse_box_text(old_)) == new_)
+check("de keuzelijst toont geen mc-namen", not any(s_[0].startswith("mc.") for s_ in suggestions("mc")) and suggestions("bus.")[0][0].startswith("bus."))
 
 # snap-geleiders
 cv = Canvas()
@@ -1165,7 +1382,7 @@ check("router: terug omhoog (feedback) loopt om beide boxes heen", orthogonal(up
 check("router: komt van boven in de ingang en gaat omlaag uit de uitgang", up[1][1] > up[0][1] and up[-2][1] < up[-1][1])
 
 cv = Canvas()
-a = make(cv, "+ 1", 100, 50); m_ = make(cv, "neg", 100, 150); z_ = make(cv, "dac 1", 100, 250)
+a = make(cv, "+ 1", 100, 50); m_ = make(cv, "neg", 100, 150); z_ = make(cv, "dac 0", 100, 250)
 cv.graph.connect(a, z_, 0)
 pts = cv.link_points((a, z_, 0))
 check("canvas: draad loopt om de box ertussen heen", orthogonal(pts) and not crosses_any(pts, [cv.rect(m_)]), pts)
@@ -1272,19 +1489,19 @@ def graph_sig(g):
 cv = Canvas()
 src = make(cv, "phasor 2", 100, 100)
 m1 = make(cv, "* 0.5", 100, 160); m2 = make(cv, "+ 1", 100, 220)
-dst = make(cv, "dac 1", 100, 300); dst2 = make(cv, "dac 2", 200, 300)
+dst = make(cv, "dac 0", 100, 300); dst2 = make(cv, "dac 1", 200, 300)
 cv.graph.connect(src, m1, 0); cv.graph.connect(m1, m2, 0); cv.graph.connect(m2, dst, 0); cv.graph.connect(m2, dst2, 0)
 cv.graph.block_delays.add((m1, m2, 0))
 before = graph_sig(cv.graph)
 cv.sel = {m1, m2}
 mi_ = [w for w, _ in cv.menu_items(*cv.rect(m1)[:2])]
 check("menu: twee boxes -> subpatch maken, verwijderen, uitlijnen (niet verdelen)",
-      mi_[:2] == ["encapsulate", "delete"] and "align:links" in mi_ and "align:midden verticaal" in mi_
+      mi_[:3] == ["encapsulate", "encapsulate_if", "delete"] and "align:links" in mi_ and "align:midden verticaal" in mi_
       and not any(w.startswith("align:verdeel") for w in mi_), mi_)
 check("menu: subpatch maken via het menu", cv.menu_do("encapsulate"))
 P = next(iter(cv.sel))
 check("menu: subpatch -> uitklappen, openen, naam, verwijderen",
-      [w for w, _ in cv.menu_items(cv.rect(P)[0] + 5, cv.rect(P)[1] + 10)] == ["explode", "enter", "rename", "delete"] + ["rate:block", "rate:sample"])
+      [w for w, _ in cv.menu_items(cv.rect(P)[0] + 5, cv.rect(P)[1] + 10)] == ["explode", "enter", "encapsulate_if", "rename", "delete", "flip", "rate:block", "rate:sample"])
 check("uitklappen: zelfde werking als ervoor", graph_sig(cv.graph) == before)
 check("menu: uitklappen", cv.menu_do("explode"))
 check("uitklappen: de draden lopen weer rechtstreeks (ook de blokvertraging binnenin)", graph_sig(cv.graph) == before, graph_sig(cv.graph))
@@ -1296,7 +1513,7 @@ check("uitklappen: Ctrl+Z zet het subpatch terug", P in cv.graph.nodes and graph
 # rechtsklik op een box die niet geselecteerd is: die wordt de selectie; een gewone box: subpatch maken, naam, verwijderen
 x0, y0, _, _ = cv.rect(src)
 mi_ = [w for w, _ in cv.menu_items(x0 + 5, y0 + 10)]
-check("menu: gewone box", mi_[:3] == ["encapsulate", "rename", "delete"] and cv.sel == {src}, mi_)
+check("menu: gewone box", mi_[:4] == ["encapsulate", "encapsulate_if", "rename", "delete"] and cv.sel == {src}, mi_)
 check("menu: naam wijzigen opent het tekstveld", cv.menu_do("rename") and cv.edit is not None and cv.edit.uid == src)
 cv.cancel_edit() if hasattr(cv, "cancel_edit") else setattr(cv, "edit", None)
 check("menu: lege plek -> geen menu", cv.menu_items(2000, 2000) == [])
@@ -1387,26 +1604,25 @@ check("gewone nodes houden hun naam", _sugg("phasor")[0][0] == "phasor", _sugg("
 
 # ---- expressiebox: meerdere nodes op een regel in een box ---------------------------------------------------------------
 from compiler import Device as D5, flatten as flat5  # noqa: E402
-from textmode import graph_to_text as g2t, text_to_graph as t2g, text_changes as tchg  # noqa: E402
 cv = Canvas()
-ea = make(cv, "adc 2", 0, 0)
+ea = make(cv, "adc 1", 0, 0)
 ex = make(cv, "wrap(adc(0) + 5, change(), 1)", 0, 100)
-ed_ = make(cv, "dac 1", 0, 200)
+ed_ = make(cv, "dac 0", 0, 200)
 check("expressiebox: soort expr, de tekst is de expressie", cv.kind_of(ex)["kind"] == "expr"
       and cv.text_of(ex) == "wrap(adc(0) + 5, change(), 1)", cv.text_of(ex))
 check("expressiebox: een pin per lege plek (hier de ingang van change)", cv.pins(ex) == [0] and cv.n_outlets(ex) == 1, cv.pins(ex))
 cv.graph.connect(ea, ex, 0); cv.graph.connect(ex, ed_, 0)
 G5 = Graph.from_dict(cv.graph.to_dict())
 names5 = sorted(TYPES_BY_NAME(n) for n in flat5(G5)[0].nodes.values())
-ref5 = t2g("dac(0) = wrap(adc(0) + 5, change(adc(1)), 1)", boxes=False).graph
-check("expressiebox klapt open tot dezelfde nodes als de tekst", names5 == sorted(TYPES_BY_NAME(n) for n in ref5.nodes.values()), names5)
-check("expressiebox compileert even groot als de tekstversie", len(D5().compile(G5).program) == len(D5().compile(ref5).program))
+cvr = Canvas()                                                      # dezelfde patch met losse boxes
+r5 = [make(cvr, t, 0, 100 * k) for k, t in enumerate(("adc 0", "+ 5", "adc 1", "change", "wrap 0 1", "dac 0"))]
+for s5, d5, i5 in ((0, 1, 0), (1, 4, 0), (2, 3, 0), (3, 4, 1), (4, 5, 0)):
+    cvr.graph.connect(r5[s5], r5[d5], i5)
+ref5 = cvr.graph
+check("expressiebox klapt open tot dezelfde nodes als losse boxes", names5 == sorted(TYPES_BY_NAME(n) for n in ref5.nodes.values()), names5)
+check("expressiebox compileert even groot als losse boxes", len(D5().compile(G5).program) == len(D5().compile(ref5).program))
 check("expressiebox: opslaan en laden houdt de inhoud",
       Graph.from_dict(G5.to_dict()).to_dict() == G5.to_dict() and G5.nodes[ex].get("sub") is not None)
-txt5, keys5 = g2t(cv.graph)
-check("expressiebox naar tekst: een gewone expressie, losse boxes een eigen regel",
-      txt5.strip() == "adc1 = adc(1)\nwrap1 = wrap(adc(0) + 5, change(adc1), 1)\ndac(0) = wrap1", txt5)
-check("expressiebox: tekst doet hetzelfde (geen waarschuwing)", not tchg(cv.graph, txt5, keys5))
 check("lege plekken: van links naar rechts, ook aan het einde", (lambda u: cv.pins(u) == [0, 1])(make(cv, "wrap(add(, 5), wrap(, 0, 10), 100)", 300, 0)))
 check("getal op een ingang zonder argument: een const erin", cv.pins(make(cv, "clip(0.5, 0, 1)", 300, 100)) == [])
 check("naam zonder haakjes in een expressie: alle ingangen open", cv.text_of(make(cv, "wrap(change)", 300, 200)) == "wrap(change())")
@@ -1438,7 +1654,6 @@ check("expressiebox in een loop: i per kopie", sorted(n["args"][0] for n in fl5.
 
 # ---- expressiebox met meerdere regels: elke regel zonder = is een uitgang, out(n) = kiest de uitgang, namen blijven in de box
 from canvas import BOX_H  # noqa: E402
-from textmode import graph_shape  # noqa: E402
 
 
 def out_src(cv, uid):
@@ -1474,15 +1689,11 @@ check("alleen out(n) of een naam lezen voor hij een waarde heeft: melding", "gee
       perr("out(1)\nwrap(,,1)"))
 check("meerdere regels: fouten", "uitgang 0" in (perr("out(2) = adc(0)") or "") and "geen namen" in (perr("x = y\ny") or "")
       and "twee keer" in (perr("out(0) = adc(0)\nout(0) = adc(1)") or ""), (perr("out(2) = adc(0)"), perr("x = y\ny")))
-a1 = make(cv, "adc 2", 300, 0)
-d0, d1 = make(cv, "dac 1", 300, 300), make(cv, "dac 2", 400, 300)
+a1 = make(cv, "adc 1", 300, 0)
+d0, d1 = make(cv, "dac 0", 300, 300), make(cv, "dac 1", 400, 300)
 cv.graph.connect(a1, m2, 0); cv.graph.connect(m2, d0, 0, 0); cv.graph.connect(m2, d1, 0, 1)
 for u in (m1, m3, m4):
     cv.graph.remove_node(u)
-txt6, keys6 = g2t(cv.graph)
-check("box met meerdere regels naar tekst: gewone regels", "wrap(adc1, , 100)" in txt6 and "change(" in txt6, txt6)
-check("... de tekst doet hetzelfde (geen waarschuwing)", not tchg(cv.graph, txt6, keys6))
-check("... terug: dezelfde vorm", graph_shape(t2g(txt6).graph) == graph_shape(cv.graph))
 check("box met meerdere uitgangen: opslaan en laden", Graph.from_dict(cv.graph.to_dict()).to_dict() == cv.graph.to_dict())
 cv.sel = {m2}
 cv.edit_selected()
@@ -1507,8 +1718,8 @@ check("het nummer telt, niet de plek", ports7(cv.graph, "inlet") == [i0, i1])
 cv.graph.connect(i0, o0, 0)
 cv.leave()
 check("de patcher-box heeft twee ingangen", cv.n_inputs(p7) == 2)
-d7 = make(cv, "dac 1", 0, 200)
-k7 = make(cv, "adc 1", 200, -100)
+d7 = make(cv, "dac 0", 0, 200)
+k7 = make(cv, "adc 0", 200, -100)
 cv.graph.connect(k7, p7, 0); cv.graph.connect(p7, d7, 0)
 fl7 = flat5(Graph.from_dict(cv.graph.to_dict()))[0]
 check("ingang 0 is [in 0] (rechts): adc gaat naar dac", any(TYPES_BY_NAME(fl7.nodes[l[0]]) == "adc" and TYPES_BY_NAME(fl7.nodes[l[1]]) == "dac"
@@ -1586,19 +1797,16 @@ e10 = make(cv, "echo time_ms=7", 200, 200)
 cv.new_box(0, 300)
 check("[naam k=v] van een subpatch die niet bestaat: melding", not cv.commit_edit("nieuw a=1") and "bestaat niet" in cv.msg, cv.msg)
 cv.cancel_edit()
-a9, d9 = make(cv, "adc 1", 0, -60), make(cv, "dac 1", 0, 400)
+a9, d9 = make(cv, "adc 0", 0, -60), make(cv, "dac 0", 0, 400)
 for s9 in (m9, w9, e9, e10):
     cv.graph.connect(a9, s9, 0)
     cv.graph.connect(s9, d9, 0)
-cv.graph.connect(pfb, make(cv, "dac 2", 300, 400), 0)
+cv.graph.connect(pfb, make(cv, "dac 1", 300, 400), 0)
 f9 = flat5(Graph.from_dict(cv.graph.to_dict()))[0]
 got9 = sorted((TYPES_BY_NAME(n), str(n["args"])) for n in f9.nodes.values() if TYPES_BY_NAME(n) in ("*", "wrap", "const"))
 check("compileren: n = 2, fb * 2 = 1, time_ms = 1 en 7, de parameterbox met draad is een constante",
       got9 == [("*", "[2.0]"), ("const", "[0.5]"), ("wrap", "[None, 1.0]"), ("wrap", "[None, 1.0]"), ("wrap", "[None, 7.0]")], got9)
 check("opslaan en laden houdt de waarden van de subpatch-box", Graph.from_dict(cv.graph.to_dict()).nodes[e9].get("params") == {"time_ms": {"expr": "n/2"}})
-txt9, keys9 = g2t(cv.graph)
-check("naar tekst: param en echo(..., time_ms: ...)", "param fb = 0.5" in txt9 and "time_ms: n / 2" in txt9, txt9)
-check("... de tekst doet hetzelfde", not tchg(cv.graph, txt9, keys9))
 cv.sel = {e10}; cv.edit_selected(); cv.commit_edit("echo")
 try:
     flat5(Graph.from_dict(cv.graph.to_dict()))
@@ -1674,8 +1882,8 @@ check("nudge: met een knikje blijven het rechte hoeken", orthogonal(nl_["a"]), n
 # ---- rate forceren (block-rate / sample-rate) --------------------------------------------------------------------------------
 cv = Canvas()
 ph = make(cv, "phasor 2", 10, 10)
-dc = make(cv, "dac 1", 10, 80)
-ad = make(cv, "adc 1", 200, 10)
+dc = make(cv, "dac 0", 10, 80)
+ad = make(cv, "adc 0", 200, 10)
 mcc = make(cv, "midi.cc 0 1", 300, 10)
 cv.sel = {ph}
 items = [w for w, _ in cv.menu_items(*cv.rect(ph)[:2])]

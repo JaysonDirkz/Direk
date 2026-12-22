@@ -1,6 +1,7 @@
 """Canvas zonder de klasse zelf: maten, boxtekst lezen en maken, de keuzelijst, draadvormen, vrije plekken en de
 patch als JSON. MAX_NODES zet de editor op de limiet van de MCU: lees hem als canvas_base.MAX_NODES."""
 import difflib
+import functools
 import itertools
 import json
 import math
@@ -9,21 +10,26 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, eval_expr, is_expr,
+from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, cells_dict, eval_expr, is_expr,
     macro_error, max_args, mc_args_error, mc_role, port_nr)
-from nodespec import ADC_MULTI, DAC_MULTI, pd_imm_base, pd_name
-from textmode import TextError, box_from_text, box_to_text
+from boxtext import TextError, box_from_text, box_to_text
+from patchfile import is_patch_text, loads
 from protocol import SPEC
 
 
 MAX_NODES = SPEC["limits"]["out_cells"]
-MULTI_IO = (ADC_MULTI, DAC_MULTI)                   # adc/dac met meerdere kanalen (adc 1 2 3)
 
 
 CHAR_W = 7        # breedte van een teken in het standaardlettertype van Dear PyGui (13 px)
 
 
-TEXT_PAD = 5
+SIDE_W = 4                             # breedte van de dikke zijkanten van een tekstbox; de rechter (gedraaid: de onderste) is de greep
+
+
+TEXT_PAD = SIDE_W + 4
+
+
+WRAP_PAD = 5                           # zo weinig ruimte mag er naast de tekst overblijven voor hij naar een volgende regel gaat
 
 
 BOX_H = 20
@@ -35,21 +41,29 @@ LINE_H = 14                            # extra hoogte per regel van een box met 
 MIN_W = 36
 
 
-SLIDER_W, SLIDER_H, SLIDER_HEAD = 52, 110, 16     # verticale schuif: breedte, hoogte, hoogte van de kop (waarde, daar sleep je de box)
-
-
-NUM_W = 76                                        # getalbox
+NUM_W, NUM_MIN = 62, 28                            # getalbox: standaard- en minimumbreedte
 
 
 KNOB_HEAD = 16                                    # knob: hoogte van de kop (waarde, daar sleep je de box)
 
 
-NUMBOX_TRI = 14                                   # numbox: breedte van het driehoekje links (daar sleep je de box)
-
-
 # standaard- en minimumgrootte van de bedieningsboxen (breedte, hoogte); een box die hier niet staat is een gewone tekstbox
-WIDGET_SIZE = {"slider": ((52, 110), (24, 50)), "knob": ((52, 70), (36, 50)), "toggle": ((24, 24), (16, 16)),
+WIDGET_SIZE = {"slider": ((28, 110), (18, 18)), "knob": ((52, 70), (36, 50)), "toggle": ((24, 24), (16, 16)),
                "trigger": ((24, 24), (16, 16)), "meter": ((18, 100), (10, 30))}
+
+
+# een matrix (bus.knob 3 4): standaard- en minimumgrootte van een cel, ruimte tussen de cellen en tot de rand
+CELL_SIZE = {"slider": ((22, 80), (10, 10)), "knob": ((34, 34), (18, 18)), "toggle": ((22, 22), (10, 10)), "trigger": ((22, 22), (10, 10)),
+             "num": ((54, 18), (30, 16)), "meter": ((12, 70), (6, 10))}
+
+
+CELL_GAP, CELL_PAD = 3, 6
+
+
+PANEL_KINDS = ("sub", "if", "loop")               # boxen die de bediening uit hun inhoud laten zien
+
+
+PANEL_GAP, PANEL_PAD = 6, 6                       # die bediening: ruimte tussen de onderdelen (hoogstens) en tot de rand
 
 
 TAG_H = 17        # geleerde bedieningsbox: hoogte van de strook onderin met kanaal en nummer (bijv. 'CC74 k3')
@@ -58,37 +72,87 @@ TAG_H = 17        # geleerde bedieningsbox: hoogte van de strook onderin met kan
 TAG_CHAR_W = CHAR_W   # die tekst heeft hetzelfde lettertype als de naam van een box (13 px)
 
 
-VALUE_DRAG_PX = 150                               # knob/numbox: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
+VALUE_DRAG_PX = 150                               # knob: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
 
 
-NUMBOX_STEP = 0.01                                # numbox zonder grenzen: verandering per pixel
+NUM_DRAG_PX = 2                                   # getalbox: zoveel pixels slepen = een stap van het cijfer dat je vastpakte
 
 
-IO_W = 9          # breedte van een in-/uitgang
+def num_text(v, n) -> str:
+    """Getal v in hoogstens n tekens: zoveel cijfers achter de punt als er passen (een float32 heeft er ongeveer 7 die tellen), zonder
+    nullen aan het eind. Past het deel voor de punt niet, dan als 1.2e6."""
+    if not math.isfinite(v):
+        return str(v)[:n]
+    lead = math.floor(math.log10(abs(v))) if v else 0
+    for d in range(max(0, min(10, 6 - lead)), -1, -1):
+        t = f"{v:.{d}f}"
+        t = t.rstrip("0").rstrip(".") if d else t
+        if len(t) <= n:
+            return "0" if t == "-0" else t
+    for d in range(5, -1, -1):
+        m, e = f"{v:.{d}e}".split("e")
+        t = (m.rstrip("0").rstrip(".") if d else m) + f"e{int(e)}"
+        if len(t) <= n:
+            return t
+    return "#" * n
+
+
+def _num_parts(t):
+    """(eerste cijfer, plek van de punt, einde van de cijfers, exponent) van een tekst uit num_text."""
+    m, _, e = t.partition("e")
+    return (1 if m[:1] == "-" else 0), (m.index(".") if "." in m else len(m)), len(m), int(e or 0)
+
+
+def num_unit(v, i, n) -> float:
+    """De stap van het cijfer op plek i van getal v in een box van n tekens: 100 bij het honderdtal, 0.01 bij de tweede plek achter
+    de punt. Rechts van het laatste cijfer telt door: daar staan de nullen die niet getekend worden."""
+    t, lead = num_text(v, n), math.floor(math.log10(abs(v))) if v else 0
+    if "#" in t or not math.isfinite(v):
+        return 10.0 ** (lead if math.isfinite(v) else 0)
+    first, dot, end, e = _num_parts(t)
+    i = max(first, min(i, end - 1 if e else n - 1))
+    if i == dot:
+        i -= 1                                                       # op de punt: het cijfer ervoor
+    k = dot - 1 - i if i < dot else dot - i
+    return 10.0 ** (k + e if e else max(k, lead - 6))                # fijner dan 7 cijfers bestaat niet in een float32
+
+
+def num_digit(v, unit, n) -> int:
+    """Op welke plek in num_text(v, n) het cijfer met stap `unit` staat (kan rechts van de tekst zijn), of -1."""
+    t = num_text(v, n)
+    if "#" in t or not math.isfinite(v):
+        return -1
+    first, dot, end, e = _num_parts(t)
+    k = round(math.log10(unit)) - e
+    i = dot - 1 - k if k >= 0 else dot - k
+    return i if first <= i < (end if e else n) else -1
+
+
+IO_W = SIDE_W     # breedte van een in-/uitgang: zo dik als de zijkant van een box
 
 
 IO_H = 3
 
 
-IO_GAP = 3        # minimale ruimte tussen twee ingangen
+IO_GAP = 7        # minimale ruimte tussen twee ingangen
 
 
 HIT = 4           # extra raakzone in pixels (draden)
 
 
-IO_PAD_X = 6      # extra raakzone links/rechts van een in- of uitgang
+IO_PAD_X = 8      # extra raakzone links/rechts van een in- of uitgang
 
 
-IO_R = 4.0        # straal van het rondje van een in-/uitgang (zweeft boven of onder de box)
+IO_R = IO_W / 2   # straal van de halve cirkel van een in-/uitgang (de platte kant zit tegen de rand van de box)
 
 
-IO_GAP_Y = 2      # ruimte tussen de box en het rondje
+IO_OUT = 2        # zo ver buiten de rand begint een draad (binnen de halve cirkel)
 
 
-IO_PAD_Y = 8 + IO_GAP_Y + 2 * IO_R   # extra raakzone buiten de box bij in- en uitgangen (het rondje en wat ruimte)
+IO_PAD_Y = 15     # raakzone buiten de box bij in- en uitgangen (de halve cirkel en wat ruimte)
 
 
-BOX_ROUND = 4     # afronding van de hoeken van een box
+BOX_ROUND = 1     # afronding van de hoeken van een box
 
 
 WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken ernaast kort zijn)
@@ -97,10 +161,16 @@ WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken e
 HOP_R = 5         # straal van het boogje waarmee een horizontaal stuk over een verticale draad springt
 
 
-RESIZE_ZONE = 5   # raakzone langs de rechter (en bij schuif/getalbox onder-) rand om een box te schalen
+RESIZE_ZONE = SIDE_W + 3   # raakzone van de greep rechts (en bij schuif/getalbox van de onderrand) om een box te schalen
 
 
-SLIDER_MIN_W, SLIDER_MIN_H = 24, 50
+RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan volgt hij de tekst weer
+
+
+EDGE = 5          # bedieningsbox: raakzone langs de rand; rechts en onder om te schalen, links en boven om te verslepen
+
+
+SQUARE = ("toggle", "trigger")   # altijd vierkant
 
 
 SNAP_D = 6        # bij het slepen van een box: uitlijnen op andere boxes binnen zoveel pixels
@@ -133,7 +203,7 @@ NAMES = LOOKUP    # getypte naam (kleine letters, incl. aliassen) -> node-spec
 
 
 # In- en uitgangen van de MCU: deze boxes krijgen een eigen kleur in de editor
-AUDIO_IO = {"adc", "dac", "mc.adc", "mc.dac"}
+AUDIO_IO = {"adc", "dac", "bus.adc", "bus.dac"}
 
 
 # MIDI-boxes: wat er geleerd/gekoppeld kan worden. 'cc' = kanaal + controllernummer, 'note'/'bend' = alleen het kanaal
@@ -147,11 +217,6 @@ MIDI_OUT = {"midi.ccout", "midi.noteout", "midi.nrpnout"}
 
 class BoxTextError(ValueError):
     pass
-
-
-def display_name(spec):
-    """De naam in de box: de Pd-naam als Pd (of cyclone) een box met dezelfde betekenis heeft (phasor~), anders de Direk-naam."""
-    return pd_name(spec)
 
 
 def fmt_arg(v):
@@ -178,23 +243,39 @@ def box_text(spec, args):
         nr = port_nr({"args": args})
         name = next((a for a in args if isinstance(a, str)), None)
         return " ".join(["in" if spec["name"] == "inlet" else "out"] + ([str(nr)] if nr is not None else []) + ([name] if name else []))
-    if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek (uit de code editor) en tekst kan alleen in de tekstnotatie
+    if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek en tekst kan alleen in de tekstnotatie
         return box_to_text(spec, args)
-    if any(isinstance(a, dict) for a in args):          # een uitdrukking (adc i+2, * fb): de Direk-naam, zoals in het .pd-bestand
-        return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
-    base = pd_imm_base(spec)
-    if any(spec is m for m in MULTI_IO):              # adc~ 1 2 = Direk adc 0 1: elk kanaal telt vanaf 1
-        return " ".join([display_name(spec)] + [fmt_arg(v + base) for v in args])
-    if base and spec["imm"]:                          # adc~ 1 = Direk adc 0: Pd telt de kanalen vanaf 1
-        k = len(arg_slots(spec))
-        if k < len(args) and isinstance(args[k], float):
-            args = list(args[:k]) + [args[k] + base] + list(args[k + 1:])
-    return " ".join([display_name(spec)] + [fmt_arg(v) for v in args])
+    return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
+
+
+def pin_space(n):
+    """Zoveel ruimte hebben n in- of uitgangen naast elkaar minstens nodig."""
+    return n * IO_W + max(0, n - 1) * IO_GAP
 
 
 def box_width(text, n_inputs=0):
-    need = n_inputs * IO_W + max(0, n_inputs - 1) * IO_GAP
-    return max(MIN_W, max(len(t) for t in text.split("\n")) * CHAR_W + 2 * TEXT_PAD, need)
+    return max(MIN_W, max(len(t) for t in text.split("\n")) * CHAR_W + 2 * TEXT_PAD, pin_space(n_inputs))
+
+
+@functools.lru_cache(maxsize=4096)
+def wrap_text(text, width):
+    """De tekst van een box van `width` breed, met regeleinden waar hij niet past: bij een spatie, of in een expressie achter
+    een komma, haakje of operator. Een stuk zonder zo'n plek blijft heel (de box wordt dan niet smaller)."""
+    cols = int((width - 2 * WRAP_PAD) // CHAR_W)
+    out = []
+    for line in text.split("\n"):
+        cur = ""
+        for part in WRAP_PART.findall(line):
+            if cur and len((cur + part).rstrip()) > cols:
+                out.append(cur.rstrip())
+                cur = part.lstrip()
+            else:
+                cur += part
+        out.append(cur.rstrip())
+    return "\n".join(out)
+
+
+WRAP_PART = re.compile(r"\s*(?:[^\s,()]+[,()]*|[,()]+)")    # een woord, met de komma's en haakjes erachter
 
 
 def box_height(text):
@@ -203,8 +284,8 @@ def box_height(text):
 
 
 def parse_box_text(text, loopvars=()):
-    """'clip 0 0.5' -> (node-spec, [0.0, 0.5]). Met haakjes is het de notatie van de code editor (clip(, 0, 0.5), zie
-    textmode.box_from_text), bedoeld voor boxes met meerdere nodes op een regel. Gooit BoxTextError met een leesbare
+    """'clip 0 0.5' -> (node-spec, [0.0, 0.5]). Met haakjes is het een expressie (clip(, 0, 0.5), zie
+    boxtext.box_from_text), bedoeld voor boxes met meerdere nodes op een regel. Gooit BoxTextError met een leesbare
     melding. loopvars: de loopvariabelen op deze plek (in een loop-box): dan mag een getal ook een uitdrukking zijn (dac i+2)."""
     st = text.strip()
     words = st.replace(",", ".").split()
@@ -233,7 +314,7 @@ MIDI_NOTE_OUTS = ("gate", "pitch", "vel")
 FREE_NOT = {"in", "out", "blk", "sub", "for", "return", "if", "param", "loop", "comment"}   # nooit een parameternaam
 
 
-PORT_WORDS = {"in": "inlet", "inlet": "inlet", "inlet~": "inlet", "out": "outlet", "outlet": "outlet", "outlet~": "outlet"}
+PORT_WORDS = {"in": "inlet", "inlet": "inlet", "out": "outlet", "outlet": "outlet"}
 
 
 def _is_number(w):
@@ -269,12 +350,9 @@ def _parse_own(text, loopvars=()):
     if spec["name"] in OLD_NOTE:                     # midi.gate/pitch/vel: nu een uitgang van midi.note
         raise BoxTextError(f"{spec['name']} is nu midi.note ch, uitgang {OLD_NOTE[spec['name']] + 1} "
                            f"({MIDI_NOTE_OUTS[OLD_NOTE[spec['name']]]})")
-    if (spec is LOOKUP["adc"] or spec is LOOKUP["dac"]) and sum(_number(t) is not None for t in tokens[1:]) >= 2:
-        spec = ADC_MULTI if spec is LOOKUP["adc"] else DAC_MULTI      # adc 1 2 3: meerdere kanalen
-        base = pd_imm_base(spec) if tokens[0].lower() in (spec["name"].lower(), pd_name(spec).lower()) else 0
-    name, args = display_name(spec), []
-    # adc 1 = adc~ 1 = Direk adc 0: de box toont het kanaal vanaf 1 (zie box_text), dus ook de naam adc telt vanaf 1
-    base = pd_imm_base(spec) if tokens[0].lower() in (spec["name"].lower(), pd_name(spec).lower()) else 0
+    if spec["kind"] == "if" and (len(tokens) > 2 or any(_number(t) is not None for t in tokens[1:])):
+        raise BoxTextError("if heeft alleen een naam (mag ook weg); de voorwaarde is zijn eerste ingang. Kiezen tussen twee waarden is ? a b")
+    name, args = spec["name"], []
     rest = tokens[1:]
     if spec["strs"]:                                  # leidende woorden: buffernaam, modus
         k = 0
@@ -300,15 +378,6 @@ def _parse_own(text, loopvars=()):
                 raise BoxTextError(f"'{t}' is geen getal (namen hier: {', '.join(loopvars)})")
             raise BoxTextError(f"'{t}' is geen getal")
         args.append(v)
-    if base and spec["imm"] and len(args) > len(arg_slots(spec)) and isinstance(args[len(arg_slots(spec))], float):
-        k = len(arg_slots(spec))
-        if args[k] < base:
-            raise BoxTextError(f"{name}: kanaal moet {base} of hoger zijn (Pd telt vanaf {base})")
-        args[k] -= base
-    if any(spec is m for m in MULTI_IO) and base:                  # elk kanaal telt vanaf 1 (zoals bij adc 1)
-        if any(v < base for v in args):
-            raise BoxTextError(f"{name}: kanaal moet {base} of hoger zijn (Pd telt vanaf {base})")
-        args = [v - base for v in args]
     m = max_args(spec)
     if spec["strs"]:
         from compiler import split_args, strs_error
@@ -564,6 +633,13 @@ def _action(fn):
     return wrapper
 
 
+def snap_extras(n) -> dict:
+    """Wat er verder bij een kopie van box n hoort: de waarden van een subpatch-box en de cellen van een matrix."""
+    out = {"params": dict(n["params"])} if n.get("params") else {}
+    cells = cells_dict(n)
+    return dict(out, cells=cells) if any(cells) else out
+
+
 def snapshot_to_json(snap) -> str:
     """Een selectie als JSON-tekst (voor het systeemklembord); nodes met hun typenaam, dus ook leesbaar in een andere editor."""
     return json.dumps({
@@ -571,17 +647,16 @@ def snapshot_to_json(snap) -> str:
         "nodes": [dict({"type": name, "args": args, "pos": [x, y]}, **({"val": snap["vals"][i]} if i in snap.get("vals", {}) else {}),
                        **snap.get("sizes", {}).get(i, {}), **({"sub": snap["subs"][i]} if i in snap.get("subs", {}) else {}),
                        **({"learn": snap["learns"][i]} if i in snap.get("learns", {}) else {}),
-                       **({"rate": snap["rates"][i]} if i in snap.get("rates", {}) else {}))
+                       **({"rate": snap["rates"][i]} if i in snap.get("rates", {}) else {}), **snap.get("extras", {}).get(i, {}))
                   for i, (name, args, (x, y)) in enumerate(snap["nodes"])],
         "links": [list(l) for l in snap["links"]],
     })
 
 
 def patch_to_snapshot(data):
-    """Een compleet patchbestand (zoals Opslaan het schrijft: version/nodes met uid/links) als selectie, om te plakken.
-    None als het geen geldige patch is."""
+    """Een complete patch (graph-dict) als selectie, om te plakken. None als het geen geldige patch is."""
     try:
-        if not isinstance(data, dict) or "nodegui" in data or not data.get("nodes") or "uid" not in data["nodes"][0]:
+        if not data.get("nodes"):
             return None
         g = Graph.from_dict(data)                         # controleert de patch en zet de outlets bij de links
     except Exception:                                      # noqa: BLE001
@@ -592,36 +667,24 @@ def patch_to_snapshot(data):
     return {"nodes": [(TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])) for n in ns],
             "links": [(idx[s], idx[d], slot, g.outlet_of((s, d, slot))) for s, d, slot in g.links],
             "vals": {i: n["val"] for i, n in enumerate(ns) if n.get("val") is not None},
-            "sizes": {i: {k: n[k] for k in ("w", "h") if n.get(k) is not None} for i, n in enumerate(ns) if n.get("w") or n.get("h")},
+            "sizes": {i: {k: n[k] for k in ("w", "h", "flip") if n.get(k) is not None} for i, n in enumerate(ns)
+                      if n.get("w") or n.get("h") or n.get("flip")},
             "subs": {i: n["sub"].to_dict() for i, n in enumerate(ns) if n.get("sub") is not None},
             "learns": {i: dict(n["learn"]) for i, n in enumerate(ns) if n.get("learn")},
-            "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")}}
-
-
-def is_patch_json(text):
-    """Is de tekst een compleet patchbestand (en geen selectie uit Ctrl+C)?"""
-    try:
-        if text.lstrip().startswith("#N canvas"):         # Pd-tekst: het bestandsformaat
-            return True
-        data = json.loads(text)
-        return isinstance(data, dict) and "nodegui" not in data and bool(data.get("nodes")) and "uid" in data["nodes"][0]
-    except Exception:                                      # noqa: BLE001  geen JSON of een andere vorm
-        return False
+            "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")},
+            "extras": {i: x for i, n in enumerate(ns) if (x := snap_extras(n))}}
 
 
 def snapshot_from_json(text):
     """Omgekeerde van snapshot_to_json; None bij alles wat geen geldige selectie is.
-    Een compleet patchbestand (Pd-tekst zoals Opslaan hem schrijft, of het oude JSON) wordt ook geaccepteerd."""
+    De tekst van een compleet patchbestand (.direk) wordt ook geaccepteerd."""
     try:
-        from pdfile import is_pd_text, pd_to_dict
-        if is_pd_text(text):
-            return patch_to_snapshot(pd_to_dict(text))
+        if is_patch_text(text):
+            return patch_to_snapshot(loads(text))
         data = json.loads(text)
-        if isinstance(data, dict) and "nodegui" not in data:
-            return patch_to_snapshot(data)
         if not isinstance(data, dict) or data.get("nodegui") != 1 or not data["nodes"]:
             return None
-        nodes, vals, sizes, subs, learns, rates = [], {}, {}, {}, {}, {}
+        nodes, vals, sizes, subs, learns, rates, extras = [], {}, {}, {}, {}, {}, {}
         for i, n in enumerate(data["nodes"]):
             if n.get("sub") is not None:
                 Graph.from_dict(n["sub"])                 # moet een geldige graph zijn
@@ -633,14 +696,19 @@ def snapshot_from_json(text):
             if n.get("val") is not None:
                 vals[i] = float(n["val"])
             sz = {k: float(n[k]) for k in ("w", "h") if n.get(k) is not None}
+            if n.get("flip"):
+                sz["flip"] = True
             if sz:
                 sizes[i] = sz
             if isinstance(n.get("learn"), dict):
                 learns[i] = dict(n["learn"])
             if n.get("rate") in ("block", "sample"):
                 rates[i] = n["rate"]
+            if n.get("params") or n.get("cells"):             # (langs from_dict: die controleert ze)
+                one = {k: n[k] for k in ("type", "args", "params", "cells") if k in n}
+                extras[i] = snap_extras(Graph.from_dict({"nodes": [dict(one, uid=1)], "links": []}).nodes[1])
         links = [(int(a), int(b), int(c), int(o)) for a, b, c, o in data["links"] if 0 <= a < len(nodes) and 0 <= b < len(nodes)]
-        return {"nodes": nodes, "links": links, "vals": vals, "sizes": sizes, "subs": subs, "learns": learns, "rates": rates}
+        return {"nodes": nodes, "links": links, "vals": vals, "sizes": sizes, "subs": subs, "learns": learns, "rates": rates, "extras": extras}
     except Exception:                                      # noqa: BLE001  alles wat geen geldige selectie is
         return None
 

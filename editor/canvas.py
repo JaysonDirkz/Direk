@@ -13,22 +13,38 @@ import re
 import time
 
 import router
-from compiler import (Graph, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
+from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, grid_cells, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
-from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, HIT, IO_GAP_Y, IO_PAD_X, IO_PAD_Y, IO_R, IO_W, KNOB_HEAD, MIDI_BIND,
-    MIDI_OUT, NUMBOX_STEP, NUMBOX_TRI, NUM_W, RESIZE_ZONE, SLIDER_HEAD, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
-    _seg_dist, box_height, box_text, box_width, fmt_arg, wire_hops, wire_shape)
+from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, EDGE, HIT, IO_OUT, IO_PAD_X, IO_PAD_Y, IO_W, KNOB_HEAD, MIDI_BIND,
+    MIDI_OUT, NUM_DRAG_PX, NUM_MIN, NUM_W, PANEL_PAD, RESIZE_ZONE, SIDE_W, SQUARE, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
+    _seg_dist, box_height, box_text, box_width, fmt_arg, pin_space, wire_hops, wire_shape, wrap_text)
 from canvas_edit import CanvasEdit
 from canvas_mouse import CanvasMouse
+from canvas_panel import CanvasPanel
 # herexport: wat naar de deelmodules verhuisde is ook hier te importeren
-from canvas_base import (MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, SLIDER_W, SLIDER_H, IO_H, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
-    SLIDER_MIN_W, SLIDER_MIN_H, SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, FREE_RADII, EXPR_ID, NAMES, BoxTextError, display_name,
+from canvas_base import (num_digit, num_text, num_unit, MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, IO_H, IO_R, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
+    SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, RESIZE_SNAP, WRAP_PAD, FREE_RADII, EXPR_ID, NAMES, BoxTextError,
     EXPR_TOKEN, parse_box_text, MIDI_NOTE_OUTS, PORT_WORDS, _is_number, _parse_own, _number, legacy_only, suggestions,
-    _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot, is_patch_json,
+    _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot,
     snapshot_from_json, Edit)
 
 
-class Canvas(CanvasMouse, CanvasEdit):
+def try_patch(data):
+    """Probeert een graph-dict uit een bestand: maken, tekenen (alle niveaus) en compileren, los van de patch in de editor.
+    Gooit een fout als er iets niet klopt (een met de hand bewerkt bestand); een gewone compileerfout telt niet, die toont
+    de editor bij de box."""
+    cv = Canvas(Graph.from_dict(data))
+    for path in cv._graph_paths():
+        cv.path = path
+        for u in cv.graph.nodes:
+            cv.rect(u), cv.text_of(u), cv.pins(u), cv.n_outlets(u)
+    try:
+        Device().compile(cv.root, dry=True)
+    except GraphError:
+        pass
+
+
+class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
     def __init__(self, graph=None):
         self.root = graph or Graph()
         self.path = []            # uids van de patchers waar je in zit (leeg = hoofdpatch)
@@ -39,7 +55,8 @@ class Canvas(CanvasMouse, CanvasEdit):
         self._pre = None          # toestand aan het begin van de lopende bewerking
         self._good = None         # de graph na de laatste bewerking die goed afliep (herstelpunt na een fout)
         self.drag = None
-        self.typing = None        # een getal typen in een numbox (zoals Max/Pd): {"uid", "text"}; Enter zet de waarde, Esc annuleert
+        self.focus = None         # het onderdeel (cel van een matrix, bediening van een subpatch) waar je het laatst op klikte
+        self.typing = None        # een getal typen in een getalbox (zoals Max/Pd): {"uid", "text"}; Enter zet de waarde, Esc annuleert
         self.msg = ""
         self.events = []          # ("structure",) of ("param", uid); de GUI leest ze met pop_events()
         self.delays = set()       # links die een sample vertraging hebben (de GUI zet dit na elke compilatie)
@@ -75,20 +92,10 @@ class Canvas(CanvasMouse, CanvasEdit):
     def graph(self, g):
         self.root, self.path = g, []
 
-    def fid(self, uid):
-        """Het nummer van een box van de zichtbare graph in de platte (gecompileerde) graph."""
-        from compiler import FLAT_BASE
-        base = None
-        g = self.root
-        for u in self.path:
-            base = u if base is None else (base + 1) * FLAT_BASE + u
-            g = g.nodes[u]["sub"]
-        return uid if base is None else (base + 1) * FLAT_BASE + uid
-
     def enter(self, uid):
         """Opent een subpatch."""
         n = self.graph.nodes.get(uid)
-        if n is None or TYPES[n["type"]]["kind"] not in ("sub", "loop"):
+        if n is None or TYPES[n["type"]]["kind"] not in ("sub", "loop", "if"):
             return False
         self.path.append(uid)
         self.sel, self.sel_links, self.edit, self.drag, self.msg = set(), set(), None, None, ""
@@ -127,7 +134,7 @@ class Canvas(CanvasMouse, CanvasEdit):
         return lv + sorted(known - set(lv))
 
     def text_of(self, uid):
-        n = self.graph.nodes[uid]
+        n = self.node(uid)
         t = box_text(TYPES[n["type"]], n["args"])
         if n.get("params"):                                # [echo time_ms=6 fb=0.5]
             t += "".join(f" {k}={fmt_arg(v)}" for k, v in n["params"].items())
@@ -148,6 +155,7 @@ class Canvas(CanvasMouse, CanvasEdit):
             return False
         left = self.path.pop()
         self.sel, self.sel_links, self.edit, self.drag, self.msg = {left}, set(), None, None, ""
+        self.fix_overlaps()                                # er kan bediening bij gekomen zijn: dan is de box groter geworden
         return True
 
     def breadcrumb(self):
@@ -174,6 +182,11 @@ class Canvas(CanvasMouse, CanvasEdit):
         def strip(d):
             d = dict(d)
             d["nodes"] = [{k: (strip(v) if k == "sub" else v) for k, v in n.items() if k != "val"} for n in d["nodes"]]   # een schuifstand telt niet als bewerking
+            for n in d["nodes"]:
+                if n.get("cells"):
+                    n["cells"] = [{k: v for k, v in c.items() if k != "val"} for c in n["cells"]]
+                    if not any(n["cells"]):
+                        del n["cells"]
             return d
         return json.dumps(strip(d), sort_keys=True)
 
@@ -270,6 +283,10 @@ class Canvas(CanvasMouse, CanvasEdit):
                     continue
                 if n.get("val") is not None:
                     m["val"] = n["val"]
+                if n.get("cells") and TYPES[m["type"]].get("grid"):
+                    for c, o in zip(grid_cells(m), grid_cells(n)):
+                        c.pop("val", None)
+                        c.update({"val": o["val"]} if o.get("val") is not None else {})
                 if n.get("sub") is not None and m.get("sub") is not None:
                     keep_vals(n["sub"], m["sub"])
         g = Graph.from_dict(data)
@@ -320,7 +337,7 @@ class Canvas(CanvasMouse, CanvasEdit):
 
     def n_inputs(self, uid):
         n = self.graph.nodes[uid]
-        return n_inputs_of(n, TYPES[n["type"]])        # (de grenzen van een slider zijn alleen argumenten; mc.combine heeft er n)
+        return n_inputs_of(n, TYPES[n["type"]])        # (de grenzen van een slider zijn alleen argumenten; bus.join heeft er n)
 
     def pins(self, uid):
         """De ingangen met een pin (zonder getal in de box), van links naar rechts; de nummers zijn die van alle ingangen."""
@@ -332,13 +349,14 @@ class Canvas(CanvasMouse, CanvasEdit):
         return n_outlets_of(n, TYPES[n["type"]])
 
     def kind_of(self, uid):
-        return TYPES[self.graph.nodes[uid]["type"]]
+        return TYPES[self.node(uid)["type"]]
 
     def is_slider(self, uid):
         return self.kind_of(uid).get("widget") == "slider"
 
     def widget(self, uid):
-        """'slider', 'knob', 'toggle', 'trigger', 'numbox', 'meter' of None (een gewone box)."""
+        """'slider', 'knob', 'toggle', 'trigger', 'num', 'meter' of None (een gewone box). Net als bij de andere functies over
+        bediening mag uid ook het pad van een onderdeel zijn (zie canvas_panel.py)."""
         return self.kind_of(uid).get("widget")
 
     # ---- in-/uitgangen en MIDI-koppeling (voor de kleuren en het label naast een midi-box) -------------------
@@ -357,7 +375,7 @@ class Canvas(CanvasMouse, CanvasEdit):
         """Waarde van ingang `slot` uit het argument of de standaardwaarde; None als er een draad aan hangt."""
         if any(l[1] == uid and l[2] == slot for l in self.graph.links):
             return None
-        n, spec = self.graph.nodes[uid], self.kind_of(uid)
+        n, spec = self.node(uid), self.kind_of(uid)
         slots = arg_slots(spec)
         k = slots.index(slot) if slot in slots else None
         nums = [a for a in n["args"] if not isinstance(a, str)]
@@ -394,7 +412,7 @@ class Canvas(CanvasMouse, CanvasEdit):
     def learn_tag(self, uid):
         """Kort label in een geleerde bedieningsbox: kanaal en nummer, bijv. 'CC74 k3', 'N60 k1' (noot), 'PB k2'
         (pitch bend), 'AT k1' (aftertouch), 'PC k1' (program change); k = MIDI-kanaal 1..16. Leeg zonder koppeling."""
-        n = self.graph.nodes[uid]
+        n = self.node(uid)
         if self.widget(uid) not in LEARN_WIDGETS or midi_bind(n, self.kind_of(uid)) is None:
             return ""
         lr = n["learn"]
@@ -403,21 +421,22 @@ class Canvas(CanvasMouse, CanvasEdit):
                 "prog": "PC"}[lr["kind"]]
         return f"{what} k{int(lr.get('ch', 0)) + 1}"
 
-    def tag_rect(self, uid):
-        """(inhoud, strook) van een geleerde bedieningsbox: de rechthoek waarin de bediening getekend wordt en de strook met het
-        label (None zonder label). Een numbox heeft het label rechts in dezelfde regel."""
-        x, y, w, h = self.rect(uid)
+    def tag_rect(self, uid, rect=None):
+        """(inhoud, strook) van een bedieningsbox: de rechthoek waarin de bediening getekend wordt en, als hij geleerd is, de
+        strook met het label (None zonder label). Een getalbox heeft het label rechts in dezelfde regel.
+        rect: de rechthoek van de box, als die al bekend is."""
+        x, y, w, h = rect or self.rect(uid)
         tag = self.learn_tag(uid)
-        if not tag:
+        if not tag or self.is_cell(uid):                   # (een cel van een matrix is te klein voor een label: die krijgt een kleur)
             return (x, y, w, h), None
-        if self.widget(uid) == "numbox":
+        if self.widget(uid) == "num":
             tw = len(tag) * TAG_CHAR_W + 6
             return (x, y, w - tw, h), (x + w - tw, y, tw, h)
         return (x, y, w, h - TAG_H), (x, y + h - TAG_H, w, TAG_H)
 
     def widget_midi_label(self, uid):
         """Label van een bedieningsbox met MIDI-learn, bijv. '<- CC 74, kanaal 1'; leeg zonder koppeling."""
-        n = self.graph.nodes[uid]
+        n = self.node(uid)
         if midi_bind(n, self.kind_of(uid)) is None:
             return ""
         lr = n["learn"]
@@ -429,11 +448,11 @@ class Canvas(CanvasMouse, CanvasEdit):
 
     def is_learned(self, uid):
         """True als de box via MIDI-learn gekoppeld is en de argumenten nog bij dat bericht horen."""
-        lr = self.graph.nodes[uid].get("learn")
+        lr = self.node(uid).get("learn")
         if not lr:
             return False
         if self.widget(uid) in LEARN_WIDGETS:          # bedieningsbox: de koppeling staat los van de argumenten
-            return midi_bind(self.graph.nodes[uid], self.kind_of(uid)) is not None
+            return midi_bind(self.node(uid), self.kind_of(uid)) is not None
         kind, ch, num = self.midi_binding(uid)
         return ch is not None and ch == lr.get("ch") and (kind not in ("cc", "nrpn") or num == lr.get("num"))
 
@@ -441,8 +460,53 @@ class Canvas(CanvasMouse, CanvasEdit):
         return self.n_outlets(uid) > 0
 
     def resizable_h(self, uid):
-        """De bedieningsboxen (behalve numbox) en de getalbox zijn los van breedte in hoogte te schalen."""
-        return self.widget(uid) in WIDGET_SIZE or bool(self.kind_of(uid).get("viewer"))
+        """De bedieningsboxen, een matrix en een gedraaide box zijn los van breedte in hoogte te schalen."""
+        return bool(self.widget(uid)) or self.is_grid(uid) or self.flipped(uid)
+
+    def flipped(self, uid):
+        """Zitten de ingangen links en de uitgangen rechts (in plaats van boven en onder)?"""
+        return bool(self.node(uid).get("flip"))
+
+    def grip_rect(self, uid):
+        """De lichtere dikke zijkant waaraan je een tekstbox schaalt: rechts, of onder bij een gedraaide box. None als hij er geen
+        heeft (bediening, getalbox, commentaar)."""
+        if not self.wraps(uid) or self.kind_of(uid)["kind"] == "comment":
+            return None
+        x, y, w, h = self.rect(uid)
+        return (x, y + h - SIDE_W, w, SIDE_W) if self.flipped(uid) else (x + w - SIDE_W, y, SIDE_W, h)
+
+    def wraps(self, uid):
+        """Mag de tekst van deze box over meer regels lopen als je hem smaller maakt? (Niet bij bediening: die heeft geen tekst.)"""
+        return not self.widget(uid) and not self.is_grid(uid)
+
+    def shown_text(self, uid):
+        """De tekst van een box zoals hij erin staat: met regeleinden als de box smaller gemaakt is dan de tekst."""
+        text, w = self.text_of(uid), self.node(uid).get("w")
+        return wrap_text(text, w) if w is not None and self.wraps(uid) else text
+
+    def natural_width(self, uid):
+        """De breedte zonder schalen: precies de tekst (of de bediening van een subpatch, als die breder is)."""
+        return max(self._text_width(uid, self.text_of(uid)), self._panel_size(uid)[0])
+
+    def panel_offset(self, uid):
+        """Waar de bediening in de box van een subpatch begint: onder zijn naam."""
+        return TEXT_PAD, self.title_height(uid)
+
+    def title_height(self, uid):
+        """De hoogte van de tekst in een tekstbox (bij een subpatch met bediening staat die daaronder)."""
+        return box_height(self.shown_text(uid)) + (SIDE_W if self.flipped(uid) else 0)
+
+    def _panel_size(self, uid):
+        """(breedte, hoogte) die de bediening van een subpatch in zijn box nodig heeft, met de rand; (0, 0) als er geen is."""
+        inner = self.panel(uid) if self.graph.nodes[uid].get("sub") is not None else None
+        return (inner[0][0] + 2 * TEXT_PAD, inner[0][1] + PANEL_PAD) if inner else (0, 0)
+
+    def _text_width(self, uid, text):
+        return box_width(text, 0 if self.flipped(uid) else self._n_side(uid))
+
+    def _n_side(self, uid):
+        """Het grootste aantal aansluitingen aan een kant van de box."""
+        return max(len(self.pins(uid)), self.n_outlets(uid))
 
     def min_size(self, uid):
         tag = self.learn_tag(uid)
@@ -450,18 +514,43 @@ class Canvas(CanvasMouse, CanvasEdit):
         if self.widget(uid) in WIDGET_SIZE:
             mw, mh = WIDGET_SIZE[self.widget(uid)][1]
             return (max(mw, tw), mh + (TAG_H if tag else 0))
-        w = box_width(self.text_of(uid), max(len(self.pins(uid)), self.n_outlets(uid)))
-        if self.widget(uid) == "numbox":
-            return (max(NUM_W, w) + tw, BOX_H)
-        return (max(NUM_W, w) if self.kind_of(uid).get("viewer") else w, box_height(self.text_of(uid)))
+        if self.widget(uid) == "num":
+            return (NUM_MIN + tw, BOX_H)
+        if self.is_grid(uid):
+            return (0, 0)                                     # (zie grid_resize)
+        # een tekstbox: zo smal als het langste woord; de hoogte is die van nu
+        return (max(self._text_width(uid, wrap_text(self.text_of(uid), 0)), self._panel_size(uid)[0]), self._text_height(uid))
+
+    def _text_height(self, uid):
+        """De hoogte die een tekstbox nodig heeft; gedraaid ook voor de zijkanten boven en onder en de aansluitingen ernaast."""
+        h = box_height(self.shown_text(uid)) + self._panel_size(uid)[1]
+        return max(h + 2 * SIDE_W, pin_space(self._n_side(uid))) if self.flipped(uid) else h
+
+    def slider_size(self, uid):
+        """(breedte, hoogte) van een slider zoals hij geschaald is, zonder de strook van MIDI-learn."""
+        n, (dw, dh) = self.node(uid), WIDGET_SIZE["slider"][0]
+        h = n.get("h")
+        return (n.get("w") or dw, dh if not h else h - (TAG_H if self.learn_tag(uid) else 0))
+
+    def slider_horizontal(self, uid):
+        """Een slider ligt als hij breder is dan hoog."""
+        w, h = self.slider_size(uid)
+        return w > h
+
+    def square_size(self, uid):
+        """De zijde van een toggle of trigger (altijd vierkant)."""
+        n, ((d, _), (m, _)) = self.node(uid), WIDGET_SIZE[self.widget(uid)]
+        return max(m, min(v for v in (n.get("w"), n.get("h")) if v) if n.get("w") or n.get("h") else d)
 
     def rect(self, uid):
         """(x, y, breedte, hoogte) van een box. Onthouden zolang type, argumenten, plek en maat gelijk blijven."""
-        n = self.graph.nodes[uid]
+        if isinstance(uid, tuple):                         # een onderdeel van een box
+            return next((r for p, r in self.items(uid[0]) if p == uid), (0.0, 0.0, 0.0, 0.0))
+        n = self.node(uid)
         if n.get("sub") is not None:                       # een patcher: zijn in- en uitgangen hangen van het subpatch af
             return self._rect(uid)
         try:
-            key = (n["type"], tuple(n["args"]), n["pos"], n.get("w"), n.get("h"), self.learn_tag(uid))
+            key = (n["type"], tuple(n["args"]), n["pos"], n.get("w"), n.get("h"), n.get("flip"), self.learn_tag(uid))
             hash(key)
         except TypeError:
             return self._rect(uid)
@@ -473,15 +562,26 @@ class Canvas(CanvasMouse, CanvasEdit):
         return r
 
     def _rect(self, uid):
-        n = self.graph.nodes[uid]
-        x, y = n["pos"]
+        return tuple(self.graph.nodes[uid]["pos"]) + self.size(uid)
+
+    def size(self, uid):
+        """(breedte, hoogte) van een box (of van een bedieningsbox in een subpatch, zoals hij daar is)."""
+        n = self.node(uid)
+        if self.is_grid(uid):
+            return self.grid_layout(uid)[0]
         mw, mh = self.min_size(uid)
         if self.widget(uid) in WIDGET_SIZE:
+            if self.widget(uid) in SQUARE:                    # met een label eronder is de box zo breed als dat label
+                s = self.square_size(uid)
+                return (max(mw, s), s + (TAG_H if self.learn_tag(uid) else 0))
             dw, dh = WIDGET_SIZE[self.widget(uid)][0]
             if self.learn_tag(uid):
                 dh += TAG_H                                   # strook met kanaal en nummer onderin
-            return (x, y, max(mw, n.get("w") or dw), max(mh, n.get("h") or dh))
-        return (x, y, max(mw, n.get("w") or 0), max(mh, n.get("h") or 0) if self.resizable_h(uid) else mh)
+            return (max(mw, n.get("w") or dw), max(mh, n.get("h") or dh))
+        if self.wraps(uid):                                   # breed genoeg voor de langste regel die er nu staat
+            return (max(n.get("w") or 0, self._text_width(uid, self.shown_text(uid)), self._panel_size(uid)[0]),
+                    max(mh, n.get("h") or 0) if self.flipped(uid) else mh)
+        return (max(mw, n.get("w") or mw + NUM_W - NUM_MIN), max(mh, n.get("h") or 0))      # getalbox
 
     def extent(self):
         """Rechteronderhoek van alle boxes (voor de grootte van het tekengebied)."""
@@ -490,62 +590,83 @@ class Canvas(CanvasMouse, CanvasEdit):
         return (max(xs, default=0.0), max(ys, default=0.0))
 
     def slider_track(self, uid):
-        """(x, boven, onder) van de schuifbaan van een slider."""
+        """(begin x, begin y, eind x, eind y) van een slider: het punt van zijn min en dat van zijn max. De balk vult de hele box."""
         x, y, w, h = self.tag_rect(uid)[0]
-        return (x + w / 2, y + SLIDER_HEAD + 10, y + h - 10)
+        return (x, y + h / 2, x + w, y + h / 2) if self.slider_horizontal(uid) else (x + w / 2, y + h, x + w / 2, y)
 
     def slider_value(self, uid):
         from compiler import const_value
-        n = self.graph.nodes[uid]
+        n = self.plain_node(uid)
         return const_value(n, TYPES[n["type"]])
 
     def slider_limits(self, uid):
         from compiler import slider_limits
-        n = self.graph.nodes[uid]
+        n = self.plain_node(uid)
         return slider_limits(n, TYPES[n["type"]])
 
     def widget_value(self, uid):
-        """De stand van een slider, knob, toggle of numbox (binnen zijn grenzen)."""
+        """De stand van een slider, knob, toggle of getalbox (binnen zijn grenzen)."""
         return self.slider_value(uid)
 
     def widget_limits(self, uid):
-        """(min, max) van een slider, knob of numbox; None bij een numbox zonder grenzen."""
+        """(min, max) van een slider, knob of getalbox; None bij een getalbox zonder grenzen."""
         from compiler import widget_limits
-        n = self.graph.nodes[uid]
+        n = self.plain_node(uid)
         return widget_limits(n, TYPES[n["type"]])
 
     def set_value(self, uid, v):
         """Nieuwe stand van een bedieningsbox: alleen die cel gaat naar de MCU."""
-        if self.graph.nodes[uid].get("val") != v:
-            self.graph.nodes[uid]["val"] = v
+        if self.node(uid).get("val") != v:
+            self.node(uid)["val"] = v
             self.events.append(("param", uid))
 
     def drag_value(self, d, py, shift):
-        """knob/numbox: verticaal slepen verandert de stand (omhoog = meer); Shift maakt het tien keer zo fijn.
+        """knob/getalbox: verticaal slepen verandert de stand (omhoog = meer); Shift maakt het tien keer zo fijn. Een getalbox telt
+        in stappen van het cijfer dat je vastpakte (d["unit"]); de cijfers erachter blijven staan.
         Een wissel van Shift tijdens het slepen begint opnieuw vanaf de huidige stand, zodat de waarde niet springt."""
         if shift != d.get("fine"):
             d["fine"], d["y0"], d["v0"] = shift, py, self.widget_value(d["uid"])
         lims = self.widget_limits(d["uid"])
         fine = 0.1 if shift else 1.0
-        if lims is None or not math.isfinite(lims[1] - lims[0]):
-            v = d["v0"] + (d["y0"] - py) * NUMBOX_STEP * fine
+        if d.get("unit"):
+            unit = d["unit"] * fine
+            v = round(d["v0"] + int((d["y0"] - py) / NUM_DRAG_PX) * unit, 12)
             if lims is not None:
-                v = max(lims[0], v)
+                v = max(min(lims), min(max(lims), v))
         else:
             lo, hi = lims
             v = d["v0"] + (d["y0"] - py) * (hi - lo) / VALUE_DRAG_PX * fine
             v = max(min(lo, hi), min(max(lo, hi), v))
         self.set_value(d["uid"], v)
 
-    # ---- een getal typen in een numbox (zoals Max/Pd) --------------------------------------
-    def type_numbox(self, ch) -> bool:
-        """Een cijfer, '.' of '-' bij precies een geselecteerde numbox: begint met typen of typt verder. False als het niet
-        voor een numbox is (dan doet de toets wat hij anders doet)."""
+    def start_value(self, uid, px, py, shift):
+        """Begin van het slepen aan een knob of getalbox (zie drag_value)."""
+        self.drag = {"kind": "value", "uid": uid, "fine": shift, "y0": py, "v0": self.widget_value(uid)}
+        if self.widget(uid) == "num":
+            self.drag["unit"] = self.num_unit_at(uid, px)
+
+    def num_field(self, uid, rect=None):
+        """(x van de tekst, aantal tekens dat past) van een getalbox; rect: de rechthoek van de box, als die al bekend is."""
+        x, _, w, _ = self.tag_rect(uid, rect)[0]
+        pad = 4 if self.is_cell(uid) else TEXT_PAD
+        return x + pad, max(1, int((w - pad - 1) / CHAR_W))
+
+    def num_unit_at(self, uid, px, rect=None):
+        """De stap van het cijfer van een getalbox op x = px: links groot, rechts klein."""
+        x, n = self.num_field(uid, rect)
+        return num_unit(self.widget_value(uid), int((px - x) // CHAR_W), n)
+
+    # ---- een getal typen in een getalbox (zoals Max/Pd) --------------------------------------
+    def type_num(self, ch) -> bool:
+        """Een cijfer, '.' of '-' bij precies een geselecteerde getalbox: begint met typen of typt verder. False als het niet
+        voor een getalbox is (dan doet de toets wat hij anders doet)."""
         if self.typing is None:
             if self.edit is not None or self.drag or len(self.sel) != 1 or self.sel_links:
                 return False
             uid = next(iter(self.sel))
-            if uid not in self.graph.nodes or self.widget(uid) != "numbox":
+            if self.focus is not None and self.focus[0] == uid:    # in een matrix of subpatch: het getal waar je op klikte
+                uid = self.focus
+            if not self.has(uid) or self.widget(uid) != "num" or self.is_level(uid):
                 return False
             self.typing = {"uid": uid, "text": ""}
         t = self.typing["text"]
@@ -554,14 +675,14 @@ class Canvas(CanvasMouse, CanvasEdit):
         self.typing["text"] = t + ch
         return True
 
-    def type_numbox_back(self):
+    def type_num_back(self):
         if self.typing is not None:
             self.typing["text"] = self.typing["text"][:-1]
 
-    def type_numbox_done(self, apply=True):
+    def type_num_done(self, apply=True):
         """Enter (apply): het getypte getal wordt de stand, begrensd op de grenzen van de box; Esc: annuleren."""
         t, self.typing = self.typing, None
-        if not apply or t is None or t["uid"] not in self.graph.nodes or self.sel != {t["uid"]}:
+        if not apply or t is None or not self.has(t["uid"]) or self.sel != {self.top(t["uid"])}:
             return                                       # (ook als je intussen iets anders koos of een subpatch in ging)
         try:
             v = float(t["text"])
@@ -581,40 +702,52 @@ class Canvas(CanvasMouse, CanvasEdit):
         if w == "toggle":
             self.set_value(uid, 0.0 if self.widget_value(uid) else 1.0)
         elif w == "trigger":
-            n = self.graph.nodes[uid]
+            n = self.node(uid)
             n["hits"] = next(_HITS)                 # niet bewaard: elke klik een nieuwe stand van de teller
             n["flash"] = time.time()                # de editor laat de knop even oplichten
             self.events.append(("param", uid))
 
-    def set_slider_from_y(self, uid, py):
-        _, top, bot = self.slider_track(uid)
+    def set_slider_at(self, uid, px, py):
+        """De stand van een slider volgt de muis (langs zijn lengte)."""
+        x0, y0, x1, y1 = self.slider_track(uid)
         lo, hi = self.slider_limits(uid)
-        t = 1.0 - max(0.0, min(1.0, (py - top) / (bot - top)))
-        v = lo + (hi - lo) * t
-        if self.graph.nodes[uid].get("val") != v:
-            self.graph.nodes[uid]["val"] = v
-            self.events.append(("param", uid))
+        t = (px - x0) / (x1 - x0) if self.slider_horizontal(uid) else (py - y0) / (y1 - y0)
+        self.set_value(uid, lo + (hi - lo) * max(0.0, min(1.0, t)))
+
+    def pin_pos(self, uid, side, k):
+        """Het punt op de rand van de box waar een aansluiting zit: side 'in' met ingang k of 'out' met uitgang k. Ze staan van
+        links naar rechts boven en onder, of bij een gedraaide box van boven naar beneden links en rechts."""
+        x, y, w, h = self.rect(uid)
+        if side == "in":
+            pins = self.pins(uid)
+            n = len(pins)
+            k = min(pins.index(k) if k in pins else sum(1 for p in pins if p < k), max(0, n - 1))
+        else:
+            n = self.n_outlets(uid)
+        if self.flipped(uid):
+            return (x if side == "in" else x + w, y + IO_W / 2 + ((h - IO_W) * k / (n - 1) if n > 1 else 0))
+        return (x + IO_W / 2 + ((w - IO_W) * k / (n - 1) if n > 1 else 0), y if side == "in" else y + h)
+
+    def pin_dist(self, uid, side, k, px, py):
+        """Afstand van de muis tot een aansluiting, gemeten langs de rand van de box."""
+        cx, cy = self.pin_pos(uid, side, k)
+        return abs(py - cy) if self.flipped(uid) else abs(px - cx)
 
     def inlet_x(self, uid, slot):
-        x, _, w, _ = self.rect(uid)
-        pins = self.pins(uid)
-        n = len(pins)
-        k = pins.index(slot) if slot in pins else sum(1 for p in pins if p < slot)
-        return x if n <= 1 else x + (w - IO_W) * min(k, n - 1) / (n - 1)
-
-    def inlet_anchor(self, uid, slot):
-        """Waar een draad op een ingang aankomt: het midden van het rondje boven de box."""
-        return (self.inlet_x(uid, slot) + IO_W / 2, self.rect(uid)[1] - IO_GAP_Y - IO_R)
+        return self.pin_pos(uid, "in", slot)[0] - IO_W / 2
 
     def outlet_x(self, uid, j=0):
-        x, _, w, _ = self.rect(uid)
-        n = self.n_outlets(uid)
-        return x if n <= 1 else x + (w - IO_W) * j / (n - 1)
+        return self.pin_pos(uid, "out", j)[0] - IO_W / 2
+
+    def inlet_anchor(self, uid, slot):
+        """Waar een draad op een ingang aankomt: in de halve cirkel op de bovenrand (gedraaid: de linkerrand)."""
+        x, y = self.pin_pos(uid, "in", slot)
+        return (x - IO_OUT, y) if self.flipped(uid) else (x, y - IO_OUT)
 
     def outlet_anchor(self, uid, j=0):
-        """Waar een draad uit een uitgang vertrekt: het midden van het rondje onder de box."""
-        _, y, _, h = self.rect(uid)
-        return (self.outlet_x(uid, j) + IO_W / 2, y + h + IO_GAP_Y + IO_R)
+        """Waar een draad uit een uitgang vertrekt: in de halve cirkel onder de onderrand (gedraaid: naast de rechterrand)."""
+        x, y = self.pin_pos(uid, "out", j)
+        return (x + IO_OUT, y) if self.flipped(uid) else (x, y + IO_OUT)
 
     def link_points(self, link):
         """Hoekpunten van een draad: met rechte hoeken om de boxes heen (zie routes())."""
@@ -636,26 +769,28 @@ class Canvas(CanvasMouse, CanvasEdit):
             moving = frozenset(d["orig"]) if d and d.get("kind") == "move" else frozenset()
         moving = frozenset(moving)
         links = tuple((l, g.outlet_of(l)) for l in g.links)
-        key = (id(g), tuple(sorted(rects.items())), moving, links)
+        flip = {u: self.flipped(u) for u in g.nodes}
+        key = (id(g), tuple(sorted(rects.items())), moving, links, tuple(sorted(u for u in flip if flip[u])))
         if self._routes[0] == key:
             return self._routes[1]
         obs = [r for u, r in sorted(rects.items()) if u not in moving]
-        # de rondjes van de draden en hun rechte stukjes: een andere draad loopt daar niet vlak langs (dat leek een
-        # dubbele draad); de draden van hetzelfde rondje zelf hebben er geen last van (zie router.pin_rects)
+        # de aansluitingen van de draden en hun rechte stukjes: een andere draad loopt daar niet vlak langs (dat leek een
+        # dubbele draad); de draden van dezelfde aansluiting zelf hebben er geen last van (zie router.pin_rects)
         obs += sorted({r for (s_, d_, slot), outlet in links if s_ not in moving and d_ not in moving
-                       for r in router.pin_rects(self.outlet_anchor(s_, outlet), self.inlet_anchor(d_, slot))})
+                       for r in router.pin_rects(self.outlet_anchor(s_, outlet), self.inlet_anchor(d_, slot), flip[s_], flip[d_])})
         out, cache = {}, {}
         for link, outlet in links:
             s_, d_, slot = link
             p, q = self.outlet_anchor(s_, outlet), self.inlet_anchor(d_, slot)
             ck = (id(g), link)
             hit = self._route_cache.get(ck)
-            if hit and hit[0] == p and hit[1] == q and hit[2] == router.in_region(hit[3], obs):
+            ends = (p, q, flip[s_], flip[d_])
+            if hit and hit[0] == ends and hit[2] == router.in_region(hit[3], obs):
                 pts = hit[4]
                 cache[ck] = hit
             else:
-                pts, box = router.route_region(p, q, obs)
-                cache[ck] = (p, q, router.in_region(box, obs), box, pts)
+                pts, box = router.route_region(p, q, obs, flip[s_], flip[d_])
+                cache[ck] = (ends, None, router.in_region(box, obs), box, pts)
             out[link] = pts
         out = router.nudge(out, {l: (l[0], o) for l, o in links}, list(rects.values()))   # draden niet over elkaar
         self._route_cache = {**{k: v for k, v in self._route_cache.items() if k[0] != id(g)}, **cache}
@@ -673,37 +808,56 @@ class Canvas(CanvasMouse, CanvasEdit):
         self._shapes = (routes, out)
         return out
 
+    def _pin_hit(self, uid, px, py):
+        """De in- of uitgang van box uid bij (px, py), of None. De raakzone is ruimer dan de tekening; bij een tekstbox ligt hij ook
+        een stukje in de box (bij bediening niet: daar bedien je hem)."""
+        x, y, w, h = self.rect(uid)
+        flip, inner = self.flipped(uid), 6 if self.wraps(uid) else 0
+        for side, ks in (("out", range(self.n_outlets(uid))), ("in", self.pins(uid))):
+            if flip:
+                d = px - (x + w) if side == "out" else x - px         # zo ver buiten de rand
+            else:
+                d = py - (y + h) if side == "out" else y - py
+            if not -inner <= d <= IO_PAD_Y:
+                continue
+            near = [(self.pin_dist(uid, side, k, px, py), k) for k in ks]
+            if near and min(near)[0] <= IO_W / 2 + IO_PAD_X:
+                return ("outlet" if side == "out" else "inlet", uid, min(near)[1])
+        return None
+
     # ---- hit-testing ----------------------------------------------------------
     def hit(self, px, py):
-        """-> ('outlet'|'inlet'|'box', uid, slot) | ('link', (s, d, slot), 0) | None"""
+        """-> ('outlet'|'inlet'|'box'|'resize'|'slider'|'value', uid, slot) | ('slider'|'value'|'press', pad van een onderdeel, 0)
+        | ('link', (s, d, slot), 0) | None"""
         under = None                                                 # de boxen onder de muis (pas uitgerekend als nodig)
         for uid in sorted(self.graph.nodes, reverse=True):          # nieuwste box ligt bovenop
             x, y, w, h = self.rect(uid)
-            if not (y <= py <= y + h):                               # een rondje buiten de box: een box die je echt aanwijst gaat voor
+            inside = x <= px <= x + w and y <= py <= y + h
+            if not inside:                                           # een aansluiting buiten de box: een box die je echt aanwijst gaat voor
                 if under is None:
                     under = [u for u in self.graph.nodes if (lambda r: r[0] <= px <= r[0] + r[2] and r[1] <= py <= r[1] + r[3])(self.rect(u))]
                 if under:
                     continue
-            if self.has_outlet(uid) and y + h - 6 <= py <= y + h + IO_PAD_Y:
-                near = [(abs(px - (self.outlet_x(uid, j) + IO_W / 2)), j) for j in range(self.n_outlets(uid))
-                        if self.outlet_x(uid, j) - IO_PAD_X <= px <= self.outlet_x(uid, j) + IO_W + IO_PAD_X]
-                if near:
-                    return ("outlet", uid, min(near)[1])
-            if y - IO_PAD_Y <= py <= y + 6:
-                near = [(abs(px - (self.inlet_x(uid, s) + IO_W / 2)), s) for s in self.pins(uid)
-                        if self.inlet_x(uid, s) - IO_PAD_X <= px <= self.inlet_x(uid, s) + IO_W + IO_PAD_X]
-                if near:
-                    return ("inlet", uid, min(near)[1])
-            if x <= px <= x + w and y <= py <= y + h:
-                right = px >= x + w - RESIZE_ZONE
-                bottom = self.resizable_h(uid) and py >= y + h - RESIZE_ZONE
+            else:                                                    # de greep gaat voor een aansluiting ernaast
+                text = self.wraps(uid)
+                right = px >= x + w - (EDGE if not text or self.flipped(uid) else RESIZE_ZONE)
+                bottom = self.resizable_h(uid) and py >= y + h - (RESIZE_ZONE if text else EDGE)
                 if right or bottom:
                     return ("resize", uid, ("w" if right else "") + ("h" if bottom else ""))
-                if self.is_slider(uid) and py > y + SLIDER_HEAD:
+            pin = self._pin_hit(uid, px, py)
+            if pin:
+                return pin
+            if inside:
+                w_ = self.widget(uid)
+                if w_ is None:                                       # een matrix, of een subpatch met bediening
+                    item = self.item_hit(uid, px, py)
+                    if item:
+                        return item
+                if w_ == "slider" and not self.is_level(uid) and px > x + EDGE and py > y + EDGE and py < self.tag_rect(uid)[0][3] + y:
                     return ("slider", uid, 0)
-                if self.widget(uid) == "knob" and py > y + KNOB_HEAD:
+                if w_ == "knob" and py > y + KNOB_HEAD:
                     return ("value", uid, 0)
-                if self.widget(uid) == "numbox" and px > x + NUMBOX_TRI:
+                if w_ == "num" and not self.is_level(uid) and px > x + EDGE and py > y + 2:
                     return ("value", uid, 0)
                 return ("box", uid, 0)
         for link, pts in self.routes().items():

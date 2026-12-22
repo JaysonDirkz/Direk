@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sim7 import Harness7, ref_op7, ref_bufidx, f32, SR                         # noqa: E402
 import protocol as proto                                            # noqa: E402
-from compiler import Graph, GraphError, Device, LOOKUP, TYPES, build_mc_table, flatten  # noqa: E402
+from compiler import Graph, GraphError, Device, LOOKUP, TYPES, build_mc_table, flatten, grid_cells  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -56,7 +56,7 @@ def test_protocol():
     ok("PONG: samplerate", p["sample_rate"] == 48000 and p["flags"] & 1, str(p))
     names = {TYPES[i]["name"] for i in p["supported"]}
     ok("PONG: alleen-editor-nodes niet ondersteund", not names & {"patcher", "inlet", "outlet"}, str(names & {"patcher", "inlet", "outlet"}))
-    ok("PONG: adc/dac/midi ondersteund", {"adc", "dac", "mc.adc", "mc.dac", "midi.cc", "midi.noteout", "mtof", "+", "const", "mc.combine"} <= names)
+    ok("PONG: adc/dac/midi ondersteund", {"adc", "dac", "bus.adc", "bus.dac", "midi.cc", "midi.noteout", "mtof", "+", "const", "bus.join"} <= names)
     ok("Device: limieten uit PONG", (dev.cells, dev.out_cells, dev.prog_bytes, dev.meta_bytes) == (L["cells"], L["out_cells"], L["prog_bytes"], L["meta_bytes"]))
     # celwaarden zijn float32
     ok("to_raw is float32", proto.to_raw(0.1) == f32(0.1) and proto.to_raw(1234.5678) == f32(1234.5678))
@@ -91,7 +91,7 @@ def rand_val(r):
 def test_nodes():
     h = Harness7()
     for spec in proto.SPEC["nodes"]:
-        if spec.get("dsp") or spec.get("internal") or spec["kind"] in ("const", "mc", "virtual") or spec["imm"] or spec.get("widget") or spec.get("viewer") or "pc" in spec["targets"] or spec["name"].startswith("midi.") or spec["name"] in ("noise", "samplerate", "blocksize", "uptime", "ticks2samps", "samps2ticks", "gate", "selector") or spec["strs"]:   # gate/selector: eigen test (test_gate_selector)
+        if spec.get("dsp") or spec.get("internal") or spec["kind"] in ("const", "mc", "virtual") or spec["imm"] or spec.get("widget") or spec.get("viewer") or "pc" in spec["targets"] or spec["name"].startswith("midi.") or spec["name"] in ("noise", "samplerate", "blocksize", "uptime", "ticks2samps", "samps2ticks") or spec["strs"]:
             continue
         cname, nin = spec["cname"], len(spec["inputs"])
         for seed in range(3):
@@ -179,59 +179,6 @@ def test_sysnodes():
     h.close()
 
 
-def test_gate_selector():
-    """gate (1 ingang, n uitgangen: control kiest de uitgang) en selector (n ingangen, control kiest er een); n = 2 resp. 3.
-    De plek wordt afgerond naar beneden; buiten 0..n-1 is het stilte (gate: geen uitgang; selector: 0)."""
-    ctl_v = [0.0, 1.0, 2.0, 3.0, -1.0, 1.9, 0.5, 5.0]
-    g = Graph()
-    ctl = g.add_node("adc", [0])
-    sig = g.add_node("adc", [3])
-    gt = g.add_node("gate", [2])                          # uitgang 1 en 2
-    g.connect(ctl, gt, 1); g.connect(sig, gt, 2)
-    xs = [g.add_node("adc", [k]) for k in (1, 2, 3)]
-    sl = g.add_node("selector", [3])                      # ingang 1..3
-    g.connect(ctl, sl, 1)
-    for k, x in enumerate(xs):
-        g.connect(x, sl, 2 + k)
-    g.connect(gt, g.add_node("dac", [1]), 0, 0)
-    g.connect(gt, g.add_node("dac", [2]), 0, 1)
-    g.connect(sl, g.add_node("dac", [0]), 0)
-    h, dev, c = setup(g)
-    h.adc(0, ctl_v)
-    h.adc(1, [10.0] * 8); h.adc(2, [20.0] * 8); h.adc(3, [30.0] * 8)
-    o = h.run(8)
-    ok("selector: kiest ingang 1..3 op control 0..2 (afgerond), buiten 0..n-1 stilte", o[0] == [10.0, 20.0, 30.0, 0.0, 0.0, 20.0, 10.0, 0.0], str(o[0]))
-    ok("gate: uitgang 1 (control 0 en 0.5) krijgt het signaal, de rest 0", o[1] == [30.0, 0.0, 0.0, 0.0, 0.0, 0.0, 30.0, 0.0], str(o[1]))
-    ok("gate: uitgang 2 (control 1 en 1.9); control buiten 0..n-1: nergens", o[2] == [0.0, 30.0, 0.0, 0.0, 0.0, 30.0, 0.0, 0.0], str(o[2]))
-    h.close()
-
-
-def test_loop_mc():
-    """Een for-loop op een mc.adc: het aantal kopieen is de breedte van de mc, en kopie k krijgt kanaal k."""
-    from textmode import text_to_graph
-    g = text_to_graph("x = mc.adc(0, 2, 4, 6)\nfor i in 0..4 {\n  dac(i) = x * 0.5\n}\n").graph
-    h, dev, c = setup(g)
-    for k in range(8):
-        h.adc(k, [float(k + 1)] * 8)
-    o = h.run(8)
-    ok("for op mc.adc (4 kanalen): dac k = kanaal 2k * 0.5", [o[k][0] for k in range(4)] == [0.5 * 1, 0.5 * 3, 0.5 * 5, 0.5 * 7], str([o[k][0] for k in range(4)]))
-    ok("for op mc: buiten de breedte geen dac", all(o[k][0] == 0.0 for k in range(4, 8)), str([o[k][0] for k in range(4, 8)]))
-    h.close()
-
-
-def test_multi_io():
-    """adc met meerdere kanalen (uitgang k = kanaal k) en dac met meerdere kanalen (ingang k naar kanaal k): een adc/dac per kanaal."""
-    from textmode import text_to_graph
-    g = text_to_graph("a, b = adc(0, 2)\ndac(0, 1) = a, b * 0.5\n").graph
-    h, dev, c = setup(g)
-    for k in range(4):
-        h.adc(k, [float(k + 1)] * 8)
-    o = h.run(8)
-    ok("adc(0, 2): dac 0 = kanaal 0", o[0][0] == 1.0, str(o[0][0]))
-    ok("adc(0, 2) * 0.5: dac 1 = kanaal 2 * 0.5", o[1][0] == 1.5, str(o[1][0]))
-    h.close()
-
-
 def test_counter_sah():
     g = Graph()
     inc = g.add_node("adc", [0])
@@ -306,23 +253,23 @@ def test_buffers():
         ok(f"read {mode}: buiten de buffer", o[0] == exp, f"{o[0]} {exp}")
     h.close()
     h = Harness7()
-    # mc.read: kanaal k leest index k
+    # bus.read: kanaal k leest index k
     g = Graph()
     g.add_node("buffer", ["b", 4])
     for k in range(4):
         pass
     wi, wv = g.add_node("adc", [0]), g.add_node("adc", [1])
     w = g.add_node("write", ["b"]); g.connect(wi, w, 0); g.connect(wv, w, 1)
-    cmb = g.add_node("mc.combine", [3])
+    cmb = g.add_node("bus.join", [3])
     for k in range(3):
         g.connect(g.add_node("const", [float(2 - k)]), cmb, k)
-    mr = g.add_node("mc.read", ["b", "wrap", 3]); g.connect(cmb, mr, 0)
-    g.connect(mr, g.add_node("mc.dac", [1, 2, 3]), 0)
+    mr = g.add_node("bus.read", ["b", "wrap", 3]); g.connect(cmb, mr, 0)
+    g.connect(mr, g.add_node("bus.dac", [1, 2, 3]), 0)
     dev, _ = connect(h)
     h.send_all(dev.frames(dev.compile(g)))
     h.adc(0, [0.0, 1.0, 2.0, 3.0]); h.adc(1, [5.0, 6.0, 7.0, 8.0])
     o = h.run(4)
-    ok("mc.read: drie kanalen uit de buffer (7 8 gelezen na de schrijf)", o[1][3] == 7.0 and o[2][3] == 6.0 and o[3][3] == 5.0, str((o[1], o[2], o[3])))
+    ok("bus.read: drie kanalen uit de buffer (7 8 gelezen na de schrijf)", o[1][3] == 7.0 and o[2][3] == 6.0 and o[3][3] == 5.0, str((o[1], o[2], o[3])))
     h.close()
     h = Harness7()
     # inhoud blijft staan bij herpatchen met gelijke grootte, verdwijnt bij andere grootte
@@ -363,9 +310,9 @@ def test_buffer_adopt():
     a, b = g.add_node("adc", [0]), g.add_node("adc", [1])
     w = g.add_node("write", ["loop", "fold"]); g.connect(a, w, 0); g.connect(b, w, 1)
     r = g.add_node("read", ["loop"]); g.connect(a, r, 0)
-    mr = g.add_node("mc.read", ["loop", "wrap", 2]); g.connect(a, mr, 0)
+    mr = g.add_node("bus.read", ["loop", "wrap", 2]); g.connect(a, mr, 0)
     g.connect(r, g.add_node("dac", [0]), 0)
-    g.connect(mr, g.add_node("mc.dac", [1, 2]), 0)
+    g.connect(mr, g.add_node("bus.dac", [1, 2]), 0)
     h, dev, c = setup(g)
     send_meta(h, full_meta(g, c, dev))
     h.run(8)
@@ -384,7 +331,7 @@ def test_buffer_adopt():
             n += 0 if sp["name"] in ("tmp.get", "tmp.put") else il
             pc += il
         return n
-    ok("adopt + hercompileren: even lang programma (mc.read komt als losse reads terug)", core_len(c2.program) == core_len(c.program), (c.program.hex(), c2.program.hex()))
+    ok("adopt + hercompileren: even lang programma (bus.read komt als losse reads terug)", core_len(c2.program) == core_len(c.program), (c.program.hex(), c2.program.hex()))
     # fouten
     for bad, frag in ((lambda g: g.add_node("read", ["nope"]), "bestaat niet"), (lambda g: (g.add_node("buffer", ["x", 5]), g.add_node("buffer", ["x", 6])), "al gedeclareerd"),
                       (lambda g: g.add_node("buffer", ["big", 2000000]), "past niet")):
@@ -721,6 +668,18 @@ def test_subpatch():
     h3.adc(0, [1.0, 2.0, -4.0, 8.0])
     out = h3.run(4)
     ok("slider in subpatch werkt (stand 0.25)", out[0] == [0.25, 0.5, -1.0, 2.0], str(out[0]))
+    # een slider met een draad is een statusbalk: hij toont de waarde, en de ingang gaat ongewijzigd door
+    gl = Graph()
+    ad = gl.add_node("adc", [0], (0, 0)); s0 = gl.add_node("slider", [0, 1], (0, 50)); s1 = gl.add_node("slider", [-1, 1], (0, 100))
+    gl.nodes[s0]["val"] = 0.9
+    da = gl.add_node("dac", [0], (0, 300)); gl.connect(ad, s0, 0); gl.connect(s0, s1, 0); gl.connect(s1, da, 0)
+    h5, _, c5 = setup(gl)
+    h5.adc(0, [0.5, -0.8, 0.25, -0.25])
+    out = h5.run(4)
+    cells = get_dump(h5)["cells"]
+    ok("slider met draad: geeft het signaal door", all(close(p, q) for p, q in zip(out[0], [0.5, -0.8, 0.25, -0.25])), str(out[0]))
+    ok("slider met draad: toont de waarde", cells[c5.views[s0]] == -0.25 and cells[c5.views[s1]] == -0.25,
+       str((cells[c5.views[s0]], cells[c5.views[s1]])))
     # fout in subpatch wordt gemeld op de patcher
     sg.add_node("write", ["nope"], (50, 300))
     try:
@@ -761,11 +720,11 @@ def test_audio():
         h.adc(n, [float(n + 1)])
     out = h.run(4)
     ok("10 ingangen -> 10 uitgangen (omgedraaid)", all(out[9 - n] == [float(n + 1)] * 4 for n in range(10)), str(out))
-    # mc.adc / mc.dac met combine/split
+    # bus.adc / bus.dac met combine/split
     g = Graph()
-    ma = g.add_node("mc.adc", [0, 1, 2])
+    ma = g.add_node("bus.adc", [0, 1, 2])
     gain = g.add_node("*", [2]); g.connect(ma, gain, 0)
-    md = g.add_node("mc.dac", [5, 6, 7]); g.connect(gain, md, 0)
+    md = g.add_node("bus.dac", [5, 6, 7]); g.connect(gain, md, 0)
     h.send(proto.msg_reset())
     dev, _ = connect(h)
     c = dev.compile(g)
@@ -773,17 +732,17 @@ def test_audio():
     for n in range(10): h.adc(n, [0.0])
     h.adc(0, [1.0]); h.adc(1, [2.0]); h.adc(2, [3.0])
     out = h.run(2)
-    ok("gewone node (* 2) na mc.adc ziet alleen kanaal 1", out[5][0] == 2.0, str(out[5]))
-    # gewone nodes zien alleen kanaal 1; het laatste kanaal wordt gekopieerd naar de lege kanalen van mc.dac
-    ok("mc.dac kopieert laatste kanaal bij te weinig kanalen", out[5] == out[6] == out[7], str((out[5], out[6], out[7])))
+    ok("gewone node (* 2) na bus.adc ziet alleen kanaal 1", out[5][0] == 2.0, str(out[5]))
+    # gewone nodes zien alleen kanaal 1; het laatste kanaal wordt gekopieerd naar de lege kanalen van bus.dac
+    ok("bus.dac kopieert laatste kanaal bij te weinig kanalen", out[5] == out[6] == out[7], str((out[5], out[6], out[7])))
     g = Graph()
-    ma = g.add_node("mc.adc", [0, 1, 2]); md = g.add_node("mc.dac", [5, 6, 7]); g.connect(ma, md, 0)
+    ma = g.add_node("bus.adc", [0, 1, 2]); md = g.add_node("bus.dac", [5, 6, 7]); g.connect(ma, md, 0)
     h.send(proto.msg_reset())
     dev, _ = connect(h)
     c = dev.compile(g)
     h.send_all(dev.frames(c))
     out = h.run(1)
-    ok("mc.adc -> mc.dac kanaal voor kanaal", (out[5][0], out[6][0], out[7][0]) == (1.0, 2.0, 3.0), str((out[5], out[6], out[7])))
+    ok("bus.adc -> bus.dac kanaal voor kanaal", (out[5][0], out[6][0], out[7][0]) == (1.0, 2.0, 3.0), str((out[5], out[6], out[7])))
     # fouten: een node die de firmware niet meldt in PONG
     g = Graph(); g.add_node("mtof", [60])
     try:
@@ -1131,12 +1090,12 @@ def send_meta(h, meta):
 def sample_graph():
     g = Graph()
     cs = [g.add_node("const", [v], (16 * (2 + i), 16)) for i, v in enumerate([4, 3, 5, 7, 1, 2])]
-    cb = g.add_node("mc.combine", [6], (32, 64))
+    cb = g.add_node("bus.join", [6], (32, 64))
     for i, k in enumerate(cs):
         g.connect(k, cb, i)
-    sp = g.add_node("mc.split", [4, 1], (32, 96)); g.connect(cb, sp, 0)
-    eq = g.add_node("mc.==", [4, 3, 6, 7], (32, 128)); g.connect(sp, eq, 0, 0)
-    dc = g.add_node("mc.dac", [0, 1, 2, 3], (32, 160)); g.connect(eq, dc, 0)
+    sp = g.add_node("bus.split", [4, 1], (32, 96)); g.connect(cb, sp, 0)
+    eq = g.add_node("bus.==", [4, 3, 6, 7], (32, 128)); g.connect(sp, eq, 0, 0)
+    dc = g.add_node("bus.dac", [0, 1, 2, 3], (32, 160)); g.connect(eq, dc, 0)
     sl = g.add_node("slider", [0, 10], (200, 16)); g.nodes[sl]["val"] = 3.25
     ph = g.add_node("phasor", [3.5], (200, 64))
     mc = g.add_node("midi.cc", [2, 7], (200, 100))
@@ -1156,9 +1115,9 @@ def test_save_dump():
     dev2, _ = connect(h)
     g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
     names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
-    ok("adopt: mc.dac/mc.==/mc.split/mc.combine/midi.cc komen terug", all(x in names for x in ("mc.dac", "mc.==", "mc.split", "mc.combine", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
+    ok("adopt: bus.dac/bus.==/bus.split/bus.join/midi.cc komen terug", all(x in names for x in ("bus.dac", "bus.==", "bus.split", "bus.join", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
     byname = {TYPES[n["type"]]["name"]: n for n in g2.nodes.values()}
-    ok("adopt: argumenten (midi.cc 2 7, phasor 3.5, mc.dac 0 1 2 3)", byname["midi.cc"]["args"] == [2, 7] and byname["phasor"]["args"] == [3.5] and byname["mc.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
+    ok("adopt: argumenten (midi.cc 2 7, phasor 3.5, bus.dac 0 1 2 3)", byname["midi.cc"]["args"] == [2, 7] and byname["phasor"]["args"] == [3.5] and byname["bus.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
     ok("adopt: slider terug met stand", byname["slider"].get("val") == 3.25, str(byname["slider"]))
     c2 = dev2.compile(g2, dry=True)
     ok("opnieuw compileren: zelfde programma, niets te schrijven", c2.program == c.program and c2.writes == [], (c.program.hex(), c2.program.hex(), c2.writes))
@@ -1212,12 +1171,12 @@ def test_cells_report():
 
 
 def test_gui_widgets():
-    """knob, toggle, numbox, trigger en meter: de echte kern met de echte compiler."""
+    """knob, toggle, num, trigger en meter: de echte kern met de echte compiler."""
     g = Graph()
     kn = g.add_node("knob", [0, 10], (0, 0)); g.nodes[kn]["val"] = 7.5
     tg = g.add_node("toggle", [], (60, 0)); g.nodes[tg]["val"] = 1.0
-    nb = g.add_node("numbox", [], (120, 0)); g.nodes[nb]["val"] = -3.25
-    nl_ = g.add_node("numbox", [0, 1], (180, 0)); g.nodes[nl_]["val"] = 5.0
+    nb = g.add_node("num", [], (120, 0)); g.nodes[nb]["val"] = -3.25
+    nl_ = g.add_node("num", [0, 1], (180, 0)); g.nodes[nl_]["val"] = 5.0
     tr = g.add_node("trigger", [], (240, 0))
     ad = g.add_node("adc", [0], (300, 0)); me = g.add_node("meter", [], (300, 60)); g.connect(ad, me, 0)
     for k, u in enumerate((kn, tg, nb, nl_, tr)):
@@ -1227,8 +1186,8 @@ def test_gui_widgets():
     out = h.run(4)
     ok("knob: stand 7.5", out[0] == [7.5] * 4, str(out[0]))
     ok("toggle aan: 1", out[1] == [1.0] * 4, str(out[1]))
-    ok("numbox zonder grenzen: -3.25", out[2] == [-3.25] * 4, str(out[2]))
-    ok("numbox 0 1: stand 5 wordt 1", out[3] == [1.0] * 4, str(out[3]))
+    ok("num zonder grenzen: -3.25", out[2] == [-3.25] * 4, str(out[2]))
+    ok("num 0 1: stand 5 wordt 1", out[3] == [1.0] * 4, str(out[3]))
     ok("trigger zonder klik: 0", out[4] == [0.0] * 4, str(out[4]))
     k = math.exp(-1.0 / (0.3 * SR))
     d = get_dump(h)
@@ -1257,8 +1216,149 @@ def test_gui_widgets():
     d = get_dump(h)
     dev2, _ = connect(h)
     g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
-    vals = {TYPES[n["type"]]["name"]: n.get("val") for n in g2.nodes.values() if TYPES[n["type"]]["name"] in ("knob", "numbox")}
-    ok("adopt: knob en numbox komen terug met hun stand", vals.get("knob") == 7.5 and "numbox" in vals, str(vals))
+    vals = {TYPES[n["type"]]["name"]: n.get("val") for n in g2.nodes.values() if TYPES[n["type"]]["name"] in ("knob", "num")}
+    ok("adopt: knob en num komen terug met hun stand", vals.get("knob") == 7.5 and "num" in vals, str(vals))
+    h.close()
+
+
+def test_num_and_grids():
+    """num met en zonder draad, en de matrixboxen (bus.knob 3 4 0 10): de echte kern met de echte compiler."""
+    g = Graph()
+    ad = g.add_node("adc", [0], (0, 0)); n1 = g.add_node("num", [], (0, 50)); n2 = g.add_node("num", [0, 1], (100, 50))
+    g.nodes[n1]["val"] = 9.0; g.nodes[n2]["val"] = 0.25
+    g.connect(ad, n1, 0)
+    for k, u in enumerate((n1, n2)):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
+    h, dev, c = setup(g)
+    h.adc(0, [0.5, -0.8, 0.0, 3.0])
+    out = h.run(4)
+    ok("num met draad: geeft de ingang door, niet zijn oude stand", all(close(p, q) for p, q in zip(out[0], [0.5, -0.8, 0.0, 3.0])), str(out[0]))
+    ok("num zonder draad: zijn stand", out[1] == [0.25] * 4, str(out[1]))
+    g.nodes[n2]["val"] = 0.75
+    h.send_all(dev.frames(dev.compile(g)))
+    ok("num zonder draad: nieuwe stand", h.run(2)[1] == [0.75] * 2)
+    g.nodes[n2]["rate"] = "sample"
+    h.send_all(dev.frames(dev.compile(g)))
+    ok("num zonder draad op sample-rate", h.run(3)[1] == [0.75] * 3)
+    h.close()
+
+    g = Graph()
+    bk = g.add_node("bus.knob", [2, 3, 0, 10], (0, 0)); g.nodes[bk]["cells"] = [{"val": float(k)} for k in range(5)]
+    sp = g.add_node("bus.split", [1] * 6, (0, 100)); g.connect(bk, sp, 0)
+    for k in range(6):
+        g.connect(sp, g.add_node("dac", [k], (60 * k, 200)), 0, k)
+    h, dev, c = setup(g)
+    out = h.run(2)
+    ok("bus.knob 2 3: rij voor rij een kanaal per cel", [out[k][0] for k in range(6)] == [0, 1, 2, 3, 4, 0], str([out[k][0] for k in range(6)]))
+    g.nodes[bk]["cells"] = [{}] * 5 + [{"val": 99.0, "learn": {"kind": "cc", "ch": 0, "num": 7}}]
+    h.send_all(dev.frames(dev.compile(g)))
+    ok("bus.knob: cel begrensd op max", [h.run(1)[k][0] for k in range(6)] == [0] * 5 + [10])
+    ok("bus.knob: MIDI-learn op een cel", len(dev._s.binds) == 1)
+    h.close()
+
+    g = Graph()                                          # met een draad: hij toont de bus en geeft hem door; meter: alleen tonen
+    ads = [g.add_node("adc", [k], (60 * k, 0)) for k in range(4)]
+    jn = g.add_node("bus.join", [4], (0, 50)); bs = g.add_node("bus.slider", [2, 2], (0, 100)); bm = g.add_node("bus.meter", [4], (200, 100))
+    sp = g.add_node("bus.split", [1] * 4, (0, 200))
+    for k, u in enumerate(ads):
+        g.connect(u, jn, k)
+        g.connect(sp, g.add_node("dac", [k], (60 * k, 300)), 0, k)
+    g.connect(jn, bs, 0); g.connect(jn, bm, 0); g.connect(bs, sp, 0)
+    h, dev, c = setup(g)
+    for k in range(4):
+        h.adc(k, [0.1 * (k + 1)] * 2)
+    out = h.run(2)
+    ok("bus.slider met draad: geeft de bus door", all(close(out[k][0], 0.1 * (k + 1)) for k in range(4)), str(out[:4]))
+    cells = get_dump(h)["cells"]
+    ok("bus.slider met draad: elke cel toont zijn kanaal", all(close(cells[c.views[(bs + 1) * 100000 + k + 1]], 0.1 * (k + 1)) for k in range(4)))
+    ok("bus.meter: elke cel meet zijn kanaal", all(abs(cells[c.views[(bm + 1) * 100000 + k + 1]] - 0.1 * (k + 1)) < 1e-3 for k in range(4)))
+    h.close()
+
+    g = Graph()                                          # in een subpatch, met een klik op een cel
+    p1 = g.add_node("patcher", ["x"], (0, 0)); sg = g.nodes[p1]["sub"]
+    bt = sg.add_node("bus.trigger", [2], (0, 0)); ol = sg.add_node("outlet", [0], (0, 100)); sg.connect(bt, ol, 0)
+    sp = g.add_node("bus.split", [1] * 2, (0, 100)); g.connect(p1, sp, 0)
+    for k in range(2):
+        g.connect(sp, g.add_node("dac", [k], (60 * k, 200)), 0, k)
+    h, dev, c = setup(g)
+    h.run(4)
+    grid_cells(sg.nodes[bt])[1]["hits"] = 3
+    h.send_all(dev.frames(dev.compile(g)))
+    out = h.run(4)
+    ok("bus.trigger in een subpatch: puls op alleen die cel", out[0] == [0.0] * 4 and out[1] == [1.0] * 4, str(out[:2]))
+    h.close()
+
+
+def test_press_inputs():
+    """toggle en trigger met een draad op hun ingang: elke stijgende flank werkt als een klik."""
+    from graph import lamp_fid
+    g = Graph()
+    ad = g.add_node("adc", [0], (0, 0)); tg = g.add_node("toggle", [], (0, 50)); tr = g.add_node("trigger", [], (100, 50))
+    g.connect(ad, tg, 0); g.connect(ad, tr, 0)
+    for k, u in enumerate((tg, tr)):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
+    h, dev, c = setup(g)
+    ok("toggle en trigger met een sample-rate ingang: sample-rate", not {tg, tr} & c.ctrl, str(c.ctrl))
+    h.adc(0, [1.0, 1.0, 0.0, 0.5, 0.5, 0.0, -1.0, 0.2])
+    out = h.run(8)
+    ok("toggle: om op elke flank; hoog bij het laden telt niet", out[0] == [0, 0, 0, 1, 1, 1, 1, 0], str(out[0]))
+    ok("trigger: een sample 1 op elke flank", out[1] == [0, 0, 0, 1, 0, 0, 0, 1], str(out[1]))
+    cells = get_dump(h)["cells"]
+    ok("trigger met draad: de lamp houdt de puls vast", cells[c.views[lamp_fid(tr)]] > 0.9 and cells[c.views[tg]] == 0.0, str(c.views))
+    h.adc(0, [0.2] * 3)
+    g.nodes[tg]["val"] = 1.0; g.nodes[tr]["hits"] = 5            # ook met een draad blijft klikken werken
+    h.send_all(dev.frames(dev.compile(g)))
+    out = h.run(3)
+    ok("toggle met draad: een klik in de editor werkt ook", out[0] == [1.0] * 3, str(out[0]))
+    ok("trigger met draad: een klik in de editor werkt ook", out[1] == [1.0, 0.0, 0.0], str(out[1]))
+    h.adc(0, [0.0, 1.0, 1.0])
+    ok("toggle: daarna zet een flank hem weer uit", h.run(3)[0] == [1.0, 0.0, 0.0])
+    d = get_dump(h)
+    dev2, _ = connect(h)
+    g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+    names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
+    ok("adopt: toggle en trigger met hun draad, zonder de lamp", names == ["adc", "dac", "dac", "toggle", "trigger"] and len(g2.links) == 4, str(names))
+    ok("adopt: niets opnieuw te sturen", not dev2.frames(dev2.compile(g2)))
+    h.close()
+
+    g = Graph()                                          # block-rate: trigger -> toggle -> toggle
+    t1 = g.add_node("trigger", [], (0, 0)); t2 = g.add_node("toggle", [], (0, 50)); t3 = g.add_node("toggle", [], (0, 100))
+    g.connect(t1, t2, 0); g.connect(t2, t3, 0)
+    for k, u in enumerate((t2, t3)):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
+    h, dev, c = setup(g)
+    ok("toggle en trigger zonder audio: block-rate", {t1, t2, t3} <= c.ctrl, str(c.ctrl))
+    h.run(4)
+    seen = []
+    for k in range(4):
+        g.nodes[t1]["hits"] = 100 + k
+        h.send_all(dev.frames(dev.compile(g)))
+        out = h.run(3)
+        seen.append((out[0][2], out[1][2]))
+        for u in (t2, t3):                               # wat de editor met de terugmeldingen doet
+            v = get_dump(h)["cells"][c.views[u]]
+            g.nodes[u]["val"] = v; dev._s.shadow[c.views[u]] = v
+        h.run(3)
+    ok("trigger zet toggle om; de tweede toggle deelt nog eens door twee", seen == [(1, 1), (0, 1), (1, 0), (0, 0)], str(seen))
+    h.close()
+
+    g = Graph()                                          # blok-lus met een buffer ertussen en meer dan een blok samples
+    ad = g.add_node("adc", [0], (0, 0)); tg = g.add_node("toggle", [], (0, 50)); mu = g.add_node("*", [2], (0, 100))
+    g.connect(ad, tg, 0); g.connect(tg, mu, 0); g.connect(mu, g.add_node("dac", [0], (0, 200)), 0)
+    bt = g.add_node("bus.toggle", [2], (200, 50)); bs = g.add_node("bus.join", [2], (200, 0)); sp = g.add_node("bus.split", [1] * 2, (200, 100))
+    g.connect(ad, bs, 1); g.connect(bs, bt, 0); g.connect(bt, sp, 0)
+    for k in (0, 1):
+        g.connect(sp, g.add_node("dac", [1 + k], (200, 200)), 0, k)
+    h, dev, c = setup(g)
+    sig = [1.0 if k % 5 == 3 else 0.0 for k in range(40)]
+    want, st = [], 0
+    for x in sig:
+        st ^= int(x)
+        want.append(st)
+    h.adc(0, sig)
+    out = h.run(40)
+    ok("toggle met draad in een blok: per sample", out[0] == [2.0 * w for w in want], str(out[0]))
+    ok("bus.toggle met draad: kanaal k zet cel k om", out[1] == [0.0] * 40 and out[2] == [float(w) for w in want], str(out[2]))
     h.close()
 
 
@@ -1269,10 +1369,10 @@ def test_widget_learn():
     boxes = [("knob", [0, 10], 5.0, {"kind": "cc", "ch": 0, "num": 74}),
              ("toggle", [], 0.0, {"kind": "note", "ch": 0, "num": 60}),
              ("trigger", [], None, {"kind": "note", "ch": 0, "num": 61}),
-             ("numbox", [], 0.0, {"kind": "prog", "ch": 0, "num": 0}),
+             ("num", [], 0.0, {"kind": "prog", "ch": 0, "num": 0}),
              ("slider", [0, 1], 0.0, {"kind": "bend", "ch": 1, "num": 0}),
              ("knob", [0, 127], 0.0, {"kind": "note", "ch": 2, "num": 50}),
-             ("numbox", [0, 1], 0.0, {"kind": "at", "ch": 3, "num": 0}),
+             ("num", [0, 1], 0.0, {"kind": "at", "ch": 3, "num": 0}),
              ("knob", [0, 1], 0.0, {"kind": "pat", "ch": 3, "num": 40}),
              ("slider", [0, 16383], 0.0, {"kind": "nrpn", "ch": 4, "num": 1000})]
     us = []
@@ -1296,10 +1396,10 @@ def test_widget_learn():
     ok("learn CC 74 -> knob 0..10: 10", last[0] == 10.0, str(last))
     ok("learn noot 60 -> toggle aan", last[1] == 1.0, str(last))
     ok("learn noot 61 -> trigger: een tick 1", out[2] == [1.0, 1.0, 1.0], str(out[2]))
-    ok("learn program change -> numbox 5", last[3] == 5.0, str(last))
+    ok("learn program change -> num 5", last[3] == 5.0, str(last))
     ok("learn bend -> slider 0..1", close(last[4], 12288 / 16383, 1e-6), str(last))
     ok("learn velocity noot 50 -> knob 0..127: 64", close(last[5], 64.0, 1e-4), str(last))
-    ok("learn kanaal-aftertouch -> numbox 0 1", close(last[6], 100 / 127, 1e-6), str(last))
+    ok("learn kanaal-aftertouch -> num 0 1", close(last[6], 100 / 127, 1e-6), str(last))
     ok("learn polyfone aftertouch noot 40 -> 1", close(last[7], 1.0, 1e-6), str(last))
     ok("learn NRPN 1000 met CC 38 (14 bit) -> 8193", close(last[8], 8193.0, 1e-2), str(last))
     h.cmd("MIDI 128 60 0"); out = h.run(2)
@@ -1788,17 +1888,14 @@ def test_block_rate():
     h.midi_out.clear(); h.run(3); h.run(3); h.cmd("MOUT")
     ok("ccout block-rate: een bericht bij een nieuwe stand", h.midi_out == [(0xB0, 7, 64)], str(h.midi_out))
     h.close()
-    # oude regels: alleen pure bewerkingen (zo meldt de editor wat er in een oude patch verandert)
-    old = c.ctrl_legacy
-    ok("oude regels: counter, delta, z, trigger, ccout niet block-rate", not ({cn, dl, zz, tr, ct, co} & old) and kn in old, str(old))
 
 
 def test_rate_force():
     """Rate met de hand forceren (node-veld "rate"): block-rate ook met een audio-ingang (die levert zijn laatste sample, van de
     vorige tick), sample-rate ook met block-rate ingangen; MIDI blijft block-rate. Een geforceerde phasor stapt met de tickduur.
-    ticks2samps/samps2ticks rekenen met de blokgrootte; uptime telt samples. De rate gaat mee door opslaan, subpatches,
-    expressieboxen en de code editor (@block / @sample achter een regel)."""
-    from textmode import text_to_graph, graph_to_text
+    ticks2samps/samps2ticks rekenen met de blokgrootte; uptime telt samples. De rate gaat mee door opslaan, subpatches en
+    expressieboxen."""
+    from boxtext import expr_graph
     g = Graph()
     kn = g.add_node("knob", [0, 1000], (0, 0)); g.nodes[kn]["val"] = 100.0
     pb = g.add_node("phasor", [], (0, 40)); g.connect(kn, pb, 0); g.nodes[pb]["rate"] = "block"
@@ -1853,26 +1950,17 @@ def test_rate_force():
     c = Device().compile(g, dry=True)
     names = {u: TYPES[n["type"]]["name"] for u, n in flatten(g)[0].nodes.items()}
     inner = {names[u] for u in c.ctrl if u in names}
-    ok("subpatch @block: phasor erin block-rate, de slide met eigen sample-rate niet",
+    ok("subpatch geforceerd naar block: phasor erin block-rate, de slide met eigen sample-rate niet",
        "phasor" in inner and "slide" not in inner, str(inner))
-    # code editor: @block / @sample per regel; een expressie is een box
-    src = "k = knob()\np = phasor(k * 4) @block\nq = slide(p, 4, 4) @sample\ndac(0) = q\n"
-    b = text_to_graph(src)
-    rates = sorted((TYPES[n["type"]]["name"], n.get("rate")) for n in b.graph.nodes.values() if n.get("rate"))
-    ok("code editor: @block op een expressie, @sample op een box", rates == [("expr", "block"), ("slide", "sample")], str(rates))
-    t, _ = graph_to_text(b.graph)
-    ok("code editor: terug naar tekst met @block / @sample", "p = phasor(k * 4) @block" in t and "q = slide(p, 4, 4) @sample" in t, t)
-    c = Device().compile(b.graph, dry=True)
-    fl = flatten(b.graph)[0]
-    ok("expressiebox @block: alles erin block-rate", {TYPES[fl.nodes[u]["type"]]["name"] for u in c.ctrl if u in fl.nodes} >= {"phasor", "*"},
-       str(c.ctrl))
-    for bad, why in (("k = knob()\ndac(0) = k @block", "naar block-rate"), ("x = midi.cc(0, 1) @sample", "naar sample-rate"),
-                     ("@block", "aan het einde"), ("p = phasor(1) @block @sample", "hooguit een rate")):
-        try:
-            text_to_graph(bad)
-            ok(f"code editor fout: {bad!r}", False)
-        except Exception as e:                                         # noqa: BLE001
-            ok(f"code editor fout: {bad!r}", why in str(e), str(e))
+    # een expressiebox geeft zijn rate ook door
+    g = Graph()
+    k = g.add_node("knob", [0, 1], (0, 0))
+    ex = g.add_node("expr", ["phasor(mul(, 4))"], (0, 40)); g.nodes[ex]["sub"] = expr_graph("phasor(mul(, 4))"); g.nodes[ex]["rate"] = "block"
+    g.connect(k, ex, 0); g.connect(ex, g.add_node("dac", [0], (0, 80)), 0)
+    c = Device().compile(g, dry=True)
+    fl = flatten(g)[0]
+    ok("expressiebox geforceerd naar block: alles erin block-rate",
+       {TYPES[fl.nodes[u]["type"]]["name"] for u in c.ctrl if u in fl.nodes} >= {"phasor", "*"}, str(c.ctrl))
 
 
 def test_block_diff(n_graphs=40):
@@ -1940,7 +2028,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_gate_selector, test_loop_mc, test_multi_io, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num_and_grids, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

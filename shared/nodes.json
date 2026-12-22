@@ -1,5 +1,5 @@
 {
- "protocol_version": 27,
+ "protocol_version": 30,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -87,8 +87,9 @@
      "doc": "bovenkant van het bereik"
     }
    ],
-   "doc": "verticale schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel)",
+   "doc": "schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel)",
    "hidden_inputs": true,
+   "level_in": "met een draad is de slider een statusbalk: hij toont de waarde van het signaal in zijn bereik en is niet te bedienen; de uitgang geeft die waarde door",
    "out": "de stand van de schuif"
   },
   {
@@ -98,14 +99,32 @@
    "aliases": [
     "number"
    ],
+   "legacy": [
+    "numbox"
+   ],
+   "widget": "num",
    "inputs": [
     {
      "name": "v",
-     "default": 0
+     "default": 0,
+     "doc": "de waarde om te tonen"
     }
    ],
-   "doc": "getalbox: toont de waarde van de aangesloten uitgang (geen uitgang zelf)",
-   "viewer": true
+   "nums": [
+    {
+     "name": "min",
+     "default": 0,
+     "doc": "ondergrens (zonder argumenten: geen grenzen)"
+    },
+    {
+     "name": "max",
+     "default": 0,
+     "doc": "bovengrens"
+    }
+   ],
+   "doc": "getalbox: sleep verticaal over een cijfer om de waarde in te stellen: het cijfer bepaalt de stap (Shift = tien keer zo fijn), of kies hem en typ een getal + Enter. Met een draad op de ingang toont hij die waarde en is er niets in te vullen",
+   "level_in": "met een draad toont de getalbox die waarde en is hij niet te bedienen; de uitgang geeft hem door",
+   "out": "de ingestelde waarde, of met een draad de waarde van de ingang"
   },
   {
    "id": 3,
@@ -126,11 +145,7 @@
     }
    ],
    "doc": "a + b, verzadigend",
-   "out": "a + b",
-   "pd": {
-    "name": "+~",
-    "lib": "vanilla"
-   }
+   "out": "a + b"
   },
   {
    "id": 4,
@@ -151,11 +166,7 @@
     }
    ],
    "doc": "a - b, verzadigend",
-   "out": "a - b",
-   "pd": {
-    "name": "-~",
-    "lib": "vanilla"
-   }
+   "out": "a - b"
   },
   {
    "id": 5,
@@ -176,11 +187,7 @@
     }
    ],
    "doc": "a * b, verzadigend",
-   "out": "a * b",
-   "pd": {
-    "name": "*~",
-    "lib": "vanilla"
-   }
+   "out": "a * b"
   },
   {
    "id": 6,
@@ -201,11 +208,7 @@
     }
    ],
    "doc": "a / b; delen door 0 geeft 0",
-   "out": "a / b (delen door 0 geeft 0)",
-   "pd": {
-    "name": "/~",
-    "lib": "vanilla"
-   }
+   "out": "a / b (delen door 0 geeft 0)"
   },
   {
    "id": 7,
@@ -226,11 +229,7 @@
     }
    ],
    "doc": "rest van a / b (teken van a, zoals fmod); b = 0 geeft 0",
-   "out": "rest van a / b",
-   "pd": {
-    "name": "%~",
-    "lib": "cyclone"
-   }
+   "out": "rest van a / b"
   },
   {
    "id": 8,
@@ -256,11 +255,7 @@
     }
    ],
    "doc": "absolute waarde",
-   "out": "absolute waarde van a",
-   "pd": {
-    "name": "abs~",
-    "lib": "vanilla"
-   }
+   "out": "absolute waarde van a"
   },
   {
    "id": 10,
@@ -281,11 +276,7 @@
     }
    ],
    "doc": "a == b",
-   "out": "1 als a gelijk is aan b, anders 0",
-   "pd": {
-    "name": "==~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a gelijk is aan b, anders 0"
   },
   {
    "id": 11,
@@ -306,11 +297,7 @@
     }
    ],
    "doc": "a != b",
-   "out": "1 als a ongelijk is aan b, anders 0",
-   "pd": {
-    "name": "!=~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a ongelijk is aan b, anders 0"
   },
   {
    "id": 12,
@@ -331,11 +318,7 @@
     }
    ],
    "doc": "a < b",
-   "out": "1 als a < b, anders 0",
-   "pd": {
-    "name": "<~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a < b, anders 0"
   },
   {
    "id": 13,
@@ -356,11 +339,7 @@
     }
    ],
    "doc": "a > b",
-   "out": "1 als a > b, anders 0",
-   "pd": {
-    "name": ">~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a > b, anders 0"
   },
   {
    "id": 14,
@@ -381,11 +360,7 @@
     }
    ],
    "doc": "a <= b",
-   "out": "1 als a <= b, anders 0",
-   "pd": {
-    "name": "<=~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a <= b, anders 0"
   },
   {
    "id": 15,
@@ -406,11 +381,7 @@
     }
    ],
    "doc": "a >= b",
-   "out": "1 als a >= b, anders 0",
-   "pd": {
-    "name": ">=~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a >= b, anders 0"
   },
   {
    "id": 16,
@@ -595,9 +566,6 @@
    "id": 25,
    "cname": "SEL",
    "name": "?",
-   "aliases": [
-    "if"
-   ],
    "legacy": [
     "?:"
    ],
@@ -620,7 +588,7 @@
      "doc": "uitkomst als onwaar"
     }
    ],
-   "doc": "c ? a : b (ook: if c a b)",
+   "doc": "c ? a : b: kiest een van twee waarden (in de notatie met haakjes: if(c, a, b)); een deel van de patch aan- en uitzetten doe je met de box if",
    "out": "a als c niet 0 is, anders b"
   },
   {
@@ -639,11 +607,7 @@
     }
    ],
    "doc": "kleinste van a en b",
-   "out": "de kleinste van a en b",
-   "pd": {
-    "name": "min~",
-    "lib": "vanilla"
-   }
+   "out": "de kleinste van a en b"
   },
   {
    "id": 27,
@@ -661,11 +625,7 @@
     }
    ],
    "doc": "grootste van a en b",
-   "out": "de grootste van a en b",
-   "pd": {
-    "name": "max~",
-    "lib": "vanilla"
-   }
+   "out": "de grootste van a en b"
   },
   {
    "id": 28,
@@ -691,11 +651,7 @@
     }
    ],
    "doc": "begrenst in tot lo..hi",
-   "out": "in, vastgezet tussen lo en hi",
-   "pd": {
-    "name": "clip~",
-    "lib": "vanilla"
-   }
+   "out": "in, vastgezet tussen lo en hi"
   },
   {
    "id": 29,
@@ -785,11 +741,7 @@
     }
    ],
    "doc": "schaalt in van inlo..inhi naar outlo..outhi (zonder begrenzing)",
-   "out": "in omgerekend van het bereik inlo..inhi naar outlo..outhi",
-   "pd": {
-    "name": "scale~",
-    "lib": "cyclone"
-   }
+   "out": "in omgerekend van het bereik inlo..inhi naar outlo..outhi"
   },
   {
    "id": 32,
@@ -816,11 +768,7 @@
    ],
    "state": 1,
    "doc": "loopt naar in toe: omhoog met vertraging up, omlaag met vertraging down (1 = direct)",
-   "out": "in, met glijdende overgang (hoger: up, lager: down; in samples)",
-   "pd": {
-    "name": "slide~",
-    "lib": "cyclone"
-   }
+   "out": "in, met glijdende overgang (hoger: up, lager: down; in samples)"
   },
   {
    "id": 33,
@@ -850,11 +798,7 @@
    ],
    "state": 1,
    "doc": "in minus de vorige waarde van in",
-   "out": "in minus de vorige in",
-   "pd": {
-    "name": "delta~",
-    "lib": "cyclone"
-   }
+   "out": "in minus de vorige in"
   },
   {
    "id": 35,
@@ -869,11 +813,7 @@
    ],
    "state": 1,
    "doc": "+1 als in steeg, -1 als in daalde, anders 0",
-   "out": "1 bij stijgen, -1 bij dalen, anders 0",
-   "pd": {
-    "name": "change~",
-    "lib": "cyclone"
-   }
+   "out": "1 bij stijgen, -1 bij dalen, anders 0"
   },
   {
    "id": 36,
@@ -968,11 +908,7 @@
    ],
    "state": 2,
    "doc": "ramp 0..1 met freq Hz",
-   "out": "zaagtand 0..1 met frequentie freq",
-   "pd": {
-    "name": "phasor~",
-    "lib": "vanilla"
-   }
+   "out": "zaagtand 0..1 met frequentie freq"
   },
   {
    "id": 40,
@@ -1006,7 +942,10 @@
   },
   {
    "cname": "MC_EQ",
-   "name": "mc.==",
+   "name": "bus.==",
+   "legacy": [
+    "mc.=="
+   ],
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -1019,13 +958,16 @@
      "default": 0
     }
    ],
-   "doc": "meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. mc.== 4 3 6 7",
+   "doc": "meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7",
    "id": 42,
    "out": "meerkanaals: 1 of 0 per kanaal"
   },
   {
    "cname": "MC_COMBINE",
-   "name": "mc.combine",
+   "name": "bus.join",
+   "legacy": [
+    "mc.combine"
+   ],
    "kind": "virtual",
    "mc": {
     "role": "combine"
@@ -1035,13 +977,16 @@
     "name": "ingangen",
     "default": 2
    },
-   "doc": "voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. mc.combine 3",
+   "doc": "voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3",
    "id": 43,
    "out": "alle ingangen als een meerkanaals draad"
   },
   {
    "cname": "MC_SPLIT",
-   "name": "mc.split",
+   "name": "bus.split",
+   "legacy": [
+    "mc.split"
+   ],
    "kind": "virtual",
    "mc": {
     "role": "split"
@@ -1052,7 +997,7 @@
      "default": 0
     }
    ],
-   "doc": "knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. mc.split 4 3 1 2",
+   "doc": "knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2",
    "id": 44,
    "out": "een deel van de kanalen (de laatste uitgang: de rest)"
   },
@@ -1067,12 +1012,7 @@
    },
    "doc": "audio-ingang n (0..9): het huidige sample, -1..1",
    "id": 45,
-   "out": "het huidige sample van deze audio-ingang",
-   "pd": {
-    "name": "adc~",
-    "lib": "vanilla",
-    "imm_base": 1
-   }
+   "out": "het huidige sample van deze audio-ingang"
   },
   {
    "cname": "DAC",
@@ -1091,17 +1031,14 @@
    },
    "doc": "v naar audio-uitgang n (0..9); geeft v door; bij twee dac's op dezelfde uitgang wint de laatste",
    "id": 46,
-   "out": "v (gaat ook naar de audio-uitgang)",
-   "pd": {
-    "name": "dac~",
-    "lib": "vanilla",
-    "imm_base": 1,
-    "outs": 0
-   }
+   "out": "v (gaat ook naar de audio-uitgang)"
   },
   {
    "cname": "MC_ADC",
-   "name": "mc.adc",
+   "name": "bus.adc",
+   "legacy": [
+    "mc.adc"
+   ],
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -1109,13 +1046,16 @@
     "param": "imm"
    },
    "inputs": [],
-   "doc": "meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. mc.adc 0 1",
+   "doc": "meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. bus.adc 0 1",
    "id": 47,
    "out": "meerkanaals: audio-ingangen"
   },
   {
    "cname": "MC_DAC",
-   "name": "mc.dac",
+   "name": "bus.dac",
+   "legacy": [
+    "mc.dac"
+   ],
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -1129,7 +1069,7 @@
      "doc": "meerkanaals signaal"
     }
    ],
-   "doc": "meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. mc.dac 0 1",
+   "doc": "meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. bus.dac 0 1",
    "id": 48
   },
   {
@@ -1280,11 +1220,7 @@
    ],
    "doc": "MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz)",
    "id": 56,
-   "out": "frequentie in Hz",
-   "pd": {
-    "name": "mtof~",
-    "lib": "vanilla"
-   }
+   "out": "frequentie in Hz"
   },
   {
    "cname": "NOISE",
@@ -1293,11 +1229,7 @@
    "doc": "ruisgenerator: een nieuwe willekeurige waarde -1..1 per sample",
    "id": 57,
    "state": 1,
-   "out": "willekeurige waarde -1..1, nieuw bij elk sample",
-   "pd": {
-    "name": "noise~",
-    "lib": "vanilla"
-   }
+   "out": "willekeurige waarde -1..1, nieuw bij elk sample"
   },
   {
    "cname": "SAH",
@@ -1409,11 +1341,7 @@
    ],
    "doc": "samples naar milliseconden",
    "id": 64,
-   "out": "milliseconden",
-   "pd": {
-    "name": "sampstoms~",
-    "lib": "cyclone"
-   }
+   "out": "milliseconden"
   },
   {
    "cname": "MS2S",
@@ -1427,11 +1355,7 @@
    ],
    "doc": "milliseconden naar samples",
    "id": 65,
-   "out": "samples",
-   "pd": {
-    "name": "mstosamps~",
-    "lib": "cyclone"
-   }
+   "out": "samples"
   },
   {
    "cname": "MS2HZ",
@@ -1507,12 +1431,7 @@
    ],
    "immlen": 7,
    "doc": "declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte",
-   "out": "de grootte van de buffer in samples",
-   "pd": {
-    "name": "table",
-    "lib": "vanilla",
-    "outs": 0
-   }
+   "out": "de grootte van de buffer in samples"
   },
   {
    "cname": "WRITE",
@@ -1577,18 +1496,14 @@
    ],
    "immlen": 2,
    "doc": "leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0)",
-   "out": "de waarde uit de buffer",
-   "pd": {
-    "name": "tabread~",
-    "lib": "vanilla",
-    "no_strs": [
-     "modus"
-    ]
-   }
+   "out": "de waarde uit de buffer"
   },
   {
    "cname": "MC_READ",
-   "name": "mc.read",
+   "name": "bus.read",
+   "legacy": [
+    "mc.read"
+   ],
    "id": 73,
    "kind": "mc",
    "mc": {
@@ -1624,7 +1539,7 @@
      "default": 2
     }
    ],
-   "doc": "meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. mc.read loop wrap 4",
+   "doc": "meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. bus.read loop wrap 4",
    "out": "meerkanaals: de gelezen waarden"
   },
   {
@@ -1663,11 +1578,7 @@
    "id": 75,
    "targets": [
     "pc"
-   ],
-   "pd": {
-    "name": "inlet~",
-    "lib": "vanilla"
-   }
+   ]
   },
   {
    "cname": "OUTLET",
@@ -1690,12 +1601,7 @@
    "id": 76,
    "targets": [
     "pc"
-   ],
-   "pd": {
-    "name": "outlet~",
-    "lib": "vanilla",
-    "outs": 0
-   }
+   ]
   },
   {
    "cname": "MIDI_IN",
@@ -1819,9 +1725,16 @@
    "cname": "TOGGLE",
    "name": "toggle",
    "widget": "toggle",
-   "inputs": [],
-   "doc": "schakelaar: een klik zet hem aan (1) of uit (0); slepen verplaatst de box",
-   "out": "1 als hij aan staat, anders 0"
+   "inputs": [
+    {
+     "name": "in",
+     "default": 0,
+     "doc": "elke stijgende flank (van <= 0 naar > 0) zet hem om, net als een klik"
+    }
+   ],
+   "doc": "schakelaar: een klik of een flank op de ingang zet hem aan (1) of uit (0); slepen verplaatst de box",
+   "out": "1 als hij aan staat, anders 0",
+   "state": 1
   },
   {
    "id": 82,
@@ -1832,34 +1745,19 @@
     "button"
    ],
    "widget": "trigger",
-   "inputs": [],
-   "state": 2,
-   "doc": "knop: een klik geeft een puls van een tick (block-rate, ~1 ms); slepen verplaatst de box",
-   "out": "1 gedurende een tick na een klik, anders 0"
+   "inputs": [
+    {
+     "name": "in",
+     "default": 0,
+     "doc": "elke stijgende flank (van <= 0 naar > 0) geeft een puls, net als een klik"
+    }
+   ],
+   "state": 3,
+   "doc": "knop: een klik of een flank op de ingang geeft een puls van een tick (block-rate, ~1 ms; met een sample-rate ingang een sample); slepen verplaatst de box",
+   "out": "1 gedurende een tick na een klik of flank, anders 0"
   },
   {
    "id": 83,
-   "cname": "NUMBOX",
-   "name": "numbox",
-   "widget": "numbox",
-   "inputs": [],
-   "nums": [
-    {
-     "name": "min",
-     "default": 0,
-     "doc": "ondergrens (zonder argumenten: geen grenzen)"
-    },
-    {
-     "name": "max",
-     "default": 0,
-     "doc": "bovengrens"
-    }
-   ],
-   "doc": "getalbox als invoer: sleep verticaal over het getal om de waarde te veranderen (Shift = fijn), of kies hem en typ een getal + Enter; het driehoekje links verplaatst de box",
-   "out": "de ingestelde waarde"
-  },
-  {
-   "id": 84,
    "cname": "METER",
    "name": "meter",
    "aliases": [
@@ -1877,7 +1775,7 @@
    "doc": "VU-meter: verticale balk met de piek van het signaal (valt in ongeveer 0,3 s terug); geen uitgang"
   },
   {
-   "id": 85,
+   "id": 84,
    "cname": "MIDI_BIND",
    "name": "midi.bind",
    "internal": true,
@@ -1917,7 +1815,7 @@
    "out": "de laatst geziene MIDI-waarde + 1 (0 = nog niets gezien)"
   },
   {
-   "id": 86,
+   "id": 85,
    "cname": "TMP_GET",
    "name": "tmp.get",
    "internal": true,
@@ -1932,7 +1830,7 @@
    "out": "sample s van de buffer"
   },
   {
-   "id": 87,
+   "id": 86,
    "cname": "TMP_PUT",
    "name": "tmp.put",
    "internal": true,
@@ -1947,7 +1845,7 @@
    "out": "in"
   },
   {
-   "id": 88,
+   "id": 87,
    "cname": "ZS",
    "name": "z.blk",
    "internal": true,
@@ -1963,7 +1861,7 @@
    "out": "de waarde van in van een sample eerder"
   },
   {
-   "id": 89,
+   "id": 88,
    "cname": "DELAY_WR",
    "name": "delay.wr",
    "internal": true,
@@ -1989,7 +1887,7 @@
    "out": "y"
   },
   {
-   "id": 90,
+   "id": 89,
    "cname": "ZB_RD",
    "name": "zb.rd",
    "internal": true,
@@ -1999,7 +1897,7 @@
    "immlen": 3
   },
   {
-   "id": 91,
+   "id": 90,
    "cname": "ZB_WR",
    "name": "zb.wr",
    "internal": true,
@@ -2040,7 +1938,7 @@
    ],
    "immlen": 2,
    "doc": "stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0..127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door.",
-   "id": 92,
+   "id": 91,
    "state": 2,
    "out": "gate (en stuurt MIDI)"
   },
@@ -2058,7 +1956,7 @@
     }
    ],
    "doc": "ticks (block-rate samples, een tick = een blok) naar samples",
-   "id": 93,
+   "id": 92,
    "out": "samples"
   },
   {
@@ -2072,8 +1970,39 @@
     }
    ],
    "doc": "samples naar ticks (block-rate samples, een tick = een blok)",
-   "id": 94,
+   "id": 93,
    "out": "ticks"
+  },
+  {
+   "id": 94,
+   "cname": "IF_SKIP",
+   "name": "if.skip",
+   "internal": true,
+   "inputs": [
+    {
+     "name": "aan",
+     "default": 0,
+     "doc": "de cel van de voorwaarde van een if (blokdeel)"
+    }
+   ],
+   "immlen": 2,
+   "doc": "intern (if): is de voorwaarde 0, dan slaat de MCU de volgende n bytes programma over (n als u16 achter de ingang; hele instructies, geen if.skip erin). De overgeslagen boxen houden hun uitgangscel en toestand. Dst is de cel van de voorwaarde",
+   "out": "de voorwaarde (onveranderd)"
+  },
+  {
+   "id": 95,
+   "cname": "IF_HOLD",
+   "name": "if.hold",
+   "internal": true,
+   "inputs": [
+    {
+     "name": "aan",
+     "default": 0,
+     "doc": "de cel van de voorwaarde van een if (blokdeel)"
+    }
+   ],
+   "doc": "intern (if): is de voorwaarde 0, dan vult hij de tijdelijke buffer ob met de laatste waarde van een overgeslagen box (de cel dst), voor de boxen buiten de if die hem per sample lezen",
+   "out": "de cel (onveranderd)"
   },
   {
    "cname": "GATE",
@@ -2087,7 +2016,7 @@
      "name": "n",
      "default": 2,
      "arg": true,
-     "doc": "aantal ingangen, 1 t/m 8 (in de box: gate 4)"
+     "doc": "aantal ingangen, 1 t/m 6 (in de box: selector 4)"
     },
     {
      "name": "c",
@@ -2123,21 +2052,11 @@
      "name": "x6",
      "default": 0,
      "doc": "ingang 6"
-    },
-    {
-     "name": "x7",
-     "default": 0,
-     "doc": "ingang 7"
-    },
-    {
-     "name": "x8",
-     "default": 0,
-     "doc": "ingang 8"
     }
    ],
-   "doc": "selector~: laat de ingang door die de control-ingang kiest (0 = ingang 1, 1 = ingang 2, ...); de andere ingangen tellen niet mee. Aantal ingangen n (1 t/m 8) in de box, bijv. selector 4. Sample- of block-rate volgt de boxen erop aangesloten",
+   "doc": "selector~: laat de ingang door die de control-ingang kiest (0 = ingang 1, 1 = ingang 2, ...); de andere ingangen tellen niet mee. Aantal ingangen n (1 t/m 6) in de box, bijv. selector 4. Sample- of block-rate volgt de boxen erop aangesloten",
    "out": "de gekozen ingang",
-   "id": 95
+   "id": 96
   },
   {
    "cname": "SELECTOR",
@@ -2200,10 +2119,10 @@
    ],
    "doc": "gate~: zet het signaal op de uitgang die de control-ingang kiest (0 = uitgang 1, 1 = uitgang 2, ...); de andere uitgangen zijn 0. Aantal uitgangen n (1 t/m 8) in de box, bijv. gate 4. Sample- of block-rate volgt de boxen erop aangesloten",
    "out": "het signaal (ook op de gekozen uitgang)",
-   "id": 96
+   "id": 97
   },
   {
-   "id": 97,
+   "id": 98,
    "cname": "DSP_OSC",
    "name": "dsy.osc",
    "aliases": [
@@ -2254,7 +2173,7 @@
    "out": "het signaal (-amp..amp)"
   },
   {
-   "id": 98,
+   "id": 99,
    "cname": "DSP_FM2",
    "name": "dsy.fm2",
    "legacy": [
@@ -2290,7 +2209,7 @@
    "out": "het signaal -1..1"
   },
   {
-   "id": 99,
+   "id": 100,
    "cname": "DSP_FORMANT",
    "name": "dsy.formantosc",
    "legacy": [
@@ -2326,7 +2245,7 @@
    "out": "het signaal"
   },
   {
-   "id": 100,
+   "id": 101,
    "cname": "DSP_HARM",
    "name": "dsy.harmosc",
    "legacy": [
@@ -2404,7 +2323,7 @@
    "out": "het signaal"
   },
   {
-   "id": 101,
+   "id": 102,
    "cname": "DSP_OSCBANK",
    "name": "dsy.oscbank",
    "legacy": [
@@ -2476,7 +2395,7 @@
    "out": "het signaal"
   },
   {
-   "id": 102,
+   "id": 103,
    "cname": "DSP_VARSAW",
    "name": "dsy.varsaw",
    "legacy": [
@@ -2512,7 +2431,7 @@
    "out": "het signaal"
   },
   {
-   "id": 103,
+   "id": 104,
    "cname": "DSP_VARSHAPE",
    "name": "dsy.varshape",
    "legacy": [
@@ -2560,7 +2479,7 @@
    "out": "het signaal"
   },
   {
-   "id": 104,
+   "id": 105,
    "cname": "DSP_VOSIM",
    "name": "dsy.vosim",
    "legacy": [
@@ -2602,7 +2521,7 @@
    "out": "het signaal"
   },
   {
-   "id": 105,
+   "id": 106,
    "cname": "DSP_ZOSC",
    "name": "dsy.zosc",
    "legacy": [
@@ -2644,7 +2563,7 @@
    "out": "het signaal"
   },
   {
-   "id": 106,
+   "id": 107,
    "cname": "DSP_GRAINLET",
    "name": "dsy.grainlet",
    "legacy": [
@@ -2686,7 +2605,7 @@
    "out": "het signaal"
   },
   {
-   "id": 107,
+   "id": 108,
    "cname": "DSP_ADSR",
    "name": "dsy.adsr",
    "legacy": [
@@ -2733,7 +2652,7 @@
    "out": "de envelope 0..1"
   },
   {
-   "id": 108,
+   "id": 109,
    "cname": "DSP_ADENV",
    "name": "dsy.adenv",
    "legacy": [
@@ -2786,7 +2705,7 @@
    "out": "de envelope min..max"
   },
   {
-   "id": 109,
+   "id": 110,
    "cname": "DSP_METRO",
    "name": "dsy.metro",
    "legacy": [
@@ -2810,7 +2729,7 @@
    "out": "1 in het sample van een tik, anders 0"
   },
   {
-   "id": 110,
+   "id": 111,
    "cname": "DSP_MAYTRIG",
    "name": "dsy.maytrig",
    "legacy": [
@@ -2839,7 +2758,7 @@
    "out": "de gate als hij doorgelaten wordt, anders 0"
   },
   {
-   "id": 111,
+   "id": 112,
    "cname": "DSP_SAMPLEHOLD",
    "name": "dsy.samplehold",
    "legacy": [
@@ -2873,7 +2792,7 @@
    "out": "de vastgehouden waarde"
   },
   {
-   "id": 112,
+   "id": 113,
    "cname": "DSP_SMOOTHRAND",
    "name": "dsy.smoothrand",
    "legacy": [
@@ -2897,7 +2816,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 113,
+   "id": 114,
    "cname": "DSP_BASSDRUM",
    "name": "dsy.bassdrum",
    "legacy": [
@@ -2961,7 +2880,7 @@
    "out": "het signaal"
   },
   {
-   "id": 114,
+   "id": 115,
    "cname": "DSP_SNARE",
    "name": "dsy.snare",
    "legacy": [
@@ -3019,7 +2938,7 @@
    "out": "het signaal"
   },
   {
-   "id": 115,
+   "id": 116,
    "cname": "DSP_SYNTHBD",
    "name": "dsy.synthbd",
    "legacy": [
@@ -3089,7 +3008,7 @@
    "out": "het signaal"
   },
   {
-   "id": 116,
+   "id": 117,
    "cname": "DSP_SYNTHSD",
    "name": "dsy.synthsd",
    "legacy": [
@@ -3147,7 +3066,7 @@
    "out": "het signaal"
   },
   {
-   "id": 117,
+   "id": 118,
    "cname": "DSP_HIHAT",
    "name": "dsy.hihat",
    "legacy": [
@@ -3205,7 +3124,7 @@
    "out": "het signaal"
   },
   {
-   "id": 118,
+   "id": 119,
    "cname": "DSP_HIHAT_RING",
    "name": "dsy.hihat.ring",
    "legacy": [
@@ -3263,7 +3182,7 @@
    "out": "het signaal"
   },
   {
-   "id": 119,
+   "id": 120,
    "cname": "DSP_AUTOWAH",
    "name": "dsy.autowah",
    "legacy": [
@@ -3304,7 +3223,7 @@
    "out": "het signaal"
   },
   {
-   "id": 120,
+   "id": 121,
    "cname": "DSP_CHORUS",
    "name": "dsy.chorus",
    "legacy": [
@@ -3367,7 +3286,7 @@
    "out": "linkerkanaal"
   },
   {
-   "id": 121,
+   "id": 122,
    "cname": "DSP_DECIMATOR",
    "name": "dsy.decimator",
    "legacy": [
@@ -3408,7 +3327,7 @@
    "out": "het signaal"
   },
   {
-   "id": 122,
+   "id": 123,
    "cname": "DSP_FLANGER",
    "name": "dsy.flanger",
    "legacy": [
@@ -3455,7 +3374,7 @@
    "out": "het signaal"
   },
   {
-   "id": 123,
+   "id": 124,
    "cname": "DSP_OVERDRIVE",
    "name": "dsy.overdrive",
    "legacy": [
@@ -3484,7 +3403,7 @@
    "out": "het signaal"
   },
   {
-   "id": 124,
+   "id": 125,
    "cname": "DSP_PHASER",
    "name": "dsy.phaser",
    "legacy": [
@@ -3537,7 +3456,7 @@
    "out": "het signaal"
   },
   {
-   "id": 125,
+   "id": 126,
    "cname": "DSP_PITCHSHIFT",
    "name": "dsy.pitchshift",
    "legacy": [
@@ -3578,7 +3497,7 @@
    "out": "het signaal"
   },
   {
-   "id": 126,
+   "id": 127,
    "cname": "DSP_SRR",
    "name": "dsy.srr",
    "aliases": [
@@ -3611,7 +3530,7 @@
    "out": "het signaal"
   },
   {
-   "id": 127,
+   "id": 128,
    "cname": "DSP_TREMOLO",
    "name": "dsy.tremolo",
    "legacy": [
@@ -3652,7 +3571,7 @@
    "out": "het signaal"
   },
   {
-   "id": 128,
+   "id": 129,
    "cname": "DSP_WAVEFOLDER",
    "name": "dsy.wavefolder",
    "legacy": [
@@ -3687,7 +3606,7 @@
    "out": "het signaal"
   },
   {
-   "id": 129,
+   "id": 130,
    "cname": "DSP_SVF",
    "name": "dsy.svf",
    "legacy": [
@@ -3750,7 +3669,7 @@
    "out": "laagdoorlaat"
   },
   {
-   "id": 130,
+   "id": 131,
    "cname": "DSP_LADDER",
    "name": "dsy.ladder",
    "legacy": [
@@ -3803,7 +3722,7 @@
    "out": "het signaal"
   },
   {
-   "id": 131,
+   "id": 132,
    "cname": "DSP_ONEPOLE",
    "name": "dsy.onepole",
    "legacy": [
@@ -3838,7 +3757,7 @@
    "out": "het signaal"
   },
   {
-   "id": 132,
+   "id": 133,
    "cname": "DSP_SOAP",
    "name": "dsy.soap",
    "legacy": [
@@ -3883,7 +3802,7 @@
    "out": "banddoorlaat"
   },
   {
-   "id": 133,
+   "id": 134,
    "cname": "DSP_DCBLOCK",
    "name": "dsy.dcblock",
    "legacy": [
@@ -3906,7 +3825,7 @@
    "out": "het signaal zonder dc"
   },
   {
-   "id": 134,
+   "id": 135,
    "cname": "DSP_CLOCKEDNOISE",
    "name": "dsy.clockednoise",
    "legacy": [
@@ -3935,7 +3854,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 135,
+   "id": 136,
    "cname": "DSP_DUST",
    "name": "dsy.dust",
    "legacy": [
@@ -3959,7 +3878,7 @@
    "out": "impulsen"
   },
   {
-   "id": 136,
+   "id": 137,
    "cname": "DSP_FRACTAL",
    "name": "dsy.fractal",
    "legacy": [
@@ -3989,7 +3908,7 @@
    "out": "willekeurige waarde"
   },
   {
-   "id": 137,
+   "id": 138,
    "cname": "DSP_PARTICLE",
    "name": "dsy.particle",
    "legacy": [
@@ -4058,7 +3977,7 @@
    "out": "het signaal"
   },
   {
-   "id": 138,
+   "id": 139,
    "cname": "DSP_STRING",
    "name": "dsy.string",
    "legacy": [
@@ -4105,7 +4024,7 @@
    "out": "het signaal"
   },
   {
-   "id": 139,
+   "id": 140,
    "cname": "DSP_DRIP",
    "name": "dsy.drip",
    "legacy": [
@@ -4134,7 +4053,7 @@
    "out": "het signaal"
   },
   {
-   "id": 140,
+   "id": 141,
    "cname": "DSP_MODAL",
    "name": "dsy.modal",
    "legacy": [
@@ -4202,7 +4121,7 @@
    "out": "het signaal"
   },
   {
-   "id": 141,
+   "id": 142,
    "cname": "DSP_RESONATOR",
    "name": "dsy.resonator",
    "legacy": [
@@ -4255,7 +4174,7 @@
    "out": "het signaal"
   },
   {
-   "id": 142,
+   "id": 143,
    "cname": "DSP_STRINGVOICE",
    "name": "dsy.stringvoice",
    "legacy": [
@@ -4323,7 +4242,7 @@
    "out": "het signaal"
   },
   {
-   "id": 143,
+   "id": 144,
    "cname": "DSP_DELAY",
    "name": "dsy.delay",
    "aliases": [
@@ -4362,7 +4281,7 @@
    "out": "het vertraagde signaal"
   },
   {
-   "id": 144,
+   "id": 145,
    "cname": "DSP_LOOPER",
    "name": "dsy.looper",
    "legacy": [
@@ -4418,7 +4337,7 @@
    "out": "het signaal (lus + ingang)"
   },
   {
-   "id": 145,
+   "id": 146,
    "cname": "DSP_GRANULAR",
    "name": "dsy.granular",
    "legacy": [
@@ -4459,7 +4378,7 @@
    "out": "het signaal"
   },
   {
-   "id": 146,
+   "id": 147,
    "cname": "DSP_XFADE",
    "name": "dsy.xfade",
    "aliases": [
@@ -4503,7 +4422,7 @@
    "out": "de mix"
   },
   {
-   "id": 147,
+   "id": 148,
    "cname": "DSP_LIMITER",
    "name": "dsy.limiter",
    "legacy": [
@@ -4532,7 +4451,7 @@
    "out": "het signaal"
   },
   {
-   "id": 148,
+   "id": 149,
    "cname": "DSP_DELAY_RD",
    "name": "dsy.delay.rd",
    "legacy": [

@@ -52,7 +52,7 @@ def mcu_image(g, c, dev, with_patch=True, earlier=()):
             x, y = g.nodes[u]["pos"]
             meta[2 * cell], meta[2 * cell + 1] = max(1, round(x / 16)), max(1, round(y / 16))
     if with_patch:
-        pk = pack_patch(g, c, dev._s.bufs, {"file": "test.json"})
+        pk = pack_patch(g, c, dev._s.bufs, {"file": "test.direk"})
         meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
     return cells, bytes(meta)
 
@@ -64,8 +64,8 @@ check("midi.in heeft 4 uitgangen en geen ingangen", n_outlets_of(g.nodes[mi], TY
 eq = g.add_node("==", [176], (20, 80)); g.connect(mi, eq, 0, 0)               # status == CC op kanaal 1
 ml = g.add_node("*", [], (20, 140)); g.connect(eq, ml, 0); g.connect(mi, ml, 1, 2)
 sh = g.add_node("sah", [], (20, 200)); g.connect(mi, sh, 0, 3); g.connect(ml, sh, 1)
-cb = g.add_node("mc.combine", [2], (200, 80)); g.connect(mi, cb, 0, 1); g.connect(mi, cb, 1, 2)
-dc = g.add_node("mc.dac", [0, 1], (200, 140)); g.connect(cb, dc, 0)
+cb = g.add_node("bus.join", [2], (200, 80)); g.connect(mi, cb, 0, 1); g.connect(mi, cb, 1, 2)
+dc = g.add_node("bus.dac", [0, 1], (200, 140)); g.connect(cb, dc, 0)
 try:
     g.connect(mi, eq, 1, 4)
     bad = False
@@ -110,7 +110,7 @@ check("== leest uitgang 1 (status)", src_at(ins_of(eq), 1) == mi_out(0), ins_of(
 check("* leest uitgang 3 (d2)", src_at(ins_of(ml), 2) == mi_out(2), ins_of(ml).hex())
 check("sah leest uitgang 4 (nieuw)", src_at(ins_of(sh), 2) == mi_out(3), ins_of(sh).hex())
 dac_ins = [prog[o:o + 6] for o, u in c.offsets.items() if u == dc]
-check("mc.combine van uitgang 2 en 3 -> mc.dac leest d1 en d2", [src_at(x, 1) for x in dac_ins] == [mi_out(1), mi_out(2)], [x.hex() for x in dac_ins])
+check("bus.join van uitgang 2 en 3 -> bus.dac leest d1 en d2", [src_at(x, 1) for x in dac_ins] == [mi_out(1), mi_out(2)], [x.hex() for x in dac_ins])
 
 # adopt zonder patch (plat): de uitgangsnummers komen terug uit de cellen
 cells, meta = mcu_image(g, c, dev, with_patch=False)
@@ -161,16 +161,16 @@ c = dev.compile(g)                                                   # tweede ke
 check("tweede compilatie: niets te schrijven", c.writes == [] and c.program == c0.program)
 cells, meta = mcu_image(g, c, dev, earlier=[c0])
 rec = unpack_patch(meta)
-check("pack/unpack: patch en bestandsnaam", rec is not None and rec["file"] == "test.json" and rec["patch"] == g.to_dict())
+check("pack/unpack: patch en bestandsnaam", rec is not None and rec["file"] == "test.direk" and rec["patch"] == g.to_dict())
 check("ingepakt klein genoeg (zlib)", len(pack_patch(g, c, dev._s.bufs)) < 1500, len(pack_patch(g, c, dev._s.bufs)))
-# NGP2: de patch is Pd-tekst tot de NUL, leesbaar voor elke editor; daarna de boekhouding (uid's, cellen) van deze editor
 import json as _json, struct as _struct, zlib as _zlib  # noqa: E401,E402
-from patchpack import PATCH_OFF  # noqa: E402
-from pdfile import pd_to_dict  # noqa: E402
+import patchfile as _pf  # noqa: E402
 _pk = pack_patch(g, c, dev._s.bufs)
-_text = _zlib.decompress(_pk[8:]).partition(b"\0")[0].decode("utf-8")
-check("NGP2: Pd-tekst voor de NUL", _pk[:4] == b"NGP2" and _text.startswith("#N canvas") and len(pd_to_dict(_text)["nodes"]) == len(g.nodes), _pk[:4])
+_body = _json.loads(_zlib.decompress(_pk[8:]).decode("utf-8"))
+check("NGP3: dezelfde inhoud als het .direk-bestand", _pk[:4] == b"NGP3" and _body["patch"] == _json.loads(_pf.dumps(g.to_dict())), _pk[:4])
 _bad = bytearray(meta); _bad[PATCH_OFF + 4:PATCH_OFF + 8] = _struct.pack("<I", 10 ** 6)
+_old = bytearray(meta); _old[PATCH_OFF:PATCH_OFF + 4] = b"NGP2"
+check("oude vorm (NGP2): geen patch, dus de platte graph uit het programma", unpack_patch(bytes(_old)) is None)
 check("kapotte lengte: geen patch", unpack_patch(bytes(_bad)) is None)
 # de MCU-stand van de slider wijkt af van het patchbestand (na het bewaren nog geschoven): de MCU telt
 sl_fid = next(f for f, n in walk_fids(g) if name_of(n) == "slider")

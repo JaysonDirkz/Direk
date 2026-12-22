@@ -161,6 +161,16 @@ def ref_bufidx(i, n, mode):
     return None
 
 
+def _gate_n(x):
+    """Aantal ingangen/uitgangen van gate/selector: 1..8, NaN telt als 1 (zoals gateCount in Engine.cpp)."""
+    return 1 if not (x >= 1.0) else (8 if x >= 8.0 else int(x))
+
+
+def _gate_k(c):
+    """Gekozen plek van gate/selector: naar beneden afgerond; buiten 0..7 of NaN: 99 (zoals gateIndex in Engine.cpp)."""
+    return int(c) if 0.0 <= c < 8.0 else 99
+
+
 def ref_op7(cname, v, st):
     """Referentie van een node in doubles. v = ingangen (al afgerond naar float32), st = toestand (lijst). -> (uitvoer, nieuwe toestand)."""
     st = list(st)
@@ -217,6 +227,12 @@ def ref_op7(cname, v, st):
         return y, [y]
     if cname == "Z": return (st[0] if st else 0.0), [a]               # een sample vertraging
     if cname == "NUM": return a, st
+    if cname == "GATE":                # node "selector": v = [n, control, ingang 1..6]; buiten 0..min(n,6)-1 is stilte
+        n, k = min(_gate_n(v[0]), 6), _gate_k(v[1])
+        return (v[2 + k] if k < n else 0.0), st
+    if cname == "SELECTOR":            # node "gate": v = [n, control, signaal]; uitgang 0 (de enige die de test meet)
+        n, k = _gate_n(v[0]), _gate_k(v[1])
+        return (v[2] if (k == 0 and 0 < n) else 0.0), st
     if cname == "DELTA": return a - st[0], [a]
     if cname == "CHANGE": return (1.0 if a > st[0] else (-1.0 if a < st[0] else 0.0)), [a]
     if cname == "COUNTER":                     # telt op en geeft meteen de nieuwe stand; toestand = afstand tot min; reset > 0: naar min

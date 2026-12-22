@@ -8,9 +8,17 @@ import sys
 import dearpygui.dearpygui as dpg
 
 from canvas import ALIGN_MENU
+from protocol import _ROOT
 
 
 CANVAS_MARGIN = 300                   # lege ruimte rechts/onder de laatste box (wereldcoordinaten)
+
+
+FONT = _ROOT / "shared" / "DejaVuSansMono.ttf"   # het lettertype van de hele editor: scherp bij elke zoom (het standaardlettertype is een
+                                               # bitmap van 13 pixels)
+
+
+FONT_PX = 13.54                       # maat waarbij een teken precies canvas.CHAR_W breed is
 
 
 ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 0.3, 3.0, 1.1
@@ -55,16 +63,21 @@ HELP_KEYS = [
     ("Alt + slepen", "kopieren (Alt mag ook pas tijdens het slepen)"),
     ("Ctrl+C / Ctrl+V", "kopieren en plakken; de selectie staat als JSON op het klembord en is te plakken in een andere editor"),
     ("Ctrl+E", "de selectie samennemen in een subpatch (patcher) met in- en uitgangen; Ctrl+klik opent hem, dubbelklik bewerkt zijn naam, Esc (zonder selectie), Backspace of de knop gaat terug"),
+    ("Ctrl+Shift+E", "de selectie in een if-box zetten: rekent alleen als de eerste ingang niet 0 is"),
     ("Esc", "selectie opheffen; zonder selectie: het subpatch sluiten (tijdens bewerken: de bewerking annuleren; tijdens MIDI-learn: stoppen)"),
-    ("knob / numbox", "verticaal slepen verandert de waarde (Shift = fijn); de kop van de knob en het driehoekje van de numbox slepen de box"),
-    ("numbox: getal typen", "kies de numbox (klik) en typ cijfers, '.' of '-'; Enter zet de waarde (binnen de grenzen), Esc of een klik elders annuleert"),
-    ("toggle / trigger", "klikken zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
-    ("rand van een box slepen", "box breder maken (schuif en getalbox ook hoger); de ingangen verdelen zich over de breedte"),
+    ("knob / getalbox", "verticaal slepen verandert de waarde (Shift = fijn). Bij een getalbox bepaalt het cijfer dat je vastpakt de stap: links groot, rechts klein, voorbij het laatste cijfer nog kleiner. De kop van de knob en de linkerrand van de getalbox (of Ctrl+slepen) slepen de box"),
+    ("getalbox: getal typen", "kies de getalbox (klik) en typ cijfers, '.' of '-'; Enter zet de waarde (binnen de grenzen), Esc of een klik elders annuleert"),
+    ("toggle / trigger", "(altijd vierkant) klikken, of een flank op de ingang (van <= 0 naar > 0), zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
+    ("slider", "slepen zet de waarde; aan de linker- of bovenrand (of met Ctrl) versleep je de box. Breder dan hoog is hij horizontaal (ook via rechtsklik). Met een draad op de ingang is hij een statusbalk"),
+    ("T", "in- en uitgangen van de geselecteerde boxen draaien: ingangen links en uitgangen rechts, of weer boven en onder (ook via rechtsklik)"),
+    ("matrix: bus.knob 3 4 0 10", "rijen, kolommen, min, max; ook bus.slider, bus.toggle, bus.trigger, bus.num en bus.meter. Een getal = een rij. De uitgang is een bus, rij voor rij; de rand of Ctrl+slepen versleept hem"),
+    ("bediening in een subpatch", "staat ook in de box van het subpatch en werkt daar meteen; Ctrl+klik opent het subpatch"),
+    ("rechterkant van een box slepen", "box breder of smaller maken (de lichtere zijkant is de greep, bij een gedraaide box de onderkant; bediening en getalbox schaal je aan de rechter- en onderrand). Smaller dan de tekst: die loopt over meer regels. De aansluitingen verdelen zich over de breedte"),
     ("draadeinde slepen", "geselecteerde draden hebben handvatten: sleep er een naar een andere ingang/uitgang; met meerdere draden geselecteerd gaat die kant van allemaal mee (Alt + sleep vanaf een aangesloten ingang kan ook)"),
     ("rechtsklik op een box", "menu: subpatch maken, naam wijzigen, verwijderen, rate forceren; bij een subpatch ook uitklappen en openen"),
     ("R", "rate van de geselecteerde boxen forceren: automatisch -> block -> sample -> automatisch. Automatisch volgt de ingangen "
-          "(alles block-rate: de box ook); een geforceerde box heeft een b of s rechtsboven, en in de code editor @block of @sample "
-          "achter zijn regel. MIDI is altijd block-rate; DaisySP en adc/dac zijn altijd sample-rate"),
+          "(alles block-rate: de box ook); een geforceerde box heeft een b of s rechtsboven. "
+          "MIDI is altijd block-rate; DaisySP en adc/dac zijn altijd sample-rate"),
     ("Ctrl+Z / Ctrl+Y", "ongedaan maken / opnieuw (ook Ctrl+Shift+Z)"),
     ("Ctrl+A", "alles selecteren"),
     ("pijltjes", "selectie schuiven (Shift = 10 stappen)"),
@@ -75,41 +88,14 @@ HELP_KEYS = [
                                     "een lus erdoor rekent per blok (veel sneller dan per sample) en de draad telt als een box"),
     ("CPU per Box", "vinkje in het menu View: de MCU meet elke seconde hoeveel van een blok elke box kost en zet dat boven de box (een patcher telt zijn inhoud op); steekproeven, dus de getallen schommelen wat; kost bijna niets"),
     ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen, een blok stilte, het vorige blok herhalen of op halve snelheid (octaaf lager); de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
-    ("L", "MIDI-learn voor de geselecteerde midi-box of bedieningsbox: de box knippert tot er een bericht komt; nog eens L of Esc stopt"),
+    ("L", "MIDI-learn: alle geselecteerde midi-boxen en bediening (ook cellen van een matrix en in subpatches) een voor een; wat knippert wacht op een bericht. Nog eens L of Esc stopt"),
     ("Shift+L", "MIDI-learn van de geselecteerde bedieningsboxen loskoppelen"),
     ("F", "alles in beeld"),
     ("scrollwiel", "verticaal schuiven"),
     ("Shift+scrollwiel", "horizontaal schuiven"),
     ("Ctrl+scrollwiel", "zoomen rond de muis"),
     ("F1", "dit hulpvenster"),
-    ("Ctrl+T", "weergave wisselen: nodes, code of split (code links, nodes rechts; de rand ertussen kun je slepen). De code "
-               "editor is C++-achtig: osc1 = dsy.osc(440) * 0.5, dac(0) = osc1 (zie SPEC.md). In split kiest een klik op een regel (of de pijltjes) zijn boxes, en geselecteerde "
-               "boxes kleuren hun regelnummer. In 'code' staan de bedieningsboxen in een paneel ernaast"),
 ]
-
-
-CODE_DELAY = 0.3                      # seconden na de laatste toets in de code editor: dan lezen en (als het klopt) sturen
-
-
-PANEL_W = 270                         # breedte van het paneel met bedieningsboxen in de weergave 'code'
-
-
-VIEWS = ("nodes", "code", "split")    # de weergaven (Ctrl+T wisselt in deze volgorde)
-
-
-GUTTER_W = 40                         # breedte van de kolom met regelnummers naast de code
-
-
-CODE_PAD_Y = 3                        # ruimte boven de eerste regel in het tekstveld (FramePadding van Dear PyGui)
-
-
-CODE_PAD_X = 4                        # ruimte links van de eerste letter in het tekstveld
-
-
-SPLIT_BAR_W = 8                       # de sleepbare rand tussen nodes en code
-
-
-SPLIT_MIN = 200                       # zo smal kan een helft van de split hooguit worden
 
 
 PING_TRIES = 6
@@ -275,7 +261,7 @@ def use_palette(g):
 set_palette("licht")
 
 
-PREFS_PATH = os.path.join(os.path.expanduser("~"), ".direk.json")   # voorkeuren van de editor (kleurmodus, breedte van de split)
+PREFS_PATH = os.path.join(os.path.expanduser("~"), ".direk.json")   # voorkeuren van de editor (kleurmodus)
 OLD_PREFS_PATH = os.path.join(os.path.expanduser("~"), ".daisyvizz.json")   # van voor de naam Direk
 
 
@@ -313,9 +299,6 @@ TOOL_GRAY = (175, 205, 230, 255)
 
 
 OK_GREEN, WARN_AMBER, ERR_RED = (90, 230, 130, 255), (255, 200, 80, 255), (255, 110, 110, 255)
-
-
-SEL_HL = (96, 156, 255, 255)         # regelnummer van een regel waarvan de boxes geselecteerd zijn
 
 
 VIEWPORT_TITLE = "Direk"
@@ -388,14 +371,10 @@ KEY_LEFT, KEY_RIGHT = _key("mvKey_Left"), _key("mvKey_Right")
 KEY_ENTER, KEY_F2 = _key("mvKey_Return", "mvKey_Enter"), _key("mvKey_F2")
 
 
-KEY_T = _key("mvKey_T")
 KEY_R = _key("mvKey_R")
 
 
-KEY_HOME, KEY_END = _key("mvKey_Home"), _key("mvKey_End")
-
-
-KEY_PGUP, KEY_PGDN = _key("mvKey_Prior", "mvKey_PageUp"), _key("mvKey_Next", "mvKey_PageDown")
+KEY_T = _key("mvKey_T")
 
 
 ALIGN_LABELS = {label: mode for mode, label, _key in ALIGN_MENU}
@@ -415,7 +394,7 @@ KEY_ESCAPE = _key("mvKey_Escape")
 KEY_PAD_ENTER = _key("mvKey_NumPadEnter")
 
 
-# een getal typen in een numbox: toets -> teken (cijfers boven en op het numpad, punt/komma, min)
+# een getal typen in een getalbox: toets -> teken (cijfers boven en op het numpad, punt/komma, min)
 NUM_KEYS = [(k, ch) for names, ch in
             [((f"mvKey_{d}", f"mvKey_NumPad{d}"), str(d)) for d in range(10)]
             + [(("mvKey_Period", "mvKey_Decimal", "mvKey_Comma"), "."), (("mvKey_Minus", "mvKey_Subtract"), "-")]

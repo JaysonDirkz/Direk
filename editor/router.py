@@ -2,7 +2,7 @@
 
 Een draad loopt van een uitgang (onderrand van de bron) naar een ingang (bovenrand van de bestemming). Hij begint met een
 kort stukje omlaag (STUB), loopt dan met horizontale en verticale stukken om de boxes heen (met MARGIN ruimte) en komt
-van boven in de ingang. Eerst worden een paar eenvoudige vormen geprobeerd (rechte lijn, Z-vorm, een omweg aan de
+van boven in de ingang. Bij een gedraaide box zitten de uitgangen rechts en de ingangen links (zie route_region). Eerst worden een paar eenvoudige vormen geprobeerd (rechte lijn, Z-vorm, een omweg aan de
 zijkant); lukt dat niet, dan zoekt A* op een grof raster van de randen van de boxes het pad met de minste lengte en
 bochten. Lukt ook dat niet (alles dicht), dan wordt het een rechte lijn.
 
@@ -19,15 +19,16 @@ BEND_R = 8         # zoveel hoogte heeft een afgeronde bocht nodig (canvas.WIRE_
 GREED = 1.6        # A*: gewicht van de schatting (1 = altijd het kortste pad, groter = sneller)
 
 
-PIN_R = 4          # straal van een rondje (canvas.IO_R)
+PIN_R = 2          # van het beginpunt van een draad tot de rand van de box (canvas.IO_OUT)
 
 
-def pin_rects(p, q):
-    """Obstakels (x, y, w, h) voor het rondje van uitgang p en ingang q en hun rechte stukje STUB, zodat andere draden er
-    MARGIN vanaf blijven. Ze reiken precies tot het eind van het stukje (na het opblazen met MARGIN): dat punt ligt op de
-    rand, dus de draden van dat rondje zelf kunnen er gewoon verder."""
-    return ((p[0] - 1, p[1] - PIN_R, 2, PIN_R + STUB - MARGIN),
-            (q[0] - 1, q[1] - STUB + MARGIN, 2, PIN_R + STUB - MARGIN))
+def pin_rects(p, q, fp=False, fq=False):
+    """Obstakels (x, y, w, h) voor de aansluiting van uitgang p en ingang q en hun rechte stukje STUB, zodat andere draden er
+    MARGIN vanaf blijven (fp, fq: de box is gedraaid, zie route_region). Ze reiken precies tot het eind van het stukje (na het opblazen met MARGIN): dat punt ligt op de
+    rand, dus de draden van die aansluiting zelf kunnen er gewoon verder."""
+    n = PIN_R + STUB - MARGIN
+    return ((p[0] - PIN_R, p[1] - 1, n, 2) if fp else (p[0] - 1, p[1] - PIN_R, 2, n),
+            (q[0] - STUB + MARGIN, q[1] - 1, n, 2) if fq else (q[0] - 1, q[1] - STUB + MARGIN, 2, n))
 
 
 def _inflate(r, m):
@@ -85,8 +86,14 @@ def _candidates(a, b, obs):
     return out
 
 
-def _astar(a, b, obs, box):
-    """Kortste pad met rechte hoeken binnen `box` (l, t, r, b) op het raster van alle obstakelranden; None als er geen is."""
+def _corner(a, b, fp):
+    """Van een gedraaide naar een gewone box (fp) of andersom: met een enkele bocht, als b rechts onder a ligt."""
+    return [([a, (b[0], a[1]) if fp else (a[0], b[1]), b], 0)] if b[0] >= a[0] and b[1] >= a[1] else []
+
+
+def _astar(a, b, obs, box, da=2, db=2):
+    """Kortste pad met rechte hoeken binnen `box` (l, t, r, b) op het raster van alle obstakelranden; None als er geen is.
+    da, db: de richting waarin de draad vertrekt en aankomt (2 = omlaag, 0 = naar rechts)."""
     l0, t0, r0, b0 = box
     xs = sorted({a[0], b[0], l0, r0, *(v for o in obs for v in (o[0], o[2]) if l0 <= v <= r0)})
     ys = sorted({a[1], b[1], t0, b0, *(v for o in obs for v in (o[1], o[3]) if t0 <= v <= b0)})
@@ -115,8 +122,8 @@ def _astar(a, b, obs, box):
     def h(i, j):                                       # gewogen schatting: sneller, het pad is hooguit iets langer dan het kortste
         dx, dy = abs(xs[i] - b[0]), abs(ys[j] - b[1])
         return GREED * (dx + dy + (BEND if dx and dy else 0))
-    best = {(start, 2): 0.0}                           # richting 2 = omlaag (de draad komt omlaag uit de uitgang)
-    heap = [(h(*start), 0.0, start, 2)]
+    best = {(start, da): 0.0}
+    heap = [(h(*start), 0.0, start, da)]
     prev = {}
     n = 0
     while heap:
@@ -142,7 +149,7 @@ def _astar(a, b, obs, box):
             if (dj == 0 and (min(i, ni), j) in h_blk) or (di == 0 and (i, min(j, nj)) in v_blk):
                 continue
             step = abs(xs[ni] - xs[i]) + abs(ys[nj] - ys[j])
-            ng = g + step + (BEND if k != d else 0) + (BEND if (ni, nj) == goal and k != 2 else 0)
+            ng = g + step + (BEND if k != d else 0) + (BEND if (ni, nj) == goal and k != db else 0)
             key = ((ni, nj), k)
             if ng < best.get(key, float("inf")):
                 best[key] = ng
@@ -151,14 +158,20 @@ def _astar(a, b, obs, box):
     return None
 
 
-def route_region(p, q, rects):
+def route_region(p, q, rects, fp=False, fq=False):
     """Als route(), maar geeft (punten, gebied): het gebied (l, t, r, b) waarbinnen gezocht is. Zolang de boxes die dat
-    gebied raken (zie in_region) en p en q gelijk blijven, blijft de draad dezelfde; None = de hele patch telde mee."""
-    a, b = (p[0], p[1] + STUB), (q[0], q[1] - STUB)
+    gebied raken (zie in_region) en p en q gelijk blijven, blijft de draad dezelfde; None = de hele patch telde mee.
+    fp, fq: de bron of de bestemming is gedraaid (uitgangen rechts, ingangen links): de draad vertrekt of komt aan naar rechts."""
+    if fp and fq:                                       # allebei gedraaid: hetzelfde als rechtop, met x en y verwisseld
+        pts, box = route_region(p[::-1], q[::-1], [(y, x, h, w) for x, y, w, h in rects])
+        return [(x, y) for y, x in pts], box and (box[1], box[0], box[3], box[2])
+    a = (p[0] + STUB, p[1]) if fp else (p[0], p[1] + STUB)
+    b = (q[0] - STUB, q[1]) if fq else (q[0], q[1] - STUB)
     obs_all = [_inflate(r, MARGIN) for r in rects]
     # een obstakel waar het begin- of eindpunt in ligt (boxes vlak tegen elkaar) telt niet mee: anders is er nooit een weg
     obs_all = [o for o in obs_all if not (o[0] < a[0] < o[2] and o[1] < a[1] < o[3]) and not (o[0] < b[0] < o[2] and o[1] < b[1] < o[3])]
-    short = _short(p, q, obs_all)
+    mixed = fp != fq
+    short = None if mixed else _short(p, q, obs_all)
     if short is not None:
         return short
     pad = REGION
@@ -166,11 +179,11 @@ def route_region(p, q, rects):
         box = (min(a[0], b[0]) - pad, min(a[1], b[1]) - pad, max(a[0], b[0]) + pad, max(a[1], b[1]) + pad)
         obs = [o for o in obs_all if o[0] < box[2] and o[2] > box[0] and o[1] < box[3] and o[3] > box[1]]
         inside = lambda c: all(box[0] <= x <= box[2] and box[1] <= y <= box[3] for x, y in c)   # noqa: E731
-        cands = [(c, pref) for c, pref in _candidates(a, b, obs) if inside(c) and not _path_blocked(c, obs)]
+        cands = [(c, pref) for c, pref in (_corner(a, b, fp) if mixed else _candidates(a, b, obs)) if inside(c) and not _path_blocked(c, obs)]
         if cands:
             best = min(cands, key=lambda cp: (_cost(simplify([p] + cp[0] + [q])), cp[1]))[0]
             return simplify([p] + best + [q]), box
-        found = _astar(a, b, obs, box)
+        found = _astar(a, b, obs, box, 0 if fp else 2, 0 if fq else 2)
         if found is not None:
             return simplify([p] + found + [q]), box
         pad *= 3
@@ -184,7 +197,7 @@ def _short(p, q, obs_all):
     het rondje, zolang daar niets in de weg staat. Staat er een box in de weg: zo dicht
     mogelijk bij het midden. None als het niet past of niet nodig is (dan de gewone weg)."""
     dx, dy = abs(q[0] - p[0]), q[1] - p[1]
-    if dx <= 2 * MARGIN and abs(dy) < 2 * STUB:     # de rondjes liggen (bijna) recht boven elkaar: een recht lijntje
+    if dx <= 2 * MARGIN and abs(dy) < 2 * STUB:     # de aansluitingen liggen (bijna) recht boven elkaar: een recht lijntje
         return [p, q], (min(p[0], q[0]) - MARGIN, min(p[1], q[1]) - MARGIN, max(p[0], q[0]) + MARGIN, max(p[1], q[1]) + MARGIN)
     if dy <= -2 * STUB or dy >= 2 * STUB or not dx:
         return None
@@ -205,9 +218,9 @@ def _short(p, q, obs_all):
     return None
 
 
-def route(p, q, rects):
+def route(p, q, rects, fp=False, fq=False):
     """Punten van een draad van uitgang p naar ingang q om de boxes `rects` heen (incl. bron en bestemming)."""
-    return route_region(p, q, rects)[0]
+    return route_region(p, q, rects, fp, fq)[0]
 
 
 def in_region(box, rects):

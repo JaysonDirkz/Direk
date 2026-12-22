@@ -20,25 +20,12 @@ for _n in SPEC["nodes"]:
         continue
     for _name in [_n["name"]] + _n["aliases"] + _n["legacy"]:      # legacy: oude namen (bijv. ladder voor dsy.ladder)
         LOOKUP[_name.lower()] = _n
-    if _n.get("pd"):                               # de naam in Pd (of cyclone): phasor~, +~, scale~, ...
-        LOOKUP[_n["pd"]["name"].lower()] = _n
-
-
-def pd_name(spec):
-    """De naam van de box in Pd/cyclone als die dezelfde betekenis heeft (phasor~ voor phasor), anders de Direk-naam."""
-    pd = spec.get("pd")
-    return pd["name"] if pd else spec["name"]
-
-
-def pd_imm_base(spec):
-    """1 als Pd de in/uitgang vanaf 1 telt (adc~ 1 = Direk adc 0), anders 0."""
-    return (spec.get("pd") or {}).get("imm_base", 0)
 
 
 # commentaarbox: bestaat alleen in de editor (niet in nodes.json: dan veranderen de type-id's van de MCU niet)
 COMMENT = dict(next(iter(SPEC["nodes"])), id=-1, cname="COMMENT", name="comment", aliases=["//"], legacy=[], kind="comment",
                inputs=[], outs=[], args=[], strs=[{"name": "tekst", "optional": True}], nums=[], imm=None, state=0, immlen=0,
-               targets=["pc"], doc="commentaar: tekst op het canvas (// tekst); gaat niet naar de MCU. In de code editor een // regel",
+               targets=["pc"], doc="commentaar: tekst op het canvas (// tekst); gaat niet naar de MCU",
                out="")
 
 
@@ -65,11 +52,11 @@ TYPES[LOOP["id"]] = LOOP
 LOOKUP["for"] = LOOKUP["loop"] = LOOP
 
 
-# expressiebox: meerdere nodes op een regel in een box, in de notatie van de code editor (wrap(adc(0) + 5, change(), )). Bestaat
+# expressiebox: meerdere nodes op een regel in een box, in tekst (zie boxtext.py; wrap(adc(0) + 5, change(), )). Bestaat
 # alleen in de editor: het tekstargument is de expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per
 # uitgang. De compiler klapt hem open zoals een subpatch; hij deelt niets met andere boxes en je opent hem niet.
 EXPR = dict(COMMENT, id=-3, cname="EXPR", name="expr", aliases=[], kind="expr", strs=[{"name": "expressie"}],
-            doc="expressiebox: meerdere nodes op een regel, zoals in de code editor: wrap(adc(0) + 5, change(), ). Een lege plek is een pin")
+            doc="expressiebox: meerdere nodes op een regel: wrap(adc(0) + 5, change(), ). Een lege plek is een pin")
 
 
 TYPES[EXPR["id"]] = EXPR
@@ -113,37 +100,10 @@ TYPES[LOOKUP_NODE["id"]] = LOOKUP_NODE
 LOOKUP["lookup"] = LOOKUP_NODE
 
 
-# adc/dac met meerdere kanalen (adc 1 2 3 4, dac 1 2): een macro. Elk kanaal wordt een eigen adc (of dac) in de MCU, dus geen
-# eigen MCU-type: de uitgangen van adc zijn de kanalen op volgorde, en de ingangen van dac zijn de kanalen op volgorde.
-ADC_MULTI = dict(COMMENT, id=-9, cname="ADC_MULTI", name="adc", aliases=[], kind="macro", inputs=[], outs=[], strs=[], nums=[],
-                 imm=None, pd={"name": "adc~", "lib": "vanilla", "imm_base": 1},
-                 doc="meerdere audio-ingangen: adc 1 2 3 4 geeft vier uitgangen (kanaal 1 t/m 4 van de ingang, vanaf 1 zoals in Pd; in de code editor adc(0, 1, 2, 3)). Elke uitgang is een eigen kanaal",
-                 out="de kanalen, een uitgang per kanaal")
-DAC_MULTI = dict(COMMENT, id=-10, cname="DAC_MULTI", name="dac", aliases=[], kind="macro", inputs=[], outs=[], strs=[], nums=[],
-                 imm=None, pd={"name": "dac~", "lib": "vanilla", "imm_base": 1, "outs": 0},
-                 doc="meerdere audio-uitgangen: dac 1 2 geeft twee ingangen, ingang k naar het k-de kanaal (vanaf 1 zoals in Pd; in de code editor dac(0, 1) = a, b)",
-                 out="")
-TYPES[ADC_MULTI["id"]] = ADC_MULTI
-TYPES[DAC_MULTI["id"]] = DAC_MULTI
-
-
-def spec_for(name, args):
-    """De spec van een node met deze naam en argumenten: adc/dac met meerdere getallen is de meerkanaals-macro (adc 0 2)."""
-    spec = lookup(name)
-    if (spec is LOOKUP["adc"] or spec is LOOKUP["dac"]) and sum(not isinstance(a, str) for a in (args or [])) >= 2:
-        return ADC_MULTI if spec is LOOKUP["adc"] else DAC_MULTI
-    return spec
-
-
-def multi_channels(node) -> list:
-    """De kanalen van een adc/dac met meerdere kanalen (de getallen in de box, op volgorde)."""
-    return [int(a) for a in node["args"] if a is not None and not isinstance(a, str) and not is_expr(a)]
-
-
 BANK = dict(COMMENT, id=-6, cname="BANK", name="bank", aliases=[], kind="macro", inputs=[], outs=[],
             strs=[{"name": "naam"}], nums=[{"name": "grootte", "default": 8}],
             doc="buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op "
-                "plek k. Lees hem met read naam (of mc.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet",
+                "plek k. Lees hem met read naam (of bus.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet",
             out="de grootte van de buffer")
 
 
@@ -171,6 +131,75 @@ TYPES[MIDI_NOTE["id"]] = MIDI_NOTE
 LOOKUP["midi.note"] = MIDI_NOTE
 
 
+# bus.knob 3 4 0 10: een matrix van 3 rijen en 4 kolommen bedieningsboxen in een box, met een bus als uitgang (en bij slider, num en
+# meter een bus als ingang). Bestaat alleen in de editor: hij klapt open tot de gewone boxen met een bus.join (graph.grid_sub).
+# De standen en MIDI-learn van de cellen staan in node["cells"], rij voor rij.
+GRID_ROWS, GRID_COLS = 1, 4                        # zonder argumenten; een getal is een rij van zoveel
+
+
+def _grid(k, base, wat, limits, inp=None, out=True):
+    b = LOOKUP[base]
+    doc = f"matrix van {wat}: bus.{base} 3 4" + (" 0 10" if limits else "") + " geeft 3 rijen en 4 kolommen" \
+        + (" met bereik 0 tot 10" if limits else "") + f" (bus.{base} 8: een rij van 8). " \
+        + ("De uitgang is een bus met een kanaal per cel, rij voor rij" if out else "De ingang is een bus met een kanaal per cel, rij voor rij") \
+        + ("; met een bus op de ingang toont hij die waarden en is hij niet te bedienen" if inp and out and b.get("level_in") else
+           "; een flank op een kanaal van de ingang werkt als een klik op die cel" if inp and out else "")
+    s = dict(COMMENT, id=-10 - k, cname="GRID_" + b["cname"], name="bus." + base, aliases=[], kind="macro", grid=base, strs=[],
+             inputs=[{"name": "in", "default": 0, "arg": False, "doc": inp}] if inp else [], outs=[],
+             nums=[{"name": "rijen", "default": GRID_ROWS}, {"name": "kolommen", "default": GRID_COLS}]
+             + ([{"name": "min", "default": 0}, {"name": "max", "default": 1}] if limits else []),
+             doc=doc, out="een bus met de waarde van elke cel, rij voor rij" if out else "")
+    if not out:
+        s["viewer"] = True
+    TYPES[s["id"]] = LOOKUP[s["name"]] = s
+    return s
+
+
+GRIDS = [_grid(0, "slider", "schuiven", True, "bus met de waarden om te tonen (dan is er niets te bedienen)"),
+         _grid(1, "knob", "draaiknoppen", True),
+         _grid(2, "toggle", "schakelaars", False, "bus: een stijgende flank op kanaal k zet cel k om"),
+         _grid(3, "trigger", "drukknoppen", False, "bus: een stijgende flank op kanaal k geeft een puls van cel k"),
+         _grid(4, "num", "getalboxen", True, "bus met de waarden om te tonen (dan is er niets in te vullen)"),
+         _grid(5, "meter", "VU-meters", False, "bus met de signalen", out=False)]
+
+
+def grid_shape(node) -> tuple:
+    """(rijen, kolommen) van een matrix; een getal is een rij van zoveel."""
+    v = [int(a) for a in node["args"][:2] if isinstance(a, (int, float))]
+    rows, cols = (v[0], v[1]) if len(v) > 1 else (1, v[0]) if v else (GRID_ROWS, GRID_COLS)
+    rows = max(1, min(MAXCH, rows))
+    return rows, max(1, min(MAXCH // rows, cols))
+
+
+def grid_cells(node) -> list:
+    """De cellen van een matrix als gewone nodes, rij voor rij: node["cells"], bijgewerkt naar het type, aantal en bereik van nu."""
+    rows, cols = grid_shape(node)
+    cells = node.setdefault("cells", [])
+    del cells[rows * cols:]
+    cells += [{} for _ in range(rows * cols - len(cells))]
+    ty, lims = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:4]
+    for c in cells:
+        c["type"], c["args"], c["pos"] = ty, lims, node["pos"]
+    return cells
+
+
+def grid_cell(node, k) -> dict:
+    """Cel k van een matrix, zoals grid_cells(node)[k] maar zonder de andere bij te werken (het canvas vraagt dit heel vaak)."""
+    cells, (rows, cols) = node.get("cells"), grid_shape(node)
+    if cells is None or len(cells) != rows * cols:
+        return grid_cells(node)[k]
+    c = cells[k]
+    c["type"], c["args"], c["pos"] = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:4], node["pos"]
+    return c
+
+
+def cells_dict(node) -> list:
+    """De standen en MIDI-learn van de cellen van een matrix, om op te slaan ([] bij een andere box)."""
+    if not TYPES[node["type"]].get("grid"):
+        return []
+    return [{k: (dict(c[k]) if k == "learn" else c[k]) for k in ("val", "learn") if c.get(k) is not None} for c in grid_cells(node)]
+
+
 OLD_NOTE = {"midi.gate": 0, "midi.pitch": 1, "midi.vel": 2}   # oude losse boxes -> uitgang van midi.note
 
 
@@ -191,6 +220,30 @@ TYPES[SYSEX_TEXT["id"]] = SYSEX_TEXT
 
 
 LOOKUP["midi.sysexout"] = SYSEX_TEXT
+
+
+# if-box: een subpatch die alleen rekent als zijn eerste ingang ([in 0]) niet 0 is; beslist een keer per tick. Ook alleen in de
+# editor: flatten() klapt hem open (met een poort: een && in het blokdeel), en de compiler zet if.skip voor de inhoud.
+IF = dict(COMMENT, id=-9, cname="IF", name="if", aliases=[], kind="if", strs=[{"name": "naam", "optional": True}],
+          doc="if-box: de inhoud rekent alleen als de eerste ingang niet 0 is, anders kost hij geen cpu. Beslist een keer per tick "
+              "(de voorwaarde is block-rate). Staat hij uit, dan houden de uitgangen hun laatste waarde (ook audio) en blijft de "
+              "toestand erin bevroren; een dac erin zwijgt dan",
+          out="de uitgangen van de inhoud ([out 0], [out 1], ...)")
+
+
+TYPES[IF["id"]] = IF
+
+
+LOOKUP["if"] = IF                                  # kiezen tussen twee waarden is ? (met haakjes in een expressie ook if(c, a, b))
+
+
+IF_SKIP = next(n for n in SPEC["nodes"] if n["name"] == "if.skip")     # slaat de inhoud over als de voorwaarde 0 is ...
+
+
+IF_HOLD = next(n for n in SPEC["nodes"] if n["name"] == "if.hold")     # ... en houdt dan de laatste waarde vast voor lezers per sample
+
+
+IF_FREE = {"buffer", "samplerate", "blocksize"}    # vaste waarden: die staan er ook als de if nog nooit aan is geweest
 
 
 SYSTEM_CONSTS = {"samplerate": 48000.0, "blocksize": 48.0}   # namen die in een parameter of argument altijd bestaan
@@ -258,9 +311,9 @@ def arg_value(a, env=None):
 
 
 def port_name(g, u):
-    """De naam van een inlet/outlet (tekstargument, of de naam uit de code editor)."""
+    """De naam van een inlet/outlet (tekstargument)."""
     n = g.nodes[u]
-    return next((a for a in n["args"] if isinstance(a, str)), None) or n.get("name")
+    return next((a for a in n["args"] if isinstance(a, str)), None)
 
 
 BIND = next(n for n in SPEC["nodes"] if n["name"] == "midi.bind")
@@ -330,7 +383,7 @@ def from_raw(raw) -> float:
     return float(raw)
 
 
-VALUE_WIDGETS = ("slider", "knob", "toggle", "numbox")      # bedieningsboxen met een stand (`val`) in hun eigen cel
+VALUE_WIDGETS = ("slider", "knob", "toggle", "num")      # bedieningsboxen met een stand (`val`) in hun eigen cel
 
 
 def const_value(node, spec) -> float:
@@ -342,7 +395,7 @@ def const_value(node, spec) -> float:
     if widget in VALUE_WIDGETS:
         lims = widget_limits(node, spec)
         v = node.get("val")
-        if lims is None:                                   # numbox zonder grenzen
+        if lims is None:                                   # getalbox zonder grenzen
             return 0.0 if v is None else float(v)
         lo, hi = lims
         return lo if v is None else max(min(lo, hi), min(max(lo, hi), v))
@@ -350,8 +403,8 @@ def const_value(node, spec) -> float:
 
 
 # MIDI-learn op bedieningsboxen: de soort uit `learn` -> bron van midi.bind. Een noot is bij toggle/trigger 'ingedrukt'
-# (bron 3), bij slider/knob/numbox de velocity van die noot (bron 4).
-LEARN_WIDGETS = ("slider", "knob", "numbox", "toggle", "trigger")
+# (bron 3), bij slider/knob/num de velocity van die noot (bron 4).
+LEARN_WIDGETS = ("slider", "knob", "num", "toggle", "trigger")
 
 
 BIND_SRC = {"cc": 0, "bend": 1, "nrpn": 2, "note": 4, "at": 5, "pat": 6, "prog": 7}
@@ -388,11 +441,11 @@ def slider_limits(node, spec):
 
 
 def widget_limits(node, spec):
-    """(min, max) van een slider, knob of numbox; None voor een numbox zonder grenzen (of een box zonder grenzen)."""
+    """(min, max) van een slider, knob of getalbox; None voor een getalbox zonder grenzen (of een box zonder grenzen)."""
     widget = spec.get("widget")
     if widget in ("slider", "knob"):
         return slider_limits(node, spec)
-    if widget == "numbox":
+    if widget == "num":
         args = node["args"]
         if not args or args[0] is None:
             return None
@@ -409,19 +462,14 @@ def is_dsp(spec) -> bool:
 # Bronnen die binnen een tick niet veranderen (bedieningsboxen, MIDI-waarden: die komen tussen de blokken binnen). De rate volgt
 # de ingangen: een box uit CTRL_PURE of CTRL_EVENT met alleen block-rate ingangen draait in het blokdeel (eerst, een keer per tick),
 # met de regels van die rate (zie DESIGN.md, Block-rate). De rest is sample-rate.
-CTRL_SOURCES = {"slider", "knob", "toggle", "trigger", "numbox", "samplerate", "blocksize",
+CTRL_SOURCES = {"slider", "knob", "samplerate", "blocksize",
                 "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn"}
 
 # Boxen met toestand die op hun ingangen reageren: per tick tellen, vergelijken met de vorige tick, een tick vertragen (z).
 # De MIDI-uit-boxen sturen per tick (midi.sysexoutbuf alleen met een buffer die zelf block-rate beschreven wordt, zie
 # control_rate). slide, phasor, lfo, noise en DaisySP lopen op samples: die blijven sample-rate.
-CTRL_EVENT = {"counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
+CTRL_EVENT = {"toggle", "trigger", "counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
-
-# De regels van voor block-rate (alleen pure bewerkingen, trigger per sample): om te melden welke boxen van een oude patch
-# nu van rate veranderen.
-LEGACY_SOURCES = CTRL_SOURCES - {"trigger"}
-
 
 # MIDI in en uit zijn per definitie block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste
 # sample) en niet te forceren naar sample-rate.
@@ -437,7 +485,7 @@ def can_force(spec, rate) -> bool:
     audio-ingangen/-uitgangen en interne typen blijven sample-rate; constanten, commentaar, subpatch-poorten e.d. hebben geen rate.
     Een subpatch-, expressie-, loop- of macrobox (lookup, bank) geeft zijn rate door aan alles erin."""
     name = spec["name"]
-    if spec["kind"] in ("sub", "expr", "loop") or (spec["kind"] == "macro" and not name.startswith("midi.")):
+    if spec["kind"] in ("sub", "expr", "loop", "if") or (spec["kind"] == "macro" and not name.startswith("midi.")):
         return True                                       # geeft zijn rate door aan alles erin (zonder eigen rate)
     if spec.get("internal") or spec["kind"] in ("const", "comment", "port", "param", "virtual", "macro") or name in MIDI_BLOCK:
         return False
@@ -448,7 +496,7 @@ def can_force(spec, rate) -> bool:
 
 CTRL_PURE = {"+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "!", "&", "|", "^", "~",
              "<<", ">>", "?", "min", "max", "clip", "wrap", "fold", "map", "sin", "mtof",
-             "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer", "gate", "selector"}
+             "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer"}
 
 
 def base_name(spec):
@@ -456,13 +504,11 @@ def base_name(spec):
     return spec["mc"]["base"] if mc_role(spec) == "chan" else spec["name"]
 
 
-def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
+def control_rate(g, an, nodes, spec_of) -> set:
     """De boxen die block-rate zijn (het blokdeel): een bron, of een box uit CTRL_PURE/CTRL_EVENT waarvan alle ingangen uit
     het blokdeel komen (via een gewone, niet vertraagde draad: een lus blijft per sample). `read`/`write`/`midi.sysexoutbuf`
-    alleen op een buffer die uitsluitend vanuit het blokdeel beschreven wordt (geen `write` per sample, geen looper/granular).
-    legacy: de regels van voor block-rate (alleen pure bewerkingen), om te melden wat er in een oude patch verandert."""
-    sources = LEGACY_SOURCES if legacy else CTRL_SOURCES
-    event = set() if legacy else CTRL_EVENT - {"midi.sysexoutbuf"}
+    alleen op een buffer die uitsluitend vanuit het blokdeel beschreven wordt (geen `write` per sample, geen looper/granular)."""
+    event = CTRL_EVENT - {"midi.sysexoutbuf"}
     pos = {u: k for k, u in enumerate(an.order)}
     ins = {}
     for l in g.links:
@@ -501,9 +547,9 @@ def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
         if b in dspbufs or n is None or any(i is None or not 0 <= i < n for i in idx):
             continue
         fixed |= {w for w, i in zip(ws, idx) if idx.count(i) == 1}
-    forced = {} if legacy else {u: nodes[u].get("rate") for u in an.order
-                                if nodes[u].get("rate") in ("block", "sample") and can_force(spec_of[u], nodes[u]["rate"])}
-    always = {u for u in an.order if not legacy and names[u] in MIDI_BLOCK} | {u for u, r in forced.items() if r == "block"}
+    forced = {u: nodes[u].get("rate") for u in an.order
+              if nodes[u].get("rate") in ("block", "sample") and can_force(spec_of[u], nodes[u]["rate"])}
+    always = {u for u in an.order if names[u] in MIDI_BLOCK} | {u for u, r in forced.items() if r == "block"}
     while True:
         ctrl = set(always)                               # geforceerd block-rate en MIDI: ingangen per sample leveren hun laatste sample
         for u in an.order:
@@ -513,8 +559,8 @@ def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
             if not all((spec_of[l[0]]["kind"] == "const" or (l[0] in ctrl and pos[l[0]] < pos[u] and l not in an.broken))
                        and l not in g.block_delays for l in ins.get(u, ())):
                 continue
-            bufop = ("read", "write") if legacy else ("read", "write", "midi.sysexoutbuf")
-            if name in sources or name in CTRL_PURE or name in event or (name in bufop and buf(u) in safe) or u in fixed:
+            bufop = ("read", "write", "midi.sysexoutbuf")
+            if name in CTRL_SOURCES or name in CTRL_PURE or name in event or (name in bufop and buf(u) in safe) or u in fixed:
                 ctrl.add(u)
         still = {b for b in safe if all(w in ctrl for w in writes.get(b, ()))}
         if still == safe:
@@ -522,9 +568,10 @@ def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
         safe = still
 
 
-def holds_value(spec) -> bool:
-    """Boxen waarvan de waarde in hun eigen cel staat en door de PC geschreven wordt (const, slider, knob, toggle, numbox)."""
-    return spec["kind"] == "const" or spec.get("widget") in VALUE_WIDGETS
+def holds_value(node, spec) -> bool:
+    """Boxen waarvan de waarde in hun eigen cel staat en door de PC geschreven wordt (const, slider, knob, toggle, num); niet een
+    num met een draad ("follow", zie flatten): die toont zijn ingang."""
+    return spec["kind"] == "const" or spec.get("widget") in VALUE_WIDGETS and not node.get("follow")
 
 
 BUF_MAX = (1 << 24) - 1                             # grootste buffer (samples): het veld in de instructie is 24 bit
@@ -536,7 +583,7 @@ NBUF = LIM["buffers"]
 FAST_OBJ = 4096                                     # DaisySP-objecten tot zo groot (bytes) gaan bij voorkeur in het snelle deel van de pool
 
 
-MAXCH = 16                                          # maximaal aantal kanalen van een multikanaals draad
+MAXCH = 64                                          # maximaal aantal kanalen van een multikanaals draad
 
 
 def mc_role(spec):
@@ -586,12 +633,16 @@ def macro_error(spec, args, partial=False):
     waarden van lookup; partial: de box wordt nog getypt (een ontbrekende naam meldt de compiler later)."""
     strs = [a for a in args if isinstance(a, str)]
     nums = [a for a in args if not isinstance(a, str)]
-    if spec is ADC_MULTI or spec is DAC_MULTI:
-        name = "adc" if spec is ADC_MULTI else "dac"
-        if strs or not nums:
-            return f"{name}: geef de kanalen, bijv. {name} 1 2 3"
-        if any(a is None or is_expr(a) or a != int(a) or not 0 <= a < IO["adc"] for a in nums):
-            return f"{name}: kanalen 1 t/m {IO['adc']}"
+    if spec.get("grid"):
+        name = spec["name"]
+        if strs:
+            return f"{name}: rijen en kolommen, bijv. {name} 3 4"
+        if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in nums[:2]):
+            return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
+        if len(nums) > len(spec["nums"]):
+            return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
+        if len(nums) and math.prod(nums[:2]) > MAXCH:
+            return f"{name}: hoogstens {MAXCH} cellen"
         return None
     if spec is LOOKUP_NODE:
         if strs:
@@ -708,25 +759,13 @@ def port_problem(sub):
     return None
 
 
-def fan_count(node, spec) -> int:
-    """Het aantal ingangen (gate) of uitgangen (selector): het eerste getal in de box, 1 t/m 8; zonder getal de standaard."""
-    v = arg_value(node["args"][0]) if node["args"] and node["args"][0] is not None else None
-    if not isinstance(v, (int, float)):
-        v = spec["inputs"][0]["default"]
-    return min(8, max(1, int(v)))
-
-
 def n_inputs_of(node, spec) -> int:
-    if spec.get("hidden_inputs"):
-        return 0
-    if spec["kind"] in ("sub", "loop", "expr"):
+    if spec.get("hidden_inputs"):                    # grenzen zijn alleen argumenten; een slider heeft wel een signaalingang (is_level)
+        return 1 if spec.get("level_in") else 0
+    if spec["kind"] in ("sub", "loop", "expr", "if"):
         return len(ports_of(node["sub"], "inlet"))
     if mc_role(spec) == "combine":
         return int(node["args"][0]) if node["args"] else int(spec["args"][0]["default"])
-    if spec is DAC_MULTI:
-        return len(node["args"])
-    if spec["cname"] == "GATE":                      # selector (n ingangen, kiest er een): n (arg), control, dan alleen de n signaal-ingangen
-        return 2 + fan_count(node, spec)
     if spec is BANK:
         return bank_size(node)
     if spec is SYSEX_TEXT:
@@ -734,9 +773,15 @@ def n_inputs_of(node, spec) -> int:
     return len(spec["inputs"])
 
 
+def is_level(g, uid) -> bool:
+    """Een slider of getalbox met een draad op zijn ingang: hij toont die waarde en is niet te bedienen (flatten maakt er een num met
+    "follow" van)."""
+    return bool(TYPES[g.nodes[uid]["type"]].get("level_in")) and any(l[1] == uid for l in g.links)
+
+
 def filled_inputs(node, spec) -> set:
     """De ingangen met een getal in de box (een argument): die hebben geen pin. Een lege plek (None) is een pin."""
-    if spec["kind"] in ("sub", "loop", "expr", "comment", "port") or mc_role(spec) or spec.get("hidden_inputs"):
+    if spec["kind"] in ("sub", "loop", "expr", "if", "comment", "port") or mc_role(spec) or spec.get("hidden_inputs"):
         return set()
     nums = [a for a in node["args"] if not isinstance(a, str)]
     return {i for k, i in enumerate(arg_slots(spec)) if k < len(nums) and nums[k] is not None}
@@ -773,16 +818,10 @@ def drop_wired_args(g) -> None:
 def n_outlets_of(node, spec) -> int:
     if spec.get("viewer") or spec["name"] == "outlet" or spec["kind"] == "comment":
         return 0
-    if spec["kind"] in ("sub", "loop", "expr"):
+    if spec["kind"] in ("sub", "loop", "expr", "if"):
         return len(ports_of(node["sub"], "outlet"))
     if mc_role(spec) == "split":
         return len(node["args"]) + 1                 # een uitgang per groep plus een voor de rest
-    if spec["cname"] == "SELECTOR":                  # gate (1 ingang, n uitgangen): alleen de n uitgangen (de MCU heeft er altijd 8)
-        return fan_count(node, spec)
-    if spec is ADC_MULTI:
-        return len(node["args"])
-    if spec is DAC_MULTI:
-        return 0
     if spec["outs"]:
         return len(spec["outs"])                     # midi.in: status, d1, d2, nieuw
     return 1
@@ -833,8 +872,6 @@ def arg_slots(spec) -> list:
 
 
 def max_args(spec) -> int:
-    if spec is ADC_MULTI or spec is DAC_MULTI:
-        return IO["adc"]
     if spec is LOOKUP_NODE:
         return LOOKUP_MAX
     if spec is SYSEX_TEXT:
