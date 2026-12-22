@@ -19,9 +19,6 @@ Bediening
   bedieningsboxen   "knob 0 1", "toggle", "trigger", "numbox" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
                     bedient toggle/trigger, slepen verplaatst ze; bij knob/numbox sleep je de box aan de kop/het driehoekje
   tekstveld         muis (cursor, selectie), Ctrl+A = alles selecteren; de box houdt zijn grootte
-  Ctrl+T            weergave: nodes -> code -> split (code links, nodes rechts). De code editor toont de hele patch als
-                    C++-achtige tekst (textmode.py); in 'code' staan de bedieningsboxen in
-                    een paneel ernaast
 De vernieuwsnelheid van de getalboxen staat in het menu Device (values/s; hij gaat als SETTINGS naar de MCU).
 Bij het verbinden vraagt de editor, als er zowel in de MCU als hier een graph staat, welke je wilt houden. De graph
 wordt (na 10 s rust) in het geheugen van de MCU bewaard en start weer bij een herstart, ook als de editor dicht is.
@@ -30,7 +27,7 @@ en is oranje gestippeld; met een z-box maak je de vertraging zelf zichtbaar. Elk
 als verschil met wat daar al staat; de toestand van ongewijzigde boxes (slide, counter, ...) blijft behouden.
 
 De klasse Editor staat hier (opbouw, invoer, zoomen, meldingen, hoofdlus); de rest in: ed_draw.py (tekenen), ed_files.py
-(bestanden), ed_device.py (de MCU en MIDI-learn), ed_code.py (code editor, paneel, hulp), ui_style.py (kleuren, voorkeuren,
+(bestanden), ed_device.py (de MCU en MIDI-learn), ed_help.py (uitleg en hulp), ui_style.py (kleuren, voorkeuren,
 toetsen).
 """
 import collections
@@ -43,38 +40,33 @@ import time
 import traceback
 import dearpygui.dearpygui as dpg
 
-import canvas as canvas_mod
 import dropfiles
 import subfiles
 from canvas import ALIGN_MENU, Canvas, box_width, suggestions
 from compiler import Device
 from link import list_port_names
-from textparse import TextError
 from protocol import SPEC
-from ed_code import EditorCode
 from ed_device import EditorDevice
 from ed_draw import EditorDraw
 from ed_files import EditorFiles
-from ui_style import (ALIGN_KEYS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE, ERROR_WORDS,
-    ERR_RED, GUTTER_W, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C, KEY_DELETE,
-    KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER, KEY_R, KEY_RIGHT, KEY_T,
-    KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS, OK_GREEN, OVL_LABELS, PALETTES,
-    PANEL_W, ROOM_WARN, SPLIT_BAR_W, SUGG_ROW_H, TOOL_GRAY, VIEWPORT_TITLE, VIEWS, WARN_AMBER, WHEEL_STEP, WHITE, ZOOM_MAX,
-    ZOOM_MIN, ZOOM_STEP, _any_down, _press_end, load_prefs, save_prefs, set_palette, use_palette)
-# herexport: wat naar de deelmodules verhuisde is ook hier te importeren
-from ui_style import (RESET_WAIT, ERR_SHOW_S, TIP_DELAY, PROF_WARN, HELP_KEYS, CODE_DELAY, CODE_PAD_Y, CODE_PAD_X, SPLIT_MIN,
-    PING_TRIES, SAVE_DELAY, DUMP_TIMEOUT, BLACK, PREFS_PATH, SEL_HL, BAR_DARK, BAR_OFF, MIDI_KINDS, format_midi, _key, KEY_HOME,
-    KEY_END, KEY_PGUP, KEY_PGDN, ALIGN_LABELS, KEY_H, _mods)
+from ed_help import EditorHelp
+from patchfile import EXT, is_patch_text
+from ui_style import (
+    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
+    ERROR_WORDS, ERR_RED, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
+    KEY_DELETE, KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER,
+    KEY_R, KEY_RIGHT, KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS,
+    OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
+    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, load_prefs, save_prefs, set_palette, use_palette, _any_down, _press_end)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
-class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
+class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
     def __init__(self):
         self.cv = Canvas()
         self.link = None
         self.device = Device()
         self.compiled = None
-        self.rate_check = False                         # na het laden van een oude patch: melden welke boxen van rate veranderen
         self.cell_uid = {}              # uitgangscel -> uid van het laatst gecompileerde programma
         self.pong = None
         self.ping_tries = 0
@@ -146,24 +138,6 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         self.log = collections.deque(maxlen=LOG_MAX)   # (tijd, tekst, soort): alle meldingen, voor het meldingenvenster
         self.log_open, self._log_shown, self._log_unseen = False, None, 0
         self._last_cv_msg = ""
-        self.view = "nodes"             # weergave: nodes, code of split (Ctrl+T)
-        self.text_mode = False          # alleen de code (weergave 'code'): het canvas is weg en krijgt geen toetsen
-        self.split_w = float(self.prefs.get("split_code_w", 0.5))   # deel van de breedte voor de code (links) in de split
-        self._split_drag = None         # (muis-x, breedte) bij het begin van het slepen aan de rand
-        self._split_sig = None          # stand van de graph waar de code in de split bij hoort
-        self.tm_lines = {}              # regel -> [(scope, uid)]: de boxes van elke regel (textmode.line_boxes)
-        self._code_prev = ""            # de tekst bij de vorige toets (om de regel te vinden waar je typt)
-        self._gutter_key = None         # wat de regelnummers nu tonen
-        self._code_h = None             # hoogte van het tekstveld (het groeit mee; de kolom eromheen schuift)
-        self._sel_seen = None           # de selectie bij de vorige kijk (om de regel van nieuw geselecteerde boxes te tonen)
-        self._code_click = False        # er is in het tekstveld geklikt (item-handler)
-        self._code_cur = None           # (regel, kolom) van de cursor in de code, zelf bijgehouden (zie code_input)
-        self._code_line_sel = None      # de regel waarvan de boxes het laatst geselecteerd zijn
-        self.tm_keys = {}               # sleutel uit de tekst -> uid (zodat boxes hun uid houden bij het bewerken)
-        self._tm_root = None            # de graph waar de tekst bij hoort (een andere = er is een patch geladen)
-        self._code_at = None            # tijdstip waarop de tekst gelezen wordt (na de laatste toets)
-        self.tm_err = None              # laatste fout in de tekst, of None
-        self._panel_key = None          # welke bedieningsboxen het paneel nu toont
 
     # ---- UI opbouw ---------------------------------------------------------------
     def build(self):
@@ -192,12 +166,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         # Openen: bestandskiezer (werkt op elk systeem; slepen werkt niet overal)
         with dpg.file_dialog(directory_selector=False, show=False, modal=True, tag="open_dlg", width=640, height=420,
                              callback=self.on_open, cancel_callback=lambda *_: None):
-            dpg.add_file_extension(".pd", color=(150, 255, 150, 255))
-            dpg.add_file_extension(".json", color=(150, 200, 150, 255))   # het oude formaat
+            dpg.add_file_extension(EXT, color=(150, 255, 150, 255))
         # Opslaan als: bestandskiezer (verborgen tot de knop)
         with dpg.file_dialog(directory_selector=False, show=False, modal=True, tag="saveas_dlg", width=640, height=420,
                              default_filename="patch", callback=self.on_save_as, cancel_callback=lambda *_: None):
-            dpg.add_file_extension(".pd", color=(150, 255, 150, 255))
+            dpg.add_file_extension(EXT, color=(150, 255, 150, 255))
         with dpg.window(tag="main", menubar=True):
             with dpg.menu_bar():                           # de menubalk (Engelse namen)
                 with dpg.menu(label="File"):
@@ -216,12 +189,6 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
                             dpg.add_menu_item(label=label, shortcut=key, callback=lambda s, a, u: self.on_align(s, u),
                                               user_data=label)
                 with dpg.menu(label="View"):
-                    self.view_items = {v: dpg.add_menu_item(label=v.capitalize(), check=True, default_value=v == "nodes",
-                                                            callback=lambda s, a, u: self.set_view(u), user_data=v)
-                                       for v in VIEWS}
-                    dpg.add_menu_item(label="Next View", shortcut="Ctrl+T",
-                                      callback=lambda *_: self.set_view(VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]))
-                    dpg.add_separator()
                     dpg.add_menu_item(label="Fit All", shortcut="F", callback=lambda *_: self.fit_view())
                     dpg.add_menu_item(label="Back", shortcut="Esc", callback=lambda *_: self.do_leave())
                     dpg.add_separator()
@@ -247,7 +214,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
                 self.log_btn = dpg.add_menu_item(label="Messages", callback=lambda *_: self.toggle_log())
                 # rechts in de menubalk: het bestand, de poort en de verbinding (dat scheelt een regel)
                 dpg.add_spacer(width=16)
-                self.file_name = dpg.add_input_text(default_value="patch.pd", width=180, hint="file")
+                self.file_name = dpg.add_input_text(default_value="patch" + EXT, width=180, hint="file")
                 with dpg.tooltip(self.file_name):
                     dpg.add_text("het patchbestand (File > Load leest dit bestand, Save schrijft het)")
                 dpg.add_spacer(width=8)
@@ -285,37 +252,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
                 self.back_btn = dpg.add_button(label="< Back (Esc)", show=False, callback=lambda *_: self.do_leave())
                 self.crumb = dpg.add_text("")
                 self.msg_item = dpg.add_text("")
-            with dpg.group(horizontal=True):
-                # de code editor (in de split links): regelnummers en het tekstveld (in 'code' rechts de bedieningsboxen)
-                with dpg.group(tag="text_area", horizontal=True, show=False):
-                    with dpg.group():
-                        self.code_err = dpg.add_text("", color=ERR_RED, show=False)   # alleen bij een fout
-                        with dpg.child_window(tag="code_win", width=-PANEL_W - 12, height=-1, border=False):
-                            with dpg.group(horizontal=True):
-                                dpg.add_drawlist(GUTTER_W, 200, tag="gutter")
-                                dpg.add_input_text(tag="code", multiline=True, width=-1, height=200, tab_input=True,
-                                                   callback=lambda *_: self.on_code())
-                        # een klik in het tekstveld: Dear PyGui meldt die niet via is_mouse_button_clicked zolang het
-                        # veld actief is (na de eerste klik), een item-handler wel
-                        with dpg.item_handler_registry() as code_handlers:
-                            dpg.add_item_clicked_handler(button=dpg.mvMouseButton_Left,
-                                                         callback=lambda *_: setattr(self, "_code_click", True))
-                        dpg.bind_item_handler_registry("code", code_handlers)
-                    with dpg.child_window(tag="gui_panel", width=PANEL_W, height=-1):
-                        pass
-                dpg.add_button(tag="split_bar", label="", width=SPLIT_BAR_W, height=-1, show=False)   # slepen: andere verdeling
-                try:                                           # de rand goed zichtbaar, blauw onder de muis
-                    with dpg.theme() as bar_theme:
-                        with dpg.theme_component(dpg.mvButton):
-                            dpg.add_theme_color(dpg.mvThemeCol_Button, (95, 105, 120, 255))
-                            dpg.add_theme_color(dpg.mvThemeCol_ButtonHovered, (96, 156, 255, 255))
-                            dpg.add_theme_color(dpg.mvThemeCol_ButtonActive, (96, 156, 255, 255))
-                    dpg.bind_item_theme("split_bar", bar_theme)
-                except Exception:                              # noqa: BLE001 (dan het standaardthema)
-                    pass
-                with dpg.child_window(tag="area", border=False, no_scroll_with_mouse=True, horizontal_scrollbar=True,
-                                      width=-1, height=-1):
-                    dpg.add_drawlist(2000, 1200, tag="canvas")
+            with dpg.child_window(tag="area", border=False, no_scroll_with_mouse=True, horizontal_scrollbar=True,
+                                  width=-1, height=-1):
+                dpg.add_drawlist(2000, 1200, tag="canvas")
         with dpg.handler_registry():
             dpg.add_mouse_wheel_handler(callback=lambda s, d: setattr(self, "wheel", self.wheel + (d if isinstance(d, (int, float)) else 0)))
 
@@ -323,8 +262,6 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
     def handle_input(self):
         cv = self.cv
         typing = any(dpg.is_item_active(i) for i in (self.file_name, self.update_input, self.help_filter))   # niet reageren op toetsen in een invoerveld
-        if self.view == "split" and dpg.is_item_active("code"):
-            typing = True                                    # in de split: typen in de code is niet voor het canvas
         was_editing = self._was_editing                      # de Enter die een bewerking afsluit opent geen nieuwe
         hovered = bool(dpg.is_item_hovered("area") or dpg.is_item_hovered("canvas"))
         mx, my = dpg.get_drawing_mouse_pos()
@@ -334,16 +271,6 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
 
         if self.sync_state == "ask" or self._load_pending:
             return                                           # de popup is modaal
-        ctrl_t = _any_down(KEYS_CTRL) and KEY_T is not None and dpg.is_key_pressed(KEY_T)
-        if ctrl_t and cv.edit is None and (self.view != "nodes" or not typing):
-            self.set_view(VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)])
-            return
-        if self.view != "nodes":
-            self.code_input()
-        if self.text_mode:                                   # alleen code: het tekstveld krijgt de toetsen
-            if KEY_F1 is not None and dpg.is_key_pressed(KEY_F1) and not typing:
-                self.toggle_help()
-            return
         esc = KEY_ESCAPE is not None and dpg.is_key_pressed(KEY_ESCAPE)
         if cv.typing is not None and (typing or cv.edit is not None):
             cv.type_numbox_done(apply=False)                 # een invoerveld of boxbewerking neemt het over
@@ -859,27 +786,39 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         except Exception:                                       # noqa: BLE001
             text = ""
         if text and self.cv.paste_json(text, pos):
-            if canvas_mod.is_patch_json(text):                   # de inhoud van een patchbestand: zeg wat er gebeurd is
+            if is_patch_text(text):                   # de inhoud van een patchbestand: zeg wat er gebeurd is
                 self.set_msg(f"patch geplakt als {len(self.cv.sel)} boxes in deze weergave (Ctrl+Z maakt het ongedaan)")
         else:
             self.cv.paste(pos)
 
     def do_undo(self):
         self.cv.undo()
-        if self.text_mode:
-            self.refresh_text()
 
     def do_redo(self):
         self.cv.redo()
-        if self.text_mode:
-            self.refresh_text()
+
+    def on_align(self, sender, label):
+        mode = ALIGN_LABELS.get(label)
+        if mode:
+            self.cv.align(mode)
+
+    def fit_view(self):
+        """Zoom en scroll zo dat alle boxes in beeld zijn."""
+        b = self.cv.bounds()
+        if b is None:
+            return self.set_msg("er zijn geen boxes om in beeld te brengen", False)
+        aw, ah = self._area_size()
+        m = 30
+        w, h = max(1.0, b[2] - b[0]), max(1.0, b[3] - b[1])
+        self.zoom = max(ZOOM_MIN, min(1.5, (aw - 2 * m) / w, (ah - 2 * m) / h))
+        self._set_scroll(((b[0] - m / self.zoom) * self.zoom, (b[1] - m / self.zoom) * self.zoom))
 
     # ---- hoofdlus ---------------------------------------------------------------------------------
     def frame(self):
         """Een frame van de hoofdlus. Elke stap staat los: gaat er in een stap iets onverwachts mis, dan meldt guarded()
         het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
         for step in (self.run_callbacks, self.auto_connect, self.maybe_reconnect, self.take_dropped, self.show_load_modal, self.check_sub_files,
-                     self.handle_input, self.update_text_mode, self.process_canvas_events, self.sync_edit_widget,
+                     self.handle_input, self.process_canvas_events, self.sync_edit_widget,
                      self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw,
                      self.update_log, self.cv.mark_good):
             self.guarded(step)
@@ -920,15 +859,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         except Exception as e:
             self.on_crash(where or getattr(fn, "__name__", "callback"), e)
 
-    def recover_ui(self, where, graph_changed):
+    def recover_ui(self, graph_changed):
         """De editor na een onverwachte fout weer in een kloppende toestand: geen halve bewerking of sleepactie, en de MCU
         krijgt de herstelde graph."""
         if graph_changed:
             self.mark_dirty()
-        if where == "update_text_mode" and self.view != "nodes":     # de code werd de graph niet: zeggen, net als bij een
-            self.tm_err = TextError("interne fout bij het verwerken van deze code; de nodes zijn niet veranderd")  # tikfout
-            dpg.set_value(self.code_err, str(self.tm_err))
-            dpg.configure_item(self.code_err, show=True)
 
     def on_crash(self, where, exc):
         tb = traceback.format_exc()
@@ -941,7 +876,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorCode):
         except Exception:                                 # het herstel zelf mag ook nooit de editor laten vallen
             fixed = "herstellen mislukt"
         try:
-            self.recover_ui(where, bool(fixed))
+            self.recover_ui(bool(fixed))
         except Exception:
             pass
         if n == 1 or n in (10, 100, 1000) or n % 10000 == 0:   # een fout die elk frame terugkomt: niet elk frame melden

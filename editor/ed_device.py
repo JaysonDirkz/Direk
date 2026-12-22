@@ -206,14 +206,6 @@ class EditorDevice:
             self.schedule_save()
             self.set_msg(f"{len(c.order)} nodes gestuurd ({len(c.program)} bytes)"
                          + (f", {len(c.delays)} draad(en) met een sample vertraging" if c.delays else ""))
-        if getattr(self, "rate_check", False):                 # oude patch: zeggen welke boxen nu per tick rekenen
-            self.rate_check = False
-            if c.rate_changed:
-                n = {}
-                for t in c.rate_changed:
-                    n[t] = n.get(t, 0) + 1
-                self.set_msg("let op, block-rate: deze boxen rekenen nu een keer per tick (~1 ms) in plaats van per sample: "
-                             + ", ".join(f"{k} x{v}" if v > 1 else k for k, v in sorted(n.items())), error=False)
 
     # ---- keuze bij verbinden, graph uit de MCU halen -----------------------------------------
     def ask_sync(self):

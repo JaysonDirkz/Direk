@@ -8,7 +8,7 @@ import subfiles
 from compiler import (Graph, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, number_ports, ports_of,
     rename_name, sub_name, subst_expr, walk_patchers)
 from nodespec import can_force
-from textmode import TextError, box_from_text, code_subpatch, expr_graph
+from boxtext import TextError, box_from_text, code_subpatch, expr_graph
 import canvas_base
 from canvas_base import (ALIGN_MENU, BOX_H, BoxTextError, EXPR_ID, Edit, GAP, _action, _midpoint, _overlap, _seg_in_rect,
     free_offset, legacy_only, parse_box_text, snapshot_from_json, snapshot_to_json)

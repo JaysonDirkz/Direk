@@ -356,7 +356,7 @@ class Graph:
                 else:
                     broken.add(max(cand)[1])
         active = [l for _, l in indexed if l not in broken and l not in cut]
-        # een vaste vertraging (uit de MCU of uit de code editor) blijft vertraagd, ook als hij geen lus breekt: de lezer moet
+        # een vaste vertraging (uit de MCU of uit een bestand) blijft vertraagd, ook als hij geen lus breekt: de lezer moet
         # dan voor de bron komen. Lukt dat niet (twee vaste draden die elkaar tegenspreken), dan alleen de gewone volgorde.
         rev = [(l[1], l[0], l[2]) for _, l in indexed
                if l in broken and l in self.fixed_delays and l[0] != l[1] and not delay_late(self, l)]
@@ -461,7 +461,6 @@ class Graph:
                            **({"val": n["val"]} if n.get("val") is not None else {}),
                            **{k: n[k] for k in ("w", "h") if n.get(k) is not None},
                            **({"learn": dict(n["learn"])} if n.get("learn") else {}),
-                           **({"name": n["name"]} if n.get("name") else {}),        # naam in de code editor
                            **({"params": dict(n["params"])} if n.get("params") else {}),   # [echo time_ms=6]
                            **({"synced": n["synced"]} if n.get("synced") else {}),  # versie die hij met zijn bestand deelt
                            **({"rate": n["rate"]} if n.get("rate") in RATES else {}),   # met de hand geforceerd: block of sample
@@ -488,8 +487,6 @@ class Graph:
                     g.nodes[uid][k] = float(n[k])
             if isinstance(n.get("learn"), dict):              # MIDI-learn: aan welk bericht de box gekoppeld is
                 g.nodes[uid]["learn"] = dict(n["learn"])
-            if isinstance(n.get("name"), str) and n["name"]:  # naam in de code editor
-                g.nodes[uid]["name"] = n["name"]
             if isinstance(n.get("params"), dict) and n["params"]:   # parameters van een subpatch-box
                 g.nodes[uid]["params"] = dict(n["params"])
             if isinstance(n.get("synced"), str) and n["synced"]:     # subpatch-bestand: de laatst gedeelde versie
@@ -883,9 +880,6 @@ class Compiled:
     chan: dict = field(default_factory=dict)      # uid -> cellen van alle kanalen van de box (een cel voor gewone boxes)
     ctrl_len: int = 0                             # bytes aan het begin van het programma die een keer per blok draaien
     ctrl: set = field(default_factory=set)        # de boxen in dat blokdeel (block-rate)
-    ctrl_legacy: set = field(default_factory=set) # het blokdeel met de regels van voor block-rate (alleen pure bewerkingen)
-    rate_changed: list = field(default_factory=list)   # typen van boxen die nu per tick rekenen en met de oude regels per sample
-
     owner: dict = field(default_factory=dict)     # box in een subpatch -> patcher-box op het hoogste niveau
     delay_wires: dict = field(default_factory=dict)   # id(graph) -> draden in die (sub)graph die bij een vertraagde draad horen
     boxes_used: int = 0                           # bezette uitgangscellen (boxes) na dit programma

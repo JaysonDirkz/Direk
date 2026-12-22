@@ -9,7 +9,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import subfiles  # noqa: E402
 from canvas import Canvas, suggestions  # noqa: E402
 from compiler import TYPES, Graph, flatten  # noqa: E402
-import textmode  # noqa: E402
 
 failed = 0
 
@@ -40,20 +39,20 @@ def add_to_sub(cv, uid, text):
 proj = tempfile.mkdtemp()
 folder = os.path.join(proj, "subpatchers")
 os.makedirs(folder)
-check("is_project: een map met subpatchers/", subfiles.is_project(os.path.join(proj, "a.pd"))
-      and not subfiles.is_project(os.path.join(tempfile.mkdtemp(), "los.pd")))
+check("is_project: een map met subpatchers/", subfiles.is_project(os.path.join(proj, "a.direk"))
+      and not subfiles.is_project(os.path.join(tempfile.mkdtemp(), "los.direk")))
 check("project_path: een nieuwe projectmap", subfiles.project_path(os.path.join(tempfile.gettempdir(), "delay"))
-      == os.path.join(tempfile.gettempdir(), "delay", "delay.pd"))
-check("project_path: in een bestaand project", subfiles.project_path(os.path.join(proj, "b.json")) == os.path.join(proj, "b.pd"))
+      == os.path.join(tempfile.gettempdir(), "delay", "delay.direk"))
+check("project_path: in een bestaand project", subfiles.project_path(os.path.join(proj, "b.json")) == os.path.join(proj, "b.direk"))
 
 # patch A maakt echo en slaat op
 A = Canvas(); A.sub_folder = folder
 ea = make(A, "echo wrap(in(0), , 100) * 0.5", 0, 0)
 check("nieuwe subpatch: status nieuw", A.sub_status(ea) == "nieuw", A.sub_status(ea))
 left = subfiles.save_all(A.root, folder)
-check("opslaan: bestand geschreven, synchroon", left == {} and os.path.exists(os.path.join(folder, "echo.pd"))
+check("opslaan: bestand geschreven, synchroon", left == {} and os.path.exists(os.path.join(folder, "echo.direk"))
       and A.sub_status(ea) == "ok", (left, os.listdir(folder)))
-check("het bestand heeft geen standen of synced", 'synced' not in open(os.path.join(folder, "echo.pd")).read())
+check("het bestand heeft geen standen of synced", 'synced' not in open(os.path.join(folder, "echo.direk")).read())
 
 # patch B gebruikt echo uit het bestand
 B = Canvas(); B.sub_folder = folder
@@ -75,16 +74,16 @@ B.enter(eb); make(B, "+ 1", 300, 300); B.leave()
 check("B veranderd: status lokaal", B.sub_status(eb) == "lokaal", B.sub_status(eb))
 check("B opslaan: geschreven", subfiles.save_all(B.root, folder) == {} and B.sub_status(eb) == "ok")
 check("A (niet veranderd): het bestand is nieuwer", A.sub_status(ea) == "nieuwer", A.sub_status(ea))
-before = open(os.path.join(folder, "echo.pd")).read()
+before = open(os.path.join(folder, "echo.direk")).read()
 check("A opslaan overschrijft het nieuwere bestand niet", subfiles.save_all(A.root, folder) == {"echo": "nieuwer"}
-      and open(os.path.join(folder, "echo.pd")).read() == before)
+      and open(os.path.join(folder, "echo.direk")).read() == before)
 check("rechtsklik op A's echo: opnieuw laden en opslaan naar bestand", ("sub_reload", "Reload from File") in A.menu_items(*A.rect(ea)[:2]))
 
 # A verandert ook: allebei veranderd
 A.enter(ea); make(A, "* 3", 300, 300); A.leave()
 check("A ook veranderd: beide", A.sub_status(ea) == "beide", A.sub_status(ea))
 check("opslaan bij beide: niets overschreven", subfiles.save_all(A.root, folder) == {"echo": "beide"}
-      and open(os.path.join(folder, "echo.pd")).read() == before)
+      and open(os.path.join(folder, "echo.direk")).read() == before)
 A.sel = {ea}
 check("opnieuw laden uit bestand", A.reload_sub(ea) and A.sub_status(ea) == "ok"
       and len(A.graph.nodes[ea]["sub"].nodes) == len(B.graph.nodes[eb]["sub"].nodes), A.msg)
@@ -117,12 +116,9 @@ inner = next(iter(B2.graph.nodes[kb]["sub"].nodes.values()))
 inner["val"] = 0.7
 check("stand van een knob in de subpatch telt niet als verandering", B2.sub_status(kb) == "ok", B2.sub_status(kb))
 
-# synced blijft over opslaan/laden en code editor
+# synced blijft over opslaan/laden
 d = Graph.from_dict(json.loads(json.dumps(A.root.to_dict())))
 check("synced blijft in het patchbestand", next(n for n in d.nodes.values() if n.get("sub") is not None).get("synced"))
-txt, keys = textmode.graph_to_text(A.root)
-g2 = textmode.text_to_graph(txt, A.root, keys).graph
-check("synced blijft na de code editor", g2.nodes[ea].get("synced") == A.graph.nodes[ea].get("synced"))
 flatten(Graph.from_dict(A.root.to_dict()))
 check("de patch compileert nog", True)
 

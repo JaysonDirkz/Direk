@@ -52,7 +52,7 @@ def mcu_image(g, c, dev, with_patch=True, earlier=()):
             x, y = g.nodes[u]["pos"]
             meta[2 * cell], meta[2 * cell + 1] = max(1, round(x / 16)), max(1, round(y / 16))
     if with_patch:
-        pk = pack_patch(g, c, dev._s.bufs, {"file": "test.json"})
+        pk = pack_patch(g, c, dev._s.bufs, {"file": "test.direk"})
         meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
     return cells, bytes(meta)
 
@@ -161,16 +161,16 @@ c = dev.compile(g)                                                   # tweede ke
 check("tweede compilatie: niets te schrijven", c.writes == [] and c.program == c0.program)
 cells, meta = mcu_image(g, c, dev, earlier=[c0])
 rec = unpack_patch(meta)
-check("pack/unpack: patch en bestandsnaam", rec is not None and rec["file"] == "test.json" and rec["patch"] == g.to_dict())
+check("pack/unpack: patch en bestandsnaam", rec is not None and rec["file"] == "test.direk" and rec["patch"] == g.to_dict())
 check("ingepakt klein genoeg (zlib)", len(pack_patch(g, c, dev._s.bufs)) < 1500, len(pack_patch(g, c, dev._s.bufs)))
-# NGP2: de patch is Pd-tekst tot de NUL, leesbaar voor elke editor; daarna de boekhouding (uid's, cellen) van deze editor
 import json as _json, struct as _struct, zlib as _zlib  # noqa: E401,E402
-from patchpack import PATCH_OFF  # noqa: E402
-from pdfile import pd_to_dict  # noqa: E402
+import patchfile as _pf  # noqa: E402
 _pk = pack_patch(g, c, dev._s.bufs)
-_text = _zlib.decompress(_pk[8:]).partition(b"\0")[0].decode("utf-8")
-check("NGP2: Pd-tekst voor de NUL", _pk[:4] == b"NGP2" and _text.startswith("#N canvas") and len(pd_to_dict(_text)["nodes"]) == len(g.nodes), _pk[:4])
+_body = _json.loads(_zlib.decompress(_pk[8:]).decode("utf-8"))
+check("NGP3: dezelfde inhoud als het .direk-bestand", _pk[:4] == b"NGP3" and _body["patch"] == _json.loads(_pf.dumps(g.to_dict())), _pk[:4])
 _bad = bytearray(meta); _bad[PATCH_OFF + 4:PATCH_OFF + 8] = _struct.pack("<I", 10 ** 6)
+_old = bytearray(meta); _old[PATCH_OFF:PATCH_OFF + 4] = b"NGP2"
+check("oude vorm (NGP2): geen patch, dus de platte graph uit het programma", unpack_patch(bytes(_old)) is None)
 check("kapotte lengte: geen patch", unpack_patch(bytes(_bad)) is None)
 # de MCU-stand van de slider wijkt af van het patchbestand (na het bewaren nog geschoven): de MCU telt
 sl_fid = next(f for f, n in walk_fids(g) if name_of(n) == "slider")
