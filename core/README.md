@@ -158,13 +158,13 @@ Hoe het werkt:
   `posdelta in min max` / `negdelta in min max` (verschil met de vorige waarde; een negatief (posdelta) of positief (negdelta) verschil telt om het bereik heen, handig voor fases).
 - **Systeemconstanten:** `samplerate`, `blocksize` (grootte van het laatste blok dat `process()` kreeg, = samples per tick) en `uptime` (samples sinds het opstarten, telt door tot 16777215 en begint dan opnieuw vanwege de float-precisie). `ticks2samps` en `samps2ticks` rekenen tussen ticks (block-rate samples, een tick = een blok) en samples.
 - **Omrekenen:** `s2ms`, `ms2s`, `ms2hz`, `hz2ms`, `s2hz`, `hz2s` (delen door 0 geeft 0).
-- **Buffers:** `buffer naam grootte` declareert een buffer (bijv. `buffer loop 48000`), `write naam [modus]` (inputs `index`, `waarde`; uitgang = grootte) en `read naam [modus]` (input `index`), `mc.read naam [modus] n` leest n indexen tegelijk.
+- **Buffers:** `buffer naam grootte` declareert een buffer (bijv. `buffer loop 48000`), `write naam [modus]` (inputs `index`, `waarde`; uitgang = grootte) en `read naam [modus]` (input `index`), `bus.read naam [modus] n` leest n indexen tegelijk.
   Modus voor een index buiten de buffer: `clip` (vastzetten, standaard), `wrap` (omlopen), `fold` (heen en weer) of `zero` (niet schrijven / 0 lezen). De index wordt naar beneden afgerond.
   Een buffer houdt zijn inhoud bij patchen zolang zijn naam en grootte gelijk blijven; een nieuwe of van grootte veranderde buffer begint leeg. Na een herstart zijn buffers leeg.
   Buffers staan in de geheugenpool (meestal het grote stuk), op de plek die de editor kiest. Zonder SDRAM is het grote stuk 4 MB en past het niet in het interne RAM:
   zet het in de SDRAM met `C_DEFS += -DDIREK_POOL_SDRAM` in je Makefile (let op: libDaisy's Makefile leest `C_DEFS`, niet `CPP_DEFS`), of geef eigen geheugen met
   `graph.setPool(...)`. Laad je de graph uit de Daisy terug in de editor, dan komen buffers met hun naam terug als de editor de patch in de Daisy bewaard had;
-  anders als `b0`, `b1`, ... en `mc.read` als losse `read`-boxes.
+  anders als `b0`, `b1`, ... en `bus.read` als losse `read`-boxes.
 - **Meters in de editor:** de bibliotheek meldt 20 keer per seconde de piek van alle 10 ingangen en uitgangen, het aantal MIDI-berichten in/uit en het laatst ontvangen en verzonden MIDI-bericht; de editor toont dat bovenin, samen met samplerate, blokgrootte en cpu%.
   Voor het cpu-percentage meet jij de duur van `process()` en zet je `graph.stats.max_load_us` (zie het voorbeeld); zonder meting toont de editor `cpu ?`.
 

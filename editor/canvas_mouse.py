@@ -3,7 +3,7 @@ import math
 
 from compiler import TYPES
 import canvas_base
-from canvas_base import GRAB, IO_W, SNAP, SNAP_D, SNAP_PIN
+from canvas_base import GRAB, IO_W, RESIZE_SNAP, SNAP, SNAP_D, SNAP_PIN
 
 
 class CanvasMouse:
@@ -144,14 +144,15 @@ class CanvasMouse:
             prev = (n.get("w"), n.get("h"))
             if "w" in d["mode"]:
                 n["w"] = max(mw, d["w0"] + px - d["start"][0])
+                if self.wraps(d["uid"]) and abs(n["w"] - self.natural_width(d["uid"])) <= RESIZE_SNAP:
+                    n["w"] = None                                   # weer zijn gewone breedte: volgt de tekst
             if "h" in d["mode"]:
                 n["h"] = max(mh, d["h0"] + py - d["start"][1])
             if not d["touching"] and self.overlapping({d["uid"]}):
                 n["w"], n["h"] = prev                               # schalen stopt tegen een andere box
-                if n["w"] is None:
-                    n.pop("w")
-                if n["h"] is None:
-                    n.pop("h")
+            for k in ("w", "h"):
+                if n.get(k) is None:
+                    n.pop(k, None)
             return
         if shift:
             d["shift_seen"] = True      # Shift tijdens het slepen telt ook als je hem bij het loslaten net niet meer vasthoudt

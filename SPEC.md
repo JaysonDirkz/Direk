@@ -117,6 +117,9 @@ specs van de c++ core
     - midi IO
 
 specs van de node editor:
+* uiterlijk van een box: rechthoekig, met vierkante in- en uitgangen tegen de rand en dikke zijkanten; de rechter zijkant is iets
+  lichter en is de greep om de box breder of smaller te maken. In een smallere box loopt de tekst over meer regels
+* meer kanalen op een draad heet een bus: `bus.adc`, `bus.dac`, `bus.join`, `bus.split`, `bus.==`, `bus.read`
 * ingevulde parameter haalt inputpinnen weg.
 * een box met één node schrijf je zoals nu: `[clip 0 1]`, `[+ 3]`
 * meerdere nodes op een regel in één box schrijf je als een expressie (uitgewerkt onder "boxexpressies"):

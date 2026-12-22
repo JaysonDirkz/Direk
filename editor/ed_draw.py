@@ -4,10 +4,15 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
-from canvas import BOX_ROUND, CHAR_W, IO_GAP_Y, IO_R, IO_W, KNOB_HEAD, NUMBOX_TRI, SLIDER_HEAD, TAG_CHAR_W, TEXT_PAD, wire_shape
+from canvas import BOX_ROUND, CHAR_W, IO_GAP_Y, IO_R, IO_W, KNOB_HEAD, LINE_H, NUMBOX_TRI, RESIZE_ZONE, SIDE_W, SLIDER_HEAD, TAG_CHAR_W, TEXT_PAD, wire_shape
 from ui_style import (BAR_DARK, BAR_OFF, ERR_RED, IOBAR_H, KEYS_SHIFT, LOAD_WARN, OK_GREEN, PROF_WARN, SUGG_ROW_H, TOOL_GRAY,
     WARN_AMBER, WHITE, _any_down, format_midi, use_palette)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
+
+
+def blend(a, b, t):
+    """Kleur tussen a (t = 0) en b (t = 1)."""
+    return tuple(round(p + (q - p) * t) for p, q in zip(a, b))
 
 
 class EditorDraw:
@@ -46,6 +51,17 @@ class EditorDraw:
         xs = self._expr_inner.get(f)
         return bool(xs) and all(x in c.ctrl for x in xs)
 
+    def grip_under_mouse(self):
+        """De box waarvan je de greep (de rechterkant) aanwijst of vasthoudt, of None."""
+        d, (mx, my, _) = self.cv.drag, self._mouse
+        if d:
+            return d["uid"] if d["kind"] == "resize" and "w" in d["mode"] else None
+        for uid in sorted(self.cv.graph.nodes, reverse=True):
+            x, y, w, h = self.cv.rect(uid)
+            if x + w - RESIZE_ZONE <= mx <= x + w and y <= my <= y + h:
+                return uid
+        return None
+
     # ---- tekenen -----------------------------------------------------------------------
     def draw(self):
         cv, now, z = self.cv, time.time(), self.zoom
@@ -78,6 +94,7 @@ class EditorDraw:
                 dpg.draw_polyline(pts, color=col, thickness=(2.5 if sel else (1.0 if rate else 1.5)) * z, parent="canvas")
 
         pulse = 0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.5)  # MIDI-learn: de box knippert
+        grip = self.grip_under_mouse()
         for uid in sorted(cv.graph.nodes):
             x, y, w, h = cv.rect(uid)
             bad = max(self.err_until.get(uid, 0), self.err_until.get(cv.fid(uid), 0) if cv.path else 0) > now
@@ -90,7 +107,7 @@ class EditorDraw:
             col = RED if bad else (SEL if selected else TEXT)
             fill = IO_FILL.get(io, BOX_SEL_FILL if selected else (RATE_FILL if rate else BOX_FILL))
             if learning:
-                fill = tuple(round(a + (b - a) * pulse) for a, b in zip(LEARN_A, LEARN_B))
+                fill = blend(LEARN_A, LEARN_B, pulse)
                 line = IO_LINE["learned"]
             comment = cv.kind_of(uid)["kind"] == "comment"
             if comment:                                        # commentaar: alleen tekst; een rand als hij geselecteerd is
@@ -101,6 +118,12 @@ class EditorDraw:
             else:
                 dpg.draw_rectangle(P((x, y)), P((x + w, y + h)), color=line, fill=fill, rounding=BOX_ROUND * z,
                                    thickness=max(1.0, (2 if selected or bad or learning or io == "learned" else 1) * z), parent="canvas")
+                # dikke zijkanten; de rechter is lichter: de greep om de box te schalen (hij licht op onder de muis)
+                hot = uid == grip
+                dpg.draw_rectangle(P((x, y)), P((x + SIDE_W, y + h)), color=line, fill=line, thickness=max(1.0, z), parent="canvas")
+                right = SEL if hot else blend(line, fill, 0.5)
+                dpg.draw_rectangle(P((x + w - SIDE_W, y)), P((x + w, y + h)), color=right, fill=right, thickness=max(1.0, z),
+                                   parent="canvas")
             load = self.box_load(uid) if self.prof_on and not learning else None
             if load is not None:                               # profiler: deel van een blok dat deze box kost, boven de box
                 dpg.draw_text(P((x, y - 14)), f"{load:.1f}%" if load < 9.95 else f"{load:.0f}%",
@@ -121,26 +144,30 @@ class EditorDraw:
                     tx_ = sx_ + (sw_ - len(tag) * TAG_CHAR_W) / 2
                     dpg.draw_text(P((tx_, sy_ + (sh_ - 13) / 2)), tag, color=col, size=fs, parent="canvas")
             elif not editing:                                 # tijdens het bewerken staat het tekstveld erover
-                txt = cv.text_of(uid)
+                txt = cv.shown_text(uid)
                 if out_of_sync:                               # niet synchroon met het bestand in subpatchers
-                    txt = txt.split(" ")[0] + " *" + txt[len(txt.split(" ")[0]):]
+                    k_ = len(txt.split()[0]) if txt.split() else 0
+                    txt = txt[:k_] + " *" + txt[k_:]
                 if cv.kind_of(uid).get("viewer"):
                     txt = self.view_text(uid)
-                dpg.draw_text(P((x + TEXT_PAD, y + (h - 13) / 2)), txt, color=col, size=fs, parent="canvas")
+                lines = txt.split("\n")
+                top = y + (h - 13 - (len(lines) - 1) * LINE_H) / 2
+                for k_, line_ in enumerate(lines):
+                    dpg.draw_text(P((x + TEXT_PAD, top + k_ * LINE_H)), line_, color=col, size=fs, parent="canvas")
             forced = cv.graph.nodes[uid].get("rate")
             if forced in ("block", "sample") and not comment:   # met de hand geforceerd: een letter rechtsboven in de box
-                dpg.draw_text(P((x + w - 8, y + 1)), forced[0], color=RATE_LINE if forced == "block" else GRAY,
+                dpg.draw_text(P((x + w - SIDE_W - 7, y + 1)), forced[0], color=RATE_LINE if forced == "block" else GRAY,
                               size=10 * z, parent="canvas")
-            if selected:                                        # greepje rechtsonder: hier schaal je de box
+            if selected and cv.resizable_h(uid):                # greepje rechtsonder: deze box is ook in hoogte te schalen
                 dpg.draw_line(P((x + w - 7, y + h - 1)), P((x + w - 1, y + h - 7)), color=SEL, parent="canvas")
                 dpg.draw_line(P((x + w - 4, y + h - 1)), P((x + w - 1, y + h - 4)), color=SEL, parent="canvas")
             iocol = SEL if selected else WIRE
-            for s_ in cv.pins(uid):                            # in- en uitgangen: rondjes die boven en onder de box zweven
+            for s_ in cv.pins(uid):                            # in- en uitgangen: vierkantjes tegen de boven- en onderrand
                 ix = cv.inlet_x(uid, s_) + IO_W / 2
-                dpg.draw_circle(P((ix, y - IO_GAP_Y - IO_R)), IO_R * z, color=iocol, fill=iocol, parent="canvas")
+                dpg.draw_rectangle(P((ix - IO_R, y - IO_GAP_Y - 2 * IO_R)), P((ix + IO_R, y - IO_GAP_Y)), color=iocol, fill=iocol, parent="canvas")
             for j in range(cv.n_outlets(uid)):
                 ox = cv.outlet_x(uid, j) + IO_W / 2
-                dpg.draw_circle(P((ox, y + h + IO_GAP_Y + IO_R)), IO_R * z, color=iocol, fill=iocol, parent="canvas")
+                dpg.draw_rectangle(P((ox - IO_R, y + h + IO_GAP_Y)), P((ox + IO_R, y + h + IO_GAP_Y + 2 * IO_R)), color=iocol, fill=iocol, parent="canvas")
 
         hs = 3.5 * max(z, 0.6)                                     # handvatten op de geselecteerde draden (pak er een om te herverbinden)
         for p_, _, _ in cv.wire_handles():
@@ -300,7 +327,7 @@ class EditorDraw:
     def draw_trigger(self, uid, rect, col, z, editing):
         """Knop: een cirkel die na een klik even oplicht."""
         x, y, w, h = rect
-        r = max(3.0, min(w, h) / 2 - 4)
+        r = max(3.0, min(w, h) / 2 - 2)
         lit = time.time() - self.cv.graph.nodes[uid].get("flash", 0) < 0.15
         dpg.draw_circle(((x + w / 2) * z, (y + h / 2) * z), r * z, color=col if col != TEXT else WIRE,
                         fill=SEL if lit else WIDGET_FILL, thickness=1.5 * z, parent="canvas")

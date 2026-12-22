@@ -303,7 +303,7 @@ class EditorDevice:
                 if table is None:
                     if not self._mc_warned:
                         self._mc_warned = True
-                        self.set_msg("mc-boxen te groot om terug te laden uit de MCU (ze werken wel); laden geeft gewone boxes")
+                        self.set_msg("bus-boxen te groot om terug te laden uit de MCU (ze werken wel); laden geeft gewone boxes")
                 else:
                     self._mc_warned = False
                     meta[2 * o:2 * o + len(table)] = table

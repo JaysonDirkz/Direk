@@ -923,7 +923,10 @@
   },
   {
    "cname": "MC_EQ",
-   "name": "mc.==",
+   "name": "bus.==",
+   "legacy": [
+    "mc.=="
+   ],
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -936,13 +939,16 @@
      "default": 0
     }
    ],
-   "doc": "meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. mc.== 4 3 6 7",
+   "doc": "meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7",
    "id": 42,
    "out": "meerkanaals: 1 of 0 per kanaal"
   },
   {
    "cname": "MC_COMBINE",
-   "name": "mc.combine",
+   "name": "bus.join",
+   "legacy": [
+    "mc.combine"
+   ],
    "kind": "virtual",
    "mc": {
     "role": "combine"
@@ -952,13 +958,16 @@
     "name": "ingangen",
     "default": 2
    },
-   "doc": "voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. mc.combine 3",
+   "doc": "voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3",
    "id": 43,
    "out": "alle ingangen als een meerkanaals draad"
   },
   {
    "cname": "MC_SPLIT",
-   "name": "mc.split",
+   "name": "bus.split",
+   "legacy": [
+    "mc.split"
+   ],
    "kind": "virtual",
    "mc": {
     "role": "split"
@@ -969,7 +978,7 @@
      "default": 0
     }
    ],
-   "doc": "knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. mc.split 4 3 1 2",
+   "doc": "knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2",
    "id": 44,
    "out": "een deel van de kanalen (de laatste uitgang: de rest)"
   },
@@ -1007,7 +1016,10 @@
   },
   {
    "cname": "MC_ADC",
-   "name": "mc.adc",
+   "name": "bus.adc",
+   "legacy": [
+    "mc.adc"
+   ],
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -1015,13 +1027,16 @@
     "param": "imm"
    },
    "inputs": [],
-   "doc": "meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. mc.adc 0 1",
+   "doc": "meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. bus.adc 0 1",
    "id": 47,
    "out": "meerkanaals: audio-ingangen"
   },
   {
    "cname": "MC_DAC",
-   "name": "mc.dac",
+   "name": "bus.dac",
+   "legacy": [
+    "mc.dac"
+   ],
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -1035,7 +1050,7 @@
      "doc": "meerkanaals signaal"
     }
    ],
-   "doc": "meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. mc.dac 0 1",
+   "doc": "meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. bus.dac 0 1",
    "id": 48
   },
   {
@@ -1466,7 +1481,10 @@
   },
   {
    "cname": "MC_READ",
-   "name": "mc.read",
+   "name": "bus.read",
+   "legacy": [
+    "mc.read"
+   ],
    "id": 73,
    "kind": "mc",
    "mc": {
@@ -1502,7 +1520,7 @@
      "default": 2
     }
    ],
-   "doc": "meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. mc.read loop wrap 4",
+   "doc": "meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. bus.read loop wrap 4",
    "out": "meerkanaals: de gelezen waarden"
   },
   {

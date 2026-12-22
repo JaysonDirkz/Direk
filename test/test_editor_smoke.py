@@ -980,10 +980,10 @@ check("... met wat erin zat (adc in het subpatch)", any(compiler.TYPES[n["type"]
 check("... en de MIDI-learn-markering", any(n.get("learn") for n in edd.cv.root.nodes.values()))
 check("... zonder iets opnieuw te sturen", not edd.dirty and edd.compiled.program == prog7)
 # mc-boxen naast een subpatch: de mc-tabel volgt de platte graph, anders verwerpt recall de patch (gaf "plat: ...")
-for txt_, pos_ in (("mc.== 0 1 2 3", (300, 300)), ("mc.split", (300, 400))):
+for txt_, pos_ in (("bus.== 0 1 2 3", (300, 300)), ("bus.split", (300, 400))):
     edd.cv.new_box(*pos_); edd.cv.commit_edit(txt_)
 mcs = {compiler.TYPES[n["type"]]["name"]: u for u, n in edd.cv.root.nodes.items()}
-edd.cv.graph.connect(mcs["mc.=="], mcs["mc.split"], 0)
+edd.cv.graph.connect(mcs["bus.=="], mcs["bus.split"], 0)
 edd.push_program()
 meta8 = edd.meta_bytes()
 prog8, cells8 = edd.compiled.program, [0.0] * _D["cells"]
@@ -999,7 +999,7 @@ for o_ in range(0, len(meta8.rstrip(b"\x00")), 64):
 q8.put(("dump", proto.DUMP_END, None)); edd.poll_events()
 names8 = sorted(compiler.TYPES[n["type"]]["name"] for n in edd.cv.root.nodes.values())
 check("laden uit de Daisy: subpatch en mc-boxen samen komen compleet terug", "complete patch" in edd.note and "plat" not in edd.note
-      and "patcher" in names8 and "mc.==" in names8 and "mc.split" in names8, (edd.note, names8))
+      and "patcher" in names8 and "bus.==" in names8 and "bus.split" in names8, (edd.note, names8))
 # een const in een subpatch met dezelfde waarde als een constante elders: adopt() zet zijn cel in pend; recall moet hem
 # toch aannemen (anders "plat: opgeslagen patch klopt niet met het programma op de MCU" en waren de subpatches weg)
 g9 = compiler.Graph()
@@ -1114,8 +1114,8 @@ tl = edt.tip_lines(("inlet", cl, 0))
 check("inlet-uitleg: waar de draad vandaan komt", tl[1] == "komt van: abs", tl)
 tl = edt.tip_lines(("outlet", cl, 0))
 check("outlet-uitleg beschrijft de uitkomst", "vastgezet tussen lo en hi" in tl[0], tl)
-mk = ct.graph.add_node("mc.split", [2, 3], (200, 50))
-check("mc.split-uitgang noemt het aantal kanalen", "3" in edt.tip_lines(("outlet", mk, 1))[0] and "overige" in edt.tip_lines(("outlet", mk, 2))[0], edt.tip_lines(("outlet", mk, 1)))
+mk = ct.graph.add_node("bus.split", [2, 3], (200, 50))
+check("bus.split-uitgang noemt het aantal kanalen", "3" in edt.tip_lines(("outlet", mk, 1))[0] and "overige" in edt.tip_lines(("outlet", mk, 2))[0], edt.tip_lines(("outlet", mk, 1)))
 other_box = ct.graph.add_node("neg", [], (300, 120))
 ct.drag = {"kind": "move", "start": (0, 0), "orig": {other_box: (300, 120)}, "guides": [("v", 50.0, 40, 150)]}
 fake.draws.clear(); edt.draw()

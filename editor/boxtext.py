@@ -22,13 +22,13 @@ from nodespec import (BANK, BANK_MAX, EXPR, GraphError, LOOKUP, LOOKUP_NODE, OLD
 # ---- namen -----------------------------------------------------------------------------------------------------------------
 DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 KEYWORDS = {"sub", "for", "in", "return", "blk", "out", "if"}      # geen naam voor een waarde in een box
-PREFIXES = {"dsy", "midi", "mc"}                       # voorvoegsels van nodenamen: geen naam voor een variabele
-TEXT_ALIAS = {"mc.==": "mc.eq", "?": "if"}             # nodenamen die geen geldige functienaam zijn; if(c, a, b) kiest (de if-box is iets anders)
+PREFIXES = {"dsy", "midi", "bus"}                      # voorvoegsels van nodenamen: geen naam voor een variabele
+TEXT_ALIAS = {"bus.==": "bus.eq", "?": "if"}             # nodenamen die geen geldige functienaam zijn; if(c, a, b) kiest (de if-box is iets anders)
 BINARY = {"||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "<": 8, ">": 8, "<=": 8, ">=": 8,
           "<<": 9, ">>": 9, "+": 10, "-": 10, "*": 11, "/": 11, "%": 11}
 UNARY = {"-": "neg", "!": "!", "~": "~"}               # tekst -> node
 P_TERNARY, P_UNARY, P_POSTFIX = 1, 12, 13
-SINKS = {"dac", "mc.dac", "midi.ccout", "midi.noteout", "midi.nrpnout", "write", "outlet"}   # de eerste ingang staat niet tussen de haakjes: dac(3)
+SINKS = {"dac", "bus.dac", "midi.ccout", "midi.noteout", "midi.nrpnout", "write", "outlet"}   # de eerste ingang staat niet tussen de haakjes: dac(3)
 SYMOPS = {"+", "-", "*", "/", "%"}                     # rekenen met een parameter of loopvariabele geeft een argument (i + 2)
 FOLD = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b,
         "/": lambda a, b: a / b, "%": lambda a, b: math.fmod(a, b)}
@@ -497,7 +497,7 @@ class _Builder:
         elif role == "combine":
             n_in = len(pairs)
             if not 1 <= n_in <= 16:
-                raise TextError("mc.combine: 1 t/m 16 ingangen", line)
+                raise TextError("bus.join: 1 t/m 16 ingangen", line)
             ins, rest = pairs, []
         else:
             n_in = len(inputs)
@@ -530,7 +530,7 @@ class _Builder:
         if role == "combine":
             args = [float(n_in)]
             if nums:
-                raise TextError("mc.combine: alleen ingangen", line)
+                raise TextError("bus.join: alleen ingangen", line)
         elif spec is BANK:
             args += [float(n_in)]
         elif spec is LOOKUP_NODE:                          # lookup(idx, 4, 5, 8, 3): de waarden achter de ingang

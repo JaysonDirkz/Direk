@@ -1,6 +1,7 @@
 """Canvas zonder de klasse zelf: maten, boxtekst lezen en maken, de keuzelijst, draadvormen, vrije plekken en de
 patch als JSON. MAX_NODES zet de editor op de limiet van de MCU: lees hem als canvas_base.MAX_NODES."""
 import difflib
+import functools
 import itertools
 import json
 import math
@@ -22,7 +23,13 @@ MAX_NODES = SPEC["limits"]["out_cells"]
 CHAR_W = 7        # breedte van een teken in het standaardlettertype van Dear PyGui (13 px)
 
 
-TEXT_PAD = 5
+SIDE_W = 4                             # breedte van de dikke zijkanten van een box; de rechter is de greep om de box te schalen
+
+
+TEXT_PAD = SIDE_W + 4
+
+
+WRAP_PAD = 5                           # zo weinig ruimte mag er naast de tekst overblijven voor hij naar een volgende regel gaat
 
 
 BOX_H = 20
@@ -37,7 +44,7 @@ MIN_W = 36
 SLIDER_W, SLIDER_H, SLIDER_HEAD = 52, 110, 16     # verticale schuif: breedte, hoogte, hoogte van de kop (waarde, daar sleep je de box)
 
 
-NUM_W = 76                                        # getalbox
+NUM_W = 84                                        # getalbox
 
 
 KNOB_HEAD = 16                                    # knob: hoogte van de kop (waarde, daar sleep je de box)
@@ -63,7 +70,7 @@ VALUE_DRAG_PX = 150                               # knob/numbox: zoveel pixels s
 NUMBOX_STEP = 0.01                                # numbox zonder grenzen: verandering per pixel
 
 
-IO_W = 9          # breedte van een in-/uitgang
+IO_W = 8          # breedte van een in-/uitgang
 
 
 IO_H = 3
@@ -78,16 +85,16 @@ HIT = 4           # extra raakzone in pixels (draden)
 IO_PAD_X = 6      # extra raakzone links/rechts van een in- of uitgang
 
 
-IO_R = 4.0        # straal van het rondje van een in-/uitgang (zweeft boven of onder de box)
+IO_R = 4.0        # halve zijde van het vierkantje van een in-/uitgang (staat tegen de boven- of onderrand van de box)
 
 
-IO_GAP_Y = 2      # ruimte tussen de box en het rondje
+IO_GAP_Y = 0      # ruimte tussen de box en het vierkantje
 
 
-IO_PAD_Y = 8 + IO_GAP_Y + 2 * IO_R   # extra raakzone buiten de box bij in- en uitgangen (het rondje en wat ruimte)
+IO_PAD_Y = 8 + IO_GAP_Y + 2 * IO_R   # extra raakzone buiten de box bij in- en uitgangen (het vierkantje en wat ruimte)
 
 
-BOX_ROUND = 4     # afronding van de hoeken van een box
+BOX_ROUND = 1     # afronding van de hoeken van een box
 
 
 WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken ernaast kort zijn)
@@ -96,7 +103,10 @@ WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken e
 HOP_R = 5         # straal van het boogje waarmee een horizontaal stuk over een verticale draad springt
 
 
-RESIZE_ZONE = 5   # raakzone langs de rechter (en bij schuif/getalbox onder-) rand om een box te schalen
+RESIZE_ZONE = SIDE_W + 3   # raakzone van de greep rechts (en bij schuif/getalbox van de onderrand) om een box te schalen
+
+
+RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan volgt hij de tekst weer
 
 
 SLIDER_MIN_W, SLIDER_MIN_H = 24, 50
@@ -132,7 +142,7 @@ NAMES = LOOKUP    # getypte naam (kleine letters, incl. aliassen) -> node-spec
 
 
 # In- en uitgangen van de MCU: deze boxes krijgen een eigen kleur in de editor
-AUDIO_IO = {"adc", "dac", "mc.adc", "mc.dac"}
+AUDIO_IO = {"adc", "dac", "bus.adc", "bus.dac"}
 
 
 # MIDI-boxes: wat er geleerd/gekoppeld kan worden. 'cc' = kanaal + controllernummer, 'note'/'bend' = alleen het kanaal
@@ -180,6 +190,27 @@ def box_text(spec, args):
 def box_width(text, n_inputs=0):
     need = n_inputs * IO_W + max(0, n_inputs - 1) * IO_GAP
     return max(MIN_W, max(len(t) for t in text.split("\n")) * CHAR_W + 2 * TEXT_PAD, need)
+
+
+@functools.lru_cache(maxsize=4096)
+def wrap_text(text, width):
+    """De tekst van een box van `width` breed, met regeleinden waar hij niet past: bij een spatie, of in een expressie achter
+    een komma, haakje of operator. Een stuk zonder zo'n plek blijft heel (de box wordt dan niet smaller)."""
+    cols = int((width - 2 * WRAP_PAD) // CHAR_W)
+    out = []
+    for line in text.split("\n"):
+        cur = ""
+        for part in WRAP_PART.findall(line):
+            if cur and len((cur + part).rstrip()) > cols:
+                out.append(cur.rstrip())
+                cur = part.lstrip()
+            else:
+                cur += part
+        out.append(cur.rstrip())
+    return "\n".join(out)
+
+
+WRAP_PART = re.compile(r"\s*(?:[^\s,()]+[,()]*|[,()]+)")    # een woord, met de komma's en haakjes erachter
 
 
 def box_height(text):

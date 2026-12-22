@@ -794,15 +794,15 @@ check("elke nodenaam geeft zichzelf als eerste suggestie", all(suggestions(n["na
       [n["name"] for n in SPEC["nodes"] if not n.get("internal") and suggestions(n["name"])[0][0] != n["name"]])
 
 # ---- multikanaals boxes: dynamische ingangen, meerdere uitgangen ----------------------------------------------
-check("mc.dac 0 1 2 3 wordt geparsed", parse_box_text("mc.dac 0 1 2 3")[1] == [0, 1, 2, 3])
-check("mc.dac met kanaal buiten bereik geweigerd", perr("mc.dac 10") is not None)
-check("mc.combine 0 geweigerd", perr("mc.combine 0") is not None)
-check("mc.== mag kommagetallen", parse_box_text("mc.== 4 3.5")[1] == [4, 3.5])
+check("bus.dac 0 1 2 3 wordt geparsed", parse_box_text("bus.dac 0 1 2 3")[1] == [0, 1, 2, 3])
+check("bus.dac met kanaal buiten bereik geweigerd", perr("bus.dac 10") is not None)
+check("bus.join 0 geweigerd", perr("bus.join 0") is not None)
+check("bus.== mag kommagetallen", parse_box_text("bus.== 4 3.5")[1] == [4, 3.5])
 cv = Canvas()
-cb = make(cv, "mc.combine 3", 100, 60)
-sp = make(cv, "mc.split 2 1", 100, 200)
-check("mc.combine 3 heeft 3 ingangen en 1 uitgang", cv.n_inputs(cb) == 3 and cv.n_outlets(cb) == 1)
-check("mc.split 2 1 heeft 3 uitgangen en 1 ingang", cv.n_inputs(sp) == 1 and cv.n_outlets(sp) == 3)
+cb = make(cv, "bus.join 3", 100, 60)
+sp = make(cv, "bus.split 2 1", 100, 200)
+check("bus.join 3 heeft 3 ingangen en 1 uitgang", cv.n_inputs(cb) == 3 and cv.n_outlets(cb) == 1)
+check("bus.split 2 1 heeft 3 uitgangen en 1 ingang", cv.n_inputs(sp) == 1 and cv.n_outlets(sp) == 3)
 xs = [cv.outlet_x(sp, j) for j in range(3)]
 check("uitgangen liggen verspreid over de box", xs[0] < xs[1] < xs[2] and xs[2] - xs[0] > 20, xs)
 x, y, w, h = cv.rect(sp)
@@ -820,20 +820,20 @@ cv.sel = {sp, a, b}
 cv.copy_selection(); cv.paste((500, 100))
 check("kopie behoudt uitgangsnummers", sorted(cv.graph.outlets.values()) == [1, 1, 2, 2], cv.graph.outlets)
 cv = Canvas()
-sp = make(cv, "mc.split 1", 100, 60); mid = make(cv, "abs", 100, 160); end = make(cv, "neg", 100, 260)
+sp = make(cv, "bus.split 1", 100, 60); mid = make(cv, "abs", 100, 160); end = make(cv, "neg", 100, 260)
 cv.graph.connect(sp, mid, 0, 1); cv.graph.connect(mid, end, 0)
 cv.bridge_out({mid})
 check("bridge_out: draad blijft op uitgang 1 van de split", cv.graph.links == [(sp, end, 0)] and cv.graph.outlet_of((sp, end, 0)) == 1, (cv.graph.links, cv.graph.outlets))
 cv = Canvas()
-cb = make(cv, "mc.combine 3", 100, 60); sp = make(cv, "mc.split 1 1", 300, 60); t = make(cv, "abs", 100, 200)
+cb = make(cv, "bus.join 3", 100, 60); sp = make(cv, "bus.split 1 1", 300, 60); t = make(cv, "abs", 100, 200)
 for i in range(3):
     cv.graph.connect(make(cv, "1", 50 + 60 * i, 0), cb, i)
 cv.graph.connect(sp, t, 0, 2)
 cv.pop_events()
-cv.begin_edit(cb); cv.commit_edit("mc.combine 2")
-check("mc.combine 3 -> 2: draad op de weggevallen ingang vervalt", sorted(l[2] for l in cv.graph.links if l[1] == cb) == [0, 1])
-cv.begin_edit(sp); cv.commit_edit("mc.split 1")
-check("mc.split 1 1 -> 1: draad van de weggevallen uitgang vervalt", not any(l[0] == sp for l in cv.graph.links))
+cv.begin_edit(cb); cv.commit_edit("bus.join 2")
+check("bus.join 3 -> 2: draad op de weggevallen ingang vervalt", sorted(l[2] for l in cv.graph.links if l[1] == cb) == [0, 1])
+cv.begin_edit(sp); cv.commit_edit("bus.split 1")
+check("bus.split 1 1 -> 1: draad van de weggevallen uitgang vervalt", not any(l[0] == sp for l in cv.graph.links))
 check("... en geeft een structuurevent", ("structure",) in cv.pop_events())
 
 # ---- lookup en bank: alleen in de editor, de compiler klapt ze open tot buffer/write/read ----------------------------------
@@ -858,7 +858,7 @@ check("bank en lookup compileren", bool(D3().compile(cv.graph, dry=True).program
 
 # ---- draad slepen van een ingang naar een uitgang ----------------------------------------------------------------
 cv = Canvas()
-src = make(cv, "adc 0", 100, 60); dst = make(cv, "abs", 100, 200); sp = make(cv, "mc.split 1", 300, 60)
+src = make(cv, "adc 0", 100, 60); dst = make(cv, "abs", 100, 200); sp = make(cv, "bus.split 1", 300, 60)
 ix, iy = cv.inlet_anchor(dst, 0)
 ox, oy = cv.outlet_anchor(src)
 cv.mouse_down(ix, iy - 1); cv.mouse_move((ix + ox) / 2, (iy + oy) / 2)
@@ -993,6 +993,43 @@ cv.copy_selection(); cv.sel = {sl}; cv.copy_selection()
 cv.paste((500, 400))
 newsl = max(cv.graph.nodes)
 check("plakken neemt de grootte mee", cv.rect(newsl)[2:] == cv.rect(sl)[2:])
+
+# smaller maken: de tekst loopt over meer regels; de greep is de rechterkant
+from canvas import LINE_H, RESIZE_ZONE, wrap_text  # noqa: E402
+
+
+def drag_w(cv_, u_, dx_):
+    x_, y_, w_, h_ = cv_.rect(u_)
+    cv_.mouse_down(x_ + w_ - 1, y_ + h_ / 2); cv_.mouse_move(x_ + w_ - 1 + dx_, y_ + h_ / 2); cv_.mouse_up(x_ + w_ - 1 + dx_, y_ + h_ / 2)
+
+
+cv = Canvas(); b = make(cv, "map 0 100 200 4000", 100, 100); below = make(cv, "neg", 100, 260); cv.graph.connect(b, below, 0)
+w0 = cv.rect(b)[2]
+drag_w(cv, b, -60)
+check("smaller: tekst over meer regels, box hoger", cv.shown_text(b) == "map 0 100\n200 4000" and cv.rect(b)[2] == w0 - 60
+      and cv.rect(b)[3] == BOX_H + LINE_H, (cv.shown_text(b), cv.rect(b)))
+check("... de uitgang en de draad schuiven mee", cv.outlet_anchor(b)[1] > cv.rect(b)[1] + BOX_H + LINE_H
+      and cv.routes()[(b, below, 0)][0] == cv.outlet_anchor(b))
+check("... de tekst zelf verandert niet", cv.text_of(b) == "map 0 100 200 4000" and cv.graph.nodes[b]["args"] == [0, 100, 200, 4000])
+check("... en blijft zo na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict())).rect(b) == cv.rect(b))
+drag_w(cv, b, -500)
+check("niet smaller dan het langste woord", max(map(len, cv.shown_text(b).split("\n"))) <= 5, cv.shown_text(b))
+drag_w(cv, b, w0 - cv.rect(b)[2] + 2)
+check("terug op zijn gewone breedte: volgt de tekst weer", cv.graph.nodes[b].get("w") is None and cv.rect(b)[2:] == (w0, BOX_H), cv.graph.nodes[b])
+for _ in range(3):
+    cv.undo()
+check("... Ctrl+Z zet elke stap terug", cv.rect(b)[2:] == (w0, BOX_H) and cv.graph.nodes[b].get("w") is None)
+cv.graph.nodes[b]["w"] = len("map 0 100 200 4000") * 7 + 10.0
+check("een breedte van voor de dikke zijkanten: geen onnodige tweede regel", cv.rect(b)[2:] == (w0, BOX_H), cv.rect(b))
+check("expressie: breekt achter een komma of haakje, zonder iets te verliezen", all(
+    "".join(wrap_text(t_, w_).split()) == "".join(t_.split()) and max(map(len, wrap_text(t_, w_).split("\n"))) * 7 <= max(w_, 70)
+    for t_ in ("wrap(adc(0) + 5, change(), 100)", "a b", "// een lang stuk commentaar") for w_ in range(0, 300, 7)), wrap_text("wrap(adc(0) + 5, change(), 100)", 90))
+c3 = make(cv, "clip", 400, 100); x, y, w, h = cv.rect(c3)
+check("de greep gaat voor een ingang ernaast", cv.hit(x + w - 1, y + 2)[0] == "resize" and cv.hit(x + w - RESIZE_ZONE - 1, y + 2)[0] == "inlet")
+check("een ingang staat tegen de box aan", cv.inlet_anchor(c3, 0)[1] == y - 4 and cv.outlet_anchor(c3)[1] == y + h + 4)
+for old_, new_ in (("mc.combine 3", "bus.join 3"), ("mc.split 4 3", "bus.split 4 3"), ("mc.adc 0 1", "bus.adc 0 1"), ("mc.== 4 3", "bus.== 4 3")):
+    check(f"oude naam {old_} -> {new_}", box_text(*parse_box_text(old_)) == new_)
+check("de keuzelijst toont geen mc-namen", not any(s_[0].startswith("mc.") for s_ in suggestions("mc")) and suggestions("bus.")[0][0].startswith("bus."))
 
 # snap-geleiders
 cv = Canvas()

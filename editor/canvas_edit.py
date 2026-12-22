@@ -756,7 +756,7 @@ class CanvasEdit:
             self.events.append(("structure",))
         elif node["args"] != args:
             node["args"] = args
-            if self.graph.prune_links():                    # minder ingangen/uitgangen (mc.combine, mc.split)
+            if self.graph.prune_links():                    # minder ingangen/uitgangen (bus.join, bus.split)
                 self.events.append(("structure",))
             elif mc_role(TYPES[node["type"]]) or spec["kind"] in ("loop", "param") or self.loop_vars() \
                     or any(is_expr(a) for a in args):

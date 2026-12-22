@@ -244,7 +244,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     self.room_text = dpg.add_text("", color=TOOL_GRAY)
                 with dpg.tooltip("room_grp"):
                     dpg.add_text("Wat het programma op de MCU gebruikt van wat er past:\n"
-                                 "boxes = uitgangscellen (een per box, bij mc-boxen een per kanaal),\n"
+                                 "boxes = uitgangscellen (een per box, bij bus-boxen een per kanaal),\n"
                                  "programma = bytes bytecode (elke draad kost 2 bytes),\n"
                                  "cellen = alle cellen (boxes, constanten, toestand).")
                 self.learn_text = dpg.add_text("", color=WARN_AMBER)

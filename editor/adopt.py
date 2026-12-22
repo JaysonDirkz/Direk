@@ -300,7 +300,7 @@ class _Adoption:
         return self.vref[r] if r >= VREF else self.box_at(r)
 
     def connect(self):
-        """De draden en argumenten van elke box, de draden naar mc.combine/mc.split, en welke draden vertraagd zijn."""
+        """De draden en argumenten van elke box, de draden naar bus.join/bus.split, en welke draden vertraagd zijn."""
         g, index = self.g, self.index
         edge_in = {(d, slot): (src, out) for src, out, d, slot in self.edges}
         for ins in self.instrs:
@@ -308,7 +308,7 @@ class _Adoption:
                 self.connect_mc(ins, edge_in)
             else:
                 self.connect_box(ins, edge_in)
-        for src, out, d, slot in self.edges:          # draden naar mc.combine / mc.split
+        for src, out, d, slot in self.edges:          # draden naar bus.join / bus.split
             if d >= VREF:
                 g.connect(self.ref_uid(src), self.vref[d], slot, out)
         g.block_delays = set(self.zb_links)

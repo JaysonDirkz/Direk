@@ -19,13 +19,13 @@ BEND_R = 8         # zoveel hoogte heeft een afgeronde bocht nodig (canvas.WIRE_
 GREED = 1.6        # A*: gewicht van de schatting (1 = altijd het kortste pad, groter = sneller)
 
 
-PIN_R = 4          # straal van een rondje (canvas.IO_R)
+PIN_R = 4          # halve zijde van een in-/uitgang (canvas.IO_R)
 
 
 def pin_rects(p, q):
-    """Obstakels (x, y, w, h) voor het rondje van uitgang p en ingang q en hun rechte stukje STUB, zodat andere draden er
+    """Obstakels (x, y, w, h) voor de aansluiting van uitgang p en ingang q en hun rechte stukje STUB, zodat andere draden er
     MARGIN vanaf blijven. Ze reiken precies tot het eind van het stukje (na het opblazen met MARGIN): dat punt ligt op de
-    rand, dus de draden van dat rondje zelf kunnen er gewoon verder."""
+    rand, dus de draden van die aansluiting zelf kunnen er gewoon verder."""
     return ((p[0] - 1, p[1] - PIN_R, 2, PIN_R + STUB - MARGIN),
             (q[0] - 1, q[1] - STUB + MARGIN, 2, PIN_R + STUB - MARGIN))
 
@@ -184,7 +184,7 @@ def _short(p, q, obs_all):
     het rondje, zolang daar niets in de weg staat. Staat er een box in de weg: zo dicht
     mogelijk bij het midden. None als het niet past of niet nodig is (dan de gewone weg)."""
     dx, dy = abs(q[0] - p[0]), q[1] - p[1]
-    if dx <= 2 * MARGIN and abs(dy) < 2 * STUB:     # de rondjes liggen (bijna) recht boven elkaar: een recht lijntje
+    if dx <= 2 * MARGIN and abs(dy) < 2 * STUB:     # de aansluitingen liggen (bijna) recht boven elkaar: een recht lijntje
         return [p, q], (min(p[0], q[0]) - MARGIN, min(p[1], q[1]) - MARGIN, max(p[0], q[0]) + MARGIN, max(p[1], q[1]) + MARGIN)
     if dy <= -2 * STUB or dy >= 2 * STUB or not dx:
         return None

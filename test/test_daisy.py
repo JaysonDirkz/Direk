@@ -56,7 +56,7 @@ def test_protocol():
     ok("PONG: samplerate", p["sample_rate"] == 48000 and p["flags"] & 1, str(p))
     names = {TYPES[i]["name"] for i in p["supported"]}
     ok("PONG: alleen-editor-nodes niet ondersteund", not names & {"patcher", "inlet", "outlet"}, str(names & {"patcher", "inlet", "outlet"}))
-    ok("PONG: adc/dac/midi ondersteund", {"adc", "dac", "mc.adc", "mc.dac", "midi.cc", "midi.noteout", "mtof", "+", "const", "mc.combine"} <= names)
+    ok("PONG: adc/dac/midi ondersteund", {"adc", "dac", "bus.adc", "bus.dac", "midi.cc", "midi.noteout", "mtof", "+", "const", "bus.join"} <= names)
     ok("Device: limieten uit PONG", (dev.cells, dev.out_cells, dev.prog_bytes, dev.meta_bytes) == (L["cells"], L["out_cells"], L["prog_bytes"], L["meta_bytes"]))
     # celwaarden zijn float32
     ok("to_raw is float32", proto.to_raw(0.1) == f32(0.1) and proto.to_raw(1234.5678) == f32(1234.5678))
@@ -253,23 +253,23 @@ def test_buffers():
         ok(f"read {mode}: buiten de buffer", o[0] == exp, f"{o[0]} {exp}")
     h.close()
     h = Harness7()
-    # mc.read: kanaal k leest index k
+    # bus.read: kanaal k leest index k
     g = Graph()
     g.add_node("buffer", ["b", 4])
     for k in range(4):
         pass
     wi, wv = g.add_node("adc", [0]), g.add_node("adc", [1])
     w = g.add_node("write", ["b"]); g.connect(wi, w, 0); g.connect(wv, w, 1)
-    cmb = g.add_node("mc.combine", [3])
+    cmb = g.add_node("bus.join", [3])
     for k in range(3):
         g.connect(g.add_node("const", [float(2 - k)]), cmb, k)
-    mr = g.add_node("mc.read", ["b", "wrap", 3]); g.connect(cmb, mr, 0)
-    g.connect(mr, g.add_node("mc.dac", [1, 2, 3]), 0)
+    mr = g.add_node("bus.read", ["b", "wrap", 3]); g.connect(cmb, mr, 0)
+    g.connect(mr, g.add_node("bus.dac", [1, 2, 3]), 0)
     dev, _ = connect(h)
     h.send_all(dev.frames(dev.compile(g)))
     h.adc(0, [0.0, 1.0, 2.0, 3.0]); h.adc(1, [5.0, 6.0, 7.0, 8.0])
     o = h.run(4)
-    ok("mc.read: drie kanalen uit de buffer (7 8 gelezen na de schrijf)", o[1][3] == 7.0 and o[2][3] == 6.0 and o[3][3] == 5.0, str((o[1], o[2], o[3])))
+    ok("bus.read: drie kanalen uit de buffer (7 8 gelezen na de schrijf)", o[1][3] == 7.0 and o[2][3] == 6.0 and o[3][3] == 5.0, str((o[1], o[2], o[3])))
     h.close()
     h = Harness7()
     # inhoud blijft staan bij herpatchen met gelijke grootte, verdwijnt bij andere grootte
@@ -310,9 +310,9 @@ def test_buffer_adopt():
     a, b = g.add_node("adc", [0]), g.add_node("adc", [1])
     w = g.add_node("write", ["loop", "fold"]); g.connect(a, w, 0); g.connect(b, w, 1)
     r = g.add_node("read", ["loop"]); g.connect(a, r, 0)
-    mr = g.add_node("mc.read", ["loop", "wrap", 2]); g.connect(a, mr, 0)
+    mr = g.add_node("bus.read", ["loop", "wrap", 2]); g.connect(a, mr, 0)
     g.connect(r, g.add_node("dac", [0]), 0)
-    g.connect(mr, g.add_node("mc.dac", [1, 2]), 0)
+    g.connect(mr, g.add_node("bus.dac", [1, 2]), 0)
     h, dev, c = setup(g)
     send_meta(h, full_meta(g, c, dev))
     h.run(8)
@@ -331,7 +331,7 @@ def test_buffer_adopt():
             n += 0 if sp["name"] in ("tmp.get", "tmp.put") else il
             pc += il
         return n
-    ok("adopt + hercompileren: even lang programma (mc.read komt als losse reads terug)", core_len(c2.program) == core_len(c.program), (c.program.hex(), c2.program.hex()))
+    ok("adopt + hercompileren: even lang programma (bus.read komt als losse reads terug)", core_len(c2.program) == core_len(c.program), (c.program.hex(), c2.program.hex()))
     # fouten
     for bad, frag in ((lambda g: g.add_node("read", ["nope"]), "bestaat niet"), (lambda g: (g.add_node("buffer", ["x", 5]), g.add_node("buffer", ["x", 6])), "al gedeclareerd"),
                       (lambda g: g.add_node("buffer", ["big", 2000000]), "past niet")):
@@ -708,11 +708,11 @@ def test_audio():
         h.adc(n, [float(n + 1)])
     out = h.run(4)
     ok("10 ingangen -> 10 uitgangen (omgedraaid)", all(out[9 - n] == [float(n + 1)] * 4 for n in range(10)), str(out))
-    # mc.adc / mc.dac met combine/split
+    # bus.adc / bus.dac met combine/split
     g = Graph()
-    ma = g.add_node("mc.adc", [0, 1, 2])
+    ma = g.add_node("bus.adc", [0, 1, 2])
     gain = g.add_node("*", [2]); g.connect(ma, gain, 0)
-    md = g.add_node("mc.dac", [5, 6, 7]); g.connect(gain, md, 0)
+    md = g.add_node("bus.dac", [5, 6, 7]); g.connect(gain, md, 0)
     h.send(proto.msg_reset())
     dev, _ = connect(h)
     c = dev.compile(g)
@@ -720,17 +720,17 @@ def test_audio():
     for n in range(10): h.adc(n, [0.0])
     h.adc(0, [1.0]); h.adc(1, [2.0]); h.adc(2, [3.0])
     out = h.run(2)
-    ok("gewone node (* 2) na mc.adc ziet alleen kanaal 1", out[5][0] == 2.0, str(out[5]))
-    # gewone nodes zien alleen kanaal 1; het laatste kanaal wordt gekopieerd naar de lege kanalen van mc.dac
-    ok("mc.dac kopieert laatste kanaal bij te weinig kanalen", out[5] == out[6] == out[7], str((out[5], out[6], out[7])))
+    ok("gewone node (* 2) na bus.adc ziet alleen kanaal 1", out[5][0] == 2.0, str(out[5]))
+    # gewone nodes zien alleen kanaal 1; het laatste kanaal wordt gekopieerd naar de lege kanalen van bus.dac
+    ok("bus.dac kopieert laatste kanaal bij te weinig kanalen", out[5] == out[6] == out[7], str((out[5], out[6], out[7])))
     g = Graph()
-    ma = g.add_node("mc.adc", [0, 1, 2]); md = g.add_node("mc.dac", [5, 6, 7]); g.connect(ma, md, 0)
+    ma = g.add_node("bus.adc", [0, 1, 2]); md = g.add_node("bus.dac", [5, 6, 7]); g.connect(ma, md, 0)
     h.send(proto.msg_reset())
     dev, _ = connect(h)
     c = dev.compile(g)
     h.send_all(dev.frames(c))
     out = h.run(1)
-    ok("mc.adc -> mc.dac kanaal voor kanaal", (out[5][0], out[6][0], out[7][0]) == (1.0, 2.0, 3.0), str((out[5], out[6], out[7])))
+    ok("bus.adc -> bus.dac kanaal voor kanaal", (out[5][0], out[6][0], out[7][0]) == (1.0, 2.0, 3.0), str((out[5], out[6], out[7])))
     # fouten: een node die de firmware niet meldt in PONG
     g = Graph(); g.add_node("mtof", [60])
     try:
@@ -1078,12 +1078,12 @@ def send_meta(h, meta):
 def sample_graph():
     g = Graph()
     cs = [g.add_node("const", [v], (16 * (2 + i), 16)) for i, v in enumerate([4, 3, 5, 7, 1, 2])]
-    cb = g.add_node("mc.combine", [6], (32, 64))
+    cb = g.add_node("bus.join", [6], (32, 64))
     for i, k in enumerate(cs):
         g.connect(k, cb, i)
-    sp = g.add_node("mc.split", [4, 1], (32, 96)); g.connect(cb, sp, 0)
-    eq = g.add_node("mc.==", [4, 3, 6, 7], (32, 128)); g.connect(sp, eq, 0, 0)
-    dc = g.add_node("mc.dac", [0, 1, 2, 3], (32, 160)); g.connect(eq, dc, 0)
+    sp = g.add_node("bus.split", [4, 1], (32, 96)); g.connect(cb, sp, 0)
+    eq = g.add_node("bus.==", [4, 3, 6, 7], (32, 128)); g.connect(sp, eq, 0, 0)
+    dc = g.add_node("bus.dac", [0, 1, 2, 3], (32, 160)); g.connect(eq, dc, 0)
     sl = g.add_node("slider", [0, 10], (200, 16)); g.nodes[sl]["val"] = 3.25
     ph = g.add_node("phasor", [3.5], (200, 64))
     mc = g.add_node("midi.cc", [2, 7], (200, 100))
@@ -1103,9 +1103,9 @@ def test_save_dump():
     dev2, _ = connect(h)
     g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
     names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
-    ok("adopt: mc.dac/mc.==/mc.split/mc.combine/midi.cc komen terug", all(x in names for x in ("mc.dac", "mc.==", "mc.split", "mc.combine", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
+    ok("adopt: bus.dac/bus.==/bus.split/bus.join/midi.cc komen terug", all(x in names for x in ("bus.dac", "bus.==", "bus.split", "bus.join", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
     byname = {TYPES[n["type"]]["name"]: n for n in g2.nodes.values()}
-    ok("adopt: argumenten (midi.cc 2 7, phasor 3.5, mc.dac 0 1 2 3)", byname["midi.cc"]["args"] == [2, 7] and byname["phasor"]["args"] == [3.5] and byname["mc.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
+    ok("adopt: argumenten (midi.cc 2 7, phasor 3.5, bus.dac 0 1 2 3)", byname["midi.cc"]["args"] == [2, 7] and byname["phasor"]["args"] == [3.5] and byname["bus.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
     ok("adopt: slider terug met stand", byname["slider"].get("val") == 3.25, str(byname["slider"]))
     c2 = dev2.compile(g2, dry=True)
     ok("opnieuw compileren: zelfde programma, niets te schrijven", c2.program == c.program and c2.writes == [], (c.program.hex(), c2.program.hex(), c2.writes))

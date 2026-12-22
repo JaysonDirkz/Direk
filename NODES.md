@@ -52,13 +52,13 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `phasor` |  | freq = 0 | ramp 0..1 met freq Hz |
 | `lfo` |  | freq = 1 | driehoek 0..1 met freq Hz |
 | `sin` |  | phase | sinus van fase 0..1 (een periode), geeft -1..1 |
-| `mc.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. mc.== 4 3 6 7 |
-| `mc.combine` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. mc.combine 3 |
-| `mc.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. mc.split 4 3 1 2 |
+| `bus.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7 |
+| `bus.join` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3 |
+| `bus.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2 |
 | `adc` |  | n = 0 (vast nummer) | audio-ingang n (0..9): het huidige sample, -1..1 |
 | `dac` |  | v, n = 0 (vast nummer) | v naar audio-uitgang n (0..9); geeft v door; bij twee dac's op dezelfde uitgang wint de laatste |
-| `mc.adc` |  |  | meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. mc.adc 0 1 |
-| `mc.dac` |  | v | meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. mc.dac 0 1 |
+| `bus.adc` |  |  | meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. bus.adc 0 1 |
+| `bus.dac` |  | v | meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. bus.dac 0 1 |
 | `midi.cc` |  | ch = 0, cc = 1 | MIDI controller cc op kanaal ch (0..15): laatste waarde, 0..1 (0 voor de eerste ontvangst) |
 | `midi.note` |  | ch = 0 | noten op MIDI-kanaal ch (0..15): gate, nootnummer en aanslagsterkte van de laatst ingedrukte noot *(editor)*. Uitgangen: 1 `gate`: 1 zolang er een noot ingedrukt is, anders 0; 2 `pitch`: nootnummer 0..127 van de laatst ingedrukte noot; blijft staan na loslaten (laat je een noot los terwijl er nog een ingedrukt is, dan die noot); 3 `vel`: aanslagsterkte 0..1 van de laatste noot-aan |
 | `midi.bend` |  | ch = 0 | pitch bend op kanaal ch, -1..1 |
@@ -81,9 +81,9 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `buffer` |  |  | declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte |
 | `write` |  | index, waarde | schrijft waarde op plek index van de buffer; modus voor index buiten de buffer: clip (vastzetten), wrap (omlopen), fold (heen en weer) of zero (niet schrijven). Uitgang = grootte van de buffer |
 | `read` |  | index | leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0) |
-| `mc.read` |  | index | meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. mc.read loop wrap 4 |
+| `bus.read` |  | index | meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. bus.read loop wrap 4 |
 | `lookup` |  | idx, w0 w1 ... (waarden) | vaste tabel: lookup 4 5 8 3 geeft bij idx 0 de 4, bij idx 1 de 5, enz. De waarden mogen ook parameters en rekenen zijn (vast bij het compileren); idx wordt naar beneden afgerond, buiten de tabel de eerste of laatste waarde *(editor)*. Uitgangen: 1 `waarde`: de waarde op plek idx; 2 `grootte`: het aantal waarden |
-| `bank` |  | naam, grootte = 8 (een ingang per plek) | buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op plek k. Lees hem met read naam (of mc.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet *(editor)* |
+| `bank` |  | naam, grootte = 8 (een ingang per plek) | buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op plek k. Lees hem met read naam (of bus.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet *(editor)* |
 | `patcher` | `p` |  | subpatch: een groep boxes met eigen ingangen ([in 0], [in 1], ...) en uitgangen ([out 0], ...). De box toont alleen de naam; [sub naam] maakt een lege, [naam code] een met de code als losse boxen, [naam] nog een box van een bestaande, [naam k=v ...] een met eigen waarden voor parameters (zoals [echo time_ms=6]). Ctrl+klik opent hem, Ctrl+E maakt er een van de selectie. De MCU ziet gewoon alle boxes erin *(editor)* |
 | `inlet` |  |  | ingang van het subpatch: [in 0], [in 1 naam]. Het nummer bepaalt de ingang van de subpatch-box (een gat of twee keer hetzelfde nummer is een fout; zonder nummer: het eerste vrije). Een naam is optioneel; in een loop-box geeft een ingang met dezelfde naam als een uitgang de waarde door aan de volgende kopie *(editor)* |
 | `outlet` |  | v | uitgang van het subpatch: [out 0], [out 1 naam]. Het nummer bepaalt de uitgang van de subpatch-box *(editor)* |

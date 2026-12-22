@@ -103,7 +103,7 @@ LOOKUP["lookup"] = LOOKUP_NODE
 BANK = dict(COMMENT, id=-6, cname="BANK", name="bank", aliases=[], kind="macro", inputs=[], outs=[],
             strs=[{"name": "naam"}], nums=[{"name": "grootte", "default": 8}],
             doc="buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op "
-                "plek k. Lees hem met read naam (of mc.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet",
+                "plek k. Lees hem met read naam (of bus.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet",
             out="de grootte van de buffer")
 
 

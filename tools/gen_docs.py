@@ -46,7 +46,7 @@ def main():
                 L.append(row(IF).replace("| `if` |  |  |", "| `if` |  | aan (de voorwaarde), daarna de ingangen van de inhoud |"))
             if n["name"] == "midi.sysexoutbuf":
                 L.append(row(SYSEX_TEXT).replace("| `midi.sysexout` |  |  |", "| `midi.sysexout` |  | \"tekst\", bytes en lege plekken (ingangen) door elkaar |"))
-            if n["name"] == "mc.read":
+            if n["name"] == "bus.read":
                 L += [row(LOOKUP_NODE).replace("| idx |", "| idx, w0 w1 ... (waarden) |"), row(BANK).replace("| `bank` |  |  |", "| `bank` |  | naam, grootte = 8 (een ingang per plek) |")]
     L.append("")
     L.append("Alle waarden zijn float32; de graph draait per sample (samplerate, standaard 48 kHz), dus `z` is een sample vertraging en `phasor`/`lfo`/`sin` "

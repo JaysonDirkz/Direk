@@ -53,7 +53,7 @@ class Compilation:
     # ---- controle en de pool --------------------------------------------------------
     def check(self):
         """Kent de MCU elk type, kloppen de argumenten, past het aantal boxes. Legt vast welke boxes echt zijn (virtual:
-        mc.combine/mc.split, alleen draadwerk), hun aantal kanalen (nch) en hun argumenten (resolved)."""
+        bus.join/bus.split, alleen draadwerk), hun aantal kanalen (nch) en hun argumenten (resolved)."""
         g, nodes, spec_of, dev = self.g, self.nodes, self.spec_of, self.dev
         for uid, n in nodes.items():
             sp = spec_of[uid]
@@ -122,7 +122,7 @@ class Compilation:
 
     # ---- de graph van de echte boxes ------------------------------------------------
     def analyze(self):
-        """Volgorde en feedback op de echte boxes (eg, an): een draad via mc.combine/mc.split telt als draad van de echte bron."""
+        """Volgorde en feedback op de echte boxes (eg, an): een draad via bus.join/bus.split telt als draad van de echte bron."""
         g, nodes, virtual, dev = self.g, self.nodes, self.virtual, self.dev
         self.by_dst = {(d, slot): (src, g.outlet_of((src, d, slot))) for src, d, slot in g.links}
         eg = self.eg = Graph()

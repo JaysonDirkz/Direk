@@ -269,7 +269,7 @@ class Graph:
         self.links = []     # (src_uid, dst_uid, slot), in volgorde van aanmaken
         self.fixed_delays = set()   # draden die vast een sample vertraging hebben (bij het laden uit de MCU)
         self.block_delays = set()   # draden met een blokvertraging (zelf gekozen): de lezer krijgt de bron van een blok eerder
-        self.outlets = {}   # draad -> uitgangsnummer van de bron, alleen als dat niet 0 is (mc.split heeft er meer dan een)
+        self.outlets = {}   # draad -> uitgangsnummer van de bron, alleen als dat niet 0 is (bus.split heeft er meer dan een)
         self._next_uid = 1
 
     # ---- bewerken ---------------------------------------------------------
@@ -345,7 +345,7 @@ class Graph:
         for u in (src, dst):
             sp = TYPES[self.nodes[u]["type"]]
             if sp["kind"] in ("sub", "port", "virtual", "expr", "if") or mc_role(sp) == "chan" or n_outs(sp) > 1:
-                return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, mc of box met meer uitgangen)"
+                return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, bus of box met meer uitgangen)"
         return ""
 
     def toggle_block_delay(self, link) -> str:
