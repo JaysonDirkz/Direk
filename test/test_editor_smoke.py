@@ -333,7 +333,7 @@ frame(2)
 nb_ = cv.graph.add_node("num", pos=(700, 400)); cv.graph.connect(k, nb_, 0); ed.mark_dirty(0.0); frame(10)
 vc = ed.compiled.views[nb_]
 ed.link.events.put(("cells", vc, [to_raw(0.9)])); frame(2)
-check("getalbox toont de waarde van de MCU", "0.898" in texts() or "0.900" in texts(), texts())
+check("getalbox toont de waarde van de MCU", "0.9" in texts(), texts())
 cv.graph.remove_node(nb_); ed.mark_dirty(0.0); frame(10)
 ed.link.events.put(("error", "BAD_OP", 0))
 frame(2)
@@ -980,10 +980,10 @@ check("... met wat erin zat (adc in het subpatch)", any(compiler.TYPES[n["type"]
 check("... en de MIDI-learn-markering", any(n.get("learn") for n in edd.cv.root.nodes.values()))
 check("... zonder iets opnieuw te sturen", not edd.dirty and edd.compiled.program == prog7)
 # mc-boxen naast een subpatch: de mc-tabel volgt de platte graph, anders verwerpt recall de patch (gaf "plat: ...")
-for txt_, pos_ in (("mc.== 0 1 2 3", (300, 300)), ("mc.split", (300, 400))):
+for txt_, pos_ in (("bus.== 0 1 2 3", (300, 300)), ("bus.split", (300, 400))):
     edd.cv.new_box(*pos_); edd.cv.commit_edit(txt_)
 mcs = {compiler.TYPES[n["type"]]["name"]: u for u, n in edd.cv.root.nodes.items()}
-edd.cv.graph.connect(mcs["mc.=="], mcs["mc.split"], 0)
+edd.cv.graph.connect(mcs["bus.=="], mcs["bus.split"], 0)
 edd.push_program()
 meta8 = edd.meta_bytes()
 prog8, cells8 = edd.compiled.program, [0.0] * _D["cells"]
@@ -999,7 +999,7 @@ for o_ in range(0, len(meta8.rstrip(b"\x00")), 64):
 q8.put(("dump", proto.DUMP_END, None)); edd.poll_events()
 names8 = sorted(compiler.TYPES[n["type"]]["name"] for n in edd.cv.root.nodes.values())
 check("laden uit de Daisy: subpatch en mc-boxen samen komen compleet terug", "complete patch" in edd.note and "plat" not in edd.note
-      and "patcher" in names8 and "mc.==" in names8 and "mc.split" in names8, (edd.note, names8))
+      and "patcher" in names8 and "bus.==" in names8 and "bus.split" in names8, (edd.note, names8))
 # een const in een subpatch met dezelfde waarde als een constante elders: adopt() zet zijn cel in pend; recall moet hem
 # toch aannemen (anders "plat: opgeslagen patch klopt niet met het programma op de MCU" en waren de subpatches weg)
 g9 = compiler.Graph()
@@ -1078,7 +1078,7 @@ edu.toggle_help()
 check("F1 opent het hulpvenster", edu.help_open and fake.config["help_win"]["show"] is True)
 fake.pressed = {editor.KEY_F1}; edu.handle_input(); fake.pressed = set()
 check("F1 sluit hem weer", not edu.help_open)
-check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 5)   # + if, midi.note, lookup, bank, midi.sysexout
+check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 11)   # + 6 matrixboxen, if, midi.note, lookup, bank, midi.sysexout
 edu.pong = dict(PONG, supported={n["id"] for n in proto.SPEC["nodes"] if n["name"] != "adc"})
 check("hulp: nodes die deze MCU niet kent zijn gemarkeerd", any(off for _, _, off in edu.help_entries("adc")) and not any(off for hd, _, off in edu.help_entries("clip") if hd.startswith("clip")))
 edu.zoom = 1.0
@@ -1111,11 +1111,11 @@ cl = ct.graph.add_node("clip", [], (50, 50)); ab = ct.graph.add_node("abs", [], 
 tl = edt.tip_lines(("inlet", cl, 1))
 check("inlet-uitleg: nummer, naam, beschrijving, standaard", "ingang 2/3: lo - ondergrens" == tl[0] and "niet verbonden" in tl[1] and "argument" in tl[2], tl)
 tl = edt.tip_lines(("inlet", cl, 0))
-check("inlet-uitleg: waar de draad vandaan komt", tl[1] == "komt van: abs~", tl)
+check("inlet-uitleg: waar de draad vandaan komt", tl[1] == "komt van: abs", tl)
 tl = edt.tip_lines(("outlet", cl, 0))
 check("outlet-uitleg beschrijft de uitkomst", "vastgezet tussen lo en hi" in tl[0], tl)
-mk = ct.graph.add_node("mc.split", [2, 3], (200, 50))
-check("mc.split-uitgang noemt het aantal kanalen", "3" in edt.tip_lines(("outlet", mk, 1))[0] and "overige" in edt.tip_lines(("outlet", mk, 2))[0], edt.tip_lines(("outlet", mk, 1)))
+mk = ct.graph.add_node("bus.split", [2, 3], (200, 50))
+check("bus.split-uitgang noemt het aantal kanalen", "3" in edt.tip_lines(("outlet", mk, 1))[0] and "overige" in edt.tip_lines(("outlet", mk, 2))[0], edt.tip_lines(("outlet", mk, 1)))
 other_box = ct.graph.add_node("neg", [], (300, 120))
 ct.drag = {"kind": "move", "start": (0, 0), "orig": {other_box: (300, 120)}, "guides": [("v", 50.0, 40, 150)]}
 fake.draws.clear(); edt.draw()
@@ -1203,12 +1203,12 @@ edt4.on_open("open_dlg", {"file_path_name": saved + ".direk"})
 check("Openen...: kiezen opent het bestand (dubbele extensie eraf)", len(edt4.cv.graph.nodes) == 4 and edt4.cur_path == saved, (edt4.note, edt4.cur_path))
 check("slepen: op Windows geinstalleerd of netjes False, nooit een fout", editor.dropfiles.install("bestaat niet") is False)
 
-# ---- bedieningsboxen tekenen: knob, toggle, trigger, numbox, meter -------------------------------------------
+# ---- bedieningsboxen tekenen: knob, toggle, trigger, num, meter -------------------------------------------
 edw = editor.Editor(); edw.build(); edw.link = FakeLink(); edw.pong = PONG; edw.device.configure(PONG); cw = edw.cv
 kn = cw.graph.add_node("knob", [0, 10], (10, 10)); cw.graph.nodes[kn]["val"] = 5.0
 tg = cw.graph.add_node("toggle", [], (100, 10)); cw.graph.nodes[tg]["val"] = 1.0
 tr = cw.graph.add_node("trigger", [], (150, 10))
-nbx = cw.graph.add_node("numbox", [], (200, 10)); cw.graph.nodes[nbx]["val"] = 2.5
+nbx = cw.graph.add_node("num", [], (200, 10)); cw.graph.nodes[nbx]["val"] = 2.5
 adw = cw.graph.add_node("adc", [0], (300, 10)); mew = cw.graph.add_node("meter", [], (300, 60)); cw.graph.connect(adw, mew, 0)
 edw.dirty = True; edw.push_program()
 check("bedieningsboxen compileren", edw.compiled is not None and mew in edw.compiled.views, edw.note)
@@ -1217,9 +1217,35 @@ cw.click_widget(tr)
 fake.draws.clear(); edw.draw()
 cd = [d for d in fake.draws if isinstance(d[2], dict) and d[2].get("parent") == "canvas"]
 check("knob: boog en waarde", any(d[0] == "draw_polyline" for d in cd) and any(d[0] == "draw_text" and d[1][1] == "5" for d in cd))
-check("toggle aan: een kruis", sum(1 for d in cd if d[0] == "draw_line" and d[2].get("thickness") == 2) >= 2)
-check("trigger licht op na een klik", any(d[0] == "draw_circle" and d[2].get("fill") == editor.SEL for d in cd))
-check("numbox: driehoekje en waarde", any(d[0] == "draw_triangle" for d in cd) and any(d[0] == "draw_text" and d[1][1] == "2.5" for d in cd))
+check("toggle aan: een gekleurde vierkante drukknop", sum(1 for d in cd if d[0] == "draw_rectangle" and d[2].get("fill") == editor.SEL
+      and abs((d[1][1][0] - d[1][0][0]) - (d[1][1][1] - d[1][0][1])) < 1e-9) == 1)
+check("trigger licht op na een klik", sum(1 for d in cd if d[0] == "draw_triangle" and d[2].get("fill") == editor.SEL) == 4)
+check("num: de waarde", any(d[0] == "draw_text" and d[1][1] == "2.5" for d in cd))
+pins_ = [d[2]["fill"] for d in cd if d[0] == "draw_circle"]
+check("aansluitingen: twee met een draad, de rest lichter", pins_.count(editor.WIRE) == 2 and len(pins_) > 4, pins_)
+slw = cw.graph.add_node("slider", [], (400, 10)); cw.graph.connect(adw, slw, 0); edw.dirty = True; edw.push_program()
+check("slider met een draad: heeft een cel om naar te kijken", slw in edw.compiled.views, edw.note)
+edw.cellvals[edw.compiled.views[slw]] = 0.25; cw.graph.nodes[mew]["pos"] = (300, 400)
+edw.draw_slider(slw, cw.rect(slw), editor.TEXT, 1.0, False)
+bar = [d for d in fake.draws if d[0] == "draw_rectangle"][-1]
+check("slider als statusbalk: gewone kleur", bar[2]["fill"] not in (editor.GREEN, editor.RED))
+check("slider als statusbalk: balk tot een kwart", abs((bar[1][1][1] - bar[1][0][1]) - (cw.rect(slw)[3] - 2) / 4) < 1e-6, bar)
+check("... en geen MIDI-learn", edw.learn_mode(slw) is None)
+cw.graph.connect(adw, tg, 0); cw.graph.connect(adw, tr, 0); edw.dirty = True; edw.push_program(); edw.dirty = False
+lamp_ = edw.compiled.views[editor.lamp_fid(tr)] if hasattr(editor, "lamp_fid") else edw.compiled.views[__import__("graph").lamp_fid(tr)]
+cw.graph.nodes[tr]["flash"] = 0
+
+
+def bolts():
+    fake.draws.clear(); edw.draw_trigger(tr, cw.rect(tr), editor.TEXT, 1.0, False)
+    return {d[2]["fill"] for d in fake.draws}
+
+
+edw.cellvals[lamp_] = 0.0; off_ = bolts(); edw.cellvals[lamp_] = 0.9
+check("trigger met een draad: licht op bij een flank", bolts() == {editor.SEL} and off_ != {editor.SEL})
+edw.link.events.put(("cells", edw.compiled.views[tg], [0.0])); edw.poll_events()
+check("toggle met een draad: neemt de stand van de MCU over, blijft te bedienen", cw.widget_value(tg) == 0 and not cw.is_level(tg)
+      and not edw.device.compile(cw.root, dry=True).writes)
 check("meter: groene balk", any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.GREEN for d in cd))
 
 # ---- MIDI-learn op bedieningsboxen ----------------------------------------------------------------------------
@@ -1260,11 +1286,55 @@ check("geleerde toggle: breed genoeg voor het label", edl.cv.rect(tl)[2] >= len(
 fake.draws.clear(); edl.draw()
 txts = [str(d[1][1]) for d in fake.draws if d[0] == "draw_text"]
 check("geleerde boxen: label in de box, niets ernaast", "CC74 k3" in txts and "N60 k3" in txts and not any("<- " in t for t in txts), txts)
-nbl = edl.cv.graph.add_node("numbox", [], (300, 300)); w0 = edl.cv.rect(nbl)[2]
+nbl = edl.cv.graph.add_node("num", [], (300, 300)); w0 = edl.cv.rect(nbl)[2]
 edl.cv.graph.nodes[nbl]["learn"] = {"kind": "bend", "ch": 1}
-check("geleerde numbox: label rechts in dezelfde regel", edl.cv.learn_tag(nbl) == "PB k2" and edl.cv.rect(nbl)[2] > w0 and edl.cv.tag_rect(nbl)[1][0] > edl.cv.rect(nbl)[0],
+check("geleerde num: label rechts in dezelfde regel", edl.cv.learn_tag(nbl) == "PB k2" and edl.cv.rect(nbl)[2] > w0 and edl.cv.tag_rect(nbl)[1][0] > edl.cv.rect(nbl)[0],
       edl.cv.rect(nbl))
 check("velocity-label op een knob", (edl.cv.graph.nodes[kl].update(learn={"kind": "note", "ch": 0, "num": 50}) or edl.cv.midi_label(kl)) == "<- velocity noot 50, kanaal 1")
+
+# een reeks: alles wat geselecteerd is, ook de cellen van een matrix, met een keer L
+eds = editor.Editor(); eds.build(); eds.link = FakeLink(); eds.link.events.put(("pong", PONG7)); eds.poll_events(); cs = eds.cv
+sk = cs.graph.add_node("knob", [], (10, 100)); sm = cs.graph.add_node("bus.slider", [2, 2], (10, 300)); sc = cs.graph.add_node("midi.cc", [], (10, 10))
+ss = cs.graph.add_node("patcher", ["x"], (300, 100)); cs.graph.nodes[ss]["sub"].add_node("toggle", [], (10, 10), uid=3)
+cs.sel = set(cs.graph.nodes); eds.link.batches.clear(); eds.start_learn()
+check("reeks: midi-box, knob, toggle van het subpatch, vier schuiven", len(eds.learn["todo"]) == 7 and eds.learn["todo"][0] == (sc,) and "1 van 7" in eds.note, eds.learn)
+
+
+def learned(*m):
+    n = len(eds.link.batches)
+    eds.link.events.put(("learned",) + m); eds.poll_events()
+    return len(eds.link.batches) > n                       # de MCU luistert weer
+
+
+check("reeks: na elk bericht het volgende", learned(0, 0, 20) and cs.graph.nodes[sc]["args"] == [0, 20] and eds.learning_here(sk), eds.note)
+check("reeks: dezelfde regelaar telt niet nog een keer", learned(0, 0, 20) and not cs.graph.nodes[sk].get("learn") and eds.learning_here(sk))
+fake.draws.clear(); eds.draw()
+learned(0, 0, 21)
+check("reeks: dan de toggle in het subpatch", cs.path == [] and eds.learning_here((ss, 3)) and "toggle" in eds.note, eds.note)
+fake.draws.clear(); eds.draw()
+learned(1, 0, 60)
+check("reeks: toggle van het subpatch gekoppeld", cs.node((ss, 3)).get("learn") == {"kind": "note", "ch": 0, "num": 60} and eds.learning_here((sm, 0)), eds.note)
+[learned(0, 0, 30 + k) for k in range(3)]
+check("reeks: cel voor cel", [cs.node((sm, k)).get("learn", {}).get("num") for k in range(4)] == [30, 31, 32, None] and "7 van 7" in eds.note, eds.note)
+learned(0, 0, 33)
+check("reeks: klaar na de laatste", eds.learn is None and cs.node((sm, 3))["learn"]["num"] == 33 and "klaar" in eds.note, eds.note)
+eds.dirty = True; eds.push_program()
+check("reeks: alle koppelingen in het programma", eds.compiled is not None and len(eds.device._s.binds) == 6, eds.note)
+fake.draws.clear(); eds.draw()
+eds.dirty = False
+eds.link.events.put(("cells", eds.compiled.views[cs.fid((sm, 2))], [0.5])); eds.poll_events()
+check("stand van de MCU komt in de cel van de matrix", cs.widget_value((sm, 2)) == 0.5)
+check("uitleg bij een cel en bij bediening van een subpatch", "cel 3" in eds.tip_lines(("slider", (sm, 2), 0))[0] and "CC 32" in " ".join(eds.tip_lines(("slider", (sm, 2), 0)))
+      and "x" in eds.tip_lines(("press", (ss, 3), 0))[0], eds.tip_lines(("press", (ss, 3), 0)))
+cs.sel = {sm}; r_ = cs.rect((sm, 1))
+acts = [a for a, _ in cs.menu_items(r_[0] + 4, r_[1] + 4)]
+check("rechtsklik op een cel: MIDI-learn van alleen die", {"learn", "learn_one", "unlearn_one"} <= set(acts), acts)
+eds.box_menu_do("learn_one"); learned(0, 0, 99)
+check("... leert alleen die cel", eds.learn is None and cs.node((sm, 1))["learn"]["num"] == 99 and cs.node((sm, 2))["learn"]["num"] == 32)
+eds.box_menu_do("unlearn_one"); check("... en koppelt alleen die los", not cs.node((sm, 1)).get("learn") and cs.node((sm, 2)).get("learn"))
+cs.sel = {sm, ss}; eds.unlearn(); check("Shift+L: alles in de selectie los", not any(cs.is_learned((sm, k)) for k in range(4)) and not cs.is_learned((ss, 3)))
+cs.sel = {sm}; eds.start_learn(); cs.delete_selection(); learned(0, 0, 5)
+check("reeks: verwijderde box, dan stopt hij", eds.learn is None, eds.note)
 
 # ---- cpu per box (profiler) -----------------------------------------------------------------------------------
 edp = editor.Editor(); edp.build(); edp.link = FakeLink(); edp.link.events.put(("pong", PONG7)); edp.poll_events()

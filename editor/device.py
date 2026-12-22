@@ -160,7 +160,7 @@ class Device(DeviceAdopt):
         if self._need_reset:
             out.append(msg_reset())
             self._need_reset = False
-        # cellen die de editor beheert (constanten, standen van knoppen/sliders/numboxen, triggers: shadow) bewaart de MCU bij SAVE;
+        # cellen die de editor beheert (constanten, standen van knoppen/sliders/getalboxen, triggers: shadow) bewaart de MCU bij SAVE;
         # de rest zet hij alleen op een beginwaarde (uitgangen en toestand van nieuwe boxes): keep=False
         keep = self._s.shadow
         run = []

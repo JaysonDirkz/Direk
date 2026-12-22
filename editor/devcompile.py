@@ -53,7 +53,7 @@ class Compilation:
     # ---- controle en de pool --------------------------------------------------------
     def check(self):
         """Kent de MCU elk type, kloppen de argumenten, past het aantal boxes. Legt vast welke boxes echt zijn (virtual:
-        mc.combine/mc.split, alleen draadwerk), hun aantal kanalen (nch) en hun argumenten (resolved)."""
+        bus.join/bus.split, alleen draadwerk), hun aantal kanalen (nch) en hun argumenten (resolved)."""
         g, nodes, spec_of, dev = self.g, self.nodes, self.spec_of, self.dev
         for uid, n in nodes.items():
             sp = spec_of[uid]
@@ -65,7 +65,7 @@ class Compilation:
                 raise GraphError(err, uid)
         for src, dst, slot in g.links:
             if spec_of[src].get("viewer"):
-                raise GraphError("een getalbox heeft geen uitgang", src)
+                raise GraphError("een meter heeft geen uitgang", src)
         virtual = self.virtual = {u for u, sp in spec_of.items() if sp["kind"] == "virtual"}
         real = self.real = sorted(u for u in nodes if u not in virtual)
         nch = self.nch = {u: (len(mc_channels(nodes[u], spec_of[u])) if mc_role(spec_of[u]) == "chan" else n_outs(spec_of[u]))
@@ -122,7 +122,7 @@ class Compilation:
 
     # ---- de graph van de echte boxes ------------------------------------------------
     def analyze(self):
-        """Volgorde en feedback op de echte boxes (eg, an): een draad via mc.combine/mc.split telt als draad van de echte bron."""
+        """Volgorde en feedback op de echte boxes (eg, an): een draad via bus.join/bus.split telt als draad van de echte bron."""
         g, nodes, virtual, dev = self.g, self.nodes, self.virtual, self.dev
         self.by_dst = {(d, slot): (src, g.outlet_of((src, d, slot))) for src, d, slot in g.links}
         eg = self.eg = Graph()
@@ -355,6 +355,8 @@ class Compilation:
             ins_bytes.append(("a", s.blocks[uid][0]))
         for i, raw in enumerate(raws):
             ins_bytes.append(_addr(inlist(uid, i, 1, raw)[0]) if (uid, i) in by_dst else ("c", raw))
+        if spec["name"] == "num" and holds_value(n, spec):   # getalbox zonder draad: hij leest zijn eigen cel (daar staat de stand)
+            ins_bytes[-1] = ("a", cells[0])
         if spec["imm"]:
             ins_bytes.append(imm)
         if spec["immlen"]:
@@ -590,6 +592,8 @@ class Compilation:
                 if not (isinstance(a, tuple) and a[0] == "a" and a[1] in prod):
                     continue
                 p, c = prod[a[1]], a[1]
+                if p == i:                               # een getalbox zonder draad leest zijn eigen cel
+                    continue
                 P = L[p]
                 if P["mode"] == "isl" and x["mode"] == "isl" and P["seg"] == x["seg"]:
                     continue                             # in hetzelfde eiland: gewoon de cel
@@ -719,7 +723,7 @@ class Compilation:
         s, writes = self.s, self.writes
         for uid in self.real:
             n, spec = self.nodes[uid], self.spec_of[uid]
-            if holds_value(spec):
+            if holds_value(n, spec):
                 cell = s.out[uid][0]
                 if spec["kind"] == "const" and len(n["args"]) > len(spec["args"]):
                     raise GraphError(f"'{spec['name']}' heeft maar {len(spec['args'])} argument(en)", uid)
@@ -754,9 +758,12 @@ class Compilation:
                 else:
                     prog.append(x)
         out_cell = {u: s.out[u][0] for u in real}
-        views = {u: out_cell[u] for u in real if spec_of[u].get("viewer")}   # een getalbox kopieert zijn ingang naar zijn eigen cel
+        views = {u: out_cell[u] for u in real if spec_of[u].get("viewer") or self.nodes[u].get("follow")}   # meter, en num met een draad
         for u in s.binds:                                # MIDI-learn: de editor leest de stand terug die de MCU zet
             if spec_of[u].get("widget") in VALUE_WIDGETS:
+                views[u] = out_cell[u]
+        for u in real:                                   # een toggle met een draad zet de MCU ook zelf om
+            if spec_of[u].get("widget") == "toggle" and any(l[1] == u for l in self.eg.links):
                 views[u] = out_cell[u]
         watch_n = max(views.values()) + 1 if views else 0
         return Compiled(bytes(prog), self.seq, out_cell, watch_n, set(self.an.broken), sorted(self.writes.items()), self.fresh,

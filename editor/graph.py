@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (cells_dict, grid_cells, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, convert_old_notes, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -15,13 +15,40 @@ from nodespec import (BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MA
 RATES = ("block", "sample")                         # waarden van het node-veld "rate" (met de hand geforceerd)
 
 
-def macro_sub(node, fid=0, used=None):
+def grid_sub(node, wired, used):
+    """Een matrix (bus.knob 3 4) als subpatch: de cellen (nummer k + 1, dezelfde dicts als node["cells"]: wie de stand van een cel
+    zet, zet hem in de box) en een bus.join naar de uitgang. wired: er is een draad op de ingang; bus.split verdeelt hem over de cellen."""
+    spec, cells, g = TYPES[node["type"]], grid_cells(node), Graph()
+    for k, c in enumerate(cells):
+        g.nodes[k + 1] = c
+    n = len(cells)
+    g._next_uid = n + 1
+    inl, sp, jo, out = (n + 1 + k for k in range(4))
+    if spec["inputs"]:
+        g.add_node("inlet", [0.0], uid=inl)
+        if wired:
+            g.add_node("bus.split", [1.0] * n, uid=sp)
+            g.connect(inl, sp, 0)
+            for k in range(n):
+                g.connect(sp, k + 1, 0, k)
+    if not spec.get("viewer") and used != set():
+        g.add_node("bus.join", [float(n)], uid=jo)
+        g.add_node("outlet", [0.0], uid=out)
+        for k in range(n):
+            g.connect(k + 1, jo, k)
+        g.connect(jo, out, 0)
+    return g
+
+
+def macro_sub(node, fid=0, used=None, wired=False):
     """De nodes waar een lookup- of bank-box uit bestaat, als subpatch (inlets/outlets op nummer). De waarden van lookup moeten al
     uitgerekend zijn (flatten); in walk_fids telt alleen het aantal nodes. used: de uitgangen met een draad (flatten); bij
     midi.note vallen de andere nodes weg (de nummers van de rest blijven gelijk), zodat een oude midi.pitch hetzelfde programma geeft. lookup gebruikt een eigen buffer (lookup.<fid>):
     een write per waarde (vaste plek en waarde: die draaien een keer per blok) en een read met clip."""
     spec = TYPES[node["type"]]
     g = Graph()
+    if spec.get("grid"):
+        return grid_sub(node, wired, used)
     if spec is LOOKUP_NODE:
         vals = [a if isinstance(a, (int, float)) else 0.0 for a in node["args"] if not isinstance(a, str)] or [0.0]
         name = f"lookup.{fid}"
@@ -269,7 +296,7 @@ class Graph:
         self.links = []     # (src_uid, dst_uid, slot), in volgorde van aanmaken
         self.fixed_delays = set()   # draden die vast een sample vertraging hebben (bij het laden uit de MCU)
         self.block_delays = set()   # draden met een blokvertraging (zelf gekozen): de lezer krijgt de bron van een blok eerder
-        self.outlets = {}   # draad -> uitgangsnummer van de bron, alleen als dat niet 0 is (mc.split heeft er meer dan een)
+        self.outlets = {}   # draad -> uitgangsnummer van de bron, alleen als dat niet 0 is (bus.split heeft er meer dan een)
         self._next_uid = 1
 
     # ---- bewerken ---------------------------------------------------------
@@ -345,7 +372,7 @@ class Graph:
         for u in (src, dst):
             sp = TYPES[self.nodes[u]["type"]]
             if sp["kind"] in ("sub", "port", "virtual", "expr", "if") or mc_role(sp) == "chan" or n_outs(sp) > 1:
-                return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, mc of box met meer uitgangen)"
+                return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, bus of box met meer uitgangen)"
         return ""
 
     def toggle_block_delay(self, link) -> str:
@@ -493,7 +520,9 @@ class Graph:
             "nodes": [dict({"uid": u, "type": TYPES[n["type"]]["name"], "args": list(n["args"]), "pos": list(n["pos"])},
                            **({"val": n["val"]} if n.get("val") is not None else {}),
                            **{k: n[k] for k in ("w", "h") if n.get(k) is not None},
+                           **({"flip": True} if n.get("flip") else {}),           # ingangen links, uitgangen rechts
                            **({"learn": dict(n["learn"])} if n.get("learn") else {}),
+                           **({"cells": cells_dict(n)} if any(cells_dict(n)) else {}),   # standen en MIDI-learn van een matrix
                            **({"params": dict(n["params"])} if n.get("params") else {}),   # [echo time_ms=6]
                            **({"synced": n["synced"]} if n.get("synced") else {}),  # versie die hij met zijn bestand deelt
                            **({"rate": n["rate"]} if n.get("rate") in RATES else {}),   # met de hand geforceerd: block of sample
@@ -518,8 +547,13 @@ class Graph:
             for k in ("w", "h"):
                 if n.get(k) is not None:
                     g.nodes[uid][k] = float(n[k])
+            if n.get("flip"):                                 # ingangen links, uitgangen rechts
+                g.nodes[uid]["flip"] = True
             if isinstance(n.get("learn"), dict):              # MIDI-learn: aan welk bericht de box gekoppeld is
                 g.nodes[uid]["learn"] = dict(n["learn"])
+            if isinstance(n.get("cells"), list) and TYPES[g.nodes[uid]["type"]].get("grid"):
+                g.nodes[uid]["cells"] = [{k: (dict(c[k]) if k == "learn" else float(c[k])) for k in ("val", "learn") if c.get(k) is not None}
+                                         for c in n["cells"]]
             if isinstance(n.get("params"), dict) and n["params"]:   # parameters van een subpatch-box
                 g.nodes[uid]["params"] = dict(n["params"])
             if isinstance(n.get("synced"), str) and n["synced"]:     # subpatch-bestand: de laatst gedeelde versie
@@ -542,6 +576,19 @@ class Graph:
 FLAT_BASE = 100000
 
 
+def lamp_fid(f):
+    """Nummer van de meter aan een trigger met een draad op zijn ingang (box f in de platte graph). Een puls is te kort om terug te
+    melden; de meter houdt hem ~0,3 s vast, en zo licht de knop in de editor op bij een flank."""
+    return (f + 1) * FLAT_BASE + 1
+
+
+def has_lamp(g, u) -> bool:
+    """Is box u een trigger met een draad op zijn ingang? Dan zet flatten er een meter aan (lamp_fid)."""
+    return TYPES[g.nodes[u]["type"]].get("widget") == "trigger" and any(l[1] == u for l in g.links)
+
+
+
+
 def flatten(root: "Graph", prov=None):
     """Klapt subpatches (patcher/inlet/outlet) open tot een gewone graph. Een box in een subpatch krijgt het nummer
     (patcher-nummer + 1) * 100000 + eigen nummer; boxes op het hoogste niveau houden hun nummer.
@@ -551,7 +598,7 @@ def flatten(root: "Graph", prov=None):
     Een if-box wordt een poort met het nummer van de box: een && (voorwaarde, poort van de if eromheen) met "gate": True. Elke
     box erin krijgt "cond": het nummer van die poort."""
     if not any(TYPES[n["type"]]["kind"] in ("sub", "comment", "loop", "expr", "param", "macro", "if") or any(is_expr(a) for a in n["args"])
-               for n in root.nodes.values()):
+               or is_level(root, u) or has_lamp(root, u) for u, n in root.nodes.items()):
         if prov is not None:
             for l in root.links:
                 prov[l] = [(id(root), l)]
@@ -576,6 +623,7 @@ def flatten(root: "Graph", prov=None):
         return u if ctx.base is None else (ctx.base + 1) * FLAT_BASE + u
 
     flat, owner = Graph(), {}
+    lamps = {}                                             # meter -> trigger met een draad (zie lamp_fid)
 
     def params(ctx):
         """De parameterboxen in deze graph erbij in de env (ze mogen elkaar gebruiken, in elke volgorde)."""
@@ -677,7 +725,10 @@ def flatten(root: "Graph", prov=None):
                     if ctx.top is not None:
                         owner[f] = ctx.top
                     continue
-                ctx.children[u] = Ctx(macro_sub(dict(n, args=args), f, used), f, ctx, u, top, ctx.env, rate=n.get("rate") or ctx.rate)
+                if TYPES[n["type"]].get("grid"):
+                    grid_cells(n)                              # (de box zelf krijgt zijn cellen, niet de kopie met uitgerekende grenzen)
+                inner = macro_sub(dict(n, args=args), f, used, wired=any(l[1] == u for l in ctx.g.links))
+                ctx.children[u] = Ctx(inner, f, ctx, u, top, ctx.env, rate=n.get("rate") or ctx.rate)
                 build(ctx.children[u])
             elif kind == "param":                              # een parameter: een constante met zijn waarde (met een draad)
                 if not any(l[0] == u for l in ctx.g.links):
@@ -698,6 +749,12 @@ def flatten(root: "Graph", prov=None):
                         flat.nodes[f]["args"] = [arg_value(a, ctx.env) for a in n["args"]]
                     except GraphError as e:
                         raise GraphError(str(e), f)
+                if has_lamp(ctx.g, u):
+                    lamps[lamp_fid(f)] = f
+                if is_level(ctx.g, u):                         # een slider of num met een draad toont het signaal; de stand telt dan niet
+                    flat.nodes[f].update(type=LOOKUP["num"]["id"], args=[], follow=True)
+                    for k in ("val", "learn"):
+                        flat.nodes[f].pop(k, None)
                 if ctx.top is not None:
                     owner[f] = ctx.top
 
@@ -769,11 +826,17 @@ def flatten(root: "Graph", prov=None):
     top = Ctx(root, None, None, None, None, dict(SYSTEM_CONSTS))
     build(top)
     wire(top)
+    for m, f in lamps.items():
+        flat.nodes[m] = {"type": LOOKUP["meter"]["id"], "args": [], "pos": flat.nodes[f]["pos"]}
+        if "cond" in flat.nodes[f]:
+            flat.nodes[m]["cond"] = flat.nodes[f]["cond"]
+        flat.links.append((f, m, 0))
+        owner[m] = owner.get(f, f)
     return flat, owner
 
 
 # ---- subpatches met dezelfde naam delen hun inhoud ---------------------------------------------------------------------------
-INSTANCE_KEYS = ("val", "learn")                     # per subpatch-box eigen: stand en MIDI-learn van bedieningsboxen erin
+INSTANCE_KEYS = ("val", "learn", "cells")            # per subpatch-box eigen: stand en MIDI-learn van bedieningsboxen erin
 
 
 def sub_name(node):
@@ -859,7 +922,7 @@ def copy_def(src_sub, node):
                 continue
             for k in INSTANCE_KEYS:
                 if o.get(k) is not None:
-                    m[k] = o[k]
+                    m[k] = o[k] if k != "cells" else [dict(c) for c in o[k]]
                 else:
                     m.pop(k, None)
             if m.get("sub") is not None and o.get("sub") is not None:

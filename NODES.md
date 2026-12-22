@@ -10,8 +10,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | naam | ook | ingangen (argument = standaard) | beschrijving |
 |---|---|---|---|
 | `const` |  | waarde = 0.5 | vaste waarde; typ gewoon een getal in een box (bijv. 0.5) |
-| `slider` |  | min = 0, max = 1 | verticale schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel) |
-| `num` | `number` | v | getalbox: toont de waarde van de aangesloten uitgang (geen uitgang zelf) |
+| `slider` |  | min = 0, max = 1 | schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel). Ingang: met een draad is de slider een statusbalk: hij toont de waarde van het signaal in zijn bereik en is niet te bedienen; de uitgang geeft die waarde door |
+| `num` | `number` | v | getalbox: sleep verticaal over een cijfer om de waarde in te stellen: het cijfer bepaalt de stap (Shift = tien keer zo fijn), of kies hem en typ een getal + Enter. Met een draad op de ingang toont hij die waarde en is er niets in te vullen. Ingang: met een draad toont de getalbox die waarde en is hij niet te bedienen; de uitgang geeft hem door |
 | `+` | `add` | a, b = 0 | a + b, verzadigend |
 | `-` | `sub` | a, b = 0 | a - b, verzadigend |
 | `*` | `mul` | a, b = 0 | a * b, verzadigend |
@@ -52,13 +52,13 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `phasor` |  | freq = 0 | ramp 0..1 met freq Hz |
 | `lfo` |  | freq = 1 | driehoek 0..1 met freq Hz |
 | `sin` |  | phase | sinus van fase 0..1 (een periode), geeft -1..1 |
-| `mc.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. mc.== 4 3 6 7 |
-| `mc.combine` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. mc.combine 3 |
-| `mc.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. mc.split 4 3 1 2 |
+| `bus.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7 |
+| `bus.join` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3 |
+| `bus.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2 |
 | `adc` |  | n = 0 (vast nummer) | audio-ingang n (0..9): het huidige sample, -1..1 |
 | `dac` |  | v, n = 0 (vast nummer) | v naar audio-uitgang n (0..9); geeft v door; bij twee dac's op dezelfde uitgang wint de laatste |
-| `mc.adc` |  |  | meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. mc.adc 0 1 |
-| `mc.dac` |  | v | meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. mc.dac 0 1 |
+| `bus.adc` |  |  | meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. bus.adc 0 1 |
+| `bus.dac` |  | v | meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. bus.dac 0 1 |
 | `midi.cc` |  | ch = 0, cc = 1 | MIDI controller cc op kanaal ch (0..15): laatste waarde, 0..1 (0 voor de eerste ontvangst) |
 | `midi.note` |  | ch = 0 | noten op MIDI-kanaal ch (0..15): gate, nootnummer en aanslagsterkte van de laatst ingedrukte noot *(editor)*. Uitgangen: 1 `gate`: 1 zolang er een noot ingedrukt is, anders 0; 2 `pitch`: nootnummer 0..127 van de laatst ingedrukte noot; blijft staan na loslaten (laat je een noot los terwijl er nog een ingedrukt is, dan die noot); 3 `vel`: aanslagsterkte 0..1 van de laatste noot-aan |
 | `midi.bend` |  | ch = 0 | pitch bend op kanaal ch, -1..1 |
@@ -81,9 +81,15 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `buffer` |  |  | declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte |
 | `write` |  | index, waarde | schrijft waarde op plek index van de buffer; modus voor index buiten de buffer: clip (vastzetten), wrap (omlopen), fold (heen en weer) of zero (niet schrijven). Uitgang = grootte van de buffer |
 | `read` |  | index | leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0) |
-| `mc.read` |  | index | meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. mc.read loop wrap 4 |
+| `bus.read` |  | index | meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. bus.read loop wrap 4 |
 | `lookup` |  | idx, w0 w1 ... (waarden) | vaste tabel: lookup 4 5 8 3 geeft bij idx 0 de 4, bij idx 1 de 5, enz. De waarden mogen ook parameters en rekenen zijn (vast bij het compileren); idx wordt naar beneden afgerond, buiten de tabel de eerste of laatste waarde *(editor)*. Uitgangen: 1 `waarde`: de waarde op plek idx; 2 `grootte`: het aantal waarden |
-| `bank` |  | naam, grootte = 8 (een ingang per plek) | buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op plek k. Lees hem met read naam (of mc.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet *(editor)* |
+| `bank` |  | naam, grootte = 8 (een ingang per plek) | buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op plek k. Lees hem met read naam (of bus.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet *(editor)* |
+| `bus.slider` |  | rijen, kolommen, min, max; in | matrix van schuiven: bus.slider 3 4 0 10 geeft 3 rijen en 4 kolommen met bereik 0 tot 10 (bus.slider 8: een rij van 8). De uitgang is een bus met een kanaal per cel, rij voor rij; met een bus op de ingang toont hij die waarden en is hij niet te bedienen *(editor)* |
+| `bus.knob` |  | rijen, kolommen, min, max | matrix van draaiknoppen: bus.knob 3 4 0 10 geeft 3 rijen en 4 kolommen met bereik 0 tot 10 (bus.knob 8: een rij van 8). De uitgang is een bus met een kanaal per cel, rij voor rij *(editor)* |
+| `bus.toggle` |  | rijen, kolommen; in | matrix van schakelaars: bus.toggle 3 4 geeft 3 rijen en 4 kolommen (bus.toggle 8: een rij van 8). De uitgang is een bus met een kanaal per cel, rij voor rij; een flank op een kanaal van de ingang werkt als een klik op die cel *(editor)* |
+| `bus.trigger` |  | rijen, kolommen; in | matrix van drukknoppen: bus.trigger 3 4 geeft 3 rijen en 4 kolommen (bus.trigger 8: een rij van 8). De uitgang is een bus met een kanaal per cel, rij voor rij; een flank op een kanaal van de ingang werkt als een klik op die cel *(editor)* |
+| `bus.num` |  | rijen, kolommen, min, max; in | matrix van getalboxen: bus.num 3 4 0 10 geeft 3 rijen en 4 kolommen met bereik 0 tot 10 (bus.num 8: een rij van 8). De uitgang is een bus met een kanaal per cel, rij voor rij; met een bus op de ingang toont hij die waarden en is hij niet te bedienen *(editor)* |
+| `bus.meter` |  | rijen, kolommen; in | matrix van VU-meters: bus.meter 3 4 geeft 3 rijen en 4 kolommen (bus.meter 8: een rij van 8). De ingang is een bus met een kanaal per cel, rij voor rij *(editor)* |
 | `patcher` | `p` |  | subpatch: een groep boxes met eigen ingangen ([in 0], [in 1], ...) en uitgangen ([out 0], ...). De box toont alleen de naam; [sub naam] maakt een lege, [naam code] een met de code als losse boxen, [naam] nog een box van een bestaande, [naam k=v ...] een met eigen waarden voor parameters (zoals [echo time_ms=6]). Ctrl+klik opent hem, Ctrl+E maakt er een van de selectie. De MCU ziet gewoon alle boxes erin *(editor)* |
 | `inlet` |  |  | ingang van het subpatch: [in 0], [in 1 naam]. Het nummer bepaalt de ingang van de subpatch-box (een gat of twee keer hetzelfde nummer is een fout; zonder nummer: het eerste vrije). Een naam is optioneel; in een loop-box geeft een ingang met dezelfde naam als een uitgang de waarde door aan de volgende kopie *(editor)* |
 | `outlet` |  | v | uitgang van het subpatch: [out 0], [out 1 naam]. Het nummer bepaalt de uitgang van de subpatch-box *(editor)* |
@@ -91,9 +97,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `midi.nrpn` |  | ch = 0, num = 0, bits = 14 | NRPN-parameter num op kanaal ch: laatste waarde, 0..1 (0 voor de eerste ontvangst). Herkent CC 99/98 (parameter), CC 6/38 (waarde); CC 101/100 (RPN) zet NRPN uit. Onthoudt tot 256 verschillende parameters. |
 | `midi.nrpnout` |  | v, ch = 0, num = 0, bits = 14 | stuurt NRPN num op kanaal ch als de waarde verandert (CC 99/98 parameter, CC 6/38 waarde); geeft v door. Bij een volle MIDI-uitgang wacht hij tot er ruimte is (de groep wordt nooit half verstuurd). |
 | `knob` | `potmeter`, `dial` | min = 0, max = 1 | draaiknop (potmeter) met eigen grenzen: een constante die je instelt door verticaal over de knop te slepen (Shift = fijn); de kop verplaatst de box |
-| `toggle` |  |  | schakelaar: een klik zet hem aan (1) of uit (0); slepen verplaatst de box |
-| `trigger` | `bang`, `button` |  | knop: een klik geeft een puls van een tick (block-rate, ~1 ms); slepen verplaatst de box |
-| `numbox` |  |  | getalbox als invoer: sleep verticaal over het getal om de waarde te veranderen (Shift = fijn), of kies hem en typ een getal + Enter; het driehoekje links verplaatst de box |
+| `toggle` |  | in | schakelaar: een klik of een flank op de ingang zet hem aan (1) of uit (0); slepen verplaatst de box |
+| `trigger` | `bang`, `button` | in | knop: een klik of een flank op de ingang geeft een puls van een tick (block-rate, ~1 ms; met een sample-rate ingang een sample); slepen verplaatst de box |
 | `meter` | `vu` | in | VU-meter: verticale balk met de piek van het signaal (valt in ongeveer 0,3 s terug); geen uitgang |
 | `midi.sysexoutbuf` |  | gate | stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0..127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door. |
 | `midi.sysexout` |  | "tekst", bytes en lege plekken (ingangen) door elkaar | stuurt sysex F0 ... F7 als een ingang verandert (en bij het laden): midi.sysexout("abc", , 65, ) geeft F0 'a' 'b' 'c' <in1> 65 <in2> F7. Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een ingang wordt een byte (afgerond, begrensd op 0..127). Hoogstens 254 bytes *(editor)* |

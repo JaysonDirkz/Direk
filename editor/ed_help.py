@@ -3,8 +3,7 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
-from canvas import display_name
-from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
+from compiler import BANK, IF, GRIDS, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
 from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
@@ -17,13 +16,15 @@ class EditorHelp:
     def tip_lines(self, hit):
         """Regels uitleg bij wat onder de muis ligt: ('box'|'slider'|'inlet'|'outlet', uid, slot) -> [str]."""
         kind, uid, slot = hit
+        if isinstance(uid, tuple):
+            return self.item_tip(uid)
         n = self.cv.graph.nodes.get(uid)
         if n is None:
             return []
         spec = TYPES[n["type"]]
         if kind == "inlet":
             if spec.get("hidden_inputs") or slot >= len(spec["inputs"]):
-                return [f"ingang {slot + 1} van {display_name(spec)}"]
+                return [f"ingang van {spec['name']}: {spec['level_in']}"] if spec.get("level_in") else [f"ingang {slot + 1} van {spec['name']}"]
             i = spec["inputs"][slot]
             n_in = len(spec["inputs"])
             lines = [f"ingang {slot + 1}/{n_in}: {i['name']}" + (f" - {i['doc']}" if i.get("doc") else "")]
@@ -52,10 +53,12 @@ class EditorHelp:
             if v is not None and not spec.get("viewer"):
                 lines.append(f"nu: {v:.4g}")
             return lines
-        lines = [" ".join([display_name(spec)] + arg_names(spec)), spec["doc"]]
+        lines = [" ".join([spec["name"]] + arg_names(spec)), spec["doc"]]
         ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"]]
         if ins and not spec.get("hidden_inputs"):
             lines.append("ingangen: " + ", ".join(ins))
+        if spec.get("level_in"):
+            lines += self.value_tip(uid)
         if spec.get("imm"):
             lines.append(f"vast nummer: {spec['imm']['name']}")
         if spec["outs"]:
@@ -76,6 +79,27 @@ class EditorHelp:
                          f"(rechtsklik: opnieuw laden of opslaan naar bestand)")
         return lines
 
+    def value_tip(self, p):
+        """De regel met bereik en waarde van een bedieningsbox of onderdeel ([] als er niets bekend is)."""
+        cv = self.cv
+        shown = cv.is_level(p) or cv.kind_of(p).get("viewer")
+        v = self.view_value(p) if shown else (None if cv.widget(p) == "trigger" else cv.widget_value(p))
+        lims = cv.widget_limits(p)
+        return ["; ".join(([f"bereik {lims[0]:.4g} .. {lims[1]:.4g}"] if lims else []) + ([f"nu: {v:.4g}"] if v is not None else []))] \
+            if lims or v is not None else []
+
+    def item_tip(self, p):
+        """Uitleg bij een onderdeel: een cel van een matrix of de bediening van een subpatch."""
+        cv = self.cv
+        lines = [self.item_name(p)]
+        if len(p) > 1 + cv.is_cell(p):
+            lines[0] += f" (in {cv.text_of(p[0])})"
+        lines += self.value_tip(p)
+        if self.learn_mode(p) is not None:
+            tag = cv.midi_label(p)
+            lines.append((f"MIDI: {tag[3:]}; " if tag else "") + "L = MIDI-learn (alles in deze box), rechtsklik = alleen deze")
+        return lines
+
     def update_tip(self):
         """Onthoudt waar de muis stil boven ligt; na TIP_DELAY seconden verschijnt de uitleg."""
         cv, now = self.cv, time.time()
@@ -83,6 +107,8 @@ class EditorHelp:
         hit = None
         if hovered and cv.drag is None and cv.edit is None and not self.sugg:
             hit = cv.hit(mx, my)
+            if hit and hit[0] == "box" and (p := cv.item_at(hit[1], mx, my)) is not None:   # ook wat niet te bedienen is (meter)
+                hit = ("box", p, 0)
             if hit and hit[0] == "link":
                 hit = None
         key = tuple(hit) if hit else None
@@ -105,10 +131,10 @@ class EditorHelp:
     def help_entries(self, query=""):
         q = (query or "").strip().lower()
         out = []
-        for spec in SPEC["nodes"] + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
+        for spec in SPEC["nodes"] + GRIDS + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
             if spec.get("internal") or spec["name"] in OLD_NOTE:
                 continue
-            head = " ".join([display_name(spec)] + arg_names(spec))
+            head = " ".join([spec["name"]] + arg_names(spec))
             hay = " ".join([spec["name"], *spec["aliases"], spec["doc"]]).lower()
             if q and q not in hay:
                 continue

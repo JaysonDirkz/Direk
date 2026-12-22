@@ -65,7 +65,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   (`control_rate()` in de compiler, `clen_`/`dctl_` in de kern). Een box in het blokdeel rekent een keer per tick, met de regels van
   die rate: een puls duurt een tick, `counter`/`acc` tellen een keer per tick op, `delta`/`change` vergelijken met de vorige tick,
   `z` is een tick vertraging. Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
-  - **Bronnen:** bedieningsboxen (ook `trigger`: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
+  - **Bronnen:** bedieningsboxen (`toggle` en `trigger` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
   - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.in`: een bericht per
     tick, meer berichten in een tick wachten in de ring van 64) en de MIDI-uit-boxen. Een MIDI-uit-box met een audio-ingang leest de
     laatste sample van de vorige tick (het blokdeel rekent voor het sampledeel): een tick (1 ms) later dan per sample.
@@ -269,6 +269,19 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= DIREK_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
   Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `editor/nodespec.py` (id -1): hij bestaat
   alleen in de editor, en zo veranderen de type-id's en `direk_types.h` van de MCU niet. `flatten()` laat hem weg.
+  Een slider of num met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `num` die zijn ingang kopieert: hij toont
+  de waarde en geeft hem door. Een num zonder draad leest zijn eigen cel, waar de editor (of `midi.bind`) de stand in schrijft: zo is een
+  nodetype genoeg voor invoer en weergave (versie 28; eerder twee: `numbox` en `num`).
+  Een toggle of trigger met een draad blijft wel te bedienen: een flank op de ingang werkt als een klik. De MCU zet de stand van zo'n
+  toggle, dus hij staat in `views` en de editor neemt hem over (zoals bij MIDI-learn). Een puls van een trigger is te kort om terug te melden:
+  `flatten()` zet er een `meter` aan (`lamp_fid`), waaraan de editor ziet dat hij afging; `adopt()` laat die meter weer weg.
+  Een matrix (`bus.knob 3 4 0 10`, `GRIDS` in `editor/nodespec.py`) bestaat alleen in de editor: `grid_sub()` in `graph.py` maakt er gewone
+  bedieningsboxen (uid 1..N), een `bus.split` en een `bus.join` van, dus standen, MIDI-learn en terugmeldingen werken per cel zonder nieuwe firmware. Het
+  maximum per bus is daarvoor 64 kanalen (`MAXCH`; was 16): alleen een grens van de editor, het budget aan cellen en programma blijft gelden.
+  De standen en MIDI-learn per cel staan als `cells` bij de box, en horen net als `val` en `learn` bij de box en niet bij het bestand van
+  een subpatch.
+  De bediening in een subpatch staat ook in de box van dat subpatch (`canvas_panel.py`): een onderdeel heeft een pad (box, onderdeel, ...) en `fid()`
+  geeft er het nummer in de platte graph bij, zodat er maar een stand is, waar je hem ook bedient.
   Net zo de loop-box (`for i 0 8`, type `for`, id -2): `flatten()` rolt hem uit tot een kopie per waarde; kopie k van loop-box
   f krijgt basis `f * 1000 + k` (`LOOP_MUL`), een box erin dus `(f * 1000 + k + 1) * 100000 + uid`. Een argument dat van een
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).
@@ -294,8 +307,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   in); de editor ververst de status elke seconde voor het `*`-teken en de gele rand.
 - **Bestandsformaat** (`.direk`, versie 5, `editor/patchfile.py`): JSON met een box en een draad per regel, zodat een wijziging in
   git een regel is. Het bestand volgt `Graph.to_dict()` (de vorm in het geheugen, ook van undo en klembord), maar alles staat er een keer in:
-  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `adc 0`), `args`, `pos` en wat er verder gezet is. Hoe de
-    editor een box toont (nu Pd/cyclone-namen, zie hieronder) staat los van het bestand;
+  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `adc 0`), `args`, `pos` en wat er verder gezet is. Diezelfde
+    naam staat in de box;
   - een draad is `[bron, uitgang, doel, ingang]`, met `"sample"` of `"block"` erachter bij een vaste vertraging. De volgorde telt
     (een lus breekt op de laatst gemaakte draad);
   - de inhoud van een subpatch staat bij zijn naam in `subs`; de standen en MIDI-learn van boxes erin zijn per subpatch-box eigen en staan
@@ -313,10 +326,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     elke nieuwe eigenschap van een box moest ook in Pd passen. De Pd-external ligt stil (`pd/README.md`), dus alleen de node-editor telt.
   - Direk is niet in productie: bij een nieuwe versie worden de patches omgezet, de editor heeft geen leescode voor oude formaten.
     `tools/convert_patches.py` is de enige plek die `.pd` en `.json` nog leest.
-- **Namen op het scherm:** een node met `"pd": {"name", "lib", "imm_base", "outs", "no_strs"}` in nodes.json heet in de editor zoals in
-  Pd of cyclone (alleen bij dezelfde betekenis en volgorde van ingangen); `imm_base` 1 = kanalen tellen vanaf 1, `outs` = uitgangen van
-  het Pd-object (gebruikt de box er meer, dan blijft de Direk-naam), een uitdrukking of lege plek houdt ook de Direk-naam. De
-  standaardwaarde van een ongekoppelde ingang is die van Pd/cyclone (`[*~]` = maal 0, `[phasor~]` = 0 Hz, `[mtof~]` = 0, `[scale~]` inhi 127).
+- **Namen op het scherm:** een box heet overal hetzelfde: de Direk-naam uit nodes.json, in de box, in een expressie en in het bestand
+  (`phasor`, `adc 0`; kanalen tellen vanaf 0). Van 2026-12-21 tot 2026-12-22 waren het Pd/cyclone-namen (`phasor~`, `adc~ 1`); zonder
+  Pd-external gaf dat alleen verwarring, want `adc~ 1` was `adc(0)` in een expressie. Alleen `tools/convert_patches.py` kent ze nog
+  (`PD_NAMES`). De standaardwaarden van een ongekoppelde ingang van toen zijn gebleven, anders zouden patches anders klinken (`[*]` = maal
+  0, `[phasor]` = 0 Hz, `[mtof]` = 0, `[map]` inhi 127).
 - **Stilgezet (2026-12-22):** de code editor (de hele patch als tekst) en de Pd-external. Reden: elke wijziging aan de node-editor moest
   ook daarin passen. De code editor is uit de editor gehaald en staat in git, commit `f2c51de` (`editor/textmode.py`, `textparse.py`,
   `text2graph.py`, `graph2text.py`, `ed_code.py`). De tekst in een box (expressiebox, `[naam code]`) hoort bij de node-editor en staat nu

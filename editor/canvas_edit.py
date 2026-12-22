@@ -1,17 +1,20 @@
 """Canvas-deel: bewerken (een box in een draad plaatsen, verwijderen, kopiëren en plakken, subpatches, selecteren
 en uitlijnen, boxes die nooit overlappen, de tekst van een box bewerken)."""
-import math
 import ast
+import copy
+import math
 import re
 
 import subfiles
-from compiler import (Graph, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, new_sub, number_ports, ports_of,
+from compiler import (Graph, LEARN_WIDGETS, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, new_sub, number_ports, ports_of,
     rename_name, sub_name, subst_expr, walk_patchers)
 from nodespec import can_force
 from boxtext import TextError, box_from_text, code_subpatch, expr_graph
 import canvas_base
 from canvas_base import (ALIGN_MENU, BOX_H, BoxTextError, EXPR_ID, Edit, GAP, _action, _midpoint, _overlap, _seg_in_rect,
-    free_offset, legacy_only, parse_box_text, snapshot_from_json, snapshot_to_json)
+    free_offset, legacy_only, parse_box_text, snap_extras, snapshot_from_json, snapshot_to_json)
+
+COPY_KEYS = ("val", "w", "h", "flip", "learn", "cells", "rate", "params")     # wat er bij een kopie van een box meegaat
 
 
 class CanvasEdit:
@@ -142,6 +145,33 @@ class CanvasEdit:
                     + (f", {skip} overgeslagen (kan niet)" if skip and rate is not None else ""))
         self.events.append(("structure",))
 
+    @_action
+    def flip(self, uids=None):
+        """Toets T: in- en uitgangen een kwartslag: ingangen links en uitgangen rechts (nummer 1 bovenaan), of weer terug. Is een
+        deel van de selectie al gedraaid, dan gaat eerst de rest mee."""
+        uids = [u for u in sorted(self.sel if uids is None else uids) if u in self.graph.nodes and (self.pins(u) or self.has_outlet(u))]
+        if not uids:
+            self.msg = "selecteer een box met in- of uitgangen om ze te draaien (T)"
+            return False
+        on = not all(self.flipped(u) for u in uids)
+        for u in uids:
+            if on:
+                self.graph.nodes[u]["flip"] = True
+            else:
+                self.graph.nodes[u].pop("flip", None)
+        self._untangle(set(uids), set(self.graph.nodes) - set(uids), 0)   # een gedraaide box is iets hoger: alleen weg als hij iets raakt
+        return True
+
+    @_action
+    def turn_slider(self, uid):
+        """Een slider liggend of staand maken: breedte en hoogte wisselen."""
+        n = self.graph.nodes[uid]
+        w, h = self.slider_size(uid)
+        extra = self.rect(uid)[3] - self.tag_rect(uid)[0][3]        # de strook van MIDI-learn hoort niet bij de schuif
+        n["w"], n["h"] = float(h), float(w + extra)
+        self.settle({uid})
+        return True
+
     def cycle_rate(self):
         """Toets R: automatisch -> block -> sample -> automatisch, voor de geselecteerde boxen (volgens de eerste)."""
         uids = sorted(u for u in self.sel if u in self.graph.nodes)
@@ -184,12 +214,12 @@ class CanvasEdit:
             nodes.append((TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])))
         links = [(idx[s], idx[d], slot, self.graph.outlet_of((s, d, slot))) for s, d, slot in self.graph.links if s in idx and d in idx]
         vals = {idx[u]: self.graph.nodes[u]["val"] for u in order if self.graph.nodes[u].get("val") is not None}
-        sizes = {idx[u]: {k: self.graph.nodes[u][k] for k in ("w", "h") if self.graph.nodes[u].get(k) is not None} for u in order}
+        sizes = {idx[u]: {k: self.graph.nodes[u][k] for k in ("w", "h", "flip") if self.graph.nodes[u].get(k) is not None} for u in order}
         subs = {idx[u]: self.graph.nodes[u]["sub"].to_dict() for u in order if self.graph.nodes[u].get("sub") is not None}
         learns = {idx[u]: dict(self.graph.nodes[u]["learn"]) for u in order if self.graph.nodes[u].get("learn")}
         rates = {idx[u]: self.graph.nodes[u]["rate"] for u in order if self.graph.nodes[u].get("rate")}
         return {"nodes": nodes, "links": links, "vals": vals, "sizes": {i: v for i, v in sizes.items() if v}, "subs": subs,
-                "learns": learns, "rates": rates}
+                "learns": learns, "rates": rates, "extras": {idx[u]: x for u in order if (x := snap_extras(self.graph.nodes[u]))}}
 
     def _instantiate(self, snap, dx, dy):
         """Maakt nieuwe boxes uit een snapshot, verschoven met (dx, dy) maar nooit onder 0."""
@@ -209,6 +239,8 @@ class CanvasEdit:
         for i, r in snap.get("rates", {}).items():
             if r in ("block", "sample"):
                 self.graph.nodes[new[i]]["rate"] = r
+        for i, x in snap.get("extras", {}).items():
+            self.graph.nodes[new[i]].update(copy.deepcopy(x))
         return new
 
     def copy_selection(self):
@@ -282,7 +314,7 @@ class CanvasEdit:
         for u in sorted(S):
             n = g.nodes[u]
             nu = sub.add_node(TYPES[n["type"]]["name"], list(n["args"]), (n["pos"][0] - minx + 20, n["pos"][1] - miny + 50))
-            for k in ("val", "w", "h", "learn", "rate", "params"):
+            for k in COPY_KEYS:
                 if n.get(k) is not None:
                     sub.nodes[nu][k] = n[k]
             if n.get("sub") is not None:
@@ -370,7 +402,7 @@ class CanvasEdit:
             x, y = m["pos"]
             vals = n.get("params") or {}                     # de waarden van de box: invullen in wat eruit komt
             nu = g.add_node(TYPES[m["type"]]["name"], [subst_expr(a, vals) for a in m["args"]], (px + x - mx, py + y - my))
-            for k in ("val", "w", "h", "learn", "rate"):
+            for k in COPY_KEYS:
                 if m.get(k) is not None:
                     g.nodes[nu][k] = m[k]
             if m.get("sub") is not None and TYPES[m["type"]]["kind"] == "sub" and (vals or m.get("params")):
@@ -422,9 +454,10 @@ class CanvasEdit:
         h = self.hit(px, py)
         if h is None or h[0] == "link":
             return []
-        uid = h[1]
+        uid = self.top(h[1])
         if uid not in self.sel:
             self.sel, self.sel_links = {uid}, set()
+        self.focus = self.item_at(uid, px, py)                      # (het onderdeel onder de muis, voor MIDI-learn van alleen dat)
         enc, dele = ("encapsulate", "Encapsulate (Ctrl+E)"), ("delete", "Delete (Delete)")
         eif = ("encapsulate_if", "Put in If (Ctrl+Shift+E)")
         cur = {self.graph.nodes[u].get("rate") for u in self.sel if u in self.graph.nodes}
@@ -433,6 +466,17 @@ class CanvasEdit:
                  if (r is None and cur != {None}) or (r is not None and any(self.rate_ok(u, r) for u in self.sel))]
         if rates:
             rates[-1] = (rates[-1][0], rates[-1][1] + "   [R cycles]")
+        if any(self.pins(u) or self.has_outlet(u) for u in self.sel):
+            back = all(self.flipped(u) for u in self.sel)
+            rates = [("flip", ("Inlets Top, Outlets Bottom" if back else "Inlets Left, Outlets Right") + " (T)")] + rates
+        learn = [("learn", "MIDI Learn (L)")] if self.learnable(self.sel) else []
+        if self.focus is not None and self.learnable({uid}) and self.widget(self.focus) in LEARN_WIDGETS and not self.is_level(self.focus):
+            learn.append(("learn_one", "MIDI Learn This Element Only"))
+            if self.node(self.focus).get("learn"):
+                learn.append(("unlearn_one", "Clear MIDI Learn of This Element"))
+        rates = learn + rates
+        if len(self.sel) == 1 and self.is_slider(uid):
+            rates = [("turn", "Make Vertical" if self.slider_horizontal(uid) else "Make Horizontal")] + rates
         if len(self.sel) > 1:                                       # een groep: ook uitlijnen en (vanaf drie) verdelen
             n = sum(1 for u in self.sel if u in self.graph.nodes)
             return [enc, eif, dele] + [("align:" + mode, f"{label} ({key})") for mode, label, key in ALIGN_MENU
@@ -450,6 +494,11 @@ class CanvasEdit:
                     dele] + rates
         return [enc, eif, ("rename", "Rename (Enter, F2)"), dele] + rates
 
+    def learnable(self, uids):
+        """Zit er in de boxen `uids` (of de bediening erin) iets dat MIDI-learn kan?"""
+        return bool(self.learn_items(uids, lambda p: self.widget(p) in LEARN_WIDGETS and not self.is_level(p) or self.widget(p) is None
+                                     and self.midi_binding(p)[0] not in (None, "raw")))
+
     def menu_do(self, what):
         """Voert een keuze uit menu_items uit op de selectie."""
         if what == "encapsulate":
@@ -461,6 +510,10 @@ class CanvasEdit:
             return True
         if what == "explode":
             return self.explode()
+        if what == "flip":
+            return self.flip()
+        if what == "turn":
+            return self.turn_slider(next(iter(self.sel)))
         if what.startswith("align:"):
             return self.align(what[len("align:"):])
         if what.startswith("rate:"):
@@ -746,6 +799,8 @@ class CanvasEdit:
         elif node["type"] != spec["id"]:
             node["type"], node["args"] = spec["id"], args
             node.pop("val", None)
+            if not spec.get("grid"):                        # (van de ene matrix naar de andere: MIDI-learn per cel blijft)
+                node.pop("cells", None)
             if spec["kind"] != "sub":                       # (een subpatch die een if of loop wordt houdt zijn inhoud)
                 node.pop("params", None)
                 node.pop("synced", None)
@@ -756,7 +811,7 @@ class CanvasEdit:
             self.events.append(("structure",))
         elif node["args"] != args:
             node["args"] = args
-            if self.graph.prune_links():                    # minder ingangen/uitgangen (mc.combine, mc.split)
+            if self.graph.prune_links():                    # minder ingangen/uitgangen (bus.join, bus.split)
                 self.events.append(("structure",))
             elif mc_role(TYPES[node["type"]]) or spec["kind"] in ("loop", "param") or self.loop_vars() \
                     or any(is_expr(a) for a in args):
@@ -962,8 +1017,8 @@ class CanvasEdit:
 
     @_action
     def set_learn(self, uid, learn):
-        """MIDI-learn van een bedieningsbox zetten ({'kind', 'ch', 'num'}) of loskoppelen (None)."""
-        node = self.graph.nodes[uid]
+        """MIDI-learn van een bedieningsbox (of een cel van een matrix) zetten ({'kind', 'ch', 'num'}) of loskoppelen (None)."""
+        node = self.node(uid)
         if node.get("learn") == learn:
             return
         if learn is None:
@@ -971,13 +1026,13 @@ class CanvasEdit:
         else:
             node["learn"] = dict(learn)
         self.events.append(("structure",))
-        self.settle({uid})                                     # de box wordt groter (kanaal en nummer erin): raakt niets
+        self.settle({self.top(uid)})                           # de box wordt groter (kanaal en nummer erin): raakt niets
 
     @_action
     def clear_learn(self, uids):
         """De MIDI-learn van meerdere boxen loskoppelen, in een ongedaan-maakstap."""
         for u in uids:
-            if self.graph.nodes[u].pop("learn", None) is not None:
+            if self.node(u).pop("learn", None) is not None:
                 self.events.append(("structure",))
 
     def cancel_edit(self):

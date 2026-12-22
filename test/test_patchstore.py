@@ -64,8 +64,8 @@ check("midi.in heeft 4 uitgangen en geen ingangen", n_outlets_of(g.nodes[mi], TY
 eq = g.add_node("==", [176], (20, 80)); g.connect(mi, eq, 0, 0)               # status == CC op kanaal 1
 ml = g.add_node("*", [], (20, 140)); g.connect(eq, ml, 0); g.connect(mi, ml, 1, 2)
 sh = g.add_node("sah", [], (20, 200)); g.connect(mi, sh, 0, 3); g.connect(ml, sh, 1)
-cb = g.add_node("mc.combine", [2], (200, 80)); g.connect(mi, cb, 0, 1); g.connect(mi, cb, 1, 2)
-dc = g.add_node("mc.dac", [0, 1], (200, 140)); g.connect(cb, dc, 0)
+cb = g.add_node("bus.join", [2], (200, 80)); g.connect(mi, cb, 0, 1); g.connect(mi, cb, 1, 2)
+dc = g.add_node("bus.dac", [0, 1], (200, 140)); g.connect(cb, dc, 0)
 try:
     g.connect(mi, eq, 1, 4)
     bad = False
@@ -110,7 +110,7 @@ check("== leest uitgang 1 (status)", src_at(ins_of(eq), 1) == mi_out(0), ins_of(
 check("* leest uitgang 3 (d2)", src_at(ins_of(ml), 2) == mi_out(2), ins_of(ml).hex())
 check("sah leest uitgang 4 (nieuw)", src_at(ins_of(sh), 2) == mi_out(3), ins_of(sh).hex())
 dac_ins = [prog[o:o + 6] for o, u in c.offsets.items() if u == dc]
-check("mc.combine van uitgang 2 en 3 -> mc.dac leest d1 en d2", [src_at(x, 1) for x in dac_ins] == [mi_out(1), mi_out(2)], [x.hex() for x in dac_ins])
+check("bus.join van uitgang 2 en 3 -> bus.dac leest d1 en d2", [src_at(x, 1) for x in dac_ins] == [mi_out(1), mi_out(2)], [x.hex() for x in dac_ins])
 
 # adopt zonder patch (plat): de uitgangsnummers komen terug uit de cellen
 cells, meta = mcu_image(g, c, dev, with_patch=False)

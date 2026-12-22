@@ -256,7 +256,7 @@ class Engine {
   bool savedSend_ = false;                 // SAVED moet nog naar de editor (USB was bezig)
   bool saving_ = false;                    // opslaan in stappen loopt (SaveStepFn)
   SaveStepFn saveStep_ = nullptr;
-  // cellen die de editor beheert (MEM_WRITE zonder toestandsvlag: constanten, standen van knoppen/sliders/numboxen, triggers):
+  // cellen die de editor beheert (MEM_WRITE zonder toestandsvlag: constanten, standen van knoppen/sliders/getalboxen, triggers):
   // alleen die gaan in het opslagbeeld. De rest is toestand (fases, tellers) of wordt elke sample opnieuw berekend; die begint na een herstart op 0.
   uint8_t keep_[DIREK_MAX_CELLS / 8] = {};
   volatile uint8_t learnReq_ = 0;          // LEARN-commando (feed): modus + 1; de MIDI-kant neemt het over bij het volgende bericht

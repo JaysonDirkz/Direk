@@ -26,12 +26,11 @@ def patch_offset(meta_bytes: int):
     return PATCH_OFF if meta_bytes >= PATCH_OFF + 256 else None
 
 
-def walk_fids(g: Graph, base=None, env=None):
-    """(nummer in de platte graph, node) voor alle boxes, ook die in subpatches (zelfde nummering als flatten). Een box in
-    een loop-box komt een keer per kopie."""
-    env = dict(SYSTEM_CONSTS) if env is None else dict(env)
+def with_params(g: Graph, env):
+    """De namen `env` met de parameterboxen van graph g erbij (zoals flatten; wat niet uit te rekenen is ontbreekt)."""
+    env = dict(env)
     todo = {sub_name(n): n["args"][1] for n in g.nodes.values() if TYPES[n["type"]]["kind"] == "param" and len(n["args"]) > 1}
-    while todo:                                            # de parameterboxen hier (zoals flatten; fouten tellen niet)
+    while todo:                                            # ze mogen elkaar gebruiken
         done = {}
         for k, v in todo.items():
             try:
@@ -42,6 +41,13 @@ def walk_fids(g: Graph, base=None, env=None):
             break
         env.update(done)
         todo = {k: v for k, v in todo.items() if k not in done}
+    return env
+
+
+def walk_fids(g: Graph, base=None, env=None):
+    """(nummer in de platte graph, node) voor alle boxes, ook die in subpatches (zelfde nummering als flatten). Een box in
+    een loop-box komt een keer per kopie."""
+    env = with_params(g, SYSTEM_CONSTS if env is None else env)
     for u, n in g.nodes.items():
         f = u if base is None else (base + 1) * FLAT_BASE + u
         yield f, n
