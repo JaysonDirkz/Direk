@@ -38,7 +38,16 @@ specs
     - code editor: `param fb = 0.5` in de main; een subpatch-aanroep geeft ze bij naam: `echo(x, time_ms: 6, fb: 0.5)`
 * welke objecten (nodes)?
     * alle c++ operators:
-        ook if, in de vorm van "if" en "?".
+        ook kiezen tussen twee waarden: "?", en met haakjes (expressie, code) `if(c, a, b)`.
+    * de box `[if]` of `[if naam]`: draait alleen als zijn eerste ingang waar is (zoals "berichten" in Pd, maar dan voor elke box)
+        - werkt als een box met een subpatch erin: `[in 0]` is de voorwaarde, de andere ingangen en de uitgangen zijn gewoon;
+          een selectie in een if zetten: Ctrl+Shift+E of rechtsklik
+        - uit = de inhoud rekent niet en kost dus geen cpu
+        - uit = de uitgangen houden hun laatste waarde vast, block-rate en ook audio
+        - uit = de toestand (fase, teller, filter, delay) staat stil en gaat bij aan verder
+        - beslist een keer per tick (1 ms): de voorwaarde is block-rate; op een audio-draad volgt een melding
+        - een if in een if, subpatches, loops en parameters erin: mag allemaal
+        - nog niet in de code editor: die weigert een patch met een if, met een melding
     * alle objecten uit de DaisySP library
         - gaan altijd voor met dsy., bijvoorbeeld: dsy.looper, dsy.ladder
     * overige objecten:

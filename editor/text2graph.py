@@ -1041,7 +1041,7 @@ def box_from_text(text, loopvars=()):
     return EXPR, [print_expr(e)]
 
 
-EXPR_NOT = ("sub", "port", "loop", "comment", "virtual", "expr")
+EXPR_NOT = ("sub", "port", "loop", "if", "comment", "virtual", "expr")
 
 
 def expr_ok(spec):

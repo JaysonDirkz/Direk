@@ -34,7 +34,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `~` | `bnot` | a | ~a op het gehele deel |
 | `<<` | `shl` | a, b = 1 | gehele deel van a << b (b begrensd op 0..15) |
 | `>>` | `shr` | a, b = 1 | gehele deel van a >> b (b begrensd op 0..15) |
-| `?` | `if` | c, a = 1, b = 0 | c ? a : b (ook: if c a b) |
+| `?` |  | c, a = 1, b = 0 | c ? a : b: kiest een van twee waarden (in de notatie met haakjes: if(c, a, b)); een deel van de patch aan- en uitzetten doe je met de box if |
+| `if` |  | aan (de voorwaarde), daarna de ingangen van de inhoud | if-box: de inhoud rekent alleen als de eerste ingang niet 0 is, anders kost hij geen cpu. Beslist een keer per tick (de voorwaarde is block-rate). Staat hij uit, dan houden de uitgangen hun laatste waarde (ook audio) en blijft de toestand erin bevroren; een dac erin zwijgt dan *(editor)* |
 | `min` |  | a, b = 0 | kleinste van a en b |
 | `max` |  | a, b = 0 | grootste van a en b |
 | `clip` |  | in, lo = 0, hi = 0 | begrenst in tot lo..hi |

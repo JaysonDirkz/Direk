@@ -19,7 +19,7 @@ KEYWORDS = {"sub", "for", "in", "return", "blk", "out", "if"}
 PREFIXES = {"dsy", "midi", "mc"}                       # voorvoegsels van nodenamen: geen naam voor een variabele
 
 
-TEXT_ALIAS = {"mc.==": "mc.eq"}                        # nodenamen die geen geldige functienaam zijn
+TEXT_ALIAS = {"mc.==": "mc.eq", "?": "if"}             # nodenamen die geen geldige functienaam zijn; if(c, a, b) kiest (de if-box is iets anders)
 
 
 BINARY = {"||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "<": 8, ">": 8, "<=": 8, ">=": 8,
@@ -60,7 +60,7 @@ def text_name(spec):
     name = TEXT_ALIAS.get(spec["name"], spec["name"])
     if DOTTED.match(name):
         return name
-    for a in spec["aliases"]:                          # + -> add, ? -> if
+    for a in spec["aliases"]:                          # + -> add
         if DOTTED.match(a):
             return a
     raise ValueError(f"geen tekstnaam voor {spec['name']}")

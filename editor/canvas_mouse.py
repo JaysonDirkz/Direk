@@ -55,7 +55,7 @@ class CanvasMouse:
             self.sel = {a}
             self.drag = {"kind": "value", "uid": a, "fine": shift, "y0": py, "v0": self.widget_value(a)}
         else:                           # box of inlet-zone: selecteren en verslepen, dubbelklik = bewerken
-            if ctrl and not shift and TYPES[self.graph.nodes[a]["type"]]["kind"] in ("sub", "loop"):
+            if ctrl and not shift and TYPES[self.graph.nodes[a]["type"]]["kind"] in ("sub", "loop", "if"):
                 self.enter(a)                            # Ctrl+klik op een patcher opent hem ook
                 return
             if double:

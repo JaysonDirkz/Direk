@@ -166,6 +166,30 @@ TYPES[SYSEX_TEXT["id"]] = SYSEX_TEXT
 LOOKUP["midi.sysexout"] = SYSEX_TEXT
 
 
+# if-box: een subpatch die alleen rekent als zijn eerste ingang ([in 0]) niet 0 is; beslist een keer per tick. Ook alleen in de
+# editor: flatten() klapt hem open (met een poort: een && in het blokdeel), en de compiler zet if.skip voor de inhoud.
+IF = dict(COMMENT, id=-9, cname="IF", name="if", aliases=[], kind="if", strs=[{"name": "naam", "optional": True}],
+          doc="if-box: de inhoud rekent alleen als de eerste ingang niet 0 is, anders kost hij geen cpu. Beslist een keer per tick "
+              "(de voorwaarde is block-rate). Staat hij uit, dan houden de uitgangen hun laatste waarde (ook audio) en blijft de "
+              "toestand erin bevroren; een dac erin zwijgt dan",
+          out="de uitgangen van de inhoud ([out 0], [out 1], ...)")
+
+
+TYPES[IF["id"]] = IF
+
+
+LOOKUP["if"] = IF                                  # kiezen tussen twee waarden is ? (met haakjes in een expressie ook if(c, a, b))
+
+
+IF_SKIP = next(n for n in SPEC["nodes"] if n["name"] == "if.skip")     # slaat de inhoud over als de voorwaarde 0 is ...
+
+
+IF_HOLD = next(n for n in SPEC["nodes"] if n["name"] == "if.hold")     # ... en houdt dan de laatste waarde vast voor lezers per sample
+
+
+IF_FREE = {"buffer", "samplerate", "blocksize"}    # vaste waarden: die staan er ook als de if nog nooit aan is geweest
+
+
 SYSTEM_CONSTS = {"samplerate": 48000.0, "blocksize": 48.0}   # namen die in een parameter of argument altijd bestaan
 
 
@@ -410,7 +434,7 @@ def can_force(spec, rate) -> bool:
     audio-ingangen/-uitgangen en interne typen blijven sample-rate; constanten, commentaar, subpatch-poorten e.d. hebben geen rate.
     Een subpatch-, expressie-, loop- of macrobox (lookup, bank) geeft zijn rate door aan alles erin."""
     name = spec["name"]
-    if spec["kind"] in ("sub", "expr", "loop") or (spec["kind"] == "macro" and not name.startswith("midi.")):
+    if spec["kind"] in ("sub", "expr", "loop", "if") or (spec["kind"] == "macro" and not name.startswith("midi.")):
         return True                                       # geeft zijn rate door aan alles erin (zonder eigen rate)
     if spec.get("internal") or spec["kind"] in ("const", "comment", "port", "param", "virtual", "macro") or name in MIDI_BLOCK:
         return False
@@ -677,7 +701,7 @@ def port_problem(sub):
 def n_inputs_of(node, spec) -> int:
     if spec.get("hidden_inputs"):
         return 0
-    if spec["kind"] in ("sub", "loop", "expr"):
+    if spec["kind"] in ("sub", "loop", "expr", "if"):
         return len(ports_of(node["sub"], "inlet"))
     if mc_role(spec) == "combine":
         return int(node["args"][0]) if node["args"] else int(spec["args"][0]["default"])
@@ -690,7 +714,7 @@ def n_inputs_of(node, spec) -> int:
 
 def filled_inputs(node, spec) -> set:
     """De ingangen met een getal in de box (een argument): die hebben geen pin. Een lege plek (None) is een pin."""
-    if spec["kind"] in ("sub", "loop", "expr", "comment", "port") or mc_role(spec) or spec.get("hidden_inputs"):
+    if spec["kind"] in ("sub", "loop", "expr", "if", "comment", "port") or mc_role(spec) or spec.get("hidden_inputs"):
         return set()
     nums = [a for a in node["args"] if not isinstance(a, str)]
     return {i for k, i in enumerate(arg_slots(spec)) if k < len(nums) and nums[k] is not None}
@@ -727,7 +751,7 @@ def drop_wired_args(g) -> None:
 def n_outlets_of(node, spec) -> int:
     if spec.get("viewer") or spec["name"] == "outlet" or spec["kind"] == "comment":
         return 0
-    if spec["kind"] in ("sub", "loop", "expr"):
+    if spec["kind"] in ("sub", "loop", "expr", "if"):
         return len(ports_of(node["sub"], "outlet"))
     if mc_role(spec) == "split":
         return len(node["args"]) + 1                 # een uitgang per groep plus een voor de rest

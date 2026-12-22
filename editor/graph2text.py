@@ -549,9 +549,15 @@ def _inline_exprs(g):
                     g.fixed_delays.add((src[0], d, slot))
 
 
+def _has_if(g):
+    return any(TYPES[n["type"]]["kind"] == "if" or (n.get("sub") is not None and _has_if(n["sub"])) for n in g.nodes.values())
+
+
 def graph_to_text(g, places=False):
     """(tekst, sleutel -> uid). Gooit TextError als de graph niet als tekst kan. places: achter elke regel met een box
     @(x, y), de plek van die box (zie anchor_key); de code editor toont dat."""
+    if _has_if(g):
+        raise TextError("er staat een if-box in de patch; die kan (nog) niet als code, alleen in de weergave Nodes")
     g = inline_exprs(g)
     try:
         info, defs = _levels(g)

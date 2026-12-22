@@ -30,6 +30,8 @@ class EditorDraw:
         if not c:
             return False
         f = self.cv.fid(uid)
+        if self.cv.kind_of(uid)["kind"] == "if":               # zijn poort is altijd block-rate, de inhoud niet
+            return False
         if f in c.ctrl:
             return True
         if self.cv.kind_of(uid)["kind"] != "expr":

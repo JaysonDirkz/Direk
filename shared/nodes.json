@@ -1,5 +1,5 @@
 {
- "protocol_version": 26,
+ "protocol_version": 27,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -595,9 +595,6 @@
    "id": 25,
    "cname": "SEL",
    "name": "?",
-   "aliases": [
-    "if"
-   ],
    "legacy": [
     "?:"
    ],
@@ -620,7 +617,7 @@
      "doc": "uitkomst als onwaar"
     }
    ],
-   "doc": "c ? a : b (ook: if c a b)",
+   "doc": "c ? a : b: kiest een van twee waarden (in de notatie met haakjes: if(c, a, b)); een deel van de patch aan- en uitzetten doe je met de box if",
    "out": "a als c niet 0 is, anders b"
   },
   {
@@ -2077,6 +2074,37 @@
   },
   {
    "id": 95,
+   "cname": "IF_SKIP",
+   "name": "if.skip",
+   "internal": true,
+   "inputs": [
+    {
+     "name": "aan",
+     "default": 0,
+     "doc": "de cel van de voorwaarde van een if (blokdeel)"
+    }
+   ],
+   "immlen": 2,
+   "doc": "intern (if): is de voorwaarde 0, dan slaat de MCU de volgende n bytes programma over (n als u16 achter de ingang; hele instructies, geen if.skip erin). De overgeslagen boxen houden hun uitgangscel en toestand. Dst is de cel van de voorwaarde",
+   "out": "de voorwaarde (onveranderd)"
+  },
+  {
+   "id": 96,
+   "cname": "IF_HOLD",
+   "name": "if.hold",
+   "internal": true,
+   "inputs": [
+    {
+     "name": "aan",
+     "default": 0,
+     "doc": "de cel van de voorwaarde van een if (blokdeel)"
+    }
+   ],
+   "doc": "intern (if): is de voorwaarde 0, dan vult hij de tijdelijke buffer ob met de laatste waarde van een overgeslagen box (de cel dst), voor de boxen buiten de if die hem per sample lezen",
+   "out": "de cel (onveranderd)"
+  },
+  {
+   "id": 97,
    "cname": "DSP_OSC",
    "name": "dsy.osc",
    "aliases": [
@@ -2127,7 +2155,7 @@
    "out": "het signaal (-amp..amp)"
   },
   {
-   "id": 96,
+   "id": 98,
    "cname": "DSP_FM2",
    "name": "dsy.fm2",
    "legacy": [
@@ -2163,7 +2191,7 @@
    "out": "het signaal -1..1"
   },
   {
-   "id": 97,
+   "id": 99,
    "cname": "DSP_FORMANT",
    "name": "dsy.formantosc",
    "legacy": [
@@ -2199,7 +2227,7 @@
    "out": "het signaal"
   },
   {
-   "id": 98,
+   "id": 100,
    "cname": "DSP_HARM",
    "name": "dsy.harmosc",
    "legacy": [
@@ -2277,7 +2305,7 @@
    "out": "het signaal"
   },
   {
-   "id": 99,
+   "id": 101,
    "cname": "DSP_OSCBANK",
    "name": "dsy.oscbank",
    "legacy": [
@@ -2349,7 +2377,7 @@
    "out": "het signaal"
   },
   {
-   "id": 100,
+   "id": 102,
    "cname": "DSP_VARSAW",
    "name": "dsy.varsaw",
    "legacy": [
@@ -2385,7 +2413,7 @@
    "out": "het signaal"
   },
   {
-   "id": 101,
+   "id": 103,
    "cname": "DSP_VARSHAPE",
    "name": "dsy.varshape",
    "legacy": [
@@ -2433,7 +2461,7 @@
    "out": "het signaal"
   },
   {
-   "id": 102,
+   "id": 104,
    "cname": "DSP_VOSIM",
    "name": "dsy.vosim",
    "legacy": [
@@ -2475,7 +2503,7 @@
    "out": "het signaal"
   },
   {
-   "id": 103,
+   "id": 105,
    "cname": "DSP_ZOSC",
    "name": "dsy.zosc",
    "legacy": [
@@ -2517,7 +2545,7 @@
    "out": "het signaal"
   },
   {
-   "id": 104,
+   "id": 106,
    "cname": "DSP_GRAINLET",
    "name": "dsy.grainlet",
    "legacy": [
@@ -2559,7 +2587,7 @@
    "out": "het signaal"
   },
   {
-   "id": 105,
+   "id": 107,
    "cname": "DSP_ADSR",
    "name": "dsy.adsr",
    "legacy": [
@@ -2606,7 +2634,7 @@
    "out": "de envelope 0..1"
   },
   {
-   "id": 106,
+   "id": 108,
    "cname": "DSP_ADENV",
    "name": "dsy.adenv",
    "legacy": [
@@ -2659,7 +2687,7 @@
    "out": "de envelope min..max"
   },
   {
-   "id": 107,
+   "id": 109,
    "cname": "DSP_METRO",
    "name": "dsy.metro",
    "legacy": [
@@ -2683,7 +2711,7 @@
    "out": "1 in het sample van een tik, anders 0"
   },
   {
-   "id": 108,
+   "id": 110,
    "cname": "DSP_MAYTRIG",
    "name": "dsy.maytrig",
    "legacy": [
@@ -2712,7 +2740,7 @@
    "out": "de gate als hij doorgelaten wordt, anders 0"
   },
   {
-   "id": 109,
+   "id": 111,
    "cname": "DSP_SAMPLEHOLD",
    "name": "dsy.samplehold",
    "legacy": [
@@ -2746,7 +2774,7 @@
    "out": "de vastgehouden waarde"
   },
   {
-   "id": 110,
+   "id": 112,
    "cname": "DSP_SMOOTHRAND",
    "name": "dsy.smoothrand",
    "legacy": [
@@ -2770,7 +2798,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 111,
+   "id": 113,
    "cname": "DSP_BASSDRUM",
    "name": "dsy.bassdrum",
    "legacy": [
@@ -2834,7 +2862,7 @@
    "out": "het signaal"
   },
   {
-   "id": 112,
+   "id": 114,
    "cname": "DSP_SNARE",
    "name": "dsy.snare",
    "legacy": [
@@ -2892,7 +2920,7 @@
    "out": "het signaal"
   },
   {
-   "id": 113,
+   "id": 115,
    "cname": "DSP_SYNTHBD",
    "name": "dsy.synthbd",
    "legacy": [
@@ -2962,7 +2990,7 @@
    "out": "het signaal"
   },
   {
-   "id": 114,
+   "id": 116,
    "cname": "DSP_SYNTHSD",
    "name": "dsy.synthsd",
    "legacy": [
@@ -3020,7 +3048,7 @@
    "out": "het signaal"
   },
   {
-   "id": 115,
+   "id": 117,
    "cname": "DSP_HIHAT",
    "name": "dsy.hihat",
    "legacy": [
@@ -3078,7 +3106,7 @@
    "out": "het signaal"
   },
   {
-   "id": 116,
+   "id": 118,
    "cname": "DSP_HIHAT_RING",
    "name": "dsy.hihat.ring",
    "legacy": [
@@ -3136,7 +3164,7 @@
    "out": "het signaal"
   },
   {
-   "id": 117,
+   "id": 119,
    "cname": "DSP_AUTOWAH",
    "name": "dsy.autowah",
    "legacy": [
@@ -3177,7 +3205,7 @@
    "out": "het signaal"
   },
   {
-   "id": 118,
+   "id": 120,
    "cname": "DSP_CHORUS",
    "name": "dsy.chorus",
    "legacy": [
@@ -3240,7 +3268,7 @@
    "out": "linkerkanaal"
   },
   {
-   "id": 119,
+   "id": 121,
    "cname": "DSP_DECIMATOR",
    "name": "dsy.decimator",
    "legacy": [
@@ -3281,7 +3309,7 @@
    "out": "het signaal"
   },
   {
-   "id": 120,
+   "id": 122,
    "cname": "DSP_FLANGER",
    "name": "dsy.flanger",
    "legacy": [
@@ -3328,7 +3356,7 @@
    "out": "het signaal"
   },
   {
-   "id": 121,
+   "id": 123,
    "cname": "DSP_OVERDRIVE",
    "name": "dsy.overdrive",
    "legacy": [
@@ -3357,7 +3385,7 @@
    "out": "het signaal"
   },
   {
-   "id": 122,
+   "id": 124,
    "cname": "DSP_PHASER",
    "name": "dsy.phaser",
    "legacy": [
@@ -3410,7 +3438,7 @@
    "out": "het signaal"
   },
   {
-   "id": 123,
+   "id": 125,
    "cname": "DSP_PITCHSHIFT",
    "name": "dsy.pitchshift",
    "legacy": [
@@ -3451,7 +3479,7 @@
    "out": "het signaal"
   },
   {
-   "id": 124,
+   "id": 126,
    "cname": "DSP_SRR",
    "name": "dsy.srr",
    "aliases": [
@@ -3484,7 +3512,7 @@
    "out": "het signaal"
   },
   {
-   "id": 125,
+   "id": 127,
    "cname": "DSP_TREMOLO",
    "name": "dsy.tremolo",
    "legacy": [
@@ -3525,7 +3553,7 @@
    "out": "het signaal"
   },
   {
-   "id": 126,
+   "id": 128,
    "cname": "DSP_WAVEFOLDER",
    "name": "dsy.wavefolder",
    "legacy": [
@@ -3560,7 +3588,7 @@
    "out": "het signaal"
   },
   {
-   "id": 127,
+   "id": 129,
    "cname": "DSP_SVF",
    "name": "dsy.svf",
    "legacy": [
@@ -3623,7 +3651,7 @@
    "out": "laagdoorlaat"
   },
   {
-   "id": 128,
+   "id": 130,
    "cname": "DSP_LADDER",
    "name": "dsy.ladder",
    "legacy": [
@@ -3676,7 +3704,7 @@
    "out": "het signaal"
   },
   {
-   "id": 129,
+   "id": 131,
    "cname": "DSP_ONEPOLE",
    "name": "dsy.onepole",
    "legacy": [
@@ -3711,7 +3739,7 @@
    "out": "het signaal"
   },
   {
-   "id": 130,
+   "id": 132,
    "cname": "DSP_SOAP",
    "name": "dsy.soap",
    "legacy": [
@@ -3756,7 +3784,7 @@
    "out": "banddoorlaat"
   },
   {
-   "id": 131,
+   "id": 133,
    "cname": "DSP_DCBLOCK",
    "name": "dsy.dcblock",
    "legacy": [
@@ -3779,7 +3807,7 @@
    "out": "het signaal zonder dc"
   },
   {
-   "id": 132,
+   "id": 134,
    "cname": "DSP_CLOCKEDNOISE",
    "name": "dsy.clockednoise",
    "legacy": [
@@ -3808,7 +3836,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 133,
+   "id": 135,
    "cname": "DSP_DUST",
    "name": "dsy.dust",
    "legacy": [
@@ -3832,7 +3860,7 @@
    "out": "impulsen"
   },
   {
-   "id": 134,
+   "id": 136,
    "cname": "DSP_FRACTAL",
    "name": "dsy.fractal",
    "legacy": [
@@ -3862,7 +3890,7 @@
    "out": "willekeurige waarde"
   },
   {
-   "id": 135,
+   "id": 137,
    "cname": "DSP_PARTICLE",
    "name": "dsy.particle",
    "legacy": [
@@ -3931,7 +3959,7 @@
    "out": "het signaal"
   },
   {
-   "id": 136,
+   "id": 138,
    "cname": "DSP_STRING",
    "name": "dsy.string",
    "legacy": [
@@ -3978,7 +4006,7 @@
    "out": "het signaal"
   },
   {
-   "id": 137,
+   "id": 139,
    "cname": "DSP_DRIP",
    "name": "dsy.drip",
    "legacy": [
@@ -4007,7 +4035,7 @@
    "out": "het signaal"
   },
   {
-   "id": 138,
+   "id": 140,
    "cname": "DSP_MODAL",
    "name": "dsy.modal",
    "legacy": [
@@ -4075,7 +4103,7 @@
    "out": "het signaal"
   },
   {
-   "id": 139,
+   "id": 141,
    "cname": "DSP_RESONATOR",
    "name": "dsy.resonator",
    "legacy": [
@@ -4128,7 +4156,7 @@
    "out": "het signaal"
   },
   {
-   "id": 140,
+   "id": 142,
    "cname": "DSP_STRINGVOICE",
    "name": "dsy.stringvoice",
    "legacy": [
@@ -4196,7 +4224,7 @@
    "out": "het signaal"
   },
   {
-   "id": 141,
+   "id": 143,
    "cname": "DSP_DELAY",
    "name": "dsy.delay",
    "aliases": [
@@ -4235,7 +4263,7 @@
    "out": "het vertraagde signaal"
   },
   {
-   "id": 142,
+   "id": 144,
    "cname": "DSP_LOOPER",
    "name": "dsy.looper",
    "legacy": [
@@ -4291,7 +4319,7 @@
    "out": "het signaal (lus + ingang)"
   },
   {
-   "id": 143,
+   "id": 145,
    "cname": "DSP_GRANULAR",
    "name": "dsy.granular",
    "legacy": [
@@ -4332,7 +4360,7 @@
    "out": "het signaal"
   },
   {
-   "id": 144,
+   "id": 146,
    "cname": "DSP_XFADE",
    "name": "dsy.xfade",
    "aliases": [
@@ -4376,7 +4404,7 @@
    "out": "de mix"
   },
   {
-   "id": 145,
+   "id": 147,
    "cname": "DSP_LIMITER",
    "name": "dsy.limiter",
    "legacy": [
@@ -4405,7 +4433,7 @@
    "out": "het signaal"
   },
   {
-   "id": 146,
+   "id": 148,
    "cname": "DSP_DELAY_RD",
    "name": "dsy.delay.rd",
    "legacy": [

@@ -400,7 +400,8 @@ static bool hasReader(const uint8_t* p, size_t len, uint8_t rdOp, uint32_t a) {
 // ctl: het blokdeel (bytes); daar geen tijdelijke buffers en geen eiland (het draait een keer, op sample 0)
 bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const {
 #define FAIL(c) do { *code = (c); return false; } while (0)
-  size_t pc = 0;
+  size_t pc = 0, skipEnd = 0;                            // skipEnd: het einde van wat de laatste if.skip overslaat
+  bool skipIsl = false;
   while (pc < len) {
     *at = (uint16_t)pc;
     uint8_t op = p[pc];
@@ -413,6 +414,15 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     if (pc < ctl && ob != DIREK_OB_NONE) FAIL(DIREK_ERR_BAD_ADDR);
     // in een eiland schrijft alleen tmp.put een tijdelijke buffer (dan hoeft de rest het niet te controleren); tmp.put moet er een hebben
     if ((op == DIREK_TMP_PUT) != (obuf != DIREK_OB_NONE) && (op == DIREK_TMP_PUT || (ob & DIREK_OB_ISLAND))) FAIL(DIREK_ERR_BAD_ADDR);
+    if (pc < skipEnd && (pc + il > skipEnd || op == DIREK_IF_SKIP || (skipIsl && !(ob & DIREK_OB_ISLAND)))) FAIL(DIREK_ERR_BAD_ADDR);
+    if (op == DIREK_IF_SKIP) {                             // hele instructies, binnen hetzelfde deel; een if.skip in een eiland blijft erin
+      if (rd16(p + pc + 4) >= DIREK_MAX_CELLS || obuf != DIREK_OB_NONE) FAIL(DIREK_ERR_BAD_ADDR);
+      skipEnd = pc + il + rd16(p + pc + 6);
+      skipIsl = (ob & DIREK_OB_ISLAND) != 0;
+      if (skipEnd > (pc < ctl ? ctl : len)) FAIL(DIREK_ERR_BAD_ADDR);
+    }
+    // if.hold vult altijd een tijdelijke buffer (dus nooit in het blokdeel of een eiland)
+    if (op == DIREK_IF_HOLD && (rd16(p + pc + 4) >= DIREK_MAX_CELLS || obuf == DIREK_OB_NONE)) FAIL(DIREK_ERR_BAD_ADDR);
     uint8_t nst = DIREK_NSTATE[op], ib = 4;
     if (nst) {
       if ((unsigned)rd16(p + pc + 4) + nst > DIREK_MAX_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
@@ -1069,6 +1079,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_DIV: { float b = IN(1); v = b == 0.0f ? 0.0f : IN(0) / b; break; }
       case DIREK_MOD: { float b = IN(1); v = b == 0.0f ? 0.0f : fmodf(IN(0), b); break; }
       case DIREK_NEG: v = -IN(0); break;
+      case DIREK_IF_HOLD: v = *dst; break;                 // (draait alleen per blok, zie runFast)
       case DIREK_ABS: v = fabsf(IN(0)); break;
       case DIREK_EQ:  v = b2f(IN(0) == IN(1)); break;
       case DIREK_NE:  v = b2f(IN(0) != IN(1)); break;
@@ -1402,7 +1413,7 @@ static inline bool pureOp(uint8_t op) {
   if (DIREK_NSTATE[op]) return false;
   switch (op) {
     case DIREK_WRITE: case DIREK_DAC: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_TMP_GET: case DIREK_TMP_PUT:
-    case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: return false;
+    case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_IF_HOLD: return false;
     default: return true;
   }
 }
@@ -1439,7 +1450,7 @@ static inline bool smallOp(uint8_t op) {
 // Typen met een eigen blokkernel in runFast() (een ander blokalgoritme dan een lus over step())
 static inline bool ownKernel(uint8_t op) {
   switch (op) {
-    case DIREK_PHASOR: case DIREK_LFO: case DIREK_ZS: case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_ADC: case DIREK_DAC: case DIREK_DELAY_WR: return true;
+    case DIREK_PHASOR: case DIREK_LFO: case DIREK_ZS: case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_ADC: case DIREK_DAC: case DIREK_DELAY_WR: case DIREK_IF_HOLD: return true;
     default: return false;
   }
 }
@@ -1568,6 +1579,13 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
       st[1] = (float)(rp >= n ? rp - n : 0);
       return true;
     }
+    case DIREK_IF_HOLD: {                                   // if uit: de box is overgeslagen, zijn buffer krijgt zijn laatste waarde
+      if (*w[3].p != 0.0f) return true;
+      float* const o = w[2].p;
+      const float v = *w[1].p;
+      for (uint32_t s = 0; s < n; s++) o[s] = v;
+      return true;
+    }
     case DIREK_ADC: {
       float* const o = w[2].p;
       const float* src = in ? in[w[-2].b[0]] : nullptr;
@@ -1633,6 +1651,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
 #define DIREK_RUN(o) case o: runGen<o>(w, head, n, in, out); break;
       DIREK_CORE_OPS(DIREK_RUN)
 #undef DIREK_RUN
+      case DIREK_IF_SKIP: if (*w[3].p == 0.0f) { w = (const DWord*)w[-2].v; continue; } break;   // if uit: naar het einde van de inhoud
       default: runFast(op, w, n, in, out); break;        // alle typen buiten de kern (DaisySP)
     }
     w += (head >> 20) & kStepMask;
@@ -1656,6 +1675,7 @@ void Engine::runIsland(const DWord* w, const DWord* const end, const float* cons
 #define DIREK_ONE(o) case o: step<false>(o, w, s, in, out); break;
       DIREK_CORE_OPS(DIREK_ONE)
 #undef DIREK_ONE
+      case DIREK_IF_SKIP: if (*w[3].p == 0.0f) { w = (const DWord*)w[-2].v; continue; } break;
       default: step<false>(op, w, s, in, out); break;
     }
     w += (head >> 20) & kStepMask;
@@ -1676,6 +1696,8 @@ void Engine::decode(uint8_t slot) {
   uint16_t ni = 0;
   nctl_[slot] = 0;
   int prev = -1;                                         // kop van de vorige instructie
+  DWord* skip = nullptr;                                 // de laatste if.skip en waar hij heen springt (pc): er is er altijd hooguit een open
+  size_t skipTo = 0;
   // delay.rd/delay.wr: die niet samen in een eiland (een reeks eilandinstructies zonder blokinstructie ertussen) zitten, beperken
   // de stukgrootte (dlim_)
   uint8_t nlim = 0;
@@ -1701,6 +1723,8 @@ void Engine::decode(uint8_t slot) {
     }
     if (op == DIREK_ZB_RD || op == DIREK_ZB_WR) d[-2].v = word(rd24(q + immAt(op)));
     if (op == DIREK_NOISE) d[-2].u = 0xC39EC3u + 2u * pc;
+    if (skip && pc == skipTo) { skip[-2].v = d; skip = nullptr; }
+    if (op == DIREK_IF_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
     if (extra || nst) d[-1].p = nst ? m_ + rd16(q + 4) : nullptr;
     if (prev < 0) dfirst_[slot] = h;
     else w[prev].u |= (uintptr_t)(h - prev) << 20;
@@ -1733,6 +1757,7 @@ void Engine::decode(uint8_t slot) {
     n = (uint16_t)(h + 3 + nin);
     prev = h;
   }
+  if (skip) skip[-2].v = w + n;                          // springt naar het einde van het programma
   ndlim_[slot] = nlim;
   if (prev >= 0) w[prev].u |= (uintptr_t)(n - prev) << 20;
   if (clen_[slot] >= plen_[slot]) { dctl_[slot] = n; nctl_[slot] = ni; }

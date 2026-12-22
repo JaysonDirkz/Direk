@@ -6,7 +6,7 @@ import dearpygui.dearpygui as dpg
 
 import subfiles
 from canvas import display_name
-from compiler import BANK, GraphError, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, sub_name
+from compiler import BANK, GraphError, IF, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, sub_name
 from protocol import SPEC
 from textmode import TextError, graph_to_text, line_boxes, main_key, text_changes, text_to_graph
 from ui_style import (ALIGN_LABELS, CODE_DELAY, CODE_PAD_X, CODE_PAD_Y, ERR_RED, GUTTER_W, HELP_KEYS, KEYS_CTRL, KEY_DOWN,
@@ -83,6 +83,9 @@ class EditorCode:
         try:
             text, keys = graph_to_text(self.cv.root)
         except (TextError, GraphError) as e:
+            if self.view != "nodes":                         # verder in de nodes; de oude tekst telt niet meer
+                self._code_at, self.tm_err = None, None
+                self.set_view("nodes")
             self.set_msg(f"code editor: {e}", True)
             return False
         dpg.set_value("code", text)
@@ -571,7 +574,7 @@ class EditorCode:
     def help_entries(self, query=""):
         q = (query or "").strip().lower()
         out = []
-        for spec in SPEC["nodes"] + [MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
+        for spec in SPEC["nodes"] + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
             if spec.get("internal") or spec["name"] in OLD_NOTE:
                 continue
             head = " ".join([display_name(spec)] + arg_names(spec))

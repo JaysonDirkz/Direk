@@ -1076,7 +1076,7 @@ edu.toggle_help()
 check("F1 opent het hulpvenster", edu.help_open and fake.config["help_win"]["show"] is True)
 fake.pressed = {editor.KEY_F1}; edu.handle_input(); fake.pressed = set()
 check("F1 sluit hem weer", not edu.help_open)
-check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 4)   # + midi.note, lookup, bank, midi.sysexout
+check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 5)   # + if, midi.note, lookup, bank, midi.sysexout
 edu.pong = dict(PONG, supported={n["id"] for n in proto.SPEC["nodes"] if n["name"] != "adc"})
 check("hulp: nodes die deze MCU niet kent zijn gemarkeerd", any(off for _, _, off in edu.help_entries("adc")) and not any(off for hd, _, off in edu.help_entries("clip") if hd.startswith("clip")))
 edu.zoom = 1.0
@@ -1430,6 +1430,22 @@ check("met een fout in de code blijft de code editor aan", edt.text_mode and "fo
 type_code("knob1 = knob(0, 2)\ndac(0) = dsy.osc(330) * knob1\n")
 edt.set_view("nodes"); tframe()
 check("fout opgelost: terug naar de nodes", not edt.text_mode and fake.config["area"].get("show") is True)
+# een patch met een if-box kan niet als code: de code editor weigert, en een lopende code-weergave gaat terug naar de nodes
+n_ = len(edt.cv.root.nodes)
+for view_ in ("code", "split"):
+    if_ = edt.cv.root.add_node("if", [], (400, 40))
+    edt.set_view(view_); tframe()
+    check(f"if-box: niet naar {view_}, met een melding", edt.view == "nodes" and "if-box" in edt.note, (edt.view, edt.note))
+    edt.cv.root.remove_node(if_)
+    edt.set_view(view_); tframe()
+    check(f"zonder if-box: wel naar {view_}", edt.view == view_, edt.note)
+    edt.cv.new_box(400, 40); edt.cv.commit_edit("if")
+    if view_ == "code":
+        edt.refresh_text()
+    tframe(3)
+    check(f"if-box erbij in {view_}: terug naar de nodes, er gaat niets verloren", edt.view == "nodes" and "if-box" in edt.note
+          and len(edt.cv.root.nodes) == n_ + 1, (edt.view, edt.note))
+    edt.cv.undo()
 check("Ctrl+Z in de nodes draait de tekstwijziging terug", edt.cv.undo()
       and [n["args"][0] for n in edt.cv.root.nodes.values() if _T[n["type"]]["name"] == "expr"] == ["mul(dsy.osc(220), )"])
 edt.cv.set_graph(compiler.Graph())

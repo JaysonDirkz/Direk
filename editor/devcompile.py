@@ -1,8 +1,8 @@
 """Een compilatie naar het MCU-programma, stap voor stap (Device._compile in device.py): controle, de pool, de celindeling,
 de volgorde, de blokplanning en de bytes van het programma."""
 from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
-from graph import Compiled, Graph, MIDI_OUTS, _tarjan, plan_blocks
-from nodespec import (BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from graph import Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
+from nodespec import (BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, CTRL_EVENT, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
 
@@ -31,6 +31,9 @@ class Compilation:
         self.spec_of = {u: TYPES[n["type"]] for u, n in g.nodes.items()}
         self.fresh, self.writes = set(), {}              # nieuwe cellen; cel -> ruwe beginwaarde die de MCU moet schrijven
         self.memo = {}                                   # kanaallijsten per (box, uitgang)
+        # if-boxen: de poorten (uid -> poort van de if eromheen of None), en box -> poort van zijn if (vaste waarden draaien altijd)
+        self.gates = {u: next((l[0] for l in g.links if l[1] == u and l[2] == 1), None) for u, n in g.nodes.items() if n.get("gate")}
+        self.cond = {u: n["cond"] for u, n in g.nodes.items() if n.get("cond") is not None and self.spec_of[u]["name"] not in IF_FREE}
 
     def run(self) -> Compiled:
         self.check()
@@ -40,6 +43,7 @@ class Compilation:
         self.place_block_delays()
         self.place_binds()
         self.order()
+        self.order_ctrl()
         self.plan_segments()
         self.build_plan()
         self.place_consts()
@@ -69,6 +73,8 @@ class Compilation:
         if sum(nch.values()) + len(g.block_delays) > dev.out_cells:   # een draad met blokvertraging telt als een box (een uitgangscel)
             raise GraphError(f"te veel nodes: {sum(nch.values()) + len(g.block_delays)} (max {dev.out_cells})")
         self.resolved = {uid: g.resolve_args(uid) for uid in real}
+        if self.gates and dev.supported is not None and not {IF_SKIP["id"], IF_HOLD["id"]} <= dev.supported:
+            raise GraphError("de MCU-firmware kent de if-box niet (firmware bijwerken)", min(self.gates))
 
     def place_pool(self):
         """Buffers en DaisySP-objecten in de pool."""
@@ -408,6 +414,48 @@ class Compilation:
                 apos[wid] = -0.5 + k * 1e-3
             sample_x.insert(at, wid)
 
+    def order_ctrl(self):
+        """De volgorde van het blokdeel (ctrl_order). Met if-boxen: elke poort voor zijn inhoud, en de inhoud bij elkaar. Boxen met
+        een draad ertussen, een gedeelde buffer of MIDI-uit houden hun onderlinge volgorde (dus ook hun vertragingen)."""
+        an, eg, ctrl, apos, cond = self.an, self.eg, self.ctrl, self.apos, self.cond
+        base = self.ctrl_order = [u for u in an.order if u in ctrl]
+        if not self.gates:
+            return
+        for u in sorted(self.gates):
+            if u not in ctrl:
+                raise GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
+                                 "box die hem levert op block-rate (selecteer hem en druk R)", u)
+        edges = {(l[0], l[1]) if apos[l[0]] < apos[l[1]] else (l[1], l[0]) for l in eg.links
+                 if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl}
+        last = {}
+        for u in base:
+            name = self.unit_spec(u)["name"]
+            strs = split_args(self.nodes[u]["args"])[0] if self.unit_spec(u)["strs"] else []
+            for key in ([("buf", strs[0])] if strs else []) + ([("midi",)] if name in MIDI_OUTS else []):
+                if key in last:
+                    edges.add((last[key], u))
+                last[key] = u
+        edges |= {(c, u) for u, c in cond.items() if u in ctrl}
+        order = group_order(base, edges, apos.get, cond.get)
+        if order is None:                                # een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
+            raise GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)",
+                             min(self.gates))
+        self.ctrl_order = order
+
+    def cond_of(self, u):
+        """De poort van box u in het sampledeel (ook van de delen van een gesplitste delay of een draad met blokvertraging: die
+        hoort bij een if als beide kanten erin zitten), of None."""
+        if u in self.bw_of:
+            a, b = (self.cond.get(x) for x in self.bw_of[u][0][:2])
+            return a if a == b else None
+        return self.cond.get(abs(u))
+
+    def inside(self, c, gate):
+        """Zit de if met poort c in (of is het) de if met poort `gate`?"""
+        while c is not None and c != gate:
+            c = self.gates[c]
+        return c is not None
+
     def unit_spec(self, u):
         return LOOKUP[self.spec_of[u]["mc"]["base"]] if mc_role(self.spec_of[u]) == "chan" else self.spec_of[u]
 
@@ -475,7 +523,8 @@ class Compilation:
         midi = {u for u in sample if unit_spec(u)["name"] in MIDI_OUTS and not sx_change(u)}
         if len(midi) > 1:
             together.append(midi)
-        self.segs = plan_blocks(self.sample_x, edges, together, self.apos, {u for u in sample if spec_of[u]["kind"] == "delay"})
+        self.segs = plan_blocks(self.sample_x, edges, together, self.apos, {u for u in sample if spec_of[u]["kind"] == "delay"},
+                                {u: self.cond_of(u) for u in self.sample_x} if self.gates else None)
 
     # ---- het programma --------------------------------------------------------------
     def build_plan(self):
@@ -485,8 +534,7 @@ class Compilation:
         if F is None:
             self.segs = [(True, self.sample_x)]
             F = self.layout(self.segs)
-        ctrl = self.ctrl
-        self.seq = [u for u in self.an.order if u in ctrl] + [u for _i, us in self.segs for u in us if u > 0]
+        self.seq = self.ctrl_order + [u for _i, us in self.segs for u in us if u > 0]
         plan, offsets, pos, ctrl_len = [], {}, 0, None
         for x in F:
             if x["mode"] != "ctrl" and ctrl_len is None:
@@ -504,7 +552,8 @@ class Compilation:
         """Instructies met hun soort ('ctrl', 'blk', 'isl'), tmp.get/tmp.put en tijdelijke buffers; None als er meer
         buffers tegelijk nodig zijn dan de MCU heeft."""
         L = self.instructions(segs)
-        return self.tmp_buffers(L, self.tmp_links(L))
+        F = self.tmp_links(L)
+        return self.tmp_buffers(L, self.add_skips(L, F) if self.gates else F)
 
     def instructions(self, segs):
         """Alle instructies in volgorde: MIDI-learn, het blokdeel, dan de segmenten van het sampledeel."""
@@ -513,14 +562,15 @@ class Compilation:
         for uid in sorted(s.binds, key=lambda u: s.binds[u][0]):   # eerst MIDI-learn (op celvolgorde: adopt geeft hetzelfde programma)
             cell, key = s.binds[uid]
             L.append({"b": [BIND["id"], ("a", cell), OB] + [("c", r) for r in key[:5]] + [("a", key[5])], "uid": uid, "mode": "ctrl"})
-        for uid in self.an.order:
-            if uid in self.ctrl:                         # een z in het blokdeel: met toestand, een tick vertraging
-                L += [{"b": b, "uid": uid, "mode": "ctrl"} for b in self.emit(uid, spec_of[uid]["name"] == "z")]
+        for uid in self.ctrl_order:                      # een z in het blokdeel: met toestand, een tick vertraging
+            L += [{"b": b, "uid": uid, "mode": "ctrl", "cond": self.cond.get(uid)} for b in self.emit(uid, spec_of[uid]["name"] == "z")]
         for k, (isl, us) in enumerate(segs):
+            conds = {self.cond_of(u) for u in us}
+            whole = isl and len(conds) == 1              # een eiland helemaal in een if: in een keer over te slaan
             for uid in us:
                 zs = not isl and uid > 0 and spec_of[uid]["kind"] == "delay"
                 box = (bw_of[uid][0][1] if bw_of[uid][1] == "rd" else bw_of[uid][0][0]) if uid in bw_of else (-uid if uid < 0 else uid)
-                L += [{"b": b, "uid": box, "mode": "isl" if isl else "blk", "seg": k} for b in self.emit(uid, zs)]
+                L += [{"b": b, "uid": box, "mode": "isl" if isl else "blk", "seg": k, "cond": self.cond_of(uid), "whole": whole} for b in self.emit(uid, zs)]
         return L
 
     @staticmethod
@@ -565,8 +615,9 @@ class Compilation:
             if x["mode"] == "isl" and x["seg"] not in done:
                 done.add(x["seg"])
                 for key, c in gets.get(x["seg"], []):
-                    F.append({"b": [TMP_GET["id"], ("a", c), OB, ("t", key, c)], "uid": L[key[1]]["uid"], "mode": "isl"})
-            pl = [{"b": [TMP_PUT["id"], ("a", c), OB, ("a", c)], "uid": x["uid"], "mode": "isl", "make": ("put", i, c), "base": c, "n": 1}
+                    F.append({"b": [TMP_GET["id"], ("a", c), OB, ("t", key, c)], "uid": L[key[1]]["uid"], "mode": "isl", "seg": x["seg"], "whole": x["whole"], "cond": x["cond"] if x["whole"] else None})
+            pl = [{"b": [TMP_PUT["id"], ("a", c), OB, ("a", c)], "uid": x["uid"], "mode": "isl", "make": ("put", i, c), "base": c, "n": 1,
+                   "seg": x["seg"], "whole": x["whole"], "cond": x["cond"] if x["whole"] else None}   # in een gemengd eiland: altijd
                   for c in puts.get(i, [])]
             if x["b"][0] == LOOKUP["z"]["id"]:
                 F += pl                                  # z in een lus: de cel is nog de vorige sample (z draait na zijn lezers)
@@ -577,6 +628,37 @@ class Compilation:
                 F += pl
         return F
 
+    def add_skips(self, L, F):
+        """De if-boxen: voor elke reeks instructies van dezelfde if een if.skip (die hem overslaat als de poort 0 is), en erna een
+        if.hold voor elke tijdelijke buffer die iets buiten de if leest: die krijgt dan de laatste waarde. In een eiland met boxen
+        van buiten de if staat de if.skip in het eiland (per sample); een tmp.put houdt daar vanzelf de laatste waarde vast."""
+        readers = {}                                     # tijdelijke buffer (maker, cel) -> de poorten van de lezers
+        for x in F:
+            for a in x["b"]:
+                if isinstance(a, tuple) and a[0] == "t":
+                    readers.setdefault(a[1:], set()).add(x.get("cond"))
+        out, i = [], 0
+        while i < len(F):
+            c = F[i].get("cond")
+            level = lambda x: x["mode"] if x["mode"] != "isl" else ("blk" if x["whole"] else ("isl", x["seg"]))   # noqa: E731
+            j = i + 1
+            while j < len(F) and F[j].get("cond") == c and level(F[j]) == level(F[i]):
+                j += 1
+            run, lv = F[i:j], level(F[i])
+            i = j
+            if c is None:
+                out += run
+                continue
+            gate = ("a", self.cells_of(c)[0])
+            n = sum(_enc_len(x["b"]) for x in run)
+            out.append({"b": [IF_SKIP["id"], gate, OB, gate, n & 255, n >> 8], "uid": c, "mode": lv if isinstance(lv, str) else "isl"})
+            out += run
+            for x in run:
+                for key, cell in sorted(k for k in readers if k[0] == x.get("make")) if "make" in x else ():
+                    if not all(self.inside(r, c) for r in readers[(key, cell)]):
+                        out.append({"b": [IF_HOLD["id"], ("a", cell), OB, gate], "uid": c, "mode": "blk", "hold": (key, cell - x["base"])})
+        return out
+
     @staticmethod
     def tmp_buffers(L, F):
         """Tijdelijke buffers: van de maker tot de laatste lezer; daarna weer vrij (pas voor een latere maker). Zet ("t", sleutel,
@@ -586,6 +668,8 @@ class Compilation:
             for a in x["b"]:
                 if isinstance(a, tuple) and a[0] == "t":
                     last[a[1]] = j
+            if "hold" in x:
+                last[x["hold"][0]] = j
         free, ids, base = [True] * NTMP, {}, {}
         for j, x in enumerate(F):
             if "make" in x and x["make"] in last:
@@ -597,6 +681,8 @@ class Compilation:
                     free[k] = False
                 ids[x["make"]], base[x["make"]] = at, x["base"]
                 x["obid"] = at
+            if "hold" in x:                              # if.hold vult de buffer van een overgeslagen box
+                x["obid"] = ids[x["hold"][0]] + x["hold"][1]
             for key, lj in last.items():
                 if lj == j and key in ids:
                     for k in range(ids[key], ids[key] + (len(_outs(L[key[1]])) if key[0] == "ob" else 1)):

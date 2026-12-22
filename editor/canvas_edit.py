@@ -5,7 +5,7 @@ import ast
 import re
 
 import subfiles
-from compiler import (Graph, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, number_ports, ports_of,
+from compiler import (Graph, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, new_sub, number_ports, ports_of,
     rename_name, sub_name, subst_expr, walk_patchers)
 from nodespec import can_force
 from textmode import TextError, box_from_text, code_subpatch, expr_graph
@@ -259,9 +259,10 @@ class CanvasEdit:
 
     # ---- subpatch maken -------------------------------------------------------------------------
     @_action
-    def encapsulate(self):
+    def encapsulate(self, cond=False):
         """Ctrl+E: de selectie wordt een patcher-box met een subpatch. Elke draad die de selectie in- of uitgaat wordt een
-        inlet of outlet; de volgorde van links naar rechts komt overeen met de plaats van de boxes."""
+        inlet of outlet; de volgorde van links naar rechts komt overeen met de plaats van de boxes. cond (Ctrl+Shift+E): een
+        if-box; zijn eerste ingang is de (nog losse) voorwaarde, de rest schuift een op."""
         g, S = self.graph, set(self.sel)
         if not S:
             self.msg = "niets geselecteerd om samen te nemen"
@@ -281,7 +282,7 @@ class CanvasEdit:
         for u in sorted(S):
             n = g.nodes[u]
             nu = sub.add_node(TYPES[n["type"]]["name"], list(n["args"]), (n["pos"][0] - minx + 20, n["pos"][1] - miny + 50))
-            for k in ("val", "w", "h", "learn"):
+            for k in ("val", "w", "h", "learn", "rate", "params"):
                 if n.get(k) is not None:
                     sub.nodes[nu][k] = n[k]
             if n.get("sub") is not None:
@@ -297,8 +298,12 @@ class CanvasEdit:
                     sub.block_delays.add((new[s_], new[d_], slot))
 
         order_in = sorted(ins, key=lambda k: (min(sub.nodes[new[u]]["pos"][0] for u, _ in ins[k]), k))
-        last = -1e9
-        for rank, key in enumerate(order_in):
+        last, first = -1e9, 0
+        if cond:
+            first = 1
+            last = min((sub.nodes[new[u]]["pos"][0] for u in S), default=20) - 60
+            sub.add_node("inlet", ["aan", 0.0], (last, 10))
+        for rank, key in enumerate(order_in, first):
             x = max(min(sub.nodes[new[u]]["pos"][0] for u, _ in ins[key]), last + 14)
             last = x
             iu = sub.add_node("inlet", [float(rank)], (x, 10))
@@ -313,9 +318,9 @@ class CanvasEdit:
             sub.connect(new[key[0]], ou, 0, key[1])
         for u in S:
             g.remove_node(u)
-        P = g.add_node("patcher", [self.unique_patcher_name()], (minx, miny))
+        P = g.add_node("if", [], (minx, miny)) if cond else g.add_node("patcher", [self.unique_patcher_name()], (minx, miny))
         g.nodes[P]["sub"] = sub
-        for rank, key in enumerate(order_in):
+        for rank, key in enumerate(order_in, first):
             g.connect(key[0], P, rank, key[1])
         for rank, key in enumerate(order_out):
             for d_, slot in outs[key]:
@@ -328,6 +333,9 @@ class CanvasEdit:
         finally:
             self.path.pop()
         self.events.append(("structure",))
+        if cond:
+            self.msg = f"{len(S)} box(en) in een if gezet: sluit de voorwaarde aan op de eerste ingang (tot dan staat hij uit)"
+            return True
         self.msg = (f"{len(S)} box(en) samengenomen in '{g.nodes[P]['args'][0]}' (Ctrl+klik opent het subpatch, "
                     f"dubbelklik geeft het een andere naam)")
         return True
@@ -341,7 +349,7 @@ class CanvasEdit:
         if P is None:
             P = next(iter(self.sel)) if len(self.sel) == 1 else None
         n = g.nodes.get(P)
-        if n is None or TYPES[n["type"]]["kind"] != "sub":
+        if n is None or TYPES[n["type"]]["kind"] not in ("sub", "if"):
             self.msg = "selecteer een subpatch om uit te klappen"
             return False
         sub = n["sub"]
@@ -362,7 +370,7 @@ class CanvasEdit:
             x, y = m["pos"]
             vals = n.get("params") or {}                     # de waarden van de box: invullen in wat eruit komt
             nu = g.add_node(TYPES[m["type"]]["name"], [subst_expr(a, vals) for a in m["args"]], (px + x - mx, py + y - my))
-            for k in ("val", "w", "h", "learn"):
+            for k in ("val", "w", "h", "learn", "rate"):
                 if m.get(k) is not None:
                     g.nodes[nu][k] = m[k]
             if m.get("sub") is not None and TYPES[m["type"]]["kind"] == "sub" and (vals or m.get("params")):
@@ -404,7 +412,8 @@ class CanvasEdit:
         if self.sel:
             self.settle(self.sel)
         self.events.append(("structure",))
-        self.msg = f"subpatch '{' '.join(a for a in n['args'] if isinstance(a, str))}' uitgeklapt: {len(new)} box(en)"
+        what = "if" if TYPES[n["type"]]["kind"] == "if" else f"subpatch '{' '.join(a for a in n['args'] if isinstance(a, str))}'"
+        self.msg = f"{what} uitgeklapt: {len(new)} box(en)"
         return True
 
     def menu_items(self, px, py):
@@ -417,6 +426,7 @@ class CanvasEdit:
         if uid not in self.sel:
             self.sel, self.sel_links = {uid}, set()
         enc, dele = ("encapsulate", "Encapsulate (Ctrl+E)"), ("delete", "Delete (Delete)")
+        eif = ("encapsulate_if", "Put in If (Ctrl+Shift+E)")
         cur = {self.graph.nodes[u].get("rate") for u in self.sel if u in self.graph.nodes}
         rates = [("rate:" + (r or "auto"), f"Rate: {lab}" + (" (current)" if cur == {r} else ""))
                  for r, lab in ((None, "Auto"), ("block", "Block"), ("sample", "Sample"))
@@ -425,22 +435,27 @@ class CanvasEdit:
             rates[-1] = (rates[-1][0], rates[-1][1] + "   [R cycles]")
         if len(self.sel) > 1:                                       # een groep: ook uitlijnen en (vanaf drie) verdelen
             n = sum(1 for u in self.sel if u in self.graph.nodes)
-            return [enc, dele] + [("align:" + mode, f"{label} ({key})") for mode, label, key in ALIGN_MENU
+            return [enc, eif, dele] + [("align:" + mode, f"{label} ({key})") for mode, label, key in ALIGN_MENU
                                   if n >= (3 if mode.startswith("verdeel") else 2)] + rates
         if TYPES[self.graph.nodes[uid]["type"]]["kind"] == "sub":
             st = self.sub_status(uid)
             files = [("sub_reload", "Reload from File"), ("sub_tofile", "Save to File (Overwrite)")] \
                 if st in subfiles.OUT_OF_SYNC or st == "lokaal" else []
-            return [("explode", "Explode Subpatch"), ("enter", "Open Subpatch (Ctrl+Click)"),
+            return [("explode", "Explode Subpatch"), ("enter", "Open Subpatch (Ctrl+Click)"), eif,
                     ("rename", "Rename (Enter, F2)")] + files + [dele] + rates
         if TYPES[self.graph.nodes[uid]["type"]]["kind"] == "loop":
             return [("enter", "Open Loop (Ctrl+Click)"), ("rename", "Edit Header (Enter, F2)"), dele] + rates
-        return [enc, ("rename", "Rename (Enter, F2)"), dele] + rates
+        if TYPES[self.graph.nodes[uid]["type"]]["kind"] == "if":
+            return [("enter", "Open If (Ctrl+Click)"), ("explode", "Remove If, Keep Contents"), ("rename", "Rename (Enter, F2)"),
+                    dele] + rates
+        return [enc, eif, ("rename", "Rename (Enter, F2)"), dele] + rates
 
     def menu_do(self, what):
         """Voert een keuze uit menu_items uit op de selectie."""
         if what == "encapsulate":
             return self.encapsulate()
+        if what == "encapsulate_if":
+            return self.encapsulate(cond=True)
         if what == "delete":
             self.delete_selection()
             return True
@@ -707,8 +722,8 @@ class CanvasEdit:
         if node.get("sub") is not None and spec["kind"] == "sub" and sub_name(node) != next(
                 (a for a in args if isinstance(a, str)), None):
             self._renamed.append(tuple(self.path) + (ed.uid,))    # andere naam: zie _share
-        if spec["kind"] in ("sub", "loop") and node.get("sub") is None:
-            node["sub"] = Graph()                           # een box wordt een loop-box of patcher: eerst leeg
+        if spec["kind"] in ("sub", "loop", "if") and (node.get("sub") is None or node["type"] == EXPR_ID):
+            node["sub"] = new_sub(spec)                     # een box wordt een loop-box, if of patcher: eerst leeg
         if sub is not None and spec["kind"] == "sub":       # een box wordt een (andere) subpatch
             node["type"], node["args"] = spec["id"], args
             copy_def(sub, node)
@@ -723,13 +738,19 @@ class CanvasEdit:
                 self.graph.prune_links()                    # minder pinnen: die draden vervallen
                 self.events.append(("structure",))
         elif node["type"] == EXPR_ID:                       # expressiebox wordt een gewone box
-            node.pop("sub", None)
+            if spec["kind"] not in ("sub", "loop", "if"):
+                node.pop("sub", None)
             node["type"], node["args"] = spec["id"], args
             self.graph.prune_links()
             self.events.append(("structure",))
         elif node["type"] != spec["id"]:
             node["type"], node["args"] = spec["id"], args
             node.pop("val", None)
+            if spec["kind"] != "sub":                       # (een subpatch die een if of loop wordt houdt zijn inhoud)
+                node.pop("params", None)
+                node.pop("synced", None)
+                if spec["kind"] not in ("loop", "if"):
+                    node.pop("sub", None)
             # draden naar ingangen die niet meer bestaan vervallen
             self.graph.prune_links()
             self.events.append(("structure",))

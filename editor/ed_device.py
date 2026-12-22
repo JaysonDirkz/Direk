@@ -273,6 +273,8 @@ class EditorDevice:
                         how = " (complete patch" + (f" '{rec['file']}'" if rec.get("file") else "") + ")"
                     except GraphError as e:
                         how = f" (plat: {e})"
+                if getattr(g, "has_if", False):                 # plat zou alles altijd aan staan: dan liever niet laden
+                    raise GraphError("er staat een if-box in, en de complete patch staat niet (goed) op de MCU" + how)
                 c = self.device.compile(g, dry=True)
             except GraphError as e:
                 self.device.reset()
