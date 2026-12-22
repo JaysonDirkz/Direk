@@ -4,7 +4,7 @@ import struct
 from devcommon import OB_NONE, TMP_ADDR, _State
 from graph import has_lamp, lamp_fid, Graph, flatten
 from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
-    VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
+    VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
 
@@ -261,7 +261,7 @@ class _Adoption:
                 ccells = list(range(ins["dst"], ins["dst"] + n_outs(ins["spec"])))
             if any(c in by_cell for c in ccells):
                 raise GraphError("twee nodes op de MCU delen een uitgangscel")
-            uid = g.add_node(ins["spec"]["name"])
+            uid = g.add_node(ins["spec"]["name"], [float(count_max(ins["spec"]))] if ins["spec"]["count"] else None)
             ins["uid"] = uid
             for c in ccells:
                 by_cell[c] = uid
@@ -320,6 +320,13 @@ class _Adoption:
             if sk >= 0 and dk >= 0 and TYPES[g.nodes[l[0]]["type"]]["kind"] in ("op", "mc") \
                     and TYPES[g.nodes[l[1]]["type"]]["kind"] in ("op", "mc") and sk >= dk and not delay_late(g, l):
                 g.fixed_delays.add(l)
+
+        for u, n in g.nodes.items():                      # selector/gate: het aantal staat niet in het programma, dus tot de laatste draad
+            spec = TYPES[n["type"]]
+            if spec["count"] == "in":
+                n["args"] = [float(max([l[2] for l in g.links if l[1] == u] + [2]))]
+            elif spec["count"] == "out":
+                n["args"] = [float(max([g.outlet_of(l) + 1 for l in g.links if l[0] == u] + [2]))]
 
     def connect_mc(self, ins, edge_in):
         """Multikanaals box: draden uit de tabel, argumenten uit de kanalen."""
@@ -381,7 +388,8 @@ class _Adoption:
                 vals.append(cells[c])
         for l in links:
             g.connect(*l)
-        g.nodes[ins["uid"]]["args"] = self.box_args(ins, vals)
+        if not ins["spec"]["count"]:
+            g.nodes[ins["uid"]]["args"] = self.box_args(ins, vals)
 
     @staticmethod
     def box_args(ins, vals):

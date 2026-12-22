@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from nodespec import (cells_dict, grid_cells, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, convert_old_notes, delay_late, drop_wired_args, is_expr,
-    lookup, macro_error, max_args, mc_args_error, mc_role, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
+    lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
 
 
@@ -507,6 +507,9 @@ class Graph:
                 raise GraphError(f"{spec['name']} {spec['imm']['name']}: kies 0..{lim - 1}", uid)
             imm = int(v)
             k += 1
+        err = count_error(spec, args)
+        if err:
+            raise GraphError(err, uid)
         for j, d in enumerate(spec["nums"]):
             v = args[k + j] if k + j < len(args) else d["default"]
             if spec["name"] == "buffer" and (v != int(v) or not 1 <= v <= BUF_MAX):

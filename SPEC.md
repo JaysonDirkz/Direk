@@ -66,6 +66,10 @@ specs
         - clip
         - wrap
         - fold
+        - out = [selector n] kies, in1 .. in n: laat de ingang door die kies aanwijst; uit1 .. uit n = [gate n] kies, in: stuurt het signaal
+          naar de uitgang die kies aanwijst, de andere zijn 0. n is 1 t/m 8 (zonder getal 2) en bepaalt hoeveel in- of uitgangen de box
+          heeft; kies telt vanaf 0 en wordt naar beneden afgerond, buiten het bereik is het stil. Met alleen block-rate ingangen (knoppen,
+          MIDI) zijn ze zelf block-rate
         - outVal, bufsize = [lookup 4 5 8 3], een buffer waarbij in dit voorbeeld, idx[0] = 4, idx[1] = 5, idx[2] = 8, etc..., met als input idx.
           idx wordt naar beneden afgerond naar een heel getal; buiten de tabel altijd clip (de eerste of laatste waarde). De waarden
           mogen ook parameters en rekenen zijn (vast bij het compileren).

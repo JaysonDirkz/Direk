@@ -277,7 +277,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 29)
+## Protocol (versie 30)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -290,6 +290,11 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 30: **gate en selector.** Twee nieuwe nodetypes: `selector` (96) `[op][dst][ob][kies][in1..in8]` laat de ingang door die `kies`
+aanwijst, `gate` (97) `[op][dst][ob][kies][in]` zet het signaal op een van zijn acht uitgangen (dst..dst+7) en 0 op de rest. `kies` telt
+vanaf 0 en wordt naar beneden afgerond; buiten 0..7 is alles 0. Het aantal in de box (`selector 4`, `gate 4`) kent alleen de editor. De
+DaisySP-nodes schuiven twee nummers op (vanaf 98). Een opgeslagen beeld van versie 29 wordt bij het opstarten geweigerd.
 
 Versie 29: **ingang voor toggle en trigger.** `toggle` (`[op][dst][ob][toestand][in]`, een toestandscel) en `trigger` (nu drie
 toestandscellen) reageren op een stijgende flank van hun ingang. De toestandscel onthoudt 1 (laag) of 2 (hoog); 0 is net gemaakt. Een

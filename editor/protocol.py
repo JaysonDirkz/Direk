@@ -33,6 +33,7 @@ def load_spec(path=SPEC_PATH):
         n.setdefault("nums", [])            # extra getalargumenten die de compiler zelf verwerkt (geen ingang)
         n.setdefault("immlen", 0)           # extra ruwe bytes achter de instructie
         n.setdefault("outs", [])            # meerdere uitgangen (midi.in): elk een eigen cel, dst, dst+1, ...
+        n.setdefault("count", None)         # "in"/"out": het getal in de box is het aantal (signaal)ingangen of uitgangen (selector, gate)
         for i in n["inputs"]:
             i.setdefault("arg", False)
     return spec

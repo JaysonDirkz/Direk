@@ -217,6 +217,8 @@ def ref_op7(cname, v, st):
         return y, [y]
     if cname == "Z": return (st[0] if st else 0.0), [a]               # een sample vertraging
     if cname == "NUM": return a, st
+    if cname == "SELECTOR": return (v[1 + int(a)] if 0 <= a < 8 else 0.0), st     # v = [kies, ingang 1..8]
+    if cname == "GATE": return (v[1] if 0 <= a < 1 else 0.0), st                   # v = [kies, signaal]; dit is uitgang 1
     if cname == "DELTA": return a - st[0], [a]
     if cname == "CHANGE": return (1.0 if a > st[0] else (-1.0 if a < st[0] else 0.0)), [a]
     if cname == "COUNTER":                     # telt op en geeft meteen de nieuwe stand; toestand = afstand tot min; reset > 0: naar min

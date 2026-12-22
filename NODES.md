@@ -104,6 +104,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `midi.sysexout` |  | "tekst", bytes en lege plekken (ingangen) door elkaar | stuurt sysex F0 ... F7 als een ingang verandert (en bij het laden): midi.sysexout("abc", , 65, ) geeft F0 'a' 'b' 'c' <in1> 65 <in2> F7. Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een ingang wordt een byte (afgerond, begrensd op 0..127). Hoogstens 254 bytes *(editor)* |
 | `ticks2samps` | `tick2samps` | in | ticks (block-rate samples, een tick = een blok) naar samples |
 | `samps2ticks` |  | in | samples naar ticks (block-rate samples, een tick = een blok) |
+| `selector` |  | n = 2, kies, in1 t/m in n | laat de ingang door die de linker ingang (kies) aanwijst: 0 = ingang 1, 1 = ingang 2, ...; naar beneden afgerond, buiten het bereik is het stil. n is het aantal ingangen, 1 t/m 8, bijv. selector 4 |
+| `gate` |  | n = 2, kies, in | stuurt het signaal naar de uitgang die de linker ingang (kies) aanwijst: 0 = uitgang 1, 1 = uitgang 2, ...; naar beneden afgerond; de andere uitgangen zijn 0. n is het aantal uitgangen, 1 t/m 8, bijv. gate 4. Uitgangen: uit1 t/m uit n |
 
 Alle waarden zijn float32; de graph draait per sample (samplerate, standaard 48 kHz), dus `z` is een sample vertraging en `phasor`/`lfo`/`sin` werken in Hz van het audiosignaal. Audio-ingangen `adc` en -uitgangen `dac` zijn -1..1. Waar = 1, onwaar = 0; elke waarde ongelijk aan 0 is waar. MIDI-kanalen zijn 0..15, de pitch van `midi.note` is een nootnummer (gebruik `mtof` voor Hz), `midi.cc` en de vel van `midi.note` zijn 0..1, `midi.bend` is -1..1.
 

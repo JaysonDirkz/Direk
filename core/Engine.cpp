@@ -1053,6 +1053,9 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
 // Het ob-bit in de kop spaart per instructie een load en vergelijking (de kop staat al in een register).
 static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0x3FFu;
 
+// gate en selector: de gekozen plek (naar beneden afgerond; buiten 0..7 of NaN: 8, dus geen enkele)
+static inline uint32_t choice(float c) { return (c >= 0.0f && c < 8.0f) ? (uint32_t)c : 8u; }
+
 // De berekening van elk type, voor sample s: de enige plek waar een node staat. Een eiland roept dit per sample aan (B = false:
 // de ingangen zijn cellen); de blokkernel runGen in een lus over de samples, met een vaste `op` (de compiler haalt de switch weg)
 // en de ingangen in P/M, die runGen een keer per instructie uit het programma haalt (zo blijven ze in registers: het programma
@@ -1227,6 +1230,16 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_SAH: { if (IN(0) != 0.0f) ST(0) = IN(1); v = ST(0); break; }
+      // hoeveel ingangen/uitgangen de box heeft (n) weet alleen de editor: een ingang die er niet is leest 0, een uitgang die er
+      // niet is leest niemand
+      case DIREK_SELECTOR: { const uint32_t k = choice(IN(0)); v = k < 8 ? IN(1 + k) : 0.0f; break; }
+      case DIREK_GATE: {
+        const uint32_t k = choice(IN(0));
+        const float x = IN(1);
+        for (uint32_t j = 0; j < 8; j++) dst[j] = j == k ? x : 0.0f;
+        v = dst[0];
+        break;
+      }
       case DIREK_POSDELTA: case DIREK_NEGDELTA: {
         float x = IN(0), d = x - ST(0), r = IN(2) - IN(1);
         ST(0) = x;
@@ -1473,7 +1486,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   if (ownKernel(OP)) { runFast(OP, w, n, in, out); return; }
   Hoist h;
   uint32_t vm = 0;                                       // bit k: ingang k per sample
-  for (uint8_t k = 0; k < DIREK_NIN[OP] && k < 8; k++) {
+  for (uint8_t k = 0; k < DIREK_NIN[OP] && k < 9; k++) {
     const uintptr_t u = w[3 + k].u;
     h.P[k] = (const float*)(u & ~(uintptr_t)1); h.M[k] = 0u - (uint32_t)(u & 1u); vm |= (uint32_t)(u & 1u) << k;
   }
