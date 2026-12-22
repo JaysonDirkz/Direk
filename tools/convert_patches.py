@@ -236,7 +236,7 @@ def _iem_node(words, x, y):
         return common(n, a[7] if len(a) > 7 else "empty", a[8] if len(a) > 8 else "empty")
     if t == "nbx":
         lo, hi = (float(a[2]), float(a[3])) if len(a) > 3 else (-1e37, 1e37)
-        n = {"type": "numbox", "args": [] if (lo, hi) == (-1e37, 1e37) else [lo, hi], "pos": [x, y]}
+        n = {"type": "num", "args": [] if (lo, hi) == (-1e37, 1e37) else [lo, hi], "pos": [x, y]}
         if a and is_num(a[0]) and int(float(a[0])) not in (0, NBX_DEFAULT[0]):
             n["w"] = _px(float(a[0]))
         if len(a) > 1 and is_num(a[1]) and int(float(a[1])) not in (0, NBX_DEFAULT[1]):

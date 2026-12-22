@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, eval_expr, is_expr,
+from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, cells_dict, eval_expr, is_expr,
     macro_error, max_args, mc_args_error, mc_role, port_nr)
 from boxtext import TextError, box_from_text, box_to_text
 from patchfile import is_patch_text, loads
@@ -41,18 +41,29 @@ LINE_H = 14                            # extra hoogte per regel van een box met 
 MIN_W = 36
 
 
-NUM_W = 76                                        # getalbox
+NUM_W = 62                                        # getalbox
 
 
 KNOB_HEAD = 16                                    # knob: hoogte van de kop (waarde, daar sleep je de box)
 
 
-NUMBOX_TRI = 14                                   # numbox: breedte van het driehoekje links (daar sleep je de box)
-
-
 # standaard- en minimumgrootte van de bedieningsboxen (breedte, hoogte); een box die hier niet staat is een gewone tekstbox
 WIDGET_SIZE = {"slider": ((28, 110), (18, 18)), "knob": ((52, 70), (36, 50)), "toggle": ((24, 24), (16, 16)),
                "trigger": ((24, 24), (16, 16)), "meter": ((18, 100), (10, 30))}
+
+
+# een matrix (bus.knob 3 4): standaard- en minimumgrootte van een cel, ruimte tussen de cellen en tot de rand
+CELL_SIZE = {"slider": ((22, 80), (10, 10)), "knob": ((34, 34), (18, 18)), "toggle": ((22, 22), (10, 10)), "trigger": ((22, 22), (10, 10)),
+             "num": ((54, 18), (30, 16)), "meter": ((12, 70), (6, 10))}
+
+
+CELL_GAP, CELL_PAD = 3, 6
+
+
+PANEL_KINDS = ("sub", "if", "loop")               # boxen die de bediening uit hun inhoud laten zien
+
+
+PANEL_GAP, PANEL_PAD = 6, 6                       # die bediening: ruimte tussen de onderdelen (hoogstens) en tot de rand
 
 
 TAG_H = 17        # geleerde bedieningsbox: hoogte van de strook onderin met kanaal en nummer (bijv. 'CC74 k3')
@@ -61,31 +72,31 @@ TAG_H = 17        # geleerde bedieningsbox: hoogte van de strook onderin met kan
 TAG_CHAR_W = CHAR_W   # die tekst heeft hetzelfde lettertype als de naam van een box (13 px)
 
 
-VALUE_DRAG_PX = 150                               # knob/numbox: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
+VALUE_DRAG_PX = 150                               # knob/getalbox: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
 
 
-NUMBOX_STEP = 0.01                                # numbox zonder grenzen: verandering per pixel
+NUM_STEP = 0.01                                # getalbox zonder grenzen: verandering per pixel
 
 
-IO_W = 8          # breedte van een in-/uitgang
+IO_W = SIDE_W     # breedte van een in-/uitgang: zo dik als de zijkant van een box
 
 
 IO_H = 3
 
 
-IO_GAP = 3        # minimale ruimte tussen twee ingangen
+IO_GAP = 7        # minimale ruimte tussen twee ingangen
 
 
 HIT = 4           # extra raakzone in pixels (draden)
 
 
-IO_PAD_X = 6      # extra raakzone links/rechts van een in- of uitgang
+IO_PAD_X = 8      # extra raakzone links/rechts van een in- of uitgang
 
 
-IO_R = 3.5        # straal van de halve cirkel van een in-/uitgang (de platte kant zit tegen de rand van de box)
+IO_R = IO_W / 2   # straal van de halve cirkel van een in-/uitgang (de platte kant zit tegen de rand van de box)
 
 
-IO_OUT = 3        # zo ver buiten de rand begint een draad (binnen de halve cirkel)
+IO_OUT = 2        # zo ver buiten de rand begint een draad (binnen de halve cirkel)
 
 
 IO_PAD_Y = 15     # raakzone buiten de box bij in- en uitgangen (de halve cirkel en wat ruimte)
@@ -106,7 +117,7 @@ RESIZE_ZONE = SIDE_W + 3   # raakzone van de greep rechts (en bij schuif/getalbo
 RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan volgt hij de tekst weer
 
 
-EDGE = 5          # bedieningsbox: raakzone langs de rand; rechts en onder om te schalen, links en boven (slider) om te verslepen
+EDGE = 5          # bedieningsbox: raakzone langs de rand; rechts en onder om te schalen, links en boven om te verslepen
 
 
 SQUARE = ("toggle", "trigger")   # altijd vierkant
@@ -572,6 +583,13 @@ def _action(fn):
     return wrapper
 
 
+def snap_extras(n) -> dict:
+    """Wat er verder bij een kopie van box n hoort: de waarden van een subpatch-box en de cellen van een matrix."""
+    out = {"params": dict(n["params"])} if n.get("params") else {}
+    cells = cells_dict(n)
+    return dict(out, cells=cells) if any(cells) else out
+
+
 def snapshot_to_json(snap) -> str:
     """Een selectie als JSON-tekst (voor het systeemklembord); nodes met hun typenaam, dus ook leesbaar in een andere editor."""
     return json.dumps({
@@ -579,7 +597,7 @@ def snapshot_to_json(snap) -> str:
         "nodes": [dict({"type": name, "args": args, "pos": [x, y]}, **({"val": snap["vals"][i]} if i in snap.get("vals", {}) else {}),
                        **snap.get("sizes", {}).get(i, {}), **({"sub": snap["subs"][i]} if i in snap.get("subs", {}) else {}),
                        **({"learn": snap["learns"][i]} if i in snap.get("learns", {}) else {}),
-                       **({"rate": snap["rates"][i]} if i in snap.get("rates", {}) else {}))
+                       **({"rate": snap["rates"][i]} if i in snap.get("rates", {}) else {}), **snap.get("extras", {}).get(i, {}))
                   for i, (name, args, (x, y)) in enumerate(snap["nodes"])],
         "links": [list(l) for l in snap["links"]],
     })
@@ -603,7 +621,8 @@ def patch_to_snapshot(data):
                       if n.get("w") or n.get("h") or n.get("flip")},
             "subs": {i: n["sub"].to_dict() for i, n in enumerate(ns) if n.get("sub") is not None},
             "learns": {i: dict(n["learn"]) for i, n in enumerate(ns) if n.get("learn")},
-            "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")}}
+            "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")},
+            "extras": {i: x for i, n in enumerate(ns) if (x := snap_extras(n))}}
 
 
 def snapshot_from_json(text):
@@ -615,7 +634,7 @@ def snapshot_from_json(text):
         data = json.loads(text)
         if not isinstance(data, dict) or data.get("nodegui") != 1 or not data["nodes"]:
             return None
-        nodes, vals, sizes, subs, learns, rates = [], {}, {}, {}, {}, {}
+        nodes, vals, sizes, subs, learns, rates, extras = [], {}, {}, {}, {}, {}, {}
         for i, n in enumerate(data["nodes"]):
             if n.get("sub") is not None:
                 Graph.from_dict(n["sub"])                 # moet een geldige graph zijn
@@ -635,8 +654,11 @@ def snapshot_from_json(text):
                 learns[i] = dict(n["learn"])
             if n.get("rate") in ("block", "sample"):
                 rates[i] = n["rate"]
+            if n.get("params") or n.get("cells"):             # (langs from_dict: die controleert ze)
+                one = {k: n[k] for k in ("type", "args", "params", "cells") if k in n}
+                extras[i] = snap_extras(Graph.from_dict({"nodes": [dict(one, uid=1)], "links": []}).nodes[1])
         links = [(int(a), int(b), int(c), int(o)) for a, b, c, o in data["links"] if 0 <= a < len(nodes) and 0 <= b < len(nodes)]
-        return {"nodes": nodes, "links": links, "vals": vals, "sizes": sizes, "subs": subs, "learns": learns, "rates": rates}
+        return {"nodes": nodes, "links": links, "vals": vals, "sizes": sizes, "subs": subs, "learns": learns, "rates": rates, "extras": extras}
     except Exception:                                      # noqa: BLE001  alles wat geen geldige selectie is
         return None
 

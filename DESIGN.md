@@ -269,8 +269,16 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= DIREK_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
   Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `editor/nodespec.py` (id -1): hij bestaat
   alleen in de editor, en zo veranderen de type-id's en `direk_types.h` van de MCU niet. `flatten()` laat hem weg.
-  Een slider met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `meter` (min >= 0) of `num`; wat aan zijn
-  uitgang hangt krijgt rechtstreeks zijn bron. Zo kan hij levelmeter zijn zonder nieuwe instructie of firmware.
+  Een slider of num met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `num` die zijn ingang kopieert: hij toont
+  de waarde en geeft hem door. Een num zonder draad leest zijn eigen cel, waar de editor (of `midi.bind`) de stand in schrijft: zo is een
+  nodetype genoeg voor invoer en weergave (versie 28; eerder twee: `numbox` en `num`).
+  Een matrix (`bus.knob 3 4 0 10`, `GRIDS` in `editor/nodespec.py`) bestaat alleen in de editor: `grid_sub()` in `graph.py` maakt er gewone
+  bedieningsboxen (uid 1..N), een `bus.split` en een `bus.join` van, dus standen, MIDI-learn en terugmeldingen werken per cel zonder nieuwe firmware. Het
+  maximum per bus is daarvoor 64 kanalen (`MAXCH`; was 16): alleen een grens van de editor, het budget aan cellen en programma blijft gelden.
+  De standen en MIDI-learn per cel staan als `cells` bij de box, en horen net als `val` en `learn` bij de box en niet bij het bestand van
+  een subpatch.
+  De bediening in een subpatch staat ook in de box van dat subpatch (`canvas_panel.py`): een onderdeel heeft een pad (box, onderdeel, ...) en `fid()`
+  geeft er het nummer in de platte graph bij, zodat er maar een stand is, waar je hem ook bedient.
   Net zo de loop-box (`for i 0 8`, type `for`, id -2): `flatten()` rolt hem uit tot een kopie per waarde; kopie k van loop-box
   f krijgt basis `f * 1000 + k` (`LOOP_MUL`), een box erin dus `(f * 1000 + k + 1) * 100000 + uid`. Een argument dat van een
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).

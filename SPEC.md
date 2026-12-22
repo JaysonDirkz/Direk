@@ -3,6 +3,7 @@
 specs
 * node editor die een audio mcu live configureerd
 * midi learn mogelijk op GUI objecten
+    * met meer objecten geselecteerd (ook een matrix) komen ze na een keer L een voor een aan de beurt
     * note on/offs op toggles en trigger:
     * voor sliders, potmeters en numboxes:
         - cc normaal en cc nrpn
@@ -71,11 +72,13 @@ specs
         - bufsize = [bank <buffernaam> <buffersize>], een buffer waarbij elke index zn eigen inputpin krijgt. Te lezen met [read <buffernaam>].
           bank declareert de buffer zelf (een aparte [buffer] met dezelfde naam is een fout).
     * GUI bedienings objecten:
-        * slider: een balk die de box vult, verticaal of horizontaal; met een draad op zijn ingang is hij een levelmeter
+        * slider: een balk die de box vult, verticaal of horizontaal; met een draad op zijn ingang is hij een statusbalk (toont de waarde, niet te bedienen)
         * potmeter
-        * number box
-        * toggle switch die 0 of 1 geeft (vierkant, ziet eruit als een kleine potmeter)
+        * number box: een node voor invoer en weergave; met een draad op zijn ingang toont hij die waarde en is er niets in te vullen
+        * toggle switch die 0 of 1 geeft (vierkante drukknop)
         * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick
+        * [bus] variant van elk GUI-object, met meteen de layout: [bus.knob 3 4 0 10] is een matrix van 3 x 4 knoppen met bereik 0 t/m 10
+        * bediening in een subpatch is altijd zichtbaar en te bedienen in de patch erboven
     * GUI weergave objecten
         * number box
         * VU meter verticaal (gewoon een simpele balk zonder getallen)
@@ -117,7 +120,7 @@ specs van de c++ core
     - midi IO
 
 specs van de node editor:
-* uiterlijk van een box: rechthoekig, in- en uitgangen zijn halve cirkels met de platte kant tegen de rand (niet aangesloten: lichter van
+* uiterlijk van een box: rechthoekig, in- en uitgangen zijn halve cirkels met de platte kant tegen de rand, zo groot als de zijkant dik is (niet aangesloten: lichter van
   kleur) en een tekstbox heeft dikke zijkanten (bediening niet); de rechter zijkant is iets
   lichter en is de greep om de box breder of smaller te maken. In een smallere box loopt de tekst over meer regels
 * per box kunnen de in- en uitgangen een kwartslag gedraaid worden: ingangen links, uitgangen rechts (nummer 1 boven); de dikke

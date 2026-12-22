@@ -15,9 +15,9 @@ Bediening
   Ctrl+C / Ctrl+V   selectie kopieren en plakken op de muispositie (zonder muis: iets verschoven)
   scrollwiel        verticaal schuiven; Shift+scrollwiel horizontaal; Ctrl+scrollwiel zoomen (rond de muis)
                     de schuifbalken groeien mee met de boxes
-  een getal typen   maakt een constante (bijv. "0.5"); "slider 0 10" is een verticale schuif, "num" een getalbox
-  bedieningsboxen   "knob 0 1", "toggle", "trigger", "numbox" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
-                    bedient toggle/trigger, slepen verplaatst ze; bij knob/numbox sleep je de box aan de kop/het driehoekje
+  een getal typen   maakt een constante (bijv. "0.5"); "slider 0 10" is een verticale schuif, "num" een getalbox, "bus.knob 3 4 0 10" een matrix van 3 x 4 knoppen
+  bedieningsboxen   "knob 0 1", "toggle", "trigger", "num" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
+                    bedient toggle/trigger, slepen verplaatst ze; bij slider/knob/num sleep je de box aan de linker- of bovenrand of met Ctrl
   tekstveld         muis (cursor, selectie), Ctrl+A = alles selecteren; de box houdt zijn grootte
 De vernieuwsnelheid van de getalboxen staat in het menu Device (values/s; hij gaat als SETTINGS naar de MCU).
 Bij het verbinden vraagt de editor, als er zowel in de MCU als hier een graph staat, welke je wilt houden. De graph
@@ -86,7 +86,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self.midi_t = {"in": 0.0, "out": 0.0}
         self.last_midi, self._last_seq = None, None   # laatst ontvangen MIDI-bericht: ((status, d1, d2), tijd)
         self.last_midi_out, self._last_out_seq = None, None   # laatst verzonden MIDI-bericht (protocol 22)
-        self.learn = None               # MIDI-learn loopt: {'path': subpatch-pad, 'uid': box, 't': begintijd}
+        self.learn = None               # MIDI-learn loopt: {'todo': paden van wat nog moet, 'used': wat al geleerd is, 't': begintijd}
         self._pk_key, self._pk = None, b""            # cache van de ingepakte patch (meta-ruimte)
         self._patch_warned = False
         self._recalled_file = None      # bestandsnaam uit een patch die uit de MCU is teruggehaald
@@ -277,16 +277,16 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
             return                                           # de popup is modaal
         esc = KEY_ESCAPE is not None and dpg.is_key_pressed(KEY_ESCAPE)
         if cv.typing is not None and (typing or cv.edit is not None):
-            cv.type_numbox_done(apply=False)                 # een invoerveld of boxbewerking neemt het over
-        if cv.typing is not None and not typing:             # een getal typen in een numbox (zoals Max/Pd)
+            cv.type_num_done(apply=False)                 # een invoerveld of boxbewerking neemt het over
+        if cv.typing is not None and not typing:             # een getal typen in een getalbox (zoals Max/Pd)
             if esc:
-                cv.type_numbox_done(apply=False)
+                cv.type_num_done(apply=False)
                 return
             if any(k is not None and dpg.is_key_pressed(k) for k in (KEY_ENTER, KEY_PAD_ENTER)):
-                cv.type_numbox_done()
+                cv.type_num_done()
                 return
             if KEY_BACKSPACE is not None and dpg.is_key_pressed(KEY_BACKSPACE):
-                cv.type_numbox_back()
+                cv.type_num_back()
         if cv.edit is None and self.learn and esc:
             self.stop_learn("MIDI-learn gestopt")
         elif cv.edit is None and esc and not was_editing and not cv.drag:
@@ -309,9 +309,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         elif not typing:
             ctrl, shift = _any_down(KEYS_CTRL), _any_down(KEYS_SHIFT)
             if not ctrl and not shift and not _any_down(KEYS_ALT):
-                for key, ch in NUM_KEYS:                     # cijfers bij een geselecteerde numbox: typen
+                for key, ch in NUM_KEYS:                     # cijfers bij een geselecteerde getalbox: typen
                     if dpg.is_key_pressed(key):
-                        cv.type_numbox(ch)
+                        cv.type_num(ch)
             if cv.typing is not None:
                 pass                                         # tijdens het typen geen andere toetsen (Enter, Backspace, pijltjes)
             elif ctrl:
@@ -342,7 +342,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
             elif not was_editing and any(k is not None and dpg.is_key_pressed(k) for k in (KEY_ENTER, KEY_F2)):
                 cv.edit_selected()                           # Enter of F2: de geselecteerde box hernoemen / bewerken
             alt = _any_down(KEYS_ALT)
-            free = cv.typing is None                         # tijdens het typen in een numbox doen deze toetsen niets
+            free = cv.typing is None                         # tijdens het typen in een getalbox doen deze toetsen niets
             if free and alt and not ctrl:                    # Alt+pijltjes, Alt+H/V (met Shift: verdelen): uitlijnen
                 for (key, sh), mode in ALIGN_KEYS.items():
                     if key is not None and sh == shift and dpg.is_key_pressed(key):
@@ -644,6 +644,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
     def box_menu_do(self, what):
         dpg.configure_item("box_menu", show=False)
         depth = len(self.cv.path)
+        if what in ("learn", "learn_one", "unlearn_one"):
+            one = None if what == "learn" else self.cv.focus
+            if what == "learn" or one is not None and self.cv.has(one):
+                self.unlearn(one) if what == "unlearn_one" else self.start_learn(one)
+            return
         self.cv.menu_do(what)
         if what.startswith("sub_"):
             self.refresh_sub_status()

@@ -15,7 +15,7 @@ import math
 import re
 
 from graph import Graph, delay_late
-from nodespec import (BANK, BANK_MAX, EXPR, GraphError, LOOKUP, LOOKUP_NODE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_slots, is_expr, macro_error,
+from nodespec import (MAXCH, BANK, BANK_MAX, EXPR, GraphError, LOOKUP, LOOKUP_NODE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_slots, is_expr, macro_error,
     mc_args_error, mc_role, n_outlets_of, port_nr, ports_of)
 
 
@@ -497,7 +497,7 @@ class _Builder:
         elif role == "combine":
             n_in = len(pairs)
             if not 1 <= n_in <= 16:
-                raise TextError("bus.join: 1 t/m 16 ingangen", line)
+                raise TextError(f"bus.join: 1 t/m {MAXCH} ingangen", line)
             ins, rest = pairs, []
         else:
             n_in = len(inputs)
@@ -750,7 +750,7 @@ EXPR_NOT = ("sub", "port", "loop", "if", "comment", "virtual", "expr")
 
 def expr_ok(spec):
     """Mag deze node in een expressiebox?"""
-    return not (spec.get("widget") or spec.get("viewer") or spec["kind"] in EXPR_NOT or mc_role(spec) or spec["name"] in SINKS or spec is SYSEX_TEXT
+    return not (spec.get("widget") or spec.get("grid") or spec.get("viewer") or spec["kind"] in EXPR_NOT or mc_role(spec) or spec["name"] in SINKS or spec is SYSEX_TEXT
                 or spec.get("internal"))
 
 

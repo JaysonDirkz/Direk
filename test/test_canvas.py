@@ -483,9 +483,12 @@ check("slider zonder stand begint op min", cv.slider_value(sl2) == -1)
 cv.begin_edit(sl); check("slider bewerken toont limieten", cv.edit.text == "slider 0 10")
 
 nb = make(cv, "num", 100, 300)
-check("getalbox heeft een ingang, geen uitgang", cv.n_inputs(nb) == 1 and not cv.has_outlet(nb))
+check("getalbox heeft een ingang en een uitgang", cv.n_inputs(nb) == 1 and cv.n_outlets(nb) == 1)
 nx, ny, nw, nh = cv.rect(nb)
-check("geen uitgang te grijpen op een getalbox", cv.hit(nx + 2, ny + nh + 2) is None or cv.hit(nx + 2, ny + nh + 2)[0] != "outlet")
+check("getalbox zonder draad: te bedienen", cv.hit(nx + nw / 2, ny + nh / 2) == ("value", nb, 0))
+nsrc = make(cv, "3", 100, 260); cv.graph.connect(nsrc, nb, 0); cv.sel = {nb}
+check("getalbox met een draad: niet te bedienen, ook niet met typen", cv.hit(nx + nw / 2, ny + nh / 2)[0] == "box" and not cv.type_num("5"))
+cv.sel = {nsrc}; cv.delete_selection()
 cv2 = Canvas(); k2 = make(cv2, "3", 50, 50); n2 = make(cv2, "num", 50, 200)
 cv2.graph.connect(k2, n2, 0)
 check("getal typen maakt een const", cv2.text_of(k2) == "3" and cv2.kind_of(k2)["name"] == "const")
@@ -502,11 +505,92 @@ cv.mouse_move(x + w + 50, y); cv.mouse_up(x + w + 50, y)
 check("liggende slider: rechts = max", cv.slider_value(sl) == 10)
 cv.menu_do("turn")
 check("... en weer staand", cv.rect(sl)[2:] == (h, w) and not cv.slider_horizontal(sl), cv.rect(sl))
-# met een draad: een levelmeter
+# met een draad: een statusbalk
 src_ = make(cv, "adc 0", 100, 20); cv.graph.connect(src_, sl, 0)
 x, y, w, h = cv.rect(sl)
 check("slider met een draad: niet te bedienen", cv.is_level(sl) and cv.hit(x + w / 2, y + h / 2)[0] == "box")
 check("... de draad blijft na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict())).is_level(1 * sl))
+
+# ---- matrix: bus.knob 3 4 0 10 ------------------------------------------------------------------------------
+cv = Canvas()
+bk = make(cv, "bus.knob 3 4 0 10", 100, 100)
+check("bus.knob 3 4: 12 cellen, een uitgang, geen ingang", len(cv.items(bk)) == 12 and cv.n_outlets(bk) == 1 and cv.pins(bk) == [])
+x, y, w, h = cv.rect(bk)
+rs = [r for _, r in cv.items(bk)]
+check("bus.knob 3 4: 3 rijen, 4 kolommen, in de box", len({r[1] for r in rs}) == 3 and len({r[0] for r in rs}) == 4
+      and all(x < r[0] and r[0] + r[2] < x + w and y < r[1] and r[1] + r[3] < y + h for r in rs))
+c5 = (bk, 5); cx, cy, cw_, ch_ = cv.rect(c5)
+check("cel 6 staat op rij 2, kolom 2", (cx, cy) == rs[5][:2] == (rs[1][0], rs[4][1]))
+cv.pop_events(); cv.mouse_down(cx + 9, cy + 9); cv.mouse_move(cx + 9, cy + 9 - 75); cv.mouse_up(cx + 9, cy + 9 - 75)
+check("cel van een matrix: slepen verandert alleen die cel", [cv.widget_value((bk, k)) for k in range(12)] == [0] * 5 + [5] + [0] * 6
+      and ("param", c5) in cv.pop_events() and cv.sel == {bk} and cv.rect(bk)[:2] == (x, y))
+cv.mouse_down(cx + 9, cy + 9, ctrl=True); check("Ctrl op een cel: sleept de matrix", cv.drag["kind"] == "move"); cv.mouse_up(cx + 9, cy + 9)
+d_ = cv.graph.to_dict()
+check("de standen per cel worden bewaard", d_["nodes"][0]["cells"][5] == {"val": 5.0} and Graph.from_dict(d_).to_dict() == d_, d_)
+cv.copy_selection(); cv.paste(); bk2 = next(iter(cv.sel))
+cv.set_value((bk2, 5), 1.0)
+check("kopieren neemt de standen mee, los van elkaar", bk2 != bk and cv.widget_value((bk2, 5)) == 1 and cv.widget_value(c5) == 5)
+cv.delete_selection()
+cv.mouse_down(x + w - 1, y + h / 2); cv.mouse_move(x + w + 41, y + h / 2); cv.mouse_up(x + w + 41, y + h / 2)
+check("matrix van knoppen schalen: cellen blijven vierkant", cv.rect(bk)[2] > w and cv.rect(bk)[3] > h and abs(cv.rect(c5)[2] - cv.rect(c5)[3]) < 1e-9, cv.rect(bk))
+cv.graph.nodes[bk]["cells"][0]["learn"] = {"kind": "cc", "ch": 0, "num": 1}
+cv.begin_edit(bk); cv.commit_edit("bus.slider 2 4 0 5")
+check("knob -> slider: standen en MIDI-learn blijven (binnen het bereik), nu met een ingang", len(cv.items(bk)) == 8 and cv.widget_value(c5) == 5
+      and cv.is_learned((bk, 0)) and cv.pins(bk) == [0], cv.items(bk))
+sb = make(cv, "adc 0", 10, 10); cv.graph.connect(sb, bk, 0)
+check("matrix met een draad: niet te bedienen", cv.is_level(c5) and cv.hit(*[v + 5 for v in cv.rect(c5)[:2]])[0] == "box")
+bt = make(cv, "bus.toggle 8", 500, 100)
+check("bus.toggle 8: een rij van 8", len({r[1] for _, r in cv.items(bt)}) == 1 and len(cv.items(bt)) == 8)
+tx, ty, *_ = cv.rect((bt, 2)); cv.mouse_down(tx + 5, ty + 5); cv.mouse_up(tx + 5, ty + 5)
+check("bus.toggle: indrukken zet die cel om", [cv.widget_value((bt, k)) for k in range(4)] == [0, 0, 1, 0])
+bn = make(cv, "bus.num 2 2", 500, 300); nx, ny, *_ = cv.rect((bn, 3)); cv.mouse_down(nx + 5, ny + 5); cv.mouse_up(nx + 5, ny + 5)
+[cv.type_num(ch) for ch in "42"]; cv.type_num_done()
+check("bus.num: klik een cel en typ een getal", cv.widget_value((bn, 3)) == 42 and cv.widget_value((bn, 0)) == 0)
+for bad in ("bus.knob 0 4", "bus.knob 9 9", "bus.knob 1.5 2", "bus.toggle 2 2 0 1"):
+    cv.new_box(900, 900); check(f"[{bad}]: melding", not cv.commit_edit(bad) and "bus." in cv.msg, cv.msg); cv.cancel_edit()
+try:
+    parse_box_text("+(bus.knob(3), 1)"); e_ = ""
+except BoxTextError as x_:
+    e_ = str(x_)
+check("een matrix in een expressie: melding", e_ != "", e_)
+cv = Canvas(); make(cv, "top 8", 10, 10); kx = make(cv, "knob 0 top", 100, 10); cv.graph.nodes[kx]["val"] = 9.0
+gx = make(cv, "bus.slider 2 2 0 top", 200, 10); cv.graph.nodes[gx]["cells"] = [{"val": 100.0}]
+check("grenzen met een parameter: uitgerekend", cv.widget_limits(kx) == (0, 8) and cv.widget_value(kx) == 8 and cv.widget_value((gx, 0)) == 8)
+
+# ---- bediening van een subpatch in de hoofdpatch -------------------------------------------------------------
+cv = Canvas()
+sp = make(cv, "sub stem", 100, 100); below = make(cv, "+ 1", 100, 130)
+h0 = cv.rect(sp)[3]
+check("subpatch zonder bediening: een gewone box", cv.items(sp) == [] and h0 == BOX_H)
+cv.enter(sp)
+i1 = make(cv, "in 0", 20, 10); k1 = make(cv, "knob 0 10", 400, 300); s1 = make(cv, "slider", 900, 310); make(cv, "+ 3", 400, 200)
+in2 = make(cv, "sub diep", 400, 600); cv.enter(in2); t1 = make(cv, "toggle", 50, 50); g1 = make(cv, "bus.trigger 2 2", 50, 200); cv.leave()
+cv.leave()
+its = dict(cv.items(sp)); bx = cv.rect(sp)
+check("subpatch: alle bediening zichtbaar, ook uit een subpatch erin", {(sp, k1), (sp, s1), (sp, in2, t1), (sp, in2, g1)} <= set(its) and len(its) == 8, its)
+check("... in de box, onder de naam, zonder lege ruimte", all(bx[0] < r[0] and r[0] + r[2] < bx[0] + bx[2] and bx[1] + BOX_H <= r[1] and r[1] + r[3] < bx[1] + bx[3]
+      for r in its.values()) and bx[2] < 160, bx)
+check("... op dezelfde plek ten opzichte van elkaar", its[(sp, k1)][0] < its[(sp, s1)][0] and its[(sp, k1)][1] < its[(sp, in2, t1)][1])
+check("de box eronder schuift weg", not cv.overlapping({sp}) or cv.rect(below)[1] >= bx[1] + bx[3], cv.rect(below))
+kx, ky, kw, kh = its[(sp, k1)]
+cv.mouse_down(kx + 20, ky + 40); cv.mouse_move(kx + 20, ky + 40 - 75); cv.mouse_up(kx + 20, ky + 40 - 75)
+check("knob van een subpatch bedienen vanuit de hoofdpatch", cv.root.nodes[sp]["sub"].nodes[k1]["val"] == 5 and cv.rect(sp) == bx)
+tx, ty, *_ = its[(sp, in2, t1)]; cv.mouse_down(tx + 5, ty + 5); cv.mouse_up(tx + 5, ty + 5)
+check("toggle van een subpatch in een subpatch", cv.widget_value((sp, in2, t1)) == 1)
+sp2 = make(cv, "stem", 500, 100); cv.set_value((sp2, k1), 1.0)
+check("nog een box van dat subpatch: eigen standen", cv.widget_value((sp, k1)) == 5 and cv.widget_value((sp2, k1)) == 1)
+from compiler import flatten as flat_, walk_fids as walk_  # noqa: E402
+fl_ = flat_(cv.root)[0].nodes
+check("nummers van onderdelen: dezelfde als bij het compileren", all(cv.fid(p) in fl_ for p in its if not cv.is_grid(p))
+      and fl_[cv.fid((sp, k1))]["val"] == 5 and {f for f, _ in walk_(cv.root)} >= set(fl_))
+cv.mouse_down(kx + 20, ky + 40, ctrl=True)
+check("Ctrl+klik op de bediening opent het subpatch", cv.path == [sp]); cv.leave()
+cv.sel = {sp, sp2}
+li = cv.learn_items(cv.sel, lambda p: cv.widget(p) in ("knob", "slider", "toggle", "trigger"))
+check("leesvolgorde voor MIDI-learn: elke box rij voor rij", len(li) == 14 and li.index((sp, k1)) < li.index((sp, s1)) < li.index((sp, in2, t1))
+      and [p for p in li if len(p) == 4 and p[0] == sp] == [(sp, in2, g1, k) for k in range(4)], li)
+cv.enter(sp); cv.enter(in2); ff = cv.fid((g1, 3)); cv.leave(); cv.leave()
+check("nummer van een cel: ook met het subpatch open", ff == cv.fid((sp, in2, g1, 3)) and cv.locate((sp, in2, g1, 3)) == ([sp, in2], (g1, 3)))
 
 # ---- in- en uitgangen draaien: links en rechts -------------------------------------------------------------
 cv = Canvas()
@@ -538,7 +622,7 @@ cv.sel = {b_}; cv.flip()
 check("nog eens T: weer rechtop, de hoogte volgt de tekst", not cv.flipped(b_) and cv.rect(b_)[3] == BOX_H)
 cv.undo(); check("draaien is ongedaan te maken", cv.flipped(b_))
 
-# ---- bedieningsboxen: knob, toggle, trigger, numbox, meter --------------------------------------------------
+# ---- bedieningsboxen: knob, toggle, trigger, num, meter --------------------------------------------------
 cv = Canvas()
 kn = make(cv, "knob 0 10", 100, 100)
 x, y, w, h = cv.rect(kn)
@@ -586,18 +670,19 @@ h2 = cv.graph.nodes[tr].get("hits")
 check("trigger: elke klik een nieuwe stand van de teller", h1 is not None and h2 is not None and h2 != h1 and ("param", tr) in cv.pop_events())
 check("trigger: de teller wordt niet bewaard", "hits" not in str(cv.root.to_dict()))
 
-nm = make(cv, "numbox", 100, 300)
+nm = make(cv, "num", 100, 300)
 mx, my, mw, mh = cv.rect(nm)
-check("numbox: een uitgang, geen ingang, gewone hoogte", cv.has_outlet(nm) and cv.n_inputs(nm) == 0 and mh == BOX_H)
+check("num: een ingang, een uitgang, gewone hoogte", cv.has_outlet(nm) and cv.n_inputs(nm) == 1 and mh == BOX_H)
 cv.mouse_down(mx + mw / 2, my + mh / 2); cv.mouse_move(mx + mw / 2, my + mh / 2 - 100); cv.mouse_up(mx + mw / 2, my + mh / 2 - 100)
-check("numbox zonder grenzen: 100 px omhoog = +1", abs(cv.widget_value(nm) - 1.0) < 1e-9, cv.widget_value(nm))
+check("num zonder grenzen: 100 px omhoog = +1", abs(cv.widget_value(nm) - 1.0) < 1e-9, cv.widget_value(nm))
 cv.mouse_down(mx + mw / 2, my + mh / 2); cv.mouse_move(mx + mw / 2, my + mh / 2 + 500); cv.mouse_up(mx + mw / 2, my + mh / 2 + 500)
-check("numbox zonder grenzen: ook negatief", abs(cv.widget_value(nm) + 4.0) < 1e-9, cv.widget_value(nm))
+check("num zonder grenzen: ook negatief", abs(cv.widget_value(nm) + 4.0) < 1e-9, cv.widget_value(nm))
 cv.mouse_down(mx + 4, my + mh / 2)
-check("numbox: het driehoekje sleept de box", cv.drag["kind"] == "move")
+check("num: de linkerrand sleept de box", cv.drag["kind"] == "move")
 cv.mouse_up(mx + 4, my + mh / 2)
-nm2 = make(cv, "numbox 0 1", 300, 300)
-check("numbox 0 1: tekst en grenzen", cv.text_of(nm2) == "numbox 0 1" and cv.widget_limits(nm2) == (0, 1))
+nm2 = make(cv, "num 0 1", 300, 300)
+check("numbox (oude naam) wordt num", make(cv, "numbox", 100, 400) and cv.kind_of(max(cv.graph.nodes))["name"] == "num")
+check("num 0 1: tekst en grenzen", cv.text_of(nm2) == "num 0 1" and cv.widget_limits(nm2) == (0, 1))
 # de naam in de box is de naam uit nodes.json: zelfde naam als in een expressie en in het bestand, kanalen vanaf 0
 for sp_ in {id(s): s for s in NAMES.values()}.values():
     if sp_["kind"] in ("op", "midi") and not sp_["strs"] and not sp_.get("viewer") and sp_["name"] not in ("const", "midi.gate", "midi.pitch", "midi.vel"):
@@ -616,28 +701,28 @@ for t_ in ("phasor~", "adc~ 1", "*~ 2"):               # de Pd-namen van voor .d
 # een getal typen (zoals Max/Pd): selecteren, cijfers, Enter; Esc of een klik annuleert
 cv.sel, cv.sel_links = {nm}, set(); cv.pop_events()
 for ch in "-12.5.3":                                # de tweede punt telt niet
-    cv.type_numbox(ch)
-check("numbox typen: de tekst tijdens het typen", cv.typing == {"uid": nm, "text": "-12.53"}, cv.typing)
-cv.type_numbox_back(); cv.type_numbox("-")          # '-' alleen vooraan
-check("numbox typen: Backspace en '-' midden in", cv.typing["text"] == "-12.5", cv.typing)
+    cv.type_num(ch)
+check("num typen: de tekst tijdens het typen", cv.typing == {"uid": nm, "text": "-12.53"}, cv.typing)
+cv.type_num_back(); cv.type_num("-")          # '-' alleen vooraan
+check("num typen: Backspace en '-' midden in", cv.typing["text"] == "-12.5", cv.typing)
 n_undo = len(cv.undo_stack)
-cv.type_numbox_done()
-check("numbox typen: Enter zet de waarde en stuurt hem", cv.widget_value(nm) == -12.5 and cv.typing is None and ("param", nm) in cv.pop_events(),
+cv.type_num_done()
+check("num typen: Enter zet de waarde en stuurt hem", cv.widget_value(nm) == -12.5 and cv.typing is None and ("param", nm) in cv.pop_events(),
       cv.widget_value(nm))
-check("numbox typen: zoals slepen geen undo-stap (een stand is geen bewerking)", len(cv.undo_stack) == n_undo)
+check("num typen: zoals slepen geen undo-stap (een stand is geen bewerking)", len(cv.undo_stack) == n_undo)
 cv.sel = {nm2}
 for ch in "7":
-    cv.type_numbox(ch)
-cv.type_numbox_done()
-check("numbox typen: begrensd op de grenzen van de box", cv.widget_value(nm2) == 1, cv.widget_value(nm2))
-cv.type_numbox("0"); cv.type_numbox("."); cv.type_numbox("2"); cv.type_numbox_done(apply=False)
-check("numbox typen: Esc annuleert", cv.widget_value(nm2) == 1 and cv.typing is None, cv.widget_value(nm2))
-cv.type_numbox("3"); cv.mouse_down(800, 800); cv.mouse_up(800, 800)
-check("numbox typen: een klik elders annuleert", cv.typing is None and cv.widget_value(nm2) == 1)
-cv.sel = {nm2}; cv.type_numbox("-"); cv.type_numbox_done()
-check("numbox typen: alleen '-' doet niets", cv.widget_value(nm2) == 1 and cv.typing is None)
+    cv.type_num(ch)
+cv.type_num_done()
+check("num typen: begrensd op de grenzen van de box", cv.widget_value(nm2) == 1, cv.widget_value(nm2))
+cv.type_num("0"); cv.type_num("."); cv.type_num("2"); cv.type_num_done(apply=False)
+check("num typen: Esc annuleert", cv.widget_value(nm2) == 1 and cv.typing is None, cv.widget_value(nm2))
+cv.type_num("3"); cv.mouse_down(800, 800); cv.mouse_up(800, 800)
+check("num typen: een klik elders annuleert", cv.typing is None and cv.widget_value(nm2) == 1)
+cv.sel = {nm2}; cv.type_num("-"); cv.type_num_done()
+check("num typen: alleen '-' doet niets", cv.widget_value(nm2) == 1 and cv.typing is None)
 cv.sel = {nm, nm2}
-check("numbox typen: niet bij meer dan een geselecteerde box", not cv.type_numbox("5") and cv.typing is None)
+check("num typen: niet bij meer dan een geselecteerde box", not cv.type_num("5") and cv.typing is None)
 cv.sel = set()
 
 me = make(cv, "meter", 500, 100)

@@ -559,9 +559,9 @@ class EditorDevice:
 
     def learn_mode(self, uid):
         """Waar een box op wacht bij MIDI-learn: 'cc', 'nrpn', 'ch' (midi-boxen), 'gate' (toggle/trigger: een noot),
-        'value' (slider/knob/numbox: CC, NRPN, bend, velocity, aftertouch of program change) of None."""
+        'value' (slider/knob/num: CC, NRPN, bend, velocity, aftertouch of program change) of None."""
         w = self.cv.widget(uid)
-        if self.cv.is_level(uid):                                   # een slider met een draad is niet te bedienen
+        if w and self.cv.is_level(uid):                             # een slider of num met een draad is niet te bedienen
             return None
         if w in ("toggle", "trigger"):
             return "gate"
@@ -572,23 +572,57 @@ class EditorDevice:
     def _arm_learn(self, mode):
         self.link.learn(True, nrpn=mode == "nrpn", any_msg=mode == "value")
 
-    def start_learn(self):
-        """L op een geselecteerde midi-box of bedieningsbox: het volgende MIDI-bericht koppelt hem (bij een midi-box: vult
-        zijn kanaal (en cc) in). Loopt er al een MIDI-learn, dan stopt L hem (net als Esc)."""
+    def start_learn(self, only=None):
+        """L op geselecteerde midi-boxen en bedieningsboxen: het volgende MIDI-bericht koppelt de eerste (bij een midi-box: vult zijn
+        kanaal (en cc) in), het bericht daarna de volgende, enzovoort in leesvolgorde; van een matrix en van de bediening in een
+        subpatch komen alle onderdelen langs. only: alleen dit onderdeel. Loopt er al een MIDI-learn, dan stopt L hem (net als Esc)."""
         if self.learn:
             return self.stop_learn("MIDI-learn gestopt")
-        sel = [u for u in self.cv.sel if u in self.cv.graph.nodes]
-        if len(sel) != 1 or self.learn_mode(sel[0]) is None:
-            return self.set_msg("MIDI-learn: selecteer eerst een midi-box (midi.cc, midi.note, ...) of een bedieningsbox "
-                                "(slider, knob, numbox, toggle, trigger) en druk op L")
+        cv = self.cv
+        todo = cv.learn_items([u for u in cv.sel if u in cv.graph.nodes], lambda p: self.learn_mode(p) is not None) if only is None else [only]
+        if not todo:
+            return self.set_msg("MIDI-learn: selecteer eerst een of meer midi-boxen (midi.cc, midi.note, ...) of bedieningsboxen "
+                                "(slider, knob, num, toggle, trigger, of een matrix zoals bus.knob 3 4) en druk op L")
         if not self.link or self.pong is None:
             return self.set_msg("MIDI-learn werkt alleen met een verbonden MCU")
+        self.learn = {"todo": [cv.full(p) for p in todo], "n": len(todo), "used": set(), "t": time.time()}
+        self._next_learn()
+
+    def _next_learn(self, said=""):
+        """Zet de MCU klaar voor het volgende onderdeel van de reeks; said: wat er net geleerd is. Onderdelen die er intussen niet
+        meer zijn vallen weg; is alles geweest, dan is de MIDI-learn klaar."""
+        lr, cv = self.learn, self.cv
+        here = list(cv.path)
         try:
-            self._arm_learn(self.learn_mode(sel[0]))
-        except Exception as e:
-            return self.disconnect(f"versturen mislukt: {e}", lost=True)
-        self.learn = {"path": tuple(self.cv.path), "uid": sel[0], "t": time.time()}
-        self.set_msg(f"MIDI-learn: '{self.cv.text_of(sel[0])}' {self.learn_wait_text(sel[0])} (L of Esc stopt)", False)
+            while lr["todo"]:
+                try:
+                    cv.path, p = cv.locate(lr["todo"][0])
+                    mode = self.learn_mode(p) if cv.has(p) else None
+                except (KeyError, IndexError, TypeError):
+                    mode = None
+                if mode is None:
+                    lr["todo"].pop(0)
+                    continue
+                lr["path"], lr["uid"] = tuple(cv.path), p
+                try:
+                    self._arm_learn(mode)
+                except Exception as e:                              # noqa: BLE001
+                    self.learn = None
+                    return self.disconnect(f"versturen mislukt: {e}", lost=True)
+                count = f" ({lr['n'] - len(lr['todo']) + 1} van {lr['n']})" if lr["n"] > 1 else ""
+                return self.set_msg((f"{said}; nu " if said else "MIDI-learn: ")
+                                    + f"'{self.item_name(p)}'{count} {self.learn_wait_text(p)} (L of Esc stopt)", False)
+            self.learn = None
+            self.set_msg((said or "MIDI-learn: de box bestaat niet meer") + (f"; klaar ({lr['n']})" if said and lr["n"] > 1 else ""), False)
+        finally:
+            cv.path = here
+
+    def item_name(self, p):
+        """Hoe box of onderdeel p in een melding heet, bijv. 'bus.knob 3 4, cel 5'."""
+        if self.cv.is_cell(p):
+            up = p[:-1] if len(p) > 2 else p[0]
+            return f"{self.cv.text_of(up)}, cel {p[-1] + 1}"
+        return self.cv.text_of(p)
 
     def stop_learn(self, text=None):
         """MIDI-learn afbreken (ook op de MCU)."""
@@ -603,16 +637,16 @@ class EditorDevice:
 
     def learning_here(self, uid):
         """Wacht deze box (in het subpatch dat je nu ziet) op MIDI-learn?"""
-        return bool(self.learn and self.learn["uid"] == uid and self.learn["path"] == tuple(self.cv.path))
+        return bool(self.learn and self.learn["todo"][0] == self.cv.full(uid))
 
-    def unlearn(self):
+    def unlearn(self, only=None):
         """Shift+L: de MIDI-learn van de geselecteerde bedieningsboxen loskoppelen."""
-        sel = [u for u in self.cv.sel if u in self.cv.graph.nodes and self.cv.widget(u) in LEARN_WIDGETS
-               and self.cv.graph.nodes[u].get("learn")]
+        sel = self.cv.learn_items([u for u in self.cv.sel if u in self.cv.graph.nodes],
+                                  lambda p: self.cv.widget(p) in LEARN_WIDGETS and bool(self.cv.node(p).get("learn"))) if only is None else [only]
         if not sel:
             return self.set_msg("MIDI-learn loskoppelen: selecteer een gekoppelde bedieningsbox en druk op Shift+L")
         self.cv.clear_learn(sel)
-        self.set_msg(f"MIDI-learn losgekoppeld ({len(sel)} box{'en' if len(sel) > 1 else ''})", False)
+        self.set_msg(f"MIDI-learn losgekoppeld ({len(sel)}x)", False)
 
     def sync_bound_widgets(self):
         """MIDI-learn: de stand die de MCU zelf zette (midi.bind) overnemen in de boxen en in wat de compiler denkt dat
@@ -621,7 +655,7 @@ class EditorDevice:
         if not c or not binds:
             return
         d = self.cv.drag
-        busy = self.cv.fid(d["uid"]) if d and d.get("uid") in self.cv.graph.nodes else None
+        busy = self.cv.fid(d["uid"]) if d and self.cv.has(d.get("uid")) else None
         shadow = self.device._s.shadow
         for f, n in walk_fids(self.cv.root):
             cell = c.views.get(f)
@@ -649,53 +683,63 @@ class EditorDevice:
         dpg.set_value(self.learn_text, f"{'[*]' if on else '[ ]'} MIDI-learn loopt{where} (L/Esc stopt)")
 
     def on_learned(self, kind, ch, num):
-        lr, self.learn = self.learn, None
+        """Een LEARNED-bericht van de MCU: koppelt het onderdeel dat aan de beurt is en gaat naar het volgende van de reeks."""
+        lr = self.learn
         if lr is None:
             return
         cv, here = self.cv, list(self.cv.path)
+        full, inside = lr["todo"][0], len(lr["path"]) > len(here)
         try:                                                    # de box kan in een ander subpatch zitten dan wat je nu ziet
-            cv.path = list(lr["path"])
-            uid = lr["uid"]
-            if uid not in cv.graph.nodes:
-                return self.set_msg("MIDI-learn: de box bestaat niet meer")
-            node = cv.graph.nodes[uid]
-            mode = self.learn_mode(uid)
-            args = list(node["args"])
-            if mode in ("gate", "value"):                       # bedieningsbox: de koppeling zelf, de argumenten blijven
+            cv.path, uid = cv.locate(full)
+            mode = self.learn_mode(uid) if cv.has(uid) else None
+        except (KeyError, IndexError, TypeError):
+            mode = None
+        try:
+            if mode is None:
+                return self._next_learn()
+            wrong = None
+            if (kind, ch, num) in lr["used"]:                   # dezelfde regelaar stuurt nog: die is in deze reeks al vergeven
+                return self._rearm(mode)
+            if mode in ("gate", "value"):
                 if mode == "gate" and kind != 1 or kind >= len(self.LEARN_KEYS):
-                    self.learn = lr
-                    try:
-                        self._arm_learn(mode)
-                    except Exception as e:                      # noqa: BLE001
-                        self.learn = None
-                        return self.disconnect(f"versturen mislukt: {e}", lost=True)
-                    return self.set_msg(f"MIDI-learn: dat was een {self.LEARN_KINDS[min(kind, 6)]}; druk een toets (noot) "
-                                        "voor deze box", False)
-                cv.set_learn(uid, {"kind": self.LEARN_KEYS[kind], "ch": ch, "num": num})
-                return self.set_msg(f"MIDI-learn: '{cv.text_of(uid)}' {cv.midi_label(uid)}", False)
-            if mode in ("cc", "nrpn"):
+                    wrong = f"dat was een {self.LEARN_KINDS[min(kind, 6)]}; druk een toets (noot) voor deze box"
+            elif mode in ("cc", "nrpn"):
                 want = 0 if mode == "cc" else 3
                 if kind != want:                                # verkeerde soort (bijv. een noot voor een cc-box): blijf wachten
-                    self.learn = lr
-                    try:
-                        self._arm_learn(mode)
-                    except Exception as e:                      # noqa: BLE001
-                        self.learn = None
-                        return self.disconnect(f"versturen mislukt: {e}", lost=True)
-                    return self.set_msg(f"MIDI-learn: dat was een {self.LEARN_KINDS[min(kind, 3)]}, geen {self.LEARN_KINDS[want]}; "
-                                        f"beweeg een {'regelaar (CC)' if mode == 'cc' else 'NRPN-regelaar'} voor deze box", False)
-                args = [ch, num] + (args[2:] if mode == "nrpn" else [])   # nrpn: 'bits' blijft staan
-            elif mode == "ch":
-                args = [ch] + args[1:]
-            else:
+                    wrong = (f"dat was een {self.LEARN_KINDS[min(kind, 3)]}, geen {self.LEARN_KINDS[want]}; "
+                             f"beweeg een {'regelaar (CC)' if mode == 'cc' else 'NRPN-regelaar'} voor deze box")
+            if wrong:
+                if self._rearm(mode):
+                    self.set_msg(f"MIDI-learn: {wrong}", False)
                 return
-            what = ("cc", "note", "bend", "nrpn")[min(kind, 3)]
-            cv.set_args(uid, args, learn={"kind": what, "ch": ch, "num": num})
-            self.set_msg(f"MIDI-learn: '{cv.text_of(uid)}' {cv.midi_label(uid)}", False)
+            if mode in ("gate", "value"):                       # bedieningsbox: de koppeling zelf, de argumenten blijven
+                cv.set_learn(uid, {"kind": self.LEARN_KEYS[kind], "ch": ch, "num": num})
+            else:
+                args = list(cv.node(uid)["args"])
+                if mode == "ch":
+                    args = [ch] + args[1:]
+                else:
+                    args = [ch, num] + (args[2:] if mode == "nrpn" else [])   # nrpn: 'bits' blijft staan
+                cv.set_args(uid, args, learn={"kind": ("cc", "note", "bend", "nrpn")[min(kind, 3)], "ch": ch, "num": num})
+            lr["used"].add((kind, ch, num))
+            said = f"MIDI-learn: '{self.item_name(uid)}' {cv.midi_label(uid)}"
         finally:
-            if cv.path != here:
-                try:
-                    cv.path = here
-                    cv.graph                                    # bestaat het subpatch nog?
-                except KeyError:
-                    cv.path = []
+            cv.path = here
+            try:
+                cv.graph                                        # bestaat het subpatch nog?
+            except KeyError:
+                cv.path = []
+        if inside:
+            cv.fix_overlaps()                                   # het label maakt de bediening groter, en zo ook de box van het subpatch
+        lr["todo"].pop(0)
+        self._next_learn(said)
+
+    def _rearm(self, mode):
+        """De MCU opnieuw laten luisteren (hij stopt na elk bericht)."""
+        try:
+            self._arm_learn(mode)
+            return True
+        except Exception as e:                                  # noqa: BLE001
+            self.learn = None
+            self.disconnect(f"versturen mislukt: {e}", lost=True)
+            return False

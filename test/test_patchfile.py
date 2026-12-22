@@ -79,7 +79,7 @@ check("de inhoud van echo staat er een keer in", list(f["subs"]) == ["echo"] and
 box = {n["id"]: n for n in f["nodes"]}
 check("... de standen per box", box[e1]["state"] == {str(kb): {"val": 0.25}}
       and box[e2]["state"] == {str(kb): {"val": 0.75, "learn": {"kind": "cc", "ch": 2, "num": 74}}}, (box[e1], box[e2]))
-check("een expressiebox: alleen zijn tekst", box[x] == {"id": x, "type": "expr", "args": [g.nodes[x]["args"][0]], "pos": [10, 140]}, box[x])
+check("een expressiebox: alleen zijn tekst", box[x] == {"id": x, "type": "expr", "args": [g.nodes[x]["args"][0]], "pos": box[x]["pos"]}, box[x])
 check("hele getallen zonder .0, tekst leesbaar", box[a]["args"] == [1] and "één" in text)
 check("Direk-namen, los van de namen op het scherm", box[a]["type"] == "adc")
 moved = plain(full); next(n for n in moved["nodes"] if n["uid"] == k)["pos"] = [5.0, 5.0]

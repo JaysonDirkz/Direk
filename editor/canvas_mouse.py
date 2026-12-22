@@ -13,7 +13,7 @@ class CanvasMouse:
     def mouse_down(self, px, py, shift=False, double=False, alt=False, ctrl=False):
         if self.edit is not None:
             return                      # de GUI rondt eerst het bewerken af
-        self.typing = None              # een klik annuleert het typen in een numbox
+        self.typing = None              # een klik annuleert het typen in een getalbox
         self.msg = ""
         self._begin()
         old_links = set(self.sel_links)
@@ -31,6 +31,11 @@ class CanvasMouse:
             self.drag = {"kind": "rubber", "start": (px, py), "cur": (px, py), "base": set(self.sel), "base_links": set(self.sel_links)}
             return
         kind, a, slot = h
+        if kind != "link" and isinstance(a, tuple): # een onderdeel: de cel van een matrix, of bediening van een subpatch
+            if not ctrl and not (shift and kind != "value"):
+                return self._item_down(kind, a, px, py, shift)
+            kind, a = "box", a[0]                   # Ctrl of Shift: de box zelf (openen, verslepen, bij de selectie)
+        self.focus = None
         if ctrl and kind in ("slider", "value"):    # Ctrl: de bediening zelf verslepen in plaats van bedienen
             kind, ctrl = "box", False
         if kind == "link":
@@ -55,7 +60,7 @@ class CanvasMouse:
             self.sel = {a}
             self.drag = {"kind": "slider", "uid": a}
             self.set_slider_at(a, px, py)
-        elif kind == "value" and not double:   # knob/numbox: verticaal slepen verandert de stand
+        elif kind == "value" and not double:   # knob/getalbox: verticaal slepen verandert de stand
             self.sel = {a}
             self.drag = {"kind": "value", "uid": a, "fine": shift, "y0": py, "v0": self.widget_value(a)}
         else:                           # box of inlet-zone: selecteren en verslepen, dubbelklik = bewerken
@@ -76,6 +81,17 @@ class CanvasMouse:
             # Alt+slepen kopieert de selectie (of alleen deze box), maar pas als je echt sleept: zie mouse_move
             self.drag = {"kind": "move", "start": (px, py), "toggle": toggle, "click": a if not shift and not alt else None,
                          "orig": {u: tuple(self.graph.nodes[u]["pos"]) for u in self.sel}, "alt": alt}
+
+    def _item_down(self, kind, p, px, py, shift):
+        """Muisknop op een onderdeel van een box: meteen bedienen; de box wordt de selectie."""
+        self.sel, self.focus = {p[0]}, p
+        if kind == "press":                         # toggle, trigger: reageert op het indrukken (hier valt niets te verslepen)
+            self.click_widget(p)
+        elif kind == "slider":
+            self.drag = {"kind": "slider", "uid": p}
+            self.set_slider_at(p, px, py)
+        else:
+            self.drag = {"kind": "value", "uid": p, "fine": shift, "y0": py, "v0": self.widget_value(p)}
 
     def _start_rewire(self, links, end, cur):
         """Haalt de draden los aan het ene uiteinde ('inlet' = de ingangskant komt los) en laat ze aan de muis hangen;
@@ -146,14 +162,17 @@ class CanvasMouse:
             if "touching" not in d:
                 d["touching"] = self.overlapping({d["uid"]})        # raakte hij al iets (oude patch)? dan niet tegenhouden
             prev = (n.get("w"), n.get("h"))
-            if self.widget(d["uid"]) in SQUARE:                     # blijft vierkant: de grootste verplaatsing telt
+            if self.is_grid(d["uid"]):
+                self.grid_resize(d["uid"], *(s + m if k in d["mode"] else None for k, s, m in (
+                    ("w", d["w0"], px - d["start"][0]), ("h", d["h0"], py - d["start"][1]))))
+            elif self.widget(d["uid"]) in SQUARE:                     # blijft vierkant: de grootste verplaatsing telt
                 move = [v for k, v in (("w", px - d["start"][0]), ("h", py - d["start"][1])) if k in d["mode"]]
                 n["w"] = n["h"] = max(WIDGET_SIZE[self.widget(d["uid"])][1][0], d["w0"] + max(move, key=abs))
             elif "w" in d["mode"]:
                 n["w"] = max(mw, d["w0"] + px - d["start"][0])
                 if self.wraps(d["uid"]) and abs(n["w"] - self.natural_width(d["uid"])) <= RESIZE_SNAP:
                     n["w"] = None                                   # weer zijn gewone breedte: volgt de tekst
-            if "h" in d["mode"] and self.widget(d["uid"]) not in SQUARE:
+            if "h" in d["mode"] and self.widget(d["uid"]) not in SQUARE and not self.is_grid(d["uid"]):
                 mh = self.min_size(d["uid"])[1]                      # (een smallere tekstbox heeft meer regels)
                 n["h"] = max(mh, d["h0"] + py - d["start"][1])
                 if self.wraps(d["uid"]) and n["h"] - mh <= RESIZE_SNAP:

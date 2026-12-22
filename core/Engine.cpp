@@ -1157,9 +1157,9 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         dsp::delayWrite(EXTRA.v, IN(0), IN(1), v);
 #endif
         break;
-      case DIREK_NUM: v = IN(0); break;
+      case DIREK_NUM: v = IN(0); break;       // getalbox zonder draad: de ingang is zijn eigen cel, daar schrijft de pc de stand in
       case DIREK_SLIDER: v = *dst; break;
-      case DIREK_KNOB: case DIREK_TOGGLE: case DIREK_NUMBOX: v = *dst; break;   // de pc schrijft de stand in de eigen cel
+      case DIREK_KNOB: case DIREK_TOGGLE: v = *dst; break;   // de pc schrijft de stand in de eigen cel
       case DIREK_TRIGGER: {                                  // de pc telt per klik ST(0) op; een nieuwe stand geeft een sample lang 1
         float c = ST(0);
         v = c != ST(1) ? 1.0f : 0.0f;
@@ -1197,7 +1197,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         if (last == 0.0f || last == v) break;
         float* const t = INP(5);
         if (act == 0) *t = IN(3) + x / full * (IN(4) - IN(3));        // schalen naar lo..hi
-        else if (act == 3) *t = x;                                      // ruwe waarde (numbox zonder grenzen)
+        else if (act == 3) *t = x;                                      // ruwe waarde (getalbox zonder grenzen)
         else if (x > 0.0f && last <= 1.0f)                              // indrukken (van 0 naar meer)
           *t = act == 1 ? (*t != 0.0f ? 0.0f : 1.0f) : *t + 0.5f;       // toggle omzetten / klikteller van een trigger
         break;

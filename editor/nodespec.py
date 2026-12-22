@@ -131,6 +131,74 @@ TYPES[MIDI_NOTE["id"]] = MIDI_NOTE
 LOOKUP["midi.note"] = MIDI_NOTE
 
 
+# bus.knob 3 4 0 10: een matrix van 3 rijen en 4 kolommen bedieningsboxen in een box, met een bus als uitgang (en bij slider, num en
+# meter een bus als ingang). Bestaat alleen in de editor: hij klapt open tot de gewone boxen met een bus.join (graph.grid_sub).
+# De standen en MIDI-learn van de cellen staan in node["cells"], rij voor rij.
+GRID_ROWS, GRID_COLS = 1, 4                        # zonder argumenten; een getal is een rij van zoveel
+
+
+def _grid(k, base, wat, limits, inp=None, out=True):
+    b = LOOKUP[base]
+    doc = f"matrix van {wat}: bus.{base} 3 4" + (" 0 10" if limits else "") + " geeft 3 rijen en 4 kolommen" \
+        + (" met bereik 0 tot 10" if limits else "") + f" (bus.{base} 8: een rij van 8). " \
+        + ("De uitgang is een bus met een kanaal per cel, rij voor rij" if out else "De ingang is een bus met een kanaal per cel, rij voor rij") \
+        + ("; met een bus op de ingang toont hij die waarden en is hij niet te bedienen" if inp and out else "")
+    s = dict(COMMENT, id=-10 - k, cname="GRID_" + b["cname"], name="bus." + base, aliases=[], kind="macro", grid=base, strs=[],
+             inputs=[{"name": "in", "default": 0, "arg": False, "doc": inp}] if inp else [], outs=[],
+             nums=[{"name": "rijen", "default": GRID_ROWS}, {"name": "kolommen", "default": GRID_COLS}]
+             + ([{"name": "min", "default": 0}, {"name": "max", "default": 1}] if limits else []),
+             doc=doc, out="een bus met de waarde van elke cel, rij voor rij" if out else "")
+    if not out:
+        s["viewer"] = True
+    TYPES[s["id"]] = LOOKUP[s["name"]] = s
+    return s
+
+
+GRIDS = [_grid(0, "slider", "schuiven", True, "bus met de waarden om te tonen (dan is er niets te bedienen)"),
+         _grid(1, "knob", "draaiknoppen", True),
+         _grid(2, "toggle", "schakelaars", False),
+         _grid(3, "trigger", "drukknoppen", False),
+         _grid(4, "num", "getalboxen", True, "bus met de waarden om te tonen (dan is er niets in te vullen)"),
+         _grid(5, "meter", "VU-meters", False, "bus met de signalen", out=False)]
+
+
+def grid_shape(node) -> tuple:
+    """(rijen, kolommen) van een matrix; een getal is een rij van zoveel."""
+    v = [int(a) for a in node["args"][:2] if isinstance(a, (int, float))]
+    rows, cols = (v[0], v[1]) if len(v) > 1 else (1, v[0]) if v else (GRID_ROWS, GRID_COLS)
+    rows = max(1, min(MAXCH, rows))
+    return rows, max(1, min(MAXCH // rows, cols))
+
+
+def grid_cells(node) -> list:
+    """De cellen van een matrix als gewone nodes, rij voor rij: node["cells"], bijgewerkt naar het type, aantal en bereik van nu."""
+    rows, cols = grid_shape(node)
+    cells = node.setdefault("cells", [])
+    del cells[rows * cols:]
+    cells += [{} for _ in range(rows * cols - len(cells))]
+    ty, lims = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:4]
+    for c in cells:
+        c["type"], c["args"], c["pos"] = ty, lims, node["pos"]
+    return cells
+
+
+def grid_cell(node, k) -> dict:
+    """Cel k van een matrix, zoals grid_cells(node)[k] maar zonder de andere bij te werken (het canvas vraagt dit heel vaak)."""
+    cells, (rows, cols) = node.get("cells"), grid_shape(node)
+    if cells is None or len(cells) != rows * cols:
+        return grid_cells(node)[k]
+    c = cells[k]
+    c["type"], c["args"], c["pos"] = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:4], node["pos"]
+    return c
+
+
+def cells_dict(node) -> list:
+    """De standen en MIDI-learn van de cellen van een matrix, om op te slaan ([] bij een andere box)."""
+    if not TYPES[node["type"]].get("grid"):
+        return []
+    return [{k: (dict(c[k]) if k == "learn" else c[k]) for k in ("val", "learn") if c.get(k) is not None} for c in grid_cells(node)]
+
+
 OLD_NOTE = {"midi.gate": 0, "midi.pitch": 1, "midi.vel": 2}   # oude losse boxes -> uitgang van midi.note
 
 
@@ -314,7 +382,7 @@ def from_raw(raw) -> float:
     return float(raw)
 
 
-VALUE_WIDGETS = ("slider", "knob", "toggle", "numbox")      # bedieningsboxen met een stand (`val`) in hun eigen cel
+VALUE_WIDGETS = ("slider", "knob", "toggle", "num")      # bedieningsboxen met een stand (`val`) in hun eigen cel
 
 
 def const_value(node, spec) -> float:
@@ -326,7 +394,7 @@ def const_value(node, spec) -> float:
     if widget in VALUE_WIDGETS:
         lims = widget_limits(node, spec)
         v = node.get("val")
-        if lims is None:                                   # numbox zonder grenzen
+        if lims is None:                                   # getalbox zonder grenzen
             return 0.0 if v is None else float(v)
         lo, hi = lims
         return lo if v is None else max(min(lo, hi), min(max(lo, hi), v))
@@ -334,8 +402,8 @@ def const_value(node, spec) -> float:
 
 
 # MIDI-learn op bedieningsboxen: de soort uit `learn` -> bron van midi.bind. Een noot is bij toggle/trigger 'ingedrukt'
-# (bron 3), bij slider/knob/numbox de velocity van die noot (bron 4).
-LEARN_WIDGETS = ("slider", "knob", "numbox", "toggle", "trigger")
+# (bron 3), bij slider/knob/num de velocity van die noot (bron 4).
+LEARN_WIDGETS = ("slider", "knob", "num", "toggle", "trigger")
 
 
 BIND_SRC = {"cc": 0, "bend": 1, "nrpn": 2, "note": 4, "at": 5, "pat": 6, "prog": 7}
@@ -372,11 +440,11 @@ def slider_limits(node, spec):
 
 
 def widget_limits(node, spec):
-    """(min, max) van een slider, knob of numbox; None voor een numbox zonder grenzen (of een box zonder grenzen)."""
+    """(min, max) van een slider, knob of getalbox; None voor een getalbox zonder grenzen (of een box zonder grenzen)."""
     widget = spec.get("widget")
     if widget in ("slider", "knob"):
         return slider_limits(node, spec)
-    if widget == "numbox":
+    if widget == "num":
         args = node["args"]
         if not args or args[0] is None:
             return None
@@ -393,7 +461,7 @@ def is_dsp(spec) -> bool:
 # Bronnen die binnen een tick niet veranderen (bedieningsboxen, MIDI-waarden: die komen tussen de blokken binnen). De rate volgt
 # de ingangen: een box uit CTRL_PURE of CTRL_EVENT met alleen block-rate ingangen draait in het blokdeel (eerst, een keer per tick),
 # met de regels van die rate (zie DESIGN.md, Block-rate). De rest is sample-rate.
-CTRL_SOURCES = {"slider", "knob", "toggle", "trigger", "numbox", "samplerate", "blocksize",
+CTRL_SOURCES = {"slider", "knob", "toggle", "trigger", "samplerate", "blocksize",
                 "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn"}
 
 # Boxen met toestand die op hun ingangen reageren: per tick tellen, vergelijken met de vorige tick, een tick vertragen (z).
@@ -499,9 +567,10 @@ def control_rate(g, an, nodes, spec_of) -> set:
         safe = still
 
 
-def holds_value(spec) -> bool:
-    """Boxen waarvan de waarde in hun eigen cel staat en door de PC geschreven wordt (const, slider, knob, toggle, numbox)."""
-    return spec["kind"] == "const" or spec.get("widget") in VALUE_WIDGETS
+def holds_value(node, spec) -> bool:
+    """Boxen waarvan de waarde in hun eigen cel staat en door de PC geschreven wordt (const, slider, knob, toggle, num); niet een
+    num met een draad ("follow", zie flatten): die toont zijn ingang."""
+    return spec["kind"] == "const" or spec.get("widget") in VALUE_WIDGETS and not node.get("follow")
 
 
 BUF_MAX = (1 << 24) - 1                             # grootste buffer (samples): het veld in de instructie is 24 bit
@@ -513,7 +582,7 @@ NBUF = LIM["buffers"]
 FAST_OBJ = 4096                                     # DaisySP-objecten tot zo groot (bytes) gaan bij voorkeur in het snelle deel van de pool
 
 
-MAXCH = 16                                          # maximaal aantal kanalen van een multikanaals draad
+MAXCH = 64                                          # maximaal aantal kanalen van een multikanaals draad
 
 
 def mc_role(spec):
@@ -563,6 +632,17 @@ def macro_error(spec, args, partial=False):
     waarden van lookup; partial: de box wordt nog getypt (een ontbrekende naam meldt de compiler later)."""
     strs = [a for a in args if isinstance(a, str)]
     nums = [a for a in args if not isinstance(a, str)]
+    if spec.get("grid"):
+        name = spec["name"]
+        if strs:
+            return f"{name}: rijen en kolommen, bijv. {name} 3 4"
+        if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in nums[:2]):
+            return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
+        if len(nums) > len(spec["nums"]):
+            return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
+        if len(nums) and math.prod(nums[:2]) > MAXCH:
+            return f"{name}: hoogstens {MAXCH} cellen"
+        return None
     if spec is LOOKUP_NODE:
         if strs:
             return "lookup: alleen getallen (of parameters), bijv. lookup 4 5 8 3"
@@ -693,7 +773,8 @@ def n_inputs_of(node, spec) -> int:
 
 
 def is_level(g, uid) -> bool:
-    """Een slider met een draad op zijn ingang: een levelmeter (flatten maakt er een meter of num van) in plaats van een schuif."""
+    """Een slider of getalbox met een draad op zijn ingang: hij toont die waarde en is niet te bedienen (flatten maakt er een num met
+    "follow" van)."""
     return bool(TYPES[g.nodes[uid]["type"]].get("level_in")) and any(l[1] == uid for l in g.links)
 
 

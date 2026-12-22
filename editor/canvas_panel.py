@@ -1,0 +1,232 @@
+"""Canvas-deel: bediening in een box: de cellen van een matrix (bus.knob 3 4) en de bedieningsboxen van een subpatch, die ook in de
+box van dat subpatch te zien en te bedienen zijn.
+
+Zo'n onderdeel heeft een pad: (box, onderdeel, ...), met de nummers van de boxen in elkaar en als laatste bij een matrix het nummer
+van de cel (vanaf 0). De functies van Canvas die over bediening gaan (widget, rect, set_value, ...) nemen een nummer of zo'n pad."""
+from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_shape, is_expr, is_level
+from nodespec import GraphError
+from patchpack import with_params
+from canvas_base import CELL_GAP, CELL_PAD, CELL_SIZE, PANEL_GAP, PANEL_KINDS, SQUARE
+
+
+def squeeze(spans, gap=PANEL_GAP):
+    """Nieuwe beginpunten voor de stukken [(begin, eind)]: alles naar 0 geschoven en lege ruimte ertussen hoogstens `gap`."""
+    out, end, shift = [0.0] * len(spans), None, 0.0
+    for a, b, i in sorted((a, b, i) for i, (a, b) in enumerate(spans)):
+        if end is None:
+            shift, end = a, a
+        elif a > end + gap:
+            shift += a - end - gap
+        out[i], end = a - shift, max(end, b)
+    return out
+
+
+class CanvasPanel:
+    """Canvas-deel: bediening in een box. Zie canvas.py."""
+
+    # ---- paden ---------------------------------------------------------------------------------------
+    @staticmethod
+    def top(p):
+        """De box waar onderdeel p in zit (of p zelf)."""
+        return p[0] if isinstance(p, tuple) else p
+
+    def _host(self, p):
+        """(graph of matrix-node waar p in zit, sleutel daarin)."""
+        if not isinstance(p, tuple):
+            return self.graph, p
+        g = self.graph
+        for u in p[:-1]:
+            n = g.nodes[u]
+            g = n if TYPES[n["type"]].get("grid") else n["sub"]
+        return g, p[-1]
+
+    def node(self, p):
+        """De node van een box of onderdeel."""
+        if not isinstance(p, tuple):
+            return self.graph.nodes[p]
+        g, u = self._host(p)
+        return grid_cell(g, u) if isinstance(g, dict) else g.nodes[u]
+
+    def has(self, p):
+        """Bestaat box of onderdeel p (nog)?"""
+        try:
+            self.node(p)
+            return True
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return False
+
+    def is_cell(self, p):
+        """Is p een cel van een matrix?"""
+        return isinstance(p, tuple) and isinstance(self._host(p)[0], dict)
+
+    def is_grid(self, p):
+        return bool(self.kind_of(p).get("grid"))
+
+    def locate(self, full):
+        """Een pad vanaf de hoofdpatch -> (pad van de graph, nummer van de box of (matrix, cel))."""
+        g = self.root
+        for k, u in enumerate(full):
+            sub = g.nodes[u].get("sub") if k + 1 < len(full) else None
+            if sub is None:
+                return list(full[:k]), full[k] if k + 1 == len(full) else tuple(full[k:])
+            g = sub
+
+    def full(self, p):
+        """Pad vanaf de hoofdpatch van een box of onderdeel in de zichtbare graph."""
+        return tuple(self.path) + (p if isinstance(p, tuple) else (p,))
+
+    def fid(self, p):
+        """Het nummer van een box (of onderdeel) van de zichtbare graph in de platte (gecompileerde) graph. In een loop: de eerste kopie."""
+        full, base, g = self.full(p), None, self.root
+        for k, u in enumerate(full):
+            f = u if base is None else (base + 1) * FLAT_BASE + u
+            if k + 1 == len(full):
+                return f
+            n = g.nodes[u]
+            if TYPES[n["type"]].get("grid"):                       # de cellen zijn nummer 1, 2, ... in de matrix
+                return (f + 1) * FLAT_BASE + full[k + 1] + 1
+            base = f * LOOP_MUL if TYPES[n["type"]]["kind"] == "loop" else f
+            g = n["sub"]
+
+    def env_of(self, p):
+        """De parameters en loopvariabelen die bij box p gelden (naam -> getal); in een loop die van de eerste kopie."""
+        env, g = dict(SYSTEM_CONSTS), self.root
+        for u in self.full(p)[:-1]:
+            env, n = with_params(g, env), g.nodes[u]
+            if n.get("sub") is None:
+                return env
+            inner = dict(env)
+            loop = TYPES[n["type"]]["kind"] == "loop"
+            for k, v in ({n["args"][0]: n["args"][1]} if loop and len(n["args"]) > 1 else n.get("params") or {}).items():
+                try:
+                    inner[k] = float(arg_value(v, env))
+                except GraphError:
+                    pass
+            env, g = inner, n["sub"]
+        return with_params(g, env)
+
+    def plain_node(self, p):
+        """De node van een bedieningsbox met uitgerekende grenzen ([knob 0 max]); een naam zonder waarde telt als de standaard."""
+        n = self.node(p)
+        if not any(is_expr(a) for a in n["args"]):
+            return n
+        env, args = self.env_of(p), []
+        for a in n["args"]:
+            try:
+                args.append(arg_value(a, env))
+            except GraphError:
+                args.append(None)
+        return dict(n, args=args)
+
+    # ---- indeling ------------------------------------------------------------------------------------
+    def grid_layout(self, p):
+        """((breedte, hoogte), [de rechthoek van elke cel binnen de box]) van een matrix. Knoppen en schakelaars blijven vierkant."""
+        n, kind = self.node(p), self.kind_of(p)["grid"]
+        rows, cols = grid_shape(n)
+        (dw, dh), (mw, mh) = CELL_SIZE[kind]
+
+        def cell(total, k, small, dflt):
+            return max(small, (total - 2 * CELL_PAD - (k - 1) * CELL_GAP) / k) if total else dflt
+        cw, ch = cell(n.get("w"), cols, mw, dw), cell(n.get("h"), rows, mh, dh)
+        if kind in SQUARE or kind == "knob":
+            cw = ch = min(cw, ch) if n.get("w") and n.get("h") else (cw if n.get("w") else ch)
+        size = (2 * CELL_PAD + cols * cw + (cols - 1) * CELL_GAP, 2 * CELL_PAD + rows * ch + (rows - 1) * CELL_GAP)
+        return size, [(CELL_PAD + c * (cw + CELL_GAP), CELL_PAD + r * (ch + CELL_GAP), cw, ch) for r in range(rows) for c in range(cols)]
+
+    def grid_resize(self, uid, w, h):
+        """Maat van een matrix zetten; w of h None: die kant verandert niet (bij vierkante cellen volgt hij)."""
+        n, kind = self.graph.nodes[uid], self.kind_of(uid)["grid"]
+        rows, cols = grid_shape(n)
+        (_, _), (mw, mh) = CELL_SIZE[kind]
+
+        def total(k, c):
+            return 2 * CELL_PAD + k * c + (k - 1) * CELL_GAP
+        if kind in SQUARE or kind == "knob":
+            s = max([mw] + [(t - 2 * CELL_PAD - (k - 1) * CELL_GAP) / k for t, k in ((w, cols), (h, rows)) if t is not None])
+            n["w"], n["h"] = total(cols, s), total(rows, s)
+            return
+        if w is not None:
+            n["w"] = max(total(cols, mw), w)
+        if h is not None:
+            n["h"] = max(total(rows, mh), h)
+
+    def panel(self, p):
+        """De bediening in box p: ((breedte, hoogte), [(pad, (x, y, w, h))]) of None als er niets te tonen is. Bij een matrix zijn dat
+        de cellen, bij een subpatch de bedieningsboxen erin (ook die van subpatches daar weer in), op hun plek ten opzichte van elkaar
+        en zonder lege ruimte. Een onderdeel dat zelf een matrix is staat voor zijn cellen in de lijst."""
+        n, spec = self.node(p), self.kind_of(p)
+        at = p if isinstance(p, tuple) else (p,)
+        if spec.get("grid"):
+            size, cells = self.grid_layout(p)
+            return size, [(at + (k,), r) for k, r in enumerate(cells)]
+        if spec["kind"] not in PANEL_KINDS:
+            return None
+        parts = []                                              # (plek in het subpatch, maat, onderdelen)
+        for u, m in sorted(n["sub"].nodes.items()):
+            s = TYPES[m["type"]]
+            if s.get("widget"):
+                w, h = self.size(at + (u,))
+                parts.append((m["pos"], (w, h), [(at + (u,), (0, 0, w, h))]))
+            elif s.get("grid"):
+                size, items = self.panel(at + (u,))
+                parts.append((m["pos"], size, [(at + (u,), (0, 0) + size)] + items))
+            elif s["kind"] in PANEL_KINDS:
+                inner = self.panel(at + (u,))
+                if inner:
+                    parts.append((m["pos"],) + inner)
+        if not parts:
+            return None
+        xs = squeeze([(pos[0], pos[0] + size[0]) for pos, size, _ in parts])
+        ys = squeeze([(pos[1], pos[1] + size[1]) for pos, size, _ in parts])
+        items = [(q, (x + r[0], y + r[1], r[2], r[3])) for x, y, (_, _, sub) in zip(xs, ys, parts) for q, r in sub]
+        return ((max(x + s[0] for x, (_, s, _) in zip(xs, parts)), max(y + s[1] for y, (_, s, _) in zip(ys, parts))), items)
+
+    def items(self, uid):
+        """De onderdelen van box uid met hun plek op het canvas: [(pad, (x, y, w, h))]."""
+        inner = self.panel(uid)
+        if inner is None:
+            return []
+        x, y = self.graph.nodes[uid]["pos"]
+        if not self.is_grid(uid):
+            dx, dy = self.panel_offset(uid)
+            x, y = x + dx, y + dy
+        return [(p, (x + a, y + b, w, h)) for p, (a, b, w, h) in inner[1]]
+
+    def item_hit(self, uid, px, py):
+        """('slider'|'value'|'press', pad, 0) van het onderdeel van box uid onder de muis, of None (ook als het niet te bedienen is)."""
+        p = self.item_at(uid, px, py)
+        if p is None or self.is_level(p):
+            return None
+        what = {"slider": "slider", "knob": "value", "num": "value", "toggle": "press", "trigger": "press"}.get(self.widget(p))
+        return what and (what, p, 0)
+
+    def item_at(self, uid, px, py):
+        """Het pad van het onderdeel van box uid onder de muis, of None."""
+        return next((p for p, (x, y, w, h) in reversed(self.items(uid)) if x <= px <= x + w and y <= py <= y + h), None)
+
+    def is_level(self, p):
+        """Een slider of getalbox met een draad op zijn ingang (bij een matrix: een draad op de matrix): hij toont die waarde en is
+        niet te bedienen."""
+        g, u = self._host(p)
+        if isinstance(g, dict):
+            up = p[:-1] if len(p) > 2 else p[0]
+            g, u = self._host(up)
+            return bool(self.kind_of(p).get("level_in")) and any(l[1] == u for l in g.links)
+        return is_level(g, u)
+
+    # ---- MIDI-learn ----------------------------------------------------------------------------------
+    def learn_items(self, uids, can):
+        """Alles wat in de boxen `uids` te leren is (can(p) zegt of dat kan), in leesvolgorde: rij voor rij, van links naar rechts."""
+        found = []
+        for u in uids:
+            for p, r in [(u, self.rect(u))] + self.items(u):
+                if can(p):
+                    found.append((r, p))
+        out, row = [], []
+        for r, p in sorted(found, key=lambda x: (x[0][1], x[0][0])):
+            if row and r[1] > row[0][0][1] + row[0][0][3] / 2:     # begint onder het midden van de eerste van de rij: een nieuwe rij
+                out += sorted(row, key=lambda x: x[0][0])
+                row = []
+            row.append((r, p))
+        return [p for _, p in out + sorted(row, key=lambda x: x[0][0])]
+

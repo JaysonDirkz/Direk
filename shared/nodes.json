@@ -1,5 +1,5 @@
 {
- "protocol_version": 27,
+ "protocol_version": 28,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -87,9 +87,9 @@
      "doc": "bovenkant van het bereik"
     }
    ],
-   "doc": "verticale schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel)",
+   "doc": "schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel)",
    "hidden_inputs": true,
-   "level_in": "met een draad is de slider een levelmeter: hij toont het signaal in zijn bereik (min 0 of hoger: de piek met verval, zoals meter; min onder 0: de waarde zelf) en geeft het ongewijzigd door",
+   "level_in": "met een draad is de slider een statusbalk: hij toont de waarde van het signaal in zijn bereik en is niet te bedienen; de uitgang geeft die waarde door",
    "out": "de stand van de schuif"
   },
   {
@@ -99,14 +99,32 @@
    "aliases": [
     "number"
    ],
+   "legacy": [
+    "numbox"
+   ],
+   "widget": "num",
    "inputs": [
     {
      "name": "v",
-     "default": 0
+     "default": 0,
+     "doc": "de waarde om te tonen"
     }
    ],
-   "doc": "getalbox: toont de waarde van de aangesloten uitgang (geen uitgang zelf)",
-   "viewer": true
+   "nums": [
+    {
+     "name": "min",
+     "default": 0,
+     "doc": "ondergrens (zonder argumenten: geen grenzen)"
+    },
+    {
+     "name": "max",
+     "default": 0,
+     "doc": "bovengrens"
+    }
+   ],
+   "doc": "getalbox: sleep verticaal over het getal om de waarde in te stellen (Shift = fijn), of kies hem en typ een getal + Enter. Met een draad op de ingang toont hij die waarde en is er niets in te vullen",
+   "level_in": "met een draad toont de getalbox die waarde en is hij niet te bedienen; de uitgang geeft hem door",
+   "out": "de ingestelde waarde, of met een draad de waarde van de ingang"
   },
   {
    "id": 3,
@@ -1727,27 +1745,6 @@
   },
   {
    "id": 83,
-   "cname": "NUMBOX",
-   "name": "numbox",
-   "widget": "numbox",
-   "inputs": [],
-   "nums": [
-    {
-     "name": "min",
-     "default": 0,
-     "doc": "ondergrens (zonder argumenten: geen grenzen)"
-    },
-    {
-     "name": "max",
-     "default": 0,
-     "doc": "bovengrens"
-    }
-   ],
-   "doc": "getalbox als invoer: sleep verticaal over het getal om de waarde te veranderen (Shift = fijn), of kies hem en typ een getal + Enter; het driehoekje links verplaatst de box",
-   "out": "de ingestelde waarde"
-  },
-  {
-   "id": 84,
    "cname": "METER",
    "name": "meter",
    "aliases": [
@@ -1765,7 +1762,7 @@
    "doc": "VU-meter: verticale balk met de piek van het signaal (valt in ongeveer 0,3 s terug); geen uitgang"
   },
   {
-   "id": 85,
+   "id": 84,
    "cname": "MIDI_BIND",
    "name": "midi.bind",
    "internal": true,
@@ -1805,7 +1802,7 @@
    "out": "de laatst geziene MIDI-waarde + 1 (0 = nog niets gezien)"
   },
   {
-   "id": 86,
+   "id": 85,
    "cname": "TMP_GET",
    "name": "tmp.get",
    "internal": true,
@@ -1820,7 +1817,7 @@
    "out": "sample s van de buffer"
   },
   {
-   "id": 87,
+   "id": 86,
    "cname": "TMP_PUT",
    "name": "tmp.put",
    "internal": true,
@@ -1835,7 +1832,7 @@
    "out": "in"
   },
   {
-   "id": 88,
+   "id": 87,
    "cname": "ZS",
    "name": "z.blk",
    "internal": true,
@@ -1851,7 +1848,7 @@
    "out": "de waarde van in van een sample eerder"
   },
   {
-   "id": 89,
+   "id": 88,
    "cname": "DELAY_WR",
    "name": "delay.wr",
    "internal": true,
@@ -1877,7 +1874,7 @@
    "out": "y"
   },
   {
-   "id": 90,
+   "id": 89,
    "cname": "ZB_RD",
    "name": "zb.rd",
    "internal": true,
@@ -1887,7 +1884,7 @@
    "immlen": 3
   },
   {
-   "id": 91,
+   "id": 90,
    "cname": "ZB_WR",
    "name": "zb.wr",
    "internal": true,
@@ -1928,7 +1925,7 @@
    ],
    "immlen": 2,
    "doc": "stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0..127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door.",
-   "id": 92,
+   "id": 91,
    "state": 2,
    "out": "gate (en stuurt MIDI)"
   },
@@ -1946,7 +1943,7 @@
     }
    ],
    "doc": "ticks (block-rate samples, een tick = een blok) naar samples",
-   "id": 93,
+   "id": 92,
    "out": "samples"
   },
   {
@@ -1960,11 +1957,11 @@
     }
    ],
    "doc": "samples naar ticks (block-rate samples, een tick = een blok)",
-   "id": 94,
+   "id": 93,
    "out": "ticks"
   },
   {
-   "id": 95,
+   "id": 94,
    "cname": "IF_SKIP",
    "name": "if.skip",
    "internal": true,
@@ -1980,7 +1977,7 @@
    "out": "de voorwaarde (onveranderd)"
   },
   {
-   "id": 96,
+   "id": 95,
    "cname": "IF_HOLD",
    "name": "if.hold",
    "internal": true,
@@ -1995,7 +1992,7 @@
    "out": "de cel (onveranderd)"
   },
   {
-   "id": 97,
+   "id": 96,
    "cname": "DSP_OSC",
    "name": "dsy.osc",
    "aliases": [
@@ -2046,7 +2043,7 @@
    "out": "het signaal (-amp..amp)"
   },
   {
-   "id": 98,
+   "id": 97,
    "cname": "DSP_FM2",
    "name": "dsy.fm2",
    "legacy": [
@@ -2082,7 +2079,7 @@
    "out": "het signaal -1..1"
   },
   {
-   "id": 99,
+   "id": 98,
    "cname": "DSP_FORMANT",
    "name": "dsy.formantosc",
    "legacy": [
@@ -2118,7 +2115,7 @@
    "out": "het signaal"
   },
   {
-   "id": 100,
+   "id": 99,
    "cname": "DSP_HARM",
    "name": "dsy.harmosc",
    "legacy": [
@@ -2196,7 +2193,7 @@
    "out": "het signaal"
   },
   {
-   "id": 101,
+   "id": 100,
    "cname": "DSP_OSCBANK",
    "name": "dsy.oscbank",
    "legacy": [
@@ -2268,7 +2265,7 @@
    "out": "het signaal"
   },
   {
-   "id": 102,
+   "id": 101,
    "cname": "DSP_VARSAW",
    "name": "dsy.varsaw",
    "legacy": [
@@ -2304,7 +2301,7 @@
    "out": "het signaal"
   },
   {
-   "id": 103,
+   "id": 102,
    "cname": "DSP_VARSHAPE",
    "name": "dsy.varshape",
    "legacy": [
@@ -2352,7 +2349,7 @@
    "out": "het signaal"
   },
   {
-   "id": 104,
+   "id": 103,
    "cname": "DSP_VOSIM",
    "name": "dsy.vosim",
    "legacy": [
@@ -2394,7 +2391,7 @@
    "out": "het signaal"
   },
   {
-   "id": 105,
+   "id": 104,
    "cname": "DSP_ZOSC",
    "name": "dsy.zosc",
    "legacy": [
@@ -2436,7 +2433,7 @@
    "out": "het signaal"
   },
   {
-   "id": 106,
+   "id": 105,
    "cname": "DSP_GRAINLET",
    "name": "dsy.grainlet",
    "legacy": [
@@ -2478,7 +2475,7 @@
    "out": "het signaal"
   },
   {
-   "id": 107,
+   "id": 106,
    "cname": "DSP_ADSR",
    "name": "dsy.adsr",
    "legacy": [
@@ -2525,7 +2522,7 @@
    "out": "de envelope 0..1"
   },
   {
-   "id": 108,
+   "id": 107,
    "cname": "DSP_ADENV",
    "name": "dsy.adenv",
    "legacy": [
@@ -2578,7 +2575,7 @@
    "out": "de envelope min..max"
   },
   {
-   "id": 109,
+   "id": 108,
    "cname": "DSP_METRO",
    "name": "dsy.metro",
    "legacy": [
@@ -2602,7 +2599,7 @@
    "out": "1 in het sample van een tik, anders 0"
   },
   {
-   "id": 110,
+   "id": 109,
    "cname": "DSP_MAYTRIG",
    "name": "dsy.maytrig",
    "legacy": [
@@ -2631,7 +2628,7 @@
    "out": "de gate als hij doorgelaten wordt, anders 0"
   },
   {
-   "id": 111,
+   "id": 110,
    "cname": "DSP_SAMPLEHOLD",
    "name": "dsy.samplehold",
    "legacy": [
@@ -2665,7 +2662,7 @@
    "out": "de vastgehouden waarde"
   },
   {
-   "id": 112,
+   "id": 111,
    "cname": "DSP_SMOOTHRAND",
    "name": "dsy.smoothrand",
    "legacy": [
@@ -2689,7 +2686,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 113,
+   "id": 112,
    "cname": "DSP_BASSDRUM",
    "name": "dsy.bassdrum",
    "legacy": [
@@ -2753,7 +2750,7 @@
    "out": "het signaal"
   },
   {
-   "id": 114,
+   "id": 113,
    "cname": "DSP_SNARE",
    "name": "dsy.snare",
    "legacy": [
@@ -2811,7 +2808,7 @@
    "out": "het signaal"
   },
   {
-   "id": 115,
+   "id": 114,
    "cname": "DSP_SYNTHBD",
    "name": "dsy.synthbd",
    "legacy": [
@@ -2881,7 +2878,7 @@
    "out": "het signaal"
   },
   {
-   "id": 116,
+   "id": 115,
    "cname": "DSP_SYNTHSD",
    "name": "dsy.synthsd",
    "legacy": [
@@ -2939,7 +2936,7 @@
    "out": "het signaal"
   },
   {
-   "id": 117,
+   "id": 116,
    "cname": "DSP_HIHAT",
    "name": "dsy.hihat",
    "legacy": [
@@ -2997,7 +2994,7 @@
    "out": "het signaal"
   },
   {
-   "id": 118,
+   "id": 117,
    "cname": "DSP_HIHAT_RING",
    "name": "dsy.hihat.ring",
    "legacy": [
@@ -3055,7 +3052,7 @@
    "out": "het signaal"
   },
   {
-   "id": 119,
+   "id": 118,
    "cname": "DSP_AUTOWAH",
    "name": "dsy.autowah",
    "legacy": [
@@ -3096,7 +3093,7 @@
    "out": "het signaal"
   },
   {
-   "id": 120,
+   "id": 119,
    "cname": "DSP_CHORUS",
    "name": "dsy.chorus",
    "legacy": [
@@ -3159,7 +3156,7 @@
    "out": "linkerkanaal"
   },
   {
-   "id": 121,
+   "id": 120,
    "cname": "DSP_DECIMATOR",
    "name": "dsy.decimator",
    "legacy": [
@@ -3200,7 +3197,7 @@
    "out": "het signaal"
   },
   {
-   "id": 122,
+   "id": 121,
    "cname": "DSP_FLANGER",
    "name": "dsy.flanger",
    "legacy": [
@@ -3247,7 +3244,7 @@
    "out": "het signaal"
   },
   {
-   "id": 123,
+   "id": 122,
    "cname": "DSP_OVERDRIVE",
    "name": "dsy.overdrive",
    "legacy": [
@@ -3276,7 +3273,7 @@
    "out": "het signaal"
   },
   {
-   "id": 124,
+   "id": 123,
    "cname": "DSP_PHASER",
    "name": "dsy.phaser",
    "legacy": [
@@ -3329,7 +3326,7 @@
    "out": "het signaal"
   },
   {
-   "id": 125,
+   "id": 124,
    "cname": "DSP_PITCHSHIFT",
    "name": "dsy.pitchshift",
    "legacy": [
@@ -3370,7 +3367,7 @@
    "out": "het signaal"
   },
   {
-   "id": 126,
+   "id": 125,
    "cname": "DSP_SRR",
    "name": "dsy.srr",
    "aliases": [
@@ -3403,7 +3400,7 @@
    "out": "het signaal"
   },
   {
-   "id": 127,
+   "id": 126,
    "cname": "DSP_TREMOLO",
    "name": "dsy.tremolo",
    "legacy": [
@@ -3444,7 +3441,7 @@
    "out": "het signaal"
   },
   {
-   "id": 128,
+   "id": 127,
    "cname": "DSP_WAVEFOLDER",
    "name": "dsy.wavefolder",
    "legacy": [
@@ -3479,7 +3476,7 @@
    "out": "het signaal"
   },
   {
-   "id": 129,
+   "id": 128,
    "cname": "DSP_SVF",
    "name": "dsy.svf",
    "legacy": [
@@ -3542,7 +3539,7 @@
    "out": "laagdoorlaat"
   },
   {
-   "id": 130,
+   "id": 129,
    "cname": "DSP_LADDER",
    "name": "dsy.ladder",
    "legacy": [
@@ -3595,7 +3592,7 @@
    "out": "het signaal"
   },
   {
-   "id": 131,
+   "id": 130,
    "cname": "DSP_ONEPOLE",
    "name": "dsy.onepole",
    "legacy": [
@@ -3630,7 +3627,7 @@
    "out": "het signaal"
   },
   {
-   "id": 132,
+   "id": 131,
    "cname": "DSP_SOAP",
    "name": "dsy.soap",
    "legacy": [
@@ -3675,7 +3672,7 @@
    "out": "banddoorlaat"
   },
   {
-   "id": 133,
+   "id": 132,
    "cname": "DSP_DCBLOCK",
    "name": "dsy.dcblock",
    "legacy": [
@@ -3698,7 +3695,7 @@
    "out": "het signaal zonder dc"
   },
   {
-   "id": 134,
+   "id": 133,
    "cname": "DSP_CLOCKEDNOISE",
    "name": "dsy.clockednoise",
    "legacy": [
@@ -3727,7 +3724,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 135,
+   "id": 134,
    "cname": "DSP_DUST",
    "name": "dsy.dust",
    "legacy": [
@@ -3751,7 +3748,7 @@
    "out": "impulsen"
   },
   {
-   "id": 136,
+   "id": 135,
    "cname": "DSP_FRACTAL",
    "name": "dsy.fractal",
    "legacy": [
@@ -3781,7 +3778,7 @@
    "out": "willekeurige waarde"
   },
   {
-   "id": 137,
+   "id": 136,
    "cname": "DSP_PARTICLE",
    "name": "dsy.particle",
    "legacy": [
@@ -3850,7 +3847,7 @@
    "out": "het signaal"
   },
   {
-   "id": 138,
+   "id": 137,
    "cname": "DSP_STRING",
    "name": "dsy.string",
    "legacy": [
@@ -3897,7 +3894,7 @@
    "out": "het signaal"
   },
   {
-   "id": 139,
+   "id": 138,
    "cname": "DSP_DRIP",
    "name": "dsy.drip",
    "legacy": [
@@ -3926,7 +3923,7 @@
    "out": "het signaal"
   },
   {
-   "id": 140,
+   "id": 139,
    "cname": "DSP_MODAL",
    "name": "dsy.modal",
    "legacy": [
@@ -3994,7 +3991,7 @@
    "out": "het signaal"
   },
   {
-   "id": 141,
+   "id": 140,
    "cname": "DSP_RESONATOR",
    "name": "dsy.resonator",
    "legacy": [
@@ -4047,7 +4044,7 @@
    "out": "het signaal"
   },
   {
-   "id": 142,
+   "id": 141,
    "cname": "DSP_STRINGVOICE",
    "name": "dsy.stringvoice",
    "legacy": [
@@ -4115,7 +4112,7 @@
    "out": "het signaal"
   },
   {
-   "id": 143,
+   "id": 142,
    "cname": "DSP_DELAY",
    "name": "dsy.delay",
    "aliases": [
@@ -4154,7 +4151,7 @@
    "out": "het vertraagde signaal"
   },
   {
-   "id": 144,
+   "id": 143,
    "cname": "DSP_LOOPER",
    "name": "dsy.looper",
    "legacy": [
@@ -4210,7 +4207,7 @@
    "out": "het signaal (lus + ingang)"
   },
   {
-   "id": 145,
+   "id": 144,
    "cname": "DSP_GRANULAR",
    "name": "dsy.granular",
    "legacy": [
@@ -4251,7 +4248,7 @@
    "out": "het signaal"
   },
   {
-   "id": 146,
+   "id": 145,
    "cname": "DSP_XFADE",
    "name": "dsy.xfade",
    "aliases": [
@@ -4295,7 +4292,7 @@
    "out": "de mix"
   },
   {
-   "id": 147,
+   "id": 146,
    "cname": "DSP_LIMITER",
    "name": "dsy.limiter",
    "legacy": [
@@ -4324,7 +4321,7 @@
    "out": "het signaal"
   },
   {
-   "id": 148,
+   "id": 147,
    "cname": "DSP_DELAY_RD",
    "name": "dsy.delay.rd",
    "legacy": [
