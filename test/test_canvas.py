@@ -464,18 +464,20 @@ check("Shift+klik op een niet-geselecteerde box voegt toe", cv.sel == {b_, c_}, 
 cv = Canvas()
 sl = make(cv, "slider 0 10", 100, 100)
 x, y, w, h = cv.rect(sl)
-check("slider is hoog", h > 60 and cv.n_inputs(sl) == 0)
-top, bot = cv.slider_track(sl)[1:]
+check("slider is hoog, met een ingang en een uitgang", h > 60 and cv.pins(sl) == [0] and cv.n_outlets(sl) == 1)
+_, bot, _, top = cv.slider_track(sl)
+check("slider: de balk vult de hele box", (top, bot) == (y, y + h))
 cv.pop_events()
-cv.mouse_down(x + w / 2, top)
-check("klik bovenaan de baan = max", cv.slider_value(sl) == 10 and ("param", sl) in cv.pop_events())
+cv.mouse_down(x + w / 2, top + 8); cv.mouse_move(x + w / 2, top)
+check("slepen tot bovenaan = max", cv.slider_value(sl) == 10 and ("param", sl) in cv.pop_events())
 cv.mouse_move(x + w / 2, (top + bot) / 2)
 check("slepen midden = helft", abs(cv.slider_value(sl) - 5) < 1e-9, cv.slider_value(sl))
 cv.mouse_move(x + w / 2, bot + 500); cv.mouse_up(x + w / 2, bot + 500)
 check("voorbij de onderkant = min", cv.slider_value(sl) == 0)
-cv.mouse_down(x + 5, y + 5)
-check("klik op de kop selecteert/sleept de box (slider blijft staan)", cv.drag["kind"] == "move" and cv.slider_value(sl) == 0)
-cv.mouse_up(x + 5, y + 5)
+for px_, py_, ct_ in ((x + 2, y + 50, False), (x + w / 2, y + 2, False), (x + w / 2, y + 50, True)):
+    cv.mouse_down(px_, py_, ctrl=ct_)
+    check("linker- of bovenrand, of Ctrl: sleept de box (slider blijft staan)", cv.drag["kind"] == "move" and cv.slider_value(sl) == 0, cv.drag)
+    cv.mouse_up(px_, py_)
 sl2 = make(cv, "slider -1 1", 400, 100)
 check("slider zonder stand begint op min", cv.slider_value(sl2) == -1)
 cv.begin_edit(sl); check("slider bewerken toont limieten", cv.edit.text == "slider 0 10")
@@ -488,6 +490,53 @@ cv2 = Canvas(); k2 = make(cv2, "3", 50, 50); n2 = make(cv2, "num", 50, 200)
 cv2.graph.connect(k2, n2, 0)
 check("getal typen maakt een const", cv2.text_of(k2) == "3" and cv2.kind_of(k2)["name"] == "const")
 check("extent omvat alle boxes", cv.extent()[0] >= 400 and cv.extent()[1] >= 300)
+
+# liggende slider
+cv.edit = None
+cv.sel = {sl}; cv.menu_do("turn")
+x, y, w, h = cv.rect(sl)
+check("rechtsklik: slider liggend", w > h and cv.slider_horizontal(sl), cv.rect(sl))
+cv.mouse_down(x + w / 2, y + h / 2)
+check("liggende slider: halverwege = helft", abs(cv.slider_value(sl) - 5) < 1e-9, cv.slider_value(sl))
+cv.mouse_move(x + w + 50, y); cv.mouse_up(x + w + 50, y)
+check("liggende slider: rechts = max", cv.slider_value(sl) == 10)
+cv.menu_do("turn")
+check("... en weer staand", cv.rect(sl)[2:] == (h, w) and not cv.slider_horizontal(sl), cv.rect(sl))
+# met een draad: een levelmeter
+src_ = make(cv, "adc 0", 100, 20); cv.graph.connect(src_, sl, 0)
+x, y, w, h = cv.rect(sl)
+check("slider met een draad: niet te bedienen", cv.is_level(sl) and cv.hit(x + w / 2, y + h / 2)[0] == "box")
+check("... de draad blijft na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict())).is_level(1 * sl))
+
+# ---- in- en uitgangen draaien: links en rechts -------------------------------------------------------------
+cv = Canvas()
+a_ = make(cv, "phasor 1", 100, 100); b_ = make(cv, "clip", 300, 100); c_ = make(cv, "neg", 300, 300)
+cv.graph.connect(a_, b_, 0); cv.graph.connect(a_, c_, 0)
+cv.sel = {a_, b_}; cv.flip()
+x, y, w, h = cv.rect(b_)
+pins_ = [cv.pin_pos(b_, "in", k) for k in range(3)]
+check("gedraaid: ingangen links, de eerste bovenaan", all(p[0] == x for p in pins_) and pins_[0][1] < pins_[1][1] < pins_[2][1]
+      and y < pins_[0][1] and pins_[2][1] < y + h, pins_)
+check("gedraaid: uitgang rechts", cv.pin_pos(b_, "out", 0)[0] == x + w and cv.outlet_anchor(b_)[0] > x + w)
+check("gedraaid: raakzones", cv.hit(x - 6, pins_[1][1]) == ("inlet", b_, 1) and cv.hit(x + w + 6, y + 5) == ("outlet", b_, 0),
+      (cv.hit(x - 6, pins_[1][1]), cv.hit(x + w + 6, y + 5)))
+check("gedraaid: de greep zit onder", cv.grip_rect(b_)[1] + cv.grip_rect(b_)[3] == y + h and cv.hit(x + w / 2, y + h - 1) == ("resize", b_, "h"))
+rt_ = cv.routes()
+check("draad tussen twee gedraaide boxen: van rechts naar links", rt_[(a_, b_, 0)][0][1] == rt_[(a_, b_, 0)][1][1] and rt_[(a_, b_, 0)][-1][1] == rt_[(a_, b_, 0)][-2][1])
+mx_ = rt_[(a_, c_, 0)]
+check("draad van gedraaid naar gewoon: naar rechts weg, van boven binnen", mx_[0][1] == mx_[1][1] and mx_[1][0] > mx_[0][0]
+      and mx_[-1][0] == mx_[-2][0] and mx_[-2][1] < mx_[-1][1], mx_)
+cv.mouse_down(x + w / 2, y + h - 1); cv.mouse_move(x + w / 2, y + h + 29); cv.mouse_up(x + w / 2, y + h + 29)
+check("gedraaide box hoger maken", cv.rect(b_)[2:] == (w, h + 30), cv.rect(b_))
+cv3 = Canvas(Graph.from_dict(cv.graph.to_dict()))
+check("gedraaid blijft bij opslaan", cv3.flipped(b_) and cv3.rect(b_) == cv.rect(b_) and not cv3.flipped(c_))
+cv.sel = {b_}; cv.copy_selection()
+from canvas import snapshot_from_json, snapshot_to_json  # noqa: E402
+cv.clipboard = snapshot_from_json(snapshot_to_json(cv.clipboard)); cv.paste((600, 400))
+check("gedraaid gaat mee bij kopieren", cv.flipped(max(cv.graph.nodes)))
+cv.sel = {b_}; cv.flip()
+check("nog eens T: weer rechtop, de hoogte volgt de tekst", not cv.flipped(b_) and cv.rect(b_)[3] == BOX_H)
+cv.undo(); check("draaien is ongedaan te maken", cv.flipped(b_))
 
 # ---- bedieningsboxen: knob, toggle, trigger, numbox, meter --------------------------------------------------
 cv = Canvas()
@@ -519,6 +568,12 @@ check("toggle: klik zet aan", cv.widget_value(tg) == 1 and ("param", tg) in cv.p
 cv.mouse_down(tx + tw / 2, ty + th / 2); cv.mouse_up(tx + tw / 2, ty + th / 2)
 check("toggle: nog een klik zet uit", cv.widget_value(tg) == 0)
 cv.mouse_down(tx + tw / 2, ty + th / 2); cv.mouse_move(tx + tw / 2 + 40, ty + th / 2 + 30); cv.mouse_up(tx + tw / 2 + 40, ty + th / 2 + 30)
+sx_, sy_, sw_, sh_ = cv.rect(tg)
+cv.mouse_down(sx_ + sw_ - 1, sy_ + sh_ / 2); cv.mouse_move(sx_ + sw_ + 19, sy_ + sh_ / 2 + 3); cv.mouse_up(sx_ + sw_ + 19, sy_ + sh_ / 2 + 3)
+check("toggle: blijft vierkant bij schalen", cv.rect(tg)[2:] == (sw_ + 20, sw_ + 20), cv.rect(tg))
+cv.graph.nodes[tg]["w"], cv.graph.nodes[tg]["h"] = 60.0, 30.0
+check("toggle uit een oude patch: ook vierkant", cv.rect(tg)[2:] == (30, 30))
+cv.graph.nodes[tg].pop("w"), cv.graph.nodes[tg].pop("h")
 check("toggle: slepen verplaatst zonder om te zetten", cv.widget_value(tg) == 0 and cv.rect(tg)[0] > tx)
 
 tr = make(cv, "trigger", 400, 100)
@@ -1026,7 +1081,7 @@ check("expressie: breekt achter een komma of haakje, zonder iets te verliezen", 
     for t_ in ("wrap(adc(0) + 5, change(), 100)", "a b", "// een lang stuk commentaar") for w_ in range(0, 300, 7)), wrap_text("wrap(adc(0) + 5, change(), 100)", 90))
 c3 = make(cv, "clip", 400, 100); x, y, w, h = cv.rect(c3)
 check("de greep gaat voor een ingang ernaast", cv.hit(x + w - 1, y + 2)[0] == "resize" and cv.hit(x + w - RESIZE_ZONE - 1, y + 2)[0] == "inlet")
-check("een ingang staat tegen de box aan", cv.inlet_anchor(c3, 0)[1] == y - 4 and cv.outlet_anchor(c3)[1] == y + h + 4)
+check("een ingang staat tegen de box aan", cv.pin_pos(c3, "in", 0)[1] == y and cv.pin_pos(c3, "out", 0)[1] == y + h)
 for old_, new_ in (("mc.combine 3", "bus.join 3"), ("mc.split 4 3", "bus.split 4 3"), ("mc.adc 0 1", "bus.adc 0 1"), ("mc.== 4 3", "bus.== 4 3")):
     check(f"oude naam {old_} -> {new_}", box_text(*parse_box_text(old_)) == new_)
 check("de keuzelijst toont geen mc-namen", not any(s_[0].startswith("mc.") for s_ in suggestions("mc")) and suggestions("bus.")[0][0].startswith("bus."))
@@ -1336,7 +1391,7 @@ check("menu: twee boxes -> subpatch maken, verwijderen, uitlijnen (niet verdelen
 check("menu: subpatch maken via het menu", cv.menu_do("encapsulate"))
 P = next(iter(cv.sel))
 check("menu: subpatch -> uitklappen, openen, naam, verwijderen",
-      [w for w, _ in cv.menu_items(cv.rect(P)[0] + 5, cv.rect(P)[1] + 10)] == ["explode", "enter", "encapsulate_if", "rename", "delete"] + ["rate:block", "rate:sample"])
+      [w for w, _ in cv.menu_items(cv.rect(P)[0] + 5, cv.rect(P)[1] + 10)] == ["explode", "enter", "encapsulate_if", "rename", "delete", "flip", "rate:block", "rate:sample"])
 check("uitklappen: zelfde werking als ervoor", graph_sig(cv.graph) == before)
 check("menu: uitklappen", cv.menu_do("explode"))
 check("uitklappen: de draden lopen weer rechtstreeks (ook de blokvertraging binnenin)", graph_sig(cv.graph) == before, graph_sig(cv.graph))

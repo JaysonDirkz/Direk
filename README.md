@@ -98,9 +98,10 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Alt+slepen** sleept een kopie weg (bij een groepsselectie de hele groep). De kopie ontstaat pas als je echt sleept (Alt+klik zonder slepen kopieert niets); Alt mag ook pas tijdens het slepen: de originelen springen dan terug en de kopie hangt aan de muis. **Ctrl+C / Ctrl+V** kopieert en plakt op
   de muispositie. Bij een groep gaan de draden tussen de gekopieerde boxes mee.
 - **Getalbox** (`num`): sluit een draad aan en de box toont de waarde die hij van de MCU terugkrijgt (hij kopieert zijn ingang naar een eigen cel; 3 bytes programma). Alleen cellen met een getalbox worden teruggestuurd; hoe vaak staat bij *values/s* in het menu **Device**. Een box wordt 3 s rood bij een foutmelding.
-- **Slider** (`slider lo hi`): verticale schuif met eigen grenzen; is een echt nodetype met de stand in zijn eigen cel: een constante die je met de muis instelt (verslepen stuurt alleen die waarde). Stand en grenzen worden bewaard en komen terug bij laden uit de MCU. De kop van de box sleept de box zelf.
+- **Slider** (`slider lo hi`): schuif met eigen grenzen: een balk die de box vult tot de stand. Is de box breder dan hoog, dan is hij horizontaal (schalen, of rechtsklik > Make Horizontal). Hij is een echt nodetype met de stand in zijn eigen cel: een constante die je met de muis instelt (verslepen stuurt alleen die waarde). Tijdens het slepen staat de waarde ernaast. Stand en grenzen worden bewaard en komen terug bij laden uit de MCU. De linker- en bovenrand slepen de box zelf, en Ctrl+slepen overal.
+  Met een draad op zijn ingang is hij een **levelmeter**: groen, rood vanaf max. Hij toont het signaal in zijn eigen bereik: met min 0 of hoger de piek met verval (zoals `meter`, maar lineair), met een min onder 0 de waarde zelf. Het signaal komt er ongewijzigd uit; met de muis bedienen en MIDI-learn kan dan niet.
 - **Draaiknop** (`knob lo hi`, ook `potmeter`): net als de slider, maar rond; sleep verticaal over de knop (omhoog = meer, 150 px = het hele bereik, Shift = tien keer zo fijn). De kop sleept de box.
-- **Toggle** (`toggle`): een klik zet hem aan (1, met een kruis) of uit (0). **Trigger** (`trigger`, ook `bang`): een klik geeft een puls van een sample (0, 1, 0) en de knop licht even op.
+- **Toggle** (`toggle`): een kleine draaiknop met twee standen: een klik zet hem aan (1, wijzer rechts en een blauwe boog) of uit (0). **Trigger** (`trigger`, ook `bang`): een klik geeft een puls van een sample (0, 1, 0) en de bliksemschicht licht even op. Beide zijn altijd vierkant.
   Bij beide verplaatst slepen de box; alleen een klik zonder slepen bedient hem.
 - **Getalbox als invoer** (`numbox`, of `numbox min max` met grenzen): sleep verticaal over het getal (0,01 per pixel zonder grenzen, anders 150 px = het hele bereik; Shift = fijn), of typ een getal zoals in Max/Pd: kies de numbox, typ cijfers (`.`, `-` vooraan) en druk Enter; de waarde wordt begrensd op de grenzen, Esc of een klik elders annuleert.
   Het driehoekje links sleept de box. `num` blijft de getalbox die alleen een waarde toont.
@@ -108,7 +109,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *values/s* in het menu **Device**).
 - De stand van slider, knob, toggle en numbox wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger heeft geen stand.
 - **Schuiven en zoomen:** het scrollwiel schuift verticaal, Shift+scrollwiel horizontaal, Ctrl+scrollwiel zoomt rond de muis
-  (het punt onder de muis blijft staan). De schuifbalken groeien mee met de boxes.
+  (het punt onder de muis blijft staan). De tekst (lettertype DejaVu Sans Mono, in `shared/`) blijft bij elke zoom scherp; getest met Dear PyGui 2.3.1. De schuifbalken groeien mee met de boxes.
 - **Tekstveld**: cursor en selectie met de muis (ook na opnieuw klikken in het veld: het veld ligt in een eigen venstertje boven het canvas), Ctrl+A selecteert alles; het veld groeit mee met wat je typt en elke keer dat je opnieuw bewerkt werkt het weer.
 - **Menubalk** (Engelse namen): **File** (Open..., Load, Save, Save As...), **Edit** (Undo, Redo, New Box, Encapsulate,
   Align / Distribute), **View** (Nodes / Code / Split, Next View, Fit All, Back, Light / Dark / Yellow / Green Mode, CPU per Box), **Device**
@@ -149,6 +150,9 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   **Meerdere draden tegelijk:** selecteer ze (Shift+klik of een selectiekader) en sleep een handvat: die kant van alle geselecteerde
   draden gaat mee. Op een uitgang komen ze allemaal uit die uitgang; op een ingang krijgt elke draad zijn eigen ingang, van links naar
   rechts vanaf de aangewezen ingang (op volgorde van hun bron). Zijn er te weinig ingangen, dan gaat de rest terug.
+- **In- en uitgangen draaien:** toets **T** (of rechtsklik) zet van de geselecteerde boxen de ingangen links en de uitgangen rechts, nummer 1
+  bovenaan; nog eens T zet ze terug. De dikke zijkanten draaien mee (de greep zit dan onder), de tekst blijft horizontaal.
+- **In- en uitgangen** zijn halve cirkels tegen de rand van de box; zonder draad zijn ze lichter van kleur.
 - **Box schalen:** sleep de lichtere rechterkant van een box (hij licht op onder de muis) om hem breder of smaller te maken; de
   ingangen en uitgangen verdelen zich gelijk over de breedte. Maak je hem smaller dan zijn tekst, dan loopt die over meer regels
   (niet smaller dan het langste woord). Laat je hem bij zijn gewone breedte los, dan volgt hij de tekst weer. Bediening (`slider`,

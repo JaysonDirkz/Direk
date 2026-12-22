@@ -65,7 +65,7 @@ g.connect(a, e1, 0); g.connect(e1, x, 0); g.connect(k, x, 1); g.connect(x, d, 0)
 g.nodes[e1]["sub"].nodes[kb]["val"] = 0.25
 g.nodes[e2]["sub"].nodes[kb].update(val=0.75, learn={"kind": "cc", "ch": 2, "num": 74})
 g.nodes[k].update(val=0.1 + 0.2, w=61.5, h=70.0, pos=(200.3, 0.1))
-g.nodes[d]["rate"] = "sample"
+g.nodes[d]["rate"] = "sample"; g.nodes[d]["flip"] = True
 g.nodes[e1]["synced"] = "abc"
 full = dict(g.to_dict(), update_hz=25)
 text = pf.dumps(full)

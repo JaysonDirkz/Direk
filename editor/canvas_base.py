@@ -23,7 +23,7 @@ MAX_NODES = SPEC["limits"]["out_cells"]
 CHAR_W = 7        # breedte van een teken in het standaardlettertype van Dear PyGui (13 px)
 
 
-SIDE_W = 4                             # breedte van de dikke zijkanten van een box; de rechter is de greep om de box te schalen
+SIDE_W = 4                             # breedte van de dikke zijkanten van een tekstbox; de rechter (gedraaid: de onderste) is de greep
 
 
 TEXT_PAD = SIDE_W + 4
@@ -41,10 +41,7 @@ LINE_H = 14                            # extra hoogte per regel van een box met 
 MIN_W = 36
 
 
-SLIDER_W, SLIDER_H, SLIDER_HEAD = 52, 110, 16     # verticale schuif: breedte, hoogte, hoogte van de kop (waarde, daar sleep je de box)
-
-
-NUM_W = 84                                        # getalbox
+NUM_W = 76                                        # getalbox
 
 
 KNOB_HEAD = 16                                    # knob: hoogte van de kop (waarde, daar sleep je de box)
@@ -54,7 +51,7 @@ NUMBOX_TRI = 14                                   # numbox: breedte van het drie
 
 
 # standaard- en minimumgrootte van de bedieningsboxen (breedte, hoogte); een box die hier niet staat is een gewone tekstbox
-WIDGET_SIZE = {"slider": ((52, 110), (24, 50)), "knob": ((52, 70), (36, 50)), "toggle": ((24, 24), (16, 16)),
+WIDGET_SIZE = {"slider": ((28, 110), (18, 18)), "knob": ((52, 70), (36, 50)), "toggle": ((24, 24), (16, 16)),
                "trigger": ((24, 24), (16, 16)), "meter": ((18, 100), (10, 30))}
 
 
@@ -85,13 +82,13 @@ HIT = 4           # extra raakzone in pixels (draden)
 IO_PAD_X = 6      # extra raakzone links/rechts van een in- of uitgang
 
 
-IO_R = 4.0        # halve zijde van het vierkantje van een in-/uitgang (staat tegen de boven- of onderrand van de box)
+IO_R = 3.5        # straal van de halve cirkel van een in-/uitgang (de platte kant zit tegen de rand van de box)
 
 
-IO_GAP_Y = 0      # ruimte tussen de box en het vierkantje
+IO_OUT = 3        # zo ver buiten de rand begint een draad (binnen de halve cirkel)
 
 
-IO_PAD_Y = 8 + IO_GAP_Y + 2 * IO_R   # extra raakzone buiten de box bij in- en uitgangen (het vierkantje en wat ruimte)
+IO_PAD_Y = 15     # raakzone buiten de box bij in- en uitgangen (de halve cirkel en wat ruimte)
 
 
 BOX_ROUND = 1     # afronding van de hoeken van een box
@@ -109,7 +106,10 @@ RESIZE_ZONE = SIDE_W + 3   # raakzone van de greep rechts (en bij schuif/getalbo
 RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan volgt hij de tekst weer
 
 
-SLIDER_MIN_W, SLIDER_MIN_H = 24, 50
+EDGE = 5          # bedieningsbox: raakzone langs de rand; rechts en onder om te schalen, links en boven (slider) om te verslepen
+
+
+SQUARE = ("toggle", "trigger")   # altijd vierkant
 
 
 SNAP_D = 6        # bij het slepen van een box: uitlijnen op andere boxes binnen zoveel pixels
@@ -187,9 +187,13 @@ def box_text(spec, args):
     return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
 
 
+def pin_space(n):
+    """Zoveel ruimte hebben n in- of uitgangen naast elkaar minstens nodig."""
+    return n * IO_W + max(0, n - 1) * IO_GAP
+
+
 def box_width(text, n_inputs=0):
-    need = n_inputs * IO_W + max(0, n_inputs - 1) * IO_GAP
-    return max(MIN_W, max(len(t) for t in text.split("\n")) * CHAR_W + 2 * TEXT_PAD, need)
+    return max(MIN_W, max(len(t) for t in text.split("\n")) * CHAR_W + 2 * TEXT_PAD, pin_space(n_inputs))
 
 
 @functools.lru_cache(maxsize=4096)
@@ -595,7 +599,8 @@ def patch_to_snapshot(data):
     return {"nodes": [(TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])) for n in ns],
             "links": [(idx[s], idx[d], slot, g.outlet_of((s, d, slot))) for s, d, slot in g.links],
             "vals": {i: n["val"] for i, n in enumerate(ns) if n.get("val") is not None},
-            "sizes": {i: {k: n[k] for k in ("w", "h") if n.get(k) is not None} for i, n in enumerate(ns) if n.get("w") or n.get("h")},
+            "sizes": {i: {k: n[k] for k in ("w", "h", "flip") if n.get(k) is not None} for i, n in enumerate(ns)
+                      if n.get("w") or n.get("h") or n.get("flip")},
             "subs": {i: n["sub"].to_dict() for i, n in enumerate(ns) if n.get("sub") is not None},
             "learns": {i: dict(n["learn"]) for i, n in enumerate(ns) if n.get("learn")},
             "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")}}
@@ -622,6 +627,8 @@ def snapshot_from_json(text):
             if n.get("val") is not None:
                 vals[i] = float(n["val"])
             sz = {k: float(n[k]) for k in ("w", "h") if n.get(k) is not None}
+            if n.get("flip"):
+                sz["flip"] = True
             if sz:
                 sizes[i] = sz
             if isinstance(n.get("learn"), dict):

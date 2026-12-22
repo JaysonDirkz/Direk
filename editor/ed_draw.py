@@ -4,10 +4,14 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
-from canvas import BOX_ROUND, CHAR_W, IO_GAP_Y, IO_R, IO_W, KNOB_HEAD, LINE_H, NUMBOX_TRI, RESIZE_ZONE, SIDE_W, SLIDER_HEAD, TAG_CHAR_W, TEXT_PAD, wire_shape
-from ui_style import (BAR_DARK, BAR_OFF, ERR_RED, IOBAR_H, KEYS_SHIFT, LOAD_WARN, OK_GREEN, PROF_WARN, SUGG_ROW_H, TOOL_GRAY,
+from canvas import BOX_ROUND, CHAR_W, IO_R, KNOB_HEAD, LINE_H, NUMBOX_TRI, SIDE_W, TAG_CHAR_W, TEXT_PAD, wire_shape
+from ui_style import (FONT_PX, BAR_DARK, BAR_OFF, ERR_RED, IOBAR_H, KEYS_SHIFT, LOAD_WARN, OK_GREEN, PROF_WARN, SUGG_ROW_H, TOOL_GRAY,
     WARN_AMBER, WHITE, _any_down, format_midi, use_palette)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
+
+
+# hoekpunten van de bliksemschicht van een trigger, in een vierkant van 1 bij 1
+BOLT = ((0.60, 0.02), (0.20, 0.56), (0.47, 0.56), (0.38, 0.98), (0.80, 0.42), (0.53, 0.42))
 
 
 def blend(a, b, t):
@@ -57,8 +61,8 @@ class EditorDraw:
         if d:
             return d["uid"] if d["kind"] == "resize" and "w" in d["mode"] else None
         for uid in sorted(self.cv.graph.nodes, reverse=True):
-            x, y, w, h = self.cv.rect(uid)
-            if x + w - RESIZE_ZONE <= mx <= x + w and y <= my <= y + h:
+            g = self.cv.grip_rect(uid)
+            if g and g[0] <= mx <= g[0] + g[2] and g[1] <= my <= g[1] + g[3]:
                 return uid
         return None
 
@@ -77,7 +81,7 @@ class EditorDraw:
         def P(p):
             return (p[0] * z, p[1] * z)
 
-        fs = 13 * z
+        fs = FONT_PX * z
 
         delayed = cv.delay_wires.get(id(cv.graph), set())     # vertraagde draden in de graph die je ziet (ook in een subpatch)
         for link, route in cv.wire_shapes().items():          # draden om de boxes heen: ronde bochten, boogjes bij kruisingen
@@ -87,14 +91,15 @@ class EditorDraw:
             col = SEL if sel else (BLOCK_WIRE if blk else (ORANGE if link in delayed else (RATE_WIRE if rate else WIRE)))
             pts = [P(q) for q in route]
             if blk:                                           # blokvertraging: lange streepjes, dikker
-                self._dashed_poly(pts, col, on=10.0, off=4.0, z=z, thick=(3.0 if sel else 2.5) * z)
+                self._dashed_poly(pts, col, on=10.0, off=4.0, z=z, thick=max(1.5, (3.0 if sel else 2.5) * z))
             elif link in delayed:
-                self._dashed_poly(pts, col, z=z, thick=1.5 * z)
+                self._dashed_poly(pts, col, z=z, thick=max(1.0, 1.5 * z))
             else:
-                dpg.draw_polyline(pts, color=col, thickness=(2.5 if sel else (1.0 if rate else 1.5)) * z, parent="canvas")
+                dpg.draw_polyline(pts, color=col, thickness=max(1.0, (2.5 if sel else (1.0 if rate else 1.5)) * z), parent="canvas")
 
         pulse = 0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.5)  # MIDI-learn: de box knippert
         grip = self.grip_under_mouse()
+        wired = {("out", l[0], cv.graph.outlet_of(l)) for l in cv.graph.links} | {("in", l[1], l[2]) for l in cv.graph.links}
         for uid in sorted(cv.graph.nodes):
             x, y, w, h = cv.rect(uid)
             bad = max(self.err_until.get(uid, 0), self.err_until.get(cv.fid(uid), 0) if cv.path else 0) > now
@@ -110,6 +115,11 @@ class EditorDraw:
                 fill = blend(LEARN_A, LEARN_B, pulse)
                 line = IO_LINE["learned"]
             comment = cv.kind_of(uid)["kind"] == "comment"
+            iocol = SEL if selected else WIRE                  # in- en uitgangen: de box komt over de helft van een cirkel heen
+            for side, ks in (("in", cv.pins(uid)), ("out", range(cv.n_outlets(uid)))):
+                for k_ in ks:                                  # niet aangesloten: lichter
+                    c_ = iocol if (side, uid, k_) in wired else blend(iocol, BG, 0.6)
+                    dpg.draw_circle(P(cv.pin_pos(uid, side, k_)), IO_R * z, color=c_, fill=c_, parent="canvas")
             if comment:                                        # commentaar: alleen tekst; een rand als hij geselecteerd is
                 col = col if (selected or bad) else GRAY
                 if selected or bad:
@@ -118,12 +128,11 @@ class EditorDraw:
             else:
                 dpg.draw_rectangle(P((x, y)), P((x + w, y + h)), color=line, fill=fill, rounding=BOX_ROUND * z,
                                    thickness=max(1.0, (2 if selected or bad or learning or io == "learned" else 1) * z), parent="canvas")
-                # dikke zijkanten; de rechter is lichter: de greep om de box te schalen (hij licht op onder de muis)
-                hot = uid == grip
-                dpg.draw_rectangle(P((x, y)), P((x + SIDE_W, y + h)), color=line, fill=line, thickness=max(1.0, z), parent="canvas")
-                right = SEL if hot else blend(line, fill, 0.5)
-                dpg.draw_rectangle(P((x + w - SIDE_W, y)), P((x + w, y + h)), color=right, fill=right, thickness=max(1.0, z),
-                                   parent="canvas")
+                g = cv.grip_rect(uid)
+                if g:                                          # tekstbox: dikke zijkanten; de lichtere is de greep (licht op onder de muis)
+                    dark = (x, y, w, SIDE_W) if cv.flipped(uid) else (x, y, SIDE_W, h)
+                    for (bx, by, bw, bh), c_ in ((dark, line), (g, SEL if uid == grip else blend(line, fill, 0.5))):
+                        dpg.draw_rectangle(P((bx, by)), P((bx + bw, by + bh)), color=c_, fill=c_, thickness=max(1.0, z), parent="canvas")
             load = self.box_load(uid) if self.prof_on and not learning else None
             if load is not None:                               # profiler: deel van een blok dat deze box kost, boven de box
                 dpg.draw_text(P((x, y - 14)), f"{load:.1f}%" if load < 9.95 else f"{load:.0f}%",
@@ -158,16 +167,9 @@ class EditorDraw:
             if forced in ("block", "sample") and not comment:   # met de hand geforceerd: een letter rechtsboven in de box
                 dpg.draw_text(P((x + w - SIDE_W - 7, y + 1)), forced[0], color=RATE_LINE if forced == "block" else GRAY,
                               size=10 * z, parent="canvas")
-            if selected and cv.resizable_h(uid):                # greepje rechtsonder: deze box is ook in hoogte te schalen
+            if selected and not cv.wraps(uid) and cv.resizable_h(uid):                # greepje rechtsonder: deze box is ook in hoogte te schalen
                 dpg.draw_line(P((x + w - 7, y + h - 1)), P((x + w - 1, y + h - 7)), color=SEL, parent="canvas")
                 dpg.draw_line(P((x + w - 4, y + h - 1)), P((x + w - 1, y + h - 4)), color=SEL, parent="canvas")
-            iocol = SEL if selected else WIRE
-            for s_ in cv.pins(uid):                            # in- en uitgangen: vierkantjes tegen de boven- en onderrand
-                ix = cv.inlet_x(uid, s_) + IO_W / 2
-                dpg.draw_rectangle(P((ix - IO_R, y - IO_GAP_Y - 2 * IO_R)), P((ix + IO_R, y - IO_GAP_Y)), color=iocol, fill=iocol, parent="canvas")
-            for j in range(cv.n_outlets(uid)):
-                ox = cv.outlet_x(uid, j) + IO_W / 2
-                dpg.draw_rectangle(P((ox - IO_R, y + h + IO_GAP_Y)), P((ox + IO_R, y + h + IO_GAP_Y + 2 * IO_R)), color=iocol, fill=iocol, parent="canvas")
 
         hs = 3.5 * max(z, 0.6)                                     # handvatten op de geselecteerde draden (pak er een om te herverbinden)
         for p_, _, _ in cv.wire_handles():
@@ -200,6 +202,8 @@ class EditorDraw:
                 dpg.draw_line(P(a_), P(d["cur"]), color=SEL, thickness=1.5 * z, parent="canvas")
         elif d and d["kind"] == "rubber":
             dpg.draw_rectangle(P(d["start"]), P(d["cur"]), color=SEL, fill=RUBBER, thickness=1, parent="canvas")
+        if d and d["kind"] == "slider" and d["uid"] in cv.graph.nodes:
+            self.draw_slider_value(d["uid"], z)
         self.draw_iobar(now)
         if self._tip:
             mx, my, _ = self._mouse
@@ -272,22 +276,27 @@ class EditorDraw:
                 dpg.draw_text((x, yy), lab + none, color=TOOL_GRAY, size=11, parent="iobar")
 
     def draw_slider(self, uid, rect, col, z, editing):
-        """Verticale schuif: kop met de waarde, baan met een knop; de limieten staan aan de uiteinden van de baan."""
+        """Schuif: een balk die de box vult tot de stand, van onder naar boven (of van links naar rechts als de box breder is dan
+        hoog). Met een draad op zijn ingang een levelmeter: groen, en rood vanaf max. Tijdens het slepen staat de waarde ernaast."""
         cv = self.cv
         x, y, w, h = rect
-        fs = 13 * z
         lo, hi = cv.slider_limits(uid)
-        v = cv.slider_value(uid)
-        cx, top, bot = cv.slider_track(uid)
-        if not editing:
-            dpg.draw_text(((x + TEXT_PAD) * z, (y + 1) * z), f"{v:.4g}", color=col, size=fs, parent="canvas")
-        dpg.draw_line((x * z, (y + SLIDER_HEAD) * z), ((x + w) * z, (y + SLIDER_HEAD) * z), color=BOX_LINE, parent="canvas")
-        dpg.draw_line((cx * z, top * z), (cx * z, bot * z), color=WIRE, thickness=2 * z, parent="canvas")
-        t = 0.0 if hi == lo else max(0.0, min(1.0, (v - lo) / (hi - lo)))
-        ky = bot - (bot - top) * t
-        dpg.draw_rectangle(((cx - 9) * z, (ky - 4) * z), ((cx + 9) * z, (ky + 4) * z), color=col if col != TEXT else BOX_LINE, fill=WIDGET_FILL, parent="canvas")
-        dpg.draw_text(((x + 3) * z, (top - 6) * z), f"{hi:.3g}", color=GRAY, size=11 * z, parent="canvas")
-        dpg.draw_text(((x + 3) * z, (bot - 4) * z), f"{lo:.3g}", color=GRAY, size=11 * z, parent="canvas")
+        level = cv.is_level(uid)
+        v = self.view_value(uid) if level else cv.slider_value(uid)
+        t = 0.0 if v is None or hi == lo else max(0.0, min(1.0, (v - lo) / (hi - lo)))
+        if t > 0:
+            c = (RED if t >= 1.0 else GREEN) if level else blend(SEL, BOX_FILL, 0.25)
+            x, y, w, h = x + 1, y + 1, w - 2, h - 2                 # binnen de rand
+            a, b = ((x, y), (x + w * t, y + h)) if cv.slider_horizontal(uid) else ((x, y + h * (1 - t)), (x + w, y + h))
+            dpg.draw_rectangle((a[0] * z, a[1] * z), (b[0] * z, b[1] * z), color=c, fill=c, parent="canvas")
+
+    def draw_slider_value(self, uid, z):
+        """De waarde van een slider die je versleept, rechts ernaast (over de andere boxen heen)."""
+        x, y, w, _ = self.cv.rect(uid)
+        txt = f"{self.cv.slider_value(uid):.4g}"
+        p = ((x + w + 6) * z, y * z)
+        dpg.draw_rectangle(p, (p[0] + (len(txt) * CHAR_W + 8) * z, p[1] + 18 * z), color=BOX_LINE, fill=TIP_FILL, parent="canvas")
+        dpg.draw_text((p[0] + 4 * z, p[1] + 2 * z), txt, color=TEXT, size=FONT_PX * z, parent="canvas")
 
     def draw_knob(self, uid, rect, col, z, editing):
         """Draaiknop: kop met de waarde, daaronder een boog van 270 graden met een wijzer; de limieten staan onderaan."""
@@ -296,41 +305,45 @@ class EditorDraw:
         lo, hi = cv.slider_limits(uid)
         v = cv.widget_value(uid)
         if not editing:
-            dpg.draw_text(((x + TEXT_PAD) * z, (y + 1) * z), f"{v:.4g}", color=col, size=13 * z, parent="canvas")
+            dpg.draw_text(((x + TEXT_PAD) * z, (y + 1) * z), f"{v:.4g}", color=col, size=FONT_PX * z, parent="canvas")
         dpg.draw_line((x * z, (y + KNOB_HEAD) * z), ((x + w) * z, (y + KNOB_HEAD) * z), color=BOX_LINE, parent="canvas")
         cx, cy = x + w / 2, y + KNOB_HEAD + (h - KNOB_HEAD) / 2 - 3
         r = max(6.0, min(w, h - KNOB_HEAD) / 2 - 8)
         t = 0.0 if hi == lo else max(0.0, min(1.0, (v - lo) / (hi - lo)))
 
-        def at(f, rr=r):                                    # f = 0 (min, linksonder) .. 1 (max, rechtsonder)
-            a = math.radians(225 - 270 * f)
-            return ((cx + rr * math.cos(a)) * z, (cy - rr * math.sin(a)) * z)
-        steps = 36
-        dpg.draw_polyline([at(k / steps) for k in range(steps + 1)], color=GRAY, thickness=2 * z, parent="canvas")
-        if t > 0:
-            n_ = max(1, int(steps * t))
-            dpg.draw_polyline([at(t * k / n_) for k in range(n_ + 1)], color=SEL, thickness=3 * z, parent="canvas")
-        dpg.draw_line((cx * z, cy * z), at(t, r - 2), color=col if col != TEXT else WIRE, thickness=2 * z, parent="canvas")
+        self.dial((cx, cy), r, t, col, z)
         dpg.draw_text(((x + 3) * z, (y + h - 13) * z), f"{lo:.3g}", color=GRAY, size=11 * z, parent="canvas")
         hs = f"{hi:.3g}"
         dpg.draw_text(((x + w - 3 - CHAR_W * 11 / 13 * len(hs)) * z, (y + h - 13) * z), hs, color=GRAY, size=11 * z, parent="canvas")
 
+    def dial(self, c, r, t, col, z):
+        """Een draaiknop met midden c en straal r: een boog van 270 graden, gekleurd tot stand t (0..1), met een wijzer."""
+        def at(f, rr=r):                                    # f = 0 (min, linksonder) .. 1 (max, rechtsonder)
+            a = math.radians(225 - 270 * f)
+            return ((c[0] + rr * math.cos(a)) * z, (c[1] - rr * math.sin(a)) * z)
+        steps = 36
+        dpg.draw_polyline([at(k / steps) for k in range(steps + 1)], color=GRAY, thickness=max(1.0, 2 * z), parent="canvas")
+        if t > 0:
+            n_ = max(1, int(steps * t))
+            dpg.draw_polyline([at(t * k / n_) for k in range(n_ + 1)], color=SEL, thickness=max(1.5, 3 * z), parent="canvas")
+        dpg.draw_line((c[0] * z, c[1] * z), at(t, r - 2), color=col if col != TEXT else WIRE, thickness=max(1.0, 2 * z), parent="canvas")
+
     def draw_toggle(self, uid, rect, col, z, editing):
-        """Schakelaar: een kruis als hij aan staat (zoals in Max)."""
+        """Schakelaar: een kleine draaiknop met twee standen, linksonder uit en rechtsonder aan."""
         x, y, w, h = rect
-        if self.cv.widget_value(uid):
-            m = max(3.0, min(w, h) * 0.2)
-            c = col if col != TEXT else WIRE
-            dpg.draw_line(((x + m) * z, (y + m) * z), ((x + w - m) * z, (y + h - m) * z), color=c, thickness=2 * z, parent="canvas")
-            dpg.draw_line(((x + w - m) * z, (y + m) * z), ((x + m) * z, (y + h - m) * z), color=c, thickness=2 * z, parent="canvas")
+        r = max(4.0, min(w, h) / 2 - 4)
+        self.dial((x + w / 2, y + h / 2 + r * 0.12), r, 1.0 if self.cv.widget_value(uid) else 0.0, col, z)
 
     def draw_trigger(self, uid, rect, col, z, editing):
-        """Knop: een cirkel die na een klik even oplicht."""
+        """Knop: een bliksemschicht die na een klik even oplicht."""
         x, y, w, h = rect
-        r = max(3.0, min(w, h) / 2 - 2)
+        s = min(w, h) - 4
+        ox, oy = x + (w - s) / 2, y + (h - s) / 2
+        A, B, C, D, E, F = [((ox + px * s) * z, (oy + py * s) * z) for px, py in BOLT]
         lit = time.time() - self.cv.graph.nodes[uid].get("flash", 0) < 0.15
-        dpg.draw_circle(((x + w / 2) * z, (y + h / 2) * z), r * z, color=col if col != TEXT else WIRE,
-                        fill=SEL if lit else WIDGET_FILL, thickness=1.5 * z, parent="canvas")
+        c = SEL if lit else (col if col != TEXT else WIRE)
+        for tri in ((A, B, C), (A, C, F), (C, D, E), (C, E, F)):
+            dpg.draw_triangle(*tri, color=(0, 0, 0, 0), fill=c, parent="canvas")   # zonder lijn: die steekt uit bij de punten
 
     def draw_numbox(self, uid, rect, col, z, editing):
         """Getalbox als invoer: driehoekje links (daar sleep je de box), daarnaast de waarde."""
@@ -344,7 +357,7 @@ class EditorDraw:
                 txt, c2 = t["text"] + "_", SEL
             else:
                 txt, c2 = f"{self.cv.widget_value(uid):.6g}", col
-            dpg.draw_text(((x + NUMBOX_TRI + 2) * z, (y + (h - 13) / 2) * z), txt, color=c2, size=13 * z, parent="canvas")
+            dpg.draw_text(((x + NUMBOX_TRI + 2) * z, (y + (h - 13) / 2) * z), txt, color=c2, size=FONT_PX * z, parent="canvas")
 
     def draw_meter(self, uid, rect, col, z, editing):
         """VU-meter: een balk van onder naar boven, -60 dB (leeg) tot 0 dB (vol); rood vanaf 0 dB (clippen)."""

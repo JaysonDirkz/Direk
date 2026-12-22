@@ -28,7 +28,7 @@ def main():
         if n["imm"]:
             ins.append(f"{n['imm']['name']} = {fmt(n['imm']['default'])} (vast nummer)")
         also = ", ".join(f"`{a}`" for a in n["aliases"])
-        doc = n["doc"] + (" *(editor)*" if "pc" in n["targets"] else "")
+        doc = n["doc"] + (f". Ingang: {n['level_in']}" if n.get("level_in") else "") + (" *(editor)*" if "pc" in n["targets"] else "")
         if n["outs"]:                                   # meerdere uitgangen: van links naar rechts
             doc += ". Uitgangen: " + "; ".join(f"{k + 1} `{o['name']}`: {o['doc']}" for k, o in enumerate(n["outs"]))
         if n.get("dsp") and n["strs"]:

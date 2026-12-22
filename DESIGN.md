@@ -269,6 +269,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= DIREK_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
   Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `editor/nodespec.py` (id -1): hij bestaat
   alleen in de editor, en zo veranderen de type-id's en `direk_types.h` van de MCU niet. `flatten()` laat hem weg.
+  Een slider met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `meter` (min >= 0) of `num`; wat aan zijn
+  uitgang hangt krijgt rechtstreeks zijn bron. Zo kan hij levelmeter zijn zonder nieuwe instructie of firmware.
   Net zo de loop-box (`for i 0 8`, type `for`, id -2): `flatten()` rolt hem uit tot een kopie per waarde; kopie k van loop-box
   f krijgt basis `f * 1000 + k` (`LOOP_MUL`), een box erin dus `(f * 1000 + k + 1) * 100000 + uid`. Een argument dat van een
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).

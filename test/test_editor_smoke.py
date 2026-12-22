@@ -1217,9 +1217,18 @@ cw.click_widget(tr)
 fake.draws.clear(); edw.draw()
 cd = [d for d in fake.draws if isinstance(d[2], dict) and d[2].get("parent") == "canvas"]
 check("knob: boog en waarde", any(d[0] == "draw_polyline" for d in cd) and any(d[0] == "draw_text" and d[1][1] == "5" for d in cd))
-check("toggle aan: een kruis", sum(1 for d in cd if d[0] == "draw_line" and d[2].get("thickness") == 2) >= 2)
-check("trigger licht op na een klik", any(d[0] == "draw_circle" and d[2].get("fill") == editor.SEL for d in cd))
+check("toggle aan: een gekleurde boog, zoals de knob", sum(1 for d in cd if d[0] == "draw_polyline" and d[2].get("color") == editor.SEL) == 2)
+check("trigger licht op na een klik", sum(1 for d in cd if d[0] == "draw_triangle" and d[2].get("fill") == editor.SEL) == 4)
 check("numbox: driehoekje en waarde", any(d[0] == "draw_triangle" for d in cd) and any(d[0] == "draw_text" and d[1][1] == "2.5" for d in cd))
+pins_ = [d[2]["fill"] for d in cd if d[0] == "draw_circle"]
+check("aansluitingen: twee met een draad, de rest lichter", pins_.count(editor.WIRE) == 2 and len(pins_) > 4, pins_)
+slw = cw.graph.add_node("slider", [], (400, 10)); cw.graph.connect(adw, slw, 0); edw.dirty = True; edw.push_program()
+check("slider met een draad: heeft een cel om naar te kijken", slw in edw.compiled.views, edw.note)
+edw.cellvals[edw.compiled.views[slw]] = 0.25; cw.graph.nodes[mew]["pos"] = (300, 400)
+edw.draw_slider(slw, cw.rect(slw), editor.TEXT, 1.0, False)
+bar = [d for d in fake.draws if d[0] == "draw_rectangle" and d[2].get("fill") == editor.GREEN][-1]
+check("slider als levelmeter: balk tot een kwart", abs((bar[1][1][1] - bar[1][0][1]) - (cw.rect(slw)[3] - 2) / 4) < 1e-6, bar)
+check("... en geen MIDI-learn", edw.learn_mode(slw) is None)
 check("meter: groene balk", any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.GREEN for d in cd))
 
 # ---- MIDI-learn op bedieningsboxen ----------------------------------------------------------------------------

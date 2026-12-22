@@ -3,7 +3,7 @@ import math
 
 from compiler import TYPES
 import canvas_base
-from canvas_base import GRAB, IO_W, RESIZE_SNAP, SNAP, SNAP_D, SNAP_PIN
+from canvas_base import GRAB, RESIZE_SNAP, SNAP, SNAP_D, SNAP_PIN, SQUARE, WIDGET_SIZE
 
 
 class CanvasMouse:
@@ -31,6 +31,8 @@ class CanvasMouse:
             self.drag = {"kind": "rubber", "start": (px, py), "cur": (px, py), "base": set(self.sel), "base_links": set(self.sel_links)}
             return
         kind, a, slot = h
+        if ctrl and kind in ("slider", "value"):    # Ctrl: de bediening zelf verslepen in plaats van bedienen
+            kind, ctrl = "box", False
         if kind == "link":
             self.sel = set()
             self.sel_links = ({a} | old_links) if shift else {a}
@@ -47,10 +49,12 @@ class CanvasMouse:
             self.sel = {a}
             x, y, w, h = self.rect(a)
             self.drag = {"kind": "resize", "uid": a, "mode": slot, "start": (px, py), "w0": w, "h0": h}
+            if self.widget(a) in SQUARE:
+                self.drag["w0"] = self.square_size(a)
         elif kind == "slider":          # schuifbaan: de waarde volgt de muis
             self.sel = {a}
             self.drag = {"kind": "slider", "uid": a}
-            self.set_slider_from_y(a, py)
+            self.set_slider_at(a, px, py)
         elif kind == "value" and not double:   # knob/numbox: verticaal slepen verandert de stand
             self.sel = {a}
             self.drag = {"kind": "value", "uid": a, "fine": shift, "y0": py, "v0": self.widget_value(a)}
@@ -142,12 +146,18 @@ class CanvasMouse:
             if "touching" not in d:
                 d["touching"] = self.overlapping({d["uid"]})        # raakte hij al iets (oude patch)? dan niet tegenhouden
             prev = (n.get("w"), n.get("h"))
-            if "w" in d["mode"]:
+            if self.widget(d["uid"]) in SQUARE:                     # blijft vierkant: de grootste verplaatsing telt
+                move = [v for k, v in (("w", px - d["start"][0]), ("h", py - d["start"][1])) if k in d["mode"]]
+                n["w"] = n["h"] = max(WIDGET_SIZE[self.widget(d["uid"])][1][0], d["w0"] + max(move, key=abs))
+            elif "w" in d["mode"]:
                 n["w"] = max(mw, d["w0"] + px - d["start"][0])
                 if self.wraps(d["uid"]) and abs(n["w"] - self.natural_width(d["uid"])) <= RESIZE_SNAP:
                     n["w"] = None                                   # weer zijn gewone breedte: volgt de tekst
-            if "h" in d["mode"]:
+            if "h" in d["mode"] and self.widget(d["uid"]) not in SQUARE:
+                mh = self.min_size(d["uid"])[1]                      # (een smallere tekstbox heeft meer regels)
                 n["h"] = max(mh, d["h0"] + py - d["start"][1])
+                if self.wraps(d["uid"]) and n["h"] - mh <= RESIZE_SNAP:
+                    n["h"] = None
             if not d["touching"] and self.overlapping({d["uid"]}):
                 n["w"], n["h"] = prev                               # schalen stopt tegen een andere box
             for k in ("w", "h"):
@@ -157,7 +167,7 @@ class CanvasMouse:
         if shift:
             d["shift_seen"] = True      # Shift tijdens het slepen telt ook als je hem bij het loslaten net niet meer vasthoudt
         if d["kind"] == "slider":
-            self.set_slider_from_y(d["uid"], py)
+            self.set_slider_at(d["uid"], px, py)
         elif d["kind"] == "value":
             self.drag_value(d, py, shift)
         elif d["kind"] == "move":
@@ -195,8 +205,8 @@ class CanvasMouse:
         """In- en uitgangen van box u als [(x, y, 'in'|'out', nummer)], met de box op `at` (x, y) als dat gegeven is."""
         x, y, w, h = self.rect(u)
         ax, ay = at if at is not None else (x, y)
-        out = [(ax + self.inlet_x(u, k) - x + IO_W / 2, ay, "in", k) for k in self.pins(u)]
-        out += [(ax + self.outlet_x(u, j) - x + IO_W / 2, ay + h, "out", j) for j in range(self.n_outlets(u))]
+        out = [(ax + self.pin_pos(u, "in", k)[0] - x, ay + self.pin_pos(u, "in", k)[1] - y, "in", k) for k in self.pins(u)]
+        out += [(ax + self.pin_pos(u, "out", j)[0] - x, ay + self.pin_pos(u, "out", j)[1] - y, "out", j) for j in range(self.n_outlets(u))]
         return out
 
     def _snap_move(self, orig, dx, dy):
@@ -208,8 +218,8 @@ class CanvasMouse:
         if not mine or not others:
             return dx, dy, []
         my_pins = {u: self._pins(u, (ox + dx, oy + dy)) for u, (ox, oy) in orig.items() if u in self.graph.nodes}
-        other_pins = [p for u in self.graph.nodes if u not in orig for p in self._pins(u)]
-        pairs = []                                            # (x van mij, x van de andere kant, y mij, y ander)
+        other_pins = [p for u in self.graph.nodes if u not in orig and not self.flipped(u) for p in self._pins(u)]
+        pairs, rows = [], []                                  # (van mij, van de andere kant): x, en y tussen twee gedraaide boxes
         for link in self.graph.links:
             s_, d_, slot = link
             if s_ in my_pins and d_ not in orig and d_ in self.graph.nodes:
@@ -222,8 +232,11 @@ class CanvasMouse:
                     continue
             else:
                 continue
-            pairs.append((mp[0], op[0], mp[1], op[1]))
-        pin_sx = min((o - m for m, o, _, _ in pairs if abs(o - m) <= SNAP_PIN), key=abs, default=None)
+            if self.flipped(s_) and self.flipped(d_):
+                rows.append((mp[1], op[1]))
+            elif not self.flipped(s_) and not self.flipped(d_):
+                pairs.append((mp[0], op[0]))
+        pin_sx, pin_sy = (min((o - m for m, o in ps if abs(o - m) <= SNAP_PIN), key=abs, default=None) for ps in (pairs, rows))
         gx0, gy0 = min(m[0] for m in mine) + dx, min(m[1] for m in mine) + dy
         gx1, gy1 = max(m[0] + m[2] for m in mine) + dx, max(m[1] + m[3] for m in mine) + dy
 
@@ -238,9 +251,9 @@ class CanvasMouse:
             sx = pin_sx
         else:
             ex = best((gx0, (gx0 + gx1) / 2, gx1), [c for r in others for c in (r[0], r[0] + r[2] / 2, r[0] + r[2])])
-            px_ = best([p[0] for ps in my_pins.values() for p in ps], [p[0] for p in other_pins])   # pin op pin
+            px_ = best([p[0] for u, ps in my_pins.items() if not self.flipped(u) for p in ps], [p[0] for p in other_pins])   # pin op pin
             sx = min((v for v in (ex, px_) if v is not None), key=abs, default=None)
-        sy = best((gy0, (gy0 + gy1) / 2, gy1), [c for r in others for c in (r[1], r[1] + r[3] / 2, r[1] + r[3])])
+        sy = pin_sy if pin_sy is not None else best((gy0, (gy0 + gy1) / 2, gy1), [c for r in others for c in (r[1], r[1] + r[3] / 2, r[1] + r[3])])
         if sx is not None: dx += sx; gx0 += sx; gx1 += sx
         if sy is not None: dy += sy; gy0 += sy; gy1 += sy
         guides = []
@@ -255,7 +268,7 @@ class CanvasMouse:
                     b = max([get(r)[2] for r in hits] + [gy1 if orient == "v" else gx1])
                     guides.append((orient, v, a, b))
         if sx is not None:                                    # in- en uitgangen die nu precies boven elkaar liggen
-            for ps in my_pins.values():
+            for ps in (ps for u, ps in my_pins.items() if not self.flipped(u)):
                 for mx_, my_, _, _ in ps:
                     for ox_, oy_, _, _ in other_pins:
                         if abs(ox_ - (mx_ + sx)) < 0.5:
@@ -327,7 +340,7 @@ class CanvasMouse:
             h = self.hit(px, py)
             if h and h[0] in ("outlet", "box") and self.has_outlet(h[1]):
                 snap = (h[1], h[2] if h[0] == "outlet" else min(
-                    range(self.n_outlets(h[1])), key=lambda j: abs(px - (self.outlet_x(h[1], j) + IO_W / 2))))
+                    range(self.n_outlets(h[1])), key=lambda j: self.pin_dist(h[1], "out", j, px, py)))
         return snap
 
     def _finish_rewire(self, d, px, py):
@@ -356,7 +369,7 @@ class CanvasMouse:
                 if not pins:
                     self.msg = f"'{self.text_of(dst)}' heeft geen ingang"
                     return
-                slot0 = h[2] if h[0] == "inlet" else min(pins, key=lambda s: abs(px - (self.inlet_x(dst, s) + IO_W / 2)))
+                slot0 = h[2] if h[0] == "inlet" else min(pins, key=lambda s: self.pin_dist(dst, "in", s, px, py))
             pins = self.pins(dst)
             after = [p for p in pins if p >= slot0]              # de draden gaan naar de pinnen vanaf slot0
             order = sorted(range(len(rw)), key=lambda k: (self.outlet_anchor(rw[k][0], rw[k][3])[0], k))
@@ -381,13 +394,13 @@ class CanvasMouse:
         elif d and d["kind"] == "link":
             snap = self.snap_inlet(px, py)
             if snap:
-                self._connect(d["src"], snap[0], ("inlet", snap[0], snap[1]), px, d.get("outlet", 0))
+                self._connect(d["src"], snap[0], ("inlet", snap[0], snap[1]), px, py, d.get("outlet", 0))
             else:
                 h = self.hit(px, py)
                 if h and h[0] in ("inlet", "box"):
-                    self._connect(d["src"], h[1], h, px, d.get("outlet", 0))
+                    self._connect(d["src"], h[1], h, px, py, d.get("outlet", 0))
         elif d and d["kind"] == "slider":
-            self.set_slider_from_y(d["uid"], py)
+            self.set_slider_at(d["uid"], px, py)
         elif d and d["kind"] == "move" and not d.get("moved") and d.get("click") is not None \
                 and self.widget(d["click"]) in ("toggle", "trigger") and d["click"] in self.graph.nodes:
             self.click_widget(d["click"])             # klikken zonder slepen bedient de toggle of trigger
@@ -407,13 +420,13 @@ class CanvasMouse:
         if d and d["kind"] == "move" and d.get("moved"):
             self.settle(set(d["orig"]))                     # niet op een andere box: naar de dichtstbijzijnde vrije plek
 
-    def _connect(self, src, dst, hit, px, outlet=0):
+    def _connect(self, src, dst, hit, px, py, outlet=0):
         pins = self.pins(dst)
         if not pins:
             self.msg = f"'{self.text_of(dst)}' heeft geen ingang"
             return
         slot = hit[2] if hit[0] == "inlet" else min(
-            pins, key=lambda s: abs(px - (self.inlet_x(dst, s) + IO_W / 2)))
+            pins, key=lambda s: self.pin_dist(dst, "in", s, px, py))
         if (src, dst, slot) not in self.graph.links or self.graph.outlet_of((src, dst, slot)) != outlet:
             self.graph.connect(src, dst, slot, outlet)  # lussen en zelfverbindingen zijn feedback en mogen
             self.events.append(("structure",))

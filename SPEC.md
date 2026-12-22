@@ -71,11 +71,11 @@ specs
         - bufsize = [bank <buffernaam> <buffersize>], een buffer waarbij elke index zn eigen inputpin krijgt. Te lezen met [read <buffernaam>].
           bank declareert de buffer zelf (een aparte [buffer] met dezelfde naam is een fout).
     * GUI bedienings objecten:
-        * slider
+        * slider: een balk die de box vult, verticaal of horizontaal; met een draad op zijn ingang is hij een levelmeter
         * potmeter
         * number box
-        * toggle switch die 0 of 1 geeft
-        * trigger box die een flank geeft van 0 naar 1 naar 0 voor 1 tick
+        * toggle switch die 0 of 1 geeft (vierkant, ziet eruit als een kleine potmeter)
+        * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick
     * GUI weergave objecten
         * number box
         * VU meter verticaal (gewoon een simpele balk zonder getallen)
@@ -117,8 +117,12 @@ specs van de c++ core
     - midi IO
 
 specs van de node editor:
-* uiterlijk van een box: rechthoekig, met vierkante in- en uitgangen tegen de rand en dikke zijkanten; de rechter zijkant is iets
+* uiterlijk van een box: rechthoekig, in- en uitgangen zijn halve cirkels met de platte kant tegen de rand (niet aangesloten: lichter van
+  kleur) en een tekstbox heeft dikke zijkanten (bediening niet); de rechter zijkant is iets
   lichter en is de greep om de box breder of smaller te maken. In een smallere box loopt de tekst over meer regels
+* per box kunnen de in- en uitgangen een kwartslag gedraaid worden: ingangen links, uitgangen rechts (nummer 1 boven); de dikke
+  zijkanten draaien mee, de tekst blijft horizontaal
+* inzoomen en uitzoomen houdt de tekst scherp
 * meer kanalen op een draad heet een bus: `bus.adc`, `bus.dac`, `bus.join`, `bus.split`, `bus.==`, `bus.read`
 * ingevulde parameter haalt inputpinnen weg.
 * een box met één node schrijf je zoals nu: `[clip 0 1]`, `[+ 3]`

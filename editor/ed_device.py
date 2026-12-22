@@ -561,6 +561,8 @@ class EditorDevice:
         """Waar een box op wacht bij MIDI-learn: 'cc', 'nrpn', 'ch' (midi-boxen), 'gate' (toggle/trigger: een noot),
         'value' (slider/knob/numbox: CC, NRPN, bend, velocity, aftertouch of program change) of None."""
         w = self.cv.widget(uid)
+        if self.cv.is_level(uid):                                   # een slider met een draad is niet te bedienen
+            return None
         if w in ("toggle", "trigger"):
             return "gate"
         if w in LEARN_WIDGETS:

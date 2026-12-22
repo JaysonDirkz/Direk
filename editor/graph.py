@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (is_level, slider_limits, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, convert_old_notes, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -344,7 +344,8 @@ class Graph:
         src, dst, _slot = link
         for u in (src, dst):
             sp = TYPES[self.nodes[u]["type"]]
-            if sp["kind"] in ("sub", "port", "virtual", "expr", "if") or mc_role(sp) == "chan" or n_outs(sp) > 1:
+            if sp["kind"] in ("sub", "port", "virtual", "expr", "if") or mc_role(sp) == "chan" or n_outs(sp) > 1 \
+                    or (u == src and is_level(self, u)):
                 return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, bus of box met meer uitgangen)"
         return ""
 
@@ -493,6 +494,7 @@ class Graph:
             "nodes": [dict({"uid": u, "type": TYPES[n["type"]]["name"], "args": list(n["args"]), "pos": list(n["pos"])},
                            **({"val": n["val"]} if n.get("val") is not None else {}),
                            **{k: n[k] for k in ("w", "h") if n.get(k) is not None},
+                           **({"flip": True} if n.get("flip") else {}),           # ingangen links, uitgangen rechts
                            **({"learn": dict(n["learn"])} if n.get("learn") else {}),
                            **({"params": dict(n["params"])} if n.get("params") else {}),   # [echo time_ms=6]
                            **({"synced": n["synced"]} if n.get("synced") else {}),  # versie die hij met zijn bestand deelt
@@ -518,6 +520,8 @@ class Graph:
             for k in ("w", "h"):
                 if n.get(k) is not None:
                     g.nodes[uid][k] = float(n[k])
+            if n.get("flip"):                                 # ingangen links, uitgangen rechts
+                g.nodes[uid]["flip"] = True
             if isinstance(n.get("learn"), dict):              # MIDI-learn: aan welk bericht de box gekoppeld is
                 g.nodes[uid]["learn"] = dict(n["learn"])
             if isinstance(n.get("params"), dict) and n["params"]:   # parameters van een subpatch-box
@@ -551,7 +555,7 @@ def flatten(root: "Graph", prov=None):
     Een if-box wordt een poort met het nummer van de box: een && (voorwaarde, poort van de if eromheen) met "gate": True. Elke
     box erin krijgt "cond": het nummer van die poort."""
     if not any(TYPES[n["type"]]["kind"] in ("sub", "comment", "loop", "expr", "param", "macro", "if") or any(is_expr(a) for a in n["args"])
-               for n in root.nodes.values()):
+               or is_level(root, u) for u, n in root.nodes.items()):
         if prov is not None:
             for l in root.links:
                 prov[l] = [(id(root), l)]
@@ -698,6 +702,11 @@ def flatten(root: "Graph", prov=None):
                         flat.nodes[f]["args"] = [arg_value(a, ctx.env) for a in n["args"]]
                     except GraphError as e:
                         raise GraphError(str(e), f)
+                if is_level(ctx.g, u):                         # een slider met een draad toont het signaal; de stand telt dan niet
+                    low = slider_limits(flat.nodes[f], TYPES[n["type"]])[0]
+                    flat.nodes[f].update(type=LOOKUP["meter" if low >= 0 else "num"]["id"], args=[])
+                    for k in ("val", "learn"):
+                        flat.nodes[f].pop(k, None)
                 if ctx.top is not None:
                     owner[f] = ctx.top
 
@@ -707,11 +716,14 @@ def flatten(root: "Graph", prov=None):
         sp = TYPES[ctx.g.nodes[u]["type"]]
         if u in ctx.direct:
             return (fid(ctx, u), 0, [])
-        if sp["kind"] not in ("sub", "port", "loop", "expr", "macro", "if"):
+        level = is_level(ctx.g, u)
+        if sp["kind"] not in ("sub", "port", "loop", "expr", "macro", "if") and not level:
             return (fid(ctx, u), out, [])
         if (id(ctx), u, out) in seen:
             return None
         seen.add((id(ctx), u, out))
+        if level:                                              # een slider als levelmeter geeft zijn ingang door
+            return follow(ctx, next(l for l in ctx.g.links if l[1] == u), seen)
         if sp["name"] == "inlet" and ctx.copies is not None and ctx.k > 0 and carried(ctx.g, u) is not None:
             prev, o = ctx.copies[ctx.k - 1], carried(ctx.g, u)          # doorgeven: de outlet van de vorige kopie
             return follow(prev, next((l for l in prev.g.links if l[1] == o and l[2] == 0), None), seen)

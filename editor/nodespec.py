@@ -679,8 +679,8 @@ def port_problem(sub):
 
 
 def n_inputs_of(node, spec) -> int:
-    if spec.get("hidden_inputs"):
-        return 0
+    if spec.get("hidden_inputs"):                    # grenzen zijn alleen argumenten; een slider heeft wel een signaalingang (is_level)
+        return 1 if spec.get("level_in") else 0
     if spec["kind"] in ("sub", "loop", "expr", "if"):
         return len(ports_of(node["sub"], "inlet"))
     if mc_role(spec) == "combine":
@@ -690,6 +690,11 @@ def n_inputs_of(node, spec) -> int:
     if spec is SYSEX_TEXT:
         return sum(1 for a in node["args"] if a is None)
     return len(spec["inputs"])
+
+
+def is_level(g, uid) -> bool:
+    """Een slider met een draad op zijn ingang: een levelmeter (flatten maakt er een meter of num van) in plaats van een schuif."""
+    return bool(TYPES[g.nodes[uid]["type"]].get("level_in")) and any(l[1] == uid for l in g.links)
 
 
 def filled_inputs(node, spec) -> set:

@@ -89,6 +89,7 @@
    ],
    "doc": "verticale schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel)",
    "hidden_inputs": true,
+   "level_in": "met een draad is de slider een levelmeter: hij toont het signaal in zijn bereik (min 0 of hoger: de piek met verval, zoals meter; min onder 0: de waarde zelf) en geeft het ongewijzigd door",
    "out": "de stand van de schuif"
   },
   {

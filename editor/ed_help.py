@@ -22,7 +22,7 @@ class EditorHelp:
         spec = TYPES[n["type"]]
         if kind == "inlet":
             if spec.get("hidden_inputs") or slot >= len(spec["inputs"]):
-                return [f"ingang {slot + 1} van {spec['name']}"]
+                return [f"ingang van {spec['name']}: {spec['level_in']}"] if spec.get("level_in") else [f"ingang {slot + 1} van {spec['name']}"]
             i = spec["inputs"][slot]
             n_in = len(spec["inputs"])
             lines = [f"ingang {slot + 1}/{n_in}: {i['name']}" + (f" - {i['doc']}" if i.get("doc") else "")]
@@ -55,6 +55,10 @@ class EditorHelp:
         ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"]]
         if ins and not spec.get("hidden_inputs"):
             lines.append("ingangen: " + ", ".join(ins))
+        if spec.get("level_in"):
+            lo, hi = self.cv.slider_limits(uid)
+            v = self.view_value(uid) if self.cv.is_level(uid) else self.cv.slider_value(uid)
+            lines.append(f"bereik {lo:.4g} .. {hi:.4g}" + ("" if v is None else f"; nu: {v:.4g}"))
         if spec.get("imm"):
             lines.append(f"vast nummer: {spec['imm']['name']}")
         if spec["outs"]:

@@ -668,6 +668,18 @@ def test_subpatch():
     h3.adc(0, [1.0, 2.0, -4.0, 8.0])
     out = h3.run(4)
     ok("slider in subpatch werkt (stand 0.25)", out[0] == [0.25, 0.5, -1.0, 2.0], str(out[0]))
+    # een slider met een draad is een levelmeter: piek (min >= 0) of de waarde zelf, en de ingang gaat ongewijzigd door
+    gl = Graph()
+    ad = gl.add_node("adc", [0], (0, 0)); s0 = gl.add_node("slider", [0, 1], (0, 50)); s1 = gl.add_node("slider", [-1, 1], (0, 100))
+    gl.nodes[s0]["val"] = 0.9
+    da = gl.add_node("dac", [0], (0, 300)); gl.connect(ad, s0, 0); gl.connect(s0, s1, 0); gl.connect(s1, da, 0)
+    h5, _, c5 = setup(gl)
+    h5.adc(0, [0.5, -0.8, 0.25, -0.25])
+    out = h5.run(4)
+    cells = get_dump(h5)["cells"]
+    ok("slider met draad: geeft het signaal door", all(close(p, q) for p, q in zip(out[0], [0.5, -0.8, 0.25, -0.25])), str(out[0]))
+    ok("slider 0 1 met draad: piek; -1 1: de waarde", 0.79 < cells[c5.views[s0]] <= 0.8 and cells[c5.views[s1]] == -0.25,
+       str((cells[c5.views[s0]], cells[c5.views[s1]])))
     # fout in subpatch wordt gemeld op de patcher
     sg.add_node("write", ["nope"], (50, 300))
     try:

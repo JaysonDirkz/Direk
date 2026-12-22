@@ -12,7 +12,7 @@
       "echo": {"nodes": [...], "wires": [...]}}}
 
 - Een box: "id", "type" (de Direk-naam uit nodes.json, dus los van hoe de editor hem toont), "args" (getal, tekst, null = lege
-  plek, {"expr": "i+2"}), "pos", en wat er verder is: "w" "h" (maat), "val" (stand), "learn" (MIDI-learn), "rate" (geforceerd),
+  plek, {"expr": "i+2"}), "pos", en wat er verder is: "w" "h" (maat), "flip" (true: ingangen links, uitgangen rechts), "val" (stand), "learn" (MIDI-learn), "rate" (geforceerd),
   "params" (waarden van een subpatch-box), "synced" (zie subfiles.py). Het id blijft altijd hetzelfde.
 - Een draad: [bron, uitgang, doel, ingang], met erachter "sample" of "block" als hij een vaste vertraging heeft. De volgorde
   telt: een lus wordt gebroken op de laatst gemaakte draad.
@@ -122,7 +122,7 @@ class _Encoder:
         if n.get("args"):
             out["args"] = _nums(n["args"])
         out["pos"] = _nums(n.get("pos", (0, 0)))
-        out.update({k: _nums(n[k]) for k in ("w", "h", "val", "learn", "rate", "params", "synced") if n.get(k) is not None})
+        out.update({k: _nums(n[k]) for k in ("w", "h", "flip", "val", "learn", "rate", "params", "synced") if n.get(k) is not None})
         if n.get("sub") is None:
             return out
         kind = LOOKUP[n["type"].lower()]["kind"]
@@ -282,6 +282,9 @@ class _Decoder:
             if n.get(k) is not None:
                 _need(_is_num(n[k]) and n[k] > 0, f"{where}: \"{k}\" klopt niet")
                 out[k] = float(n[k])
+        if n.get("flip") is not None:
+            _need(isinstance(n["flip"], bool), f"{where}: \"flip\" is true of false")
+            out["flip"] = n["flip"]
         out.update(_own(n, where))
         if n.get("rate") is not None:
             _need(n["rate"] in RATES, f"{where}: \"rate\" is block of sample")

@@ -8,9 +8,17 @@ import sys
 import dearpygui.dearpygui as dpg
 
 from canvas import ALIGN_MENU
+from protocol import _ROOT
 
 
 CANVAS_MARGIN = 300                   # lege ruimte rechts/onder de laatste box (wereldcoordinaten)
+
+
+FONT = _ROOT / "shared" / "DejaVuSansMono.ttf"   # het lettertype van de hele editor: scherp bij elke zoom (het standaardlettertype is een
+                                               # bitmap van 13 pixels)
+
+
+FONT_PX = 13.54                       # maat waarbij een teken precies canvas.CHAR_W breed is
 
 
 ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 0.3, 3.0, 1.1
@@ -59,8 +67,10 @@ HELP_KEYS = [
     ("Esc", "selectie opheffen; zonder selectie: het subpatch sluiten (tijdens bewerken: de bewerking annuleren; tijdens MIDI-learn: stoppen)"),
     ("knob / numbox", "verticaal slepen verandert de waarde (Shift = fijn); de kop van de knob en het driehoekje van de numbox slepen de box"),
     ("numbox: getal typen", "kies de numbox (klik) en typ cijfers, '.' of '-'; Enter zet de waarde (binnen de grenzen), Esc of een klik elders annuleert"),
-    ("toggle / trigger", "klikken zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
-    ("rechterkant van een box slepen", "box breder of smaller maken (de lichtere zijkant is de greep; schuif en getalbox zijn aan de onderkant ook hoger te maken). Smaller dan de tekst: die loopt over meer regels. De aansluitingen verdelen zich over de breedte"),
+    ("toggle / trigger", "(altijd vierkant) klikken zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
+    ("slider", "slepen zet de waarde; aan de linker- of bovenrand (of met Ctrl) versleep je de box. Breder dan hoog is hij horizontaal (ook via rechtsklik). Met een draad op de ingang is hij een levelmeter"),
+    ("T", "in- en uitgangen van de geselecteerde boxen draaien: ingangen links en uitgangen rechts, of weer boven en onder (ook via rechtsklik)"),
+    ("rechterkant van een box slepen", "box breder of smaller maken (de lichtere zijkant is de greep, bij een gedraaide box de onderkant; bediening en getalbox schaal je aan de rechter- en onderrand). Smaller dan de tekst: die loopt over meer regels. De aansluitingen verdelen zich over de breedte"),
     ("draadeinde slepen", "geselecteerde draden hebben handvatten: sleep er een naar een andere ingang/uitgang; met meerdere draden geselecteerd gaat die kant van allemaal mee (Alt + sleep vanaf een aangesloten ingang kan ook)"),
     ("rechtsklik op een box", "menu: subpatch maken, naam wijzigen, verwijderen, rate forceren; bij een subpatch ook uitklappen en openen"),
     ("R", "rate van de geselecteerde boxen forceren: automatisch -> block -> sample -> automatisch. Automatisch volgt de ingangen "
@@ -360,6 +370,9 @@ KEY_ENTER, KEY_F2 = _key("mvKey_Return", "mvKey_Enter"), _key("mvKey_F2")
 
 
 KEY_R = _key("mvKey_R")
+
+
+KEY_T = _key("mvKey_T")
 
 
 ALIGN_LABELS = {label: mode for mode, label, _key in ALIGN_MENU}

@@ -10,7 +10,7 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | naam | ook | ingangen (argument = standaard) | beschrijving |
 |---|---|---|---|
 | `const` |  | waarde = 0.5 | vaste waarde; typ gewoon een getal in een box (bijv. 0.5) |
-| `slider` |  | min = 0, max = 1 | verticale schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel) |
+| `slider` |  | min = 0, max = 1 | verticale schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel). Ingang: met een draad is de slider een levelmeter: hij toont het signaal in zijn bereik (min 0 of hoger: de piek met verval, zoals meter; min onder 0: de waarde zelf) en geeft het ongewijzigd door |
 | `num` | `number` | v | getalbox: toont de waarde van de aangesloten uitgang (geen uitgang zelf) |
 | `+` | `add` | a, b = 0 | a + b, verzadigend |
 | `-` | `sub` | a, b = 0 | a - b, verzadigend |

@@ -142,6 +142,33 @@ class CanvasEdit:
                     + (f", {skip} overgeslagen (kan niet)" if skip and rate is not None else ""))
         self.events.append(("structure",))
 
+    @_action
+    def flip(self, uids=None):
+        """Toets T: in- en uitgangen een kwartslag: ingangen links en uitgangen rechts (nummer 1 bovenaan), of weer terug. Is een
+        deel van de selectie al gedraaid, dan gaat eerst de rest mee."""
+        uids = [u for u in sorted(self.sel if uids is None else uids) if u in self.graph.nodes and (self.pins(u) or self.has_outlet(u))]
+        if not uids:
+            self.msg = "selecteer een box met in- of uitgangen om ze te draaien (T)"
+            return False
+        on = not all(self.flipped(u) for u in uids)
+        for u in uids:
+            if on:
+                self.graph.nodes[u]["flip"] = True
+            else:
+                self.graph.nodes[u].pop("flip", None)
+        self._untangle(set(uids), set(self.graph.nodes) - set(uids), 0)   # een gedraaide box is iets hoger: alleen weg als hij iets raakt
+        return True
+
+    @_action
+    def turn_slider(self, uid):
+        """Een slider liggend of staand maken: breedte en hoogte wisselen."""
+        n = self.graph.nodes[uid]
+        w, h = self.slider_size(uid)
+        extra = self.rect(uid)[3] - self.tag_rect(uid)[0][3]        # de strook van MIDI-learn hoort niet bij de schuif
+        n["w"], n["h"] = float(h), float(w + extra)
+        self.settle({uid})
+        return True
+
     def cycle_rate(self):
         """Toets R: automatisch -> block -> sample -> automatisch, voor de geselecteerde boxen (volgens de eerste)."""
         uids = sorted(u for u in self.sel if u in self.graph.nodes)
@@ -184,7 +211,7 @@ class CanvasEdit:
             nodes.append((TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])))
         links = [(idx[s], idx[d], slot, self.graph.outlet_of((s, d, slot))) for s, d, slot in self.graph.links if s in idx and d in idx]
         vals = {idx[u]: self.graph.nodes[u]["val"] for u in order if self.graph.nodes[u].get("val") is not None}
-        sizes = {idx[u]: {k: self.graph.nodes[u][k] for k in ("w", "h") if self.graph.nodes[u].get(k) is not None} for u in order}
+        sizes = {idx[u]: {k: self.graph.nodes[u][k] for k in ("w", "h", "flip") if self.graph.nodes[u].get(k) is not None} for u in order}
         subs = {idx[u]: self.graph.nodes[u]["sub"].to_dict() for u in order if self.graph.nodes[u].get("sub") is not None}
         learns = {idx[u]: dict(self.graph.nodes[u]["learn"]) for u in order if self.graph.nodes[u].get("learn")}
         rates = {idx[u]: self.graph.nodes[u]["rate"] for u in order if self.graph.nodes[u].get("rate")}
@@ -282,7 +309,7 @@ class CanvasEdit:
         for u in sorted(S):
             n = g.nodes[u]
             nu = sub.add_node(TYPES[n["type"]]["name"], list(n["args"]), (n["pos"][0] - minx + 20, n["pos"][1] - miny + 50))
-            for k in ("val", "w", "h", "learn", "rate", "params"):
+            for k in ("val", "w", "h", "flip", "learn", "rate", "params"):
                 if n.get(k) is not None:
                     sub.nodes[nu][k] = n[k]
             if n.get("sub") is not None:
@@ -370,7 +397,7 @@ class CanvasEdit:
             x, y = m["pos"]
             vals = n.get("params") or {}                     # de waarden van de box: invullen in wat eruit komt
             nu = g.add_node(TYPES[m["type"]]["name"], [subst_expr(a, vals) for a in m["args"]], (px + x - mx, py + y - my))
-            for k in ("val", "w", "h", "learn", "rate"):
+            for k in ("val", "w", "h", "flip", "learn", "rate"):
                 if m.get(k) is not None:
                     g.nodes[nu][k] = m[k]
             if m.get("sub") is not None and TYPES[m["type"]]["kind"] == "sub" and (vals or m.get("params")):
@@ -433,6 +460,11 @@ class CanvasEdit:
                  if (r is None and cur != {None}) or (r is not None and any(self.rate_ok(u, r) for u in self.sel))]
         if rates:
             rates[-1] = (rates[-1][0], rates[-1][1] + "   [R cycles]")
+        if any(self.pins(u) or self.has_outlet(u) for u in self.sel):
+            back = all(self.flipped(u) for u in self.sel)
+            rates = [("flip", ("Inlets Top, Outlets Bottom" if back else "Inlets Left, Outlets Right") + " (T)")] + rates
+        if len(self.sel) == 1 and self.is_slider(uid):
+            rates = [("turn", "Make Vertical" if self.slider_horizontal(uid) else "Make Horizontal")] + rates
         if len(self.sel) > 1:                                       # een groep: ook uitlijnen en (vanaf drie) verdelen
             n = sum(1 for u in self.sel if u in self.graph.nodes)
             return [enc, eif, dele] + [("align:" + mode, f"{label} ({key})") for mode, label, key in ALIGN_MENU
@@ -461,6 +493,10 @@ class CanvasEdit:
             return True
         if what == "explode":
             return self.explode()
+        if what == "flip":
+            return self.flip()
+        if what == "turn":
+            return self.turn_slider(next(iter(self.sel)))
         if what.startswith("align:"):
             return self.align(what[len("align:"):])
         if what.startswith("rate:"):
