@@ -65,17 +65,27 @@ class EditorDraw:
         return hit[1] if hit and hit[0] == "resize" and self.cv.has(hit[1]) and self.cv.grip_rect(hit[1]) else None
 
     def draw_state(self):
-        """Een sleutel van alles wat op het canvas te zien is, zonder iets uit te rekenen: is hij gelijk aan die van het vorige frame, dan
-        hoeft er niets opnieuw getekend te worden. (Elke halve seconde gebeurt dat toch, voor als er iets aan ontbreekt.)"""
+        """Een sleutel van alles wat op het canvas te zien is behalve de waarden (zie live_state), zonder iets uit te rekenen: is hij
+        gelijk aan die van het vorige frame, dan hoeft het canvas niet opnieuw getekend te worden. (Elke halve seconde gebeurt dat toch, voor
+        als er iets aan ontbreekt.)"""
         cv, now, c, hit = self.cv, time.time(), self.compiled, self._tip_hit[2]
         mouse = self._mouse if self._tip or cv.drag or hit and isinstance(hit[1], (int, tuple)) and cv.has(hit[1]) and cv.widget(hit[1]) == "num" else None
         flash = [u for u, t in self.err_until.items() if t > now]
+        d = cv.drag                                             # de waarde die je versleept staat naast de box (draw_slider_value)
+        held = cv.widget_value(d["uid"]) if d and d["kind"] in ("slider", "value") and cv.has(d.get("uid")) else None
         return (self._scene, int(now * 2), self.zoom, self._canvas_size, BG, mouse, self.grip_under_mouse(), self._tip,
                 tuple(cv.sel), tuple(cv.sel_links), repr(cv.drag), repr(cv.edit), repr(cv.typing), cv.focus, repr(cv.guides),
-                repr(cv.delay_wires.get(id(cv.graph))), id(c), [self.cellvals.get(x) for x in c.views.values()] if c else None,
-                now if self.learn else None, flash, self.flashing(cv.graph, now), int(now * 10) if self.prof_on else None,
+                repr(cv.delay_wires.get(id(cv.graph))), id(c), held,
+                now if self.learn else None, flash, int(now * 10) if self.prof_on else None,
                 repr(self.sub_status), self.sugg, self.sugg_sel, self._sugg_rect,
                 cv.drag is not None and _any_down(KEYS_SHIFT), self.link is None)
+
+    def live_state(self, now):
+        """Een sleutel van de waarden op het canvas: verandert alleen die, dan is draw_live genoeg. (Van elke cel ook die erna: een matrix
+        leest daar zijn kolom.)"""
+        c = self.compiled
+        return self.cv.values(), [self.cellvals.get(x + i) for x in c.views.values() for i in (0, 1)] if c else None, \
+            self.flashing(self.cv.graph, now)
 
     def flashing(self, g, now):
         """Knoppen die nu oplichten na een klik (ook die in een subpatch of matrix)."""
@@ -106,16 +116,60 @@ class EditorDraw:
         with cv.freeze(scene):
             self.update_canvas_size()
             self.update_tip()
-            state = self.draw_state()
-            if always or state != self._drawn:
+            state, live = self.draw_state(), self.live_state(now)
+            full = always or state != self._drawn
+            if full or live != self._live_drawn:
                 self._drawn = None                              # (gaat het tekenen mis, dan volgende keer opnieuw)
-                self.draw_canvas(now)
-                self._drawn = state
+                if full:
+                    self.draw_canvas(now)
+                else:
+                    self.draw_live()
+                self._drawn, self._live_drawn = state, live
         self.draw_iobar(now)
         self.draw_msg()
 
+    def put(self, kind, *args, **kw):
+        """Tekent een stukje van een bedieningsbox (kind: "draw_line", ...): op het canvas, of in de lijst die parts() opneemt."""
+        if self._parts is None:
+            getattr(dpg, kind)(*args, parent="canvas", **kw)
+        else:
+            self._parts[-1].append((kind, args, kw))
+
+    def parts(self, fn, *args):
+        """Wat fn(*args) met put() zou tekenen: per onderdeel een lijst (draw_items begint er een per cel)."""
+        self._parts = [[]]
+        try:
+            fn(*args)
+            return self._parts
+        finally:
+            self._parts = None
+
+    def add_live(self, fn, *args):
+        """Tekent een box met waarden, elk onderdeel in een eigen laag: draw_live vervangt daarna alleen de lagen die anders worden."""
+        layers = []
+        for calls in self.parts(fn, *args):
+            node = dpg.add_draw_node(parent="canvas")
+            self.fill_layer(node, calls)
+            layers.append([node, calls])
+        self._live.append((fn, args, layers))
+
+    @staticmethod
+    def fill_layer(node, calls):
+        for kind, args, kw in calls:
+            getattr(dpg, kind)(*args, parent=node, **kw)
+
+    def draw_live(self):
+        """Alleen waarden veranderd: de lagen waarin iets anders komt te staan opnieuw vullen, de rest van het canvas blijft staan."""
+        for fn, args, layers in self._live:
+            for layer, calls in zip(layers, self.parts(fn, *args)):
+                if calls != layer[1]:
+                    dpg.delete_item(layer[0], children_only=True)
+                    self.fill_layer(layer[0], calls)
+                    layer[1] = calls
+
     def draw_canvas(self, now):
         cv, z = self.cv, self.zoom
+        self._live = []
         dpg.delete_item("canvas", children_only=True)
         cw, ch = self._canvas_size
         dpg.draw_rectangle((0, 0), (cw, ch), color=BG, fill=BG, parent="canvas")
@@ -186,9 +240,9 @@ class EditorDraw:
             editing = bool(cv.edit and cv.edit.uid == uid)
             widget = cv.widget(uid)
             if widget:
-                self.draw_widget(uid, col, z, editing, (x, y, w, h))
+                self.add_live(self.draw_widget, uid, col, z, editing, (x, y, w, h))
             elif cv.is_grid(uid):
-                self.draw_items(uid, z, pulse)
+                self.add_live(self.draw_items, uid, z, pulse)
             elif not editing:                                 # tijdens het bewerken staat het tekstveld erover
                 txt = cv.shown_text(uid)
                 if out_of_sync:                               # niet synchroon met het bestand in subpatchers
@@ -200,7 +254,7 @@ class EditorDraw:
                 for k_, line_ in enumerate(lines):
                     dpg.draw_text(P((x + TEXT_PAD, top + k_ * LINE_H)), line_, color=col, size=fs, parent="canvas")
                 if items:
-                    self.draw_items(uid, z, pulse)
+                    self.add_live(self.draw_items, uid, z, pulse)
             forced = cv.graph.nodes[uid].get("rate")
             if forced in ("block", "sample") and not comment:   # met de hand geforceerd: een letter rechtsboven in de box
                 dpg.draw_text(P((x + w - 9, y + 1)), forced[0], color=RATE_LINE if forced == "block" else GRAY,
@@ -322,14 +376,16 @@ class EditorDraw:
         if strip:                                              # strook onder een lijn, tekst zoals de naam van een box
             x, y, w, h = strip
             if cv.widget(p) != "num":
-                dpg.draw_line((x * z, y * z), ((x + w) * z, y * z), color=IO_LINE["learned"], parent="canvas")
+                self.put("draw_line", (x * z, y * z), ((x + w) * z, y * z), color=IO_LINE["learned"])
             tag = cv.learn_tag(p)
-            dpg.draw_text(((x + (w - len(tag) * TAG_CHAR_W) / 2) * z, (y + (h - 13) / 2) * z), tag, color=col, size=FONT_PX * z, parent="canvas")
+            self.put("draw_text", ((x + (w - len(tag) * TAG_CHAR_W) / 2) * z, (y + (h - 13) / 2) * z), tag, color=col, size=FONT_PX * z)
 
     def draw_items(self, uid, z, pulse):
         """De onderdelen van een box: de cellen van een matrix of de bediening van een subpatch, elk met een rand."""
         cv, chosen = self.cv, {}
         for p, (x, y, w, h) in cv.items(uid):
+            if self._parts is not None:
+                self._parts.append([])
             focus = p == cv.focus and uid in cv.sel
             if cv.is_cell(p):                                  # de cel die rij en kolom kiezen krijgt een rand
                 up, k = cv.grid_of(p)
@@ -341,8 +397,8 @@ class EditorDraw:
             learned, learning = cv.is_learned(p), self.learning_here(p)
             fill = blend(LEARN_A, LEARN_B, pulse) if learning else (IO_FILL["learned"] if learned else BOX_FILL)
             line = IO_LINE["learned"] if learned or learning else (SEL if focus else BOX_LINE)
-            dpg.draw_rectangle((x * z, y * z), ((x + w) * z, (y + h) * z), color=line, fill=fill, rounding=BOX_ROUND * z,
-                               thickness=max(1.0, (2 if focus else 1) * z), parent="canvas")
+            self.put("draw_rectangle", (x * z, y * z), ((x + w) * z, (y + h) * z), color=line, fill=fill, rounding=BOX_ROUND * z,
+                               thickness=max(1.0, (2 if focus else 1) * z))
             if cv.widget(p):
                 self.draw_widget(p, TEXT, z, rect=(x, y, w, h))
 
@@ -358,7 +414,7 @@ class EditorDraw:
             c = blend(SEL, BOX_FILL, 0.25)
             x, y, w, h = x + 1, y + 1, w - 2, h - 2                 # binnen de rand
             a, b = ((x, y), (x + w * t, y + h)) if w > h else ((x, y + h * (1 - t)), (x + w, y + h))
-            dpg.draw_rectangle((a[0] * z, a[1] * z), (b[0] * z, b[1] * z), color=c, fill=c, parent="canvas")
+            self.put("draw_rectangle", (a[0] * z, a[1] * z), (b[0] * z, b[1] * z), color=c, fill=c)
 
     def draw_slider_value(self, uid, z):
         """De waarde van een slider (of cel van een matrix) die je versleept, rechts ernaast (over de andere boxen heen)."""
@@ -378,25 +434,25 @@ class EditorDraw:
         if cv.is_cell(uid):                                 # in een matrix: alleen de knop
             return self.dial((x + w / 2, y + h / 2 + 1), min(w, h) / 2 - 4, t, col, z, 18)
         if not editing:
-            dpg.draw_text(((x + TEXT_PAD) * z, (y + 1) * z), "-" if v is None else f"{v:.4g}", color=col, size=FONT_PX * z, parent="canvas")
-        dpg.draw_line((x * z, (y + KNOB_HEAD) * z), ((x + w) * z, (y + KNOB_HEAD) * z), color=BOX_LINE, parent="canvas")
+            self.put("draw_text", ((x + TEXT_PAD) * z, (y + 1) * z), "-" if v is None else f"{v:.4g}", color=col, size=FONT_PX * z)
+        self.put("draw_line", (x * z, (y + KNOB_HEAD) * z), ((x + w) * z, (y + KNOB_HEAD) * z), color=BOX_LINE)
         cx, cy = x + w / 2, y + KNOB_HEAD + (h - KNOB_HEAD) / 2 - 3
         r = max(6.0, min(w, h - KNOB_HEAD) / 2 - 8)
         self.dial((cx, cy), r, t, col, z)
-        dpg.draw_text(((x + 3) * z, (y + h - 13) * z), f"{lo:.3g}", color=GRAY, size=11 * z, parent="canvas")
+        self.put("draw_text", ((x + 3) * z, (y + h - 13) * z), f"{lo:.3g}", color=GRAY, size=11 * z)
         hs = f"{hi:.3g}"
-        dpg.draw_text(((x + w - 3 - CHAR_W * 11 / 13 * len(hs)) * z, (y + h - 13) * z), hs, color=GRAY, size=11 * z, parent="canvas")
+        self.put("draw_text", ((x + w - 3 - CHAR_W * 11 / 13 * len(hs)) * z, (y + h - 13) * z), hs, color=GRAY, size=11 * z)
 
     def dial(self, c, r, t, col, z, steps=36):
         """Een draaiknop met midden c en straal r: een boog van 270 graden, gekleurd tot stand t (0..1), met een wijzer."""
         def at(f, rr=r):                                    # f = 0 (min, linksonder) .. 1 (max, rechtsonder)
             a = math.radians(225 - 270 * f)
             return ((c[0] + rr * math.cos(a)) * z, (c[1] - rr * math.sin(a)) * z)
-        dpg.draw_polyline([at(k / steps) for k in range(steps + 1)], color=GRAY, thickness=max(1.0, 2 * z), parent="canvas")
+        self.put("draw_polyline", [at(k / steps) for k in range(steps + 1)], color=GRAY, thickness=max(1.0, 2 * z))
         if t > 0:
             n_ = max(1, int(steps * t))
-            dpg.draw_polyline([at(t * k / n_) for k in range(n_ + 1)], color=SEL, thickness=max(1.5, 3 * z), parent="canvas")
-        dpg.draw_line((c[0] * z, c[1] * z), at(t, r - 2), color=col if col != TEXT else WIRE, thickness=max(1.0, 2 * z), parent="canvas")
+            self.put("draw_polyline", [at(t * k / n_) for k in range(n_ + 1)], color=SEL, thickness=max(1.5, 3 * z))
+        self.put("draw_line", (c[0] * z, c[1] * z), at(t, r - 2), color=col if col != TEXT else WIRE, thickness=max(1.0, 2 * z))
 
     def draw_toggle(self, uid, rect, col, z, editing):
         """Schakelaar: een vierkante drukknop (een vlak in de box), gekleurd als hij aan staat."""
@@ -406,8 +462,8 @@ class EditorDraw:
         x, y = x + (w - s) / 2 + m, y + (h - s) / 2 + m
         on = self.cv.widget_value(uid)
         line = blend(WIRE, BOX_FILL, 0.4)
-        dpg.draw_rectangle((x * z, y * z), ((x + s - 2 * m) * z, (y + s - 2 * m) * z), color=SEL if on else line,
-                           fill=SEL if on else blend(WIRE, BOX_FILL, 0.8), rounding=1.5 * z, thickness=max(1.0, z), parent="canvas")
+        self.put("draw_rectangle", (x * z, y * z), ((x + s - 2 * m) * z, (y + s - 2 * m) * z), color=SEL if on else line,
+                           fill=SEL if on else blend(WIRE, BOX_FILL, 0.8), rounding=1.5 * z, thickness=max(1.0, z))
 
     def draw_trigger(self, uid, rect, col, z, editing):
         """Knop: een bliksemschicht die na een klik of een flank op zijn ingang even oplicht."""
@@ -419,7 +475,7 @@ class EditorDraw:
         lit = time.time() - self.cv.node(uid).get("flash", 0) < 0.15 or self.cellvals.get(lamp, 0) > 0.5    # (de meter zakt na 1 terug)
         c = SEL if lit else (col if col != TEXT else WIRE)
         for tri in ((A, B, C), (A, C, F), (C, D, E), (C, E, F)):
-            dpg.draw_triangle(*tri, color=(0, 0, 0, 0), fill=c, parent="canvas")   # zonder lijn: die steekt uit bij de punten
+            self.put("draw_triangle", *tri, color=(0, 0, 0, 0), fill=c)   # zonder lijn: die steekt uit bij de punten
 
     def draw_num(self, uid, rect, col, z, editing):
         """Getalbox: het getal dat je instelt, of met een draad de waarde die binnenkomt (iets lichter: niet in te vullen)."""
@@ -436,9 +492,9 @@ class EditorDraw:
             unit = None if level else self.num_unit_shown(uid, tx, rect)
             i = num_digit(cv.widget_value(uid), unit, n) if unit else -1
             if i >= 0:                                       # een streep onder het cijfer dat verandert als je hier sleept
-                dpg.draw_line(((tx + i * CHAR_W) * z, (y + h - 3) * z), ((tx + (i + 1) * CHAR_W - 1) * z, (y + h - 3) * z), color=SEL,
-                              thickness=max(1.0, z), parent="canvas")
-        dpg.draw_text((tx * z, (y + (h - 13) / 2) * z), txt, color=c, size=FONT_PX * z, parent="canvas")
+                self.put("draw_line", ((tx + i * CHAR_W) * z, (y + h - 3) * z), ((tx + (i + 1) * CHAR_W - 1) * z, (y + h - 3) * z), color=SEL,
+                              thickness=max(1.0, z))
+        self.put("draw_text", (tx * z, (y + (h - 13) / 2) * z), txt, color=c, size=FONT_PX * z)
 
     def num_unit_shown(self, uid, tx, rect):
         """De stap van het cijfer dat je van getalbox uid vasthoudt, of zou vastpakken waar de muis nu is; None = geen."""
@@ -456,5 +512,5 @@ class EditorDraw:
             return
         t = max(0.0, min(1.0, (20 * math.log10(v) + 60) / 60))
         if t > 0:
-            dpg.draw_rectangle(((x + 2) * z, (y + h - 2 - (h - 4) * t) * z), ((x + w - 2) * z, (y + h - 2) * z),
-                               color=RED if v >= 1.0 else GREEN, fill=RED if v >= 1.0 else GREEN, parent="canvas")
+            self.put("draw_rectangle", ((x + 2) * z, (y + h - 2 - (h - 4) * t) * z), ((x + w - 2) * z, (y + h - 2) * z),
+                               color=RED if v >= 1.0 else GREEN, fill=RED if v >= 1.0 else GREEN)

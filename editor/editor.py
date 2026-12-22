@@ -127,6 +127,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self.note_err = False
         self._shown_msg = None                                    # (tekst, kleur) van de meldingsregel
         self._scene, self._drawn = None, None                     # sleutel van de patch in dit frame, en van alles wat er nu getekend staat
+        self._live, self._live_drawn, self._parts = [], None, None   # boxen met waarden en hun lagen, sleutel daarvan, opname (put)
         self._tip_hit = (None, None, None)                        # (muis, scene, wat eronder ligt)
         self._mouse, self._tip_key, self._tip_since, self._tip = (0, 0, False), None, 0.0, None
         self.help_open = False

@@ -1215,7 +1215,7 @@ check("bedieningsboxen compileren", edw.compiled is not None and mew in edw.comp
 edw.cellvals[edw.compiled.views[mew]] = 0.5
 cw.click_widget(tr)
 fake.draws.clear(); edw.draw()
-cd = [d for d in fake.draws if isinstance(d[2], dict) and d[2].get("parent") == "canvas"]
+cd = [d for d in fake.draws if isinstance(d[2], dict) and d[2].get("parent") != "iobar"]     # (bedieningsboxen hebben een eigen laag)
 check("knob: boog en waarde", any(d[0] == "draw_polyline" for d in cd) and any(d[0] == "draw_text" and d[1][1] == "5" for d in cd))
 check("toggle aan: een gekleurde vierkante drukknop", sum(1 for d in cd if d[0] == "draw_rectangle" and d[2].get("fill") == editor.SEL
       and abs((d[1][1][0] - d[1][0][0]) - (d[1][1][1] - d[1][0][1])) < 1e-9) == 1)
@@ -1223,6 +1223,38 @@ check("trigger licht op na een klik", sum(1 for d in cd if d[0] == "draw_triangl
 check("num: de waarde", any(d[0] == "draw_text" and d[1][1] == "2.5" for d in cd))
 pins_ = [d[2]["fill"] for d in cd if d[0] == "draw_circle"]
 check("aansluitingen: twee met een draad, de rest lichter", pins_.count(editor.WIRE) == 2 and len(pins_) > 4, pins_)
+
+# alleen waarden veranderd: alleen die lagen opnieuw, met hetzelfde resultaat als alles opnieuw tekenen
+CLOCK[0] = float(int(CLOCK[0]) + 2); edw.dirty = False; cw.graph.nodes[tr]["flash"] = 0; mat = cw.graph.add_node("knobs", [2, 2], (10, 200))
+edw.dirty = True; edw.push_program(); edw.dirty = False
+edw.draw(); fake.draws.clear(); edw.draw_changes()
+
+
+def canvas_draws():
+    return [d for d in fake.draws if d[2].get("parent") != "iobar"]
+
+
+def layers():
+    return [calls for _f, _a, ls in edw._live for _n, calls in ls]
+
+
+check("niets veranderd: niets op het canvas getekend", canvas_draws() == [], canvas_draws()[:3])
+scene_ = cw.scene()
+for what, change in (("knob", lambda: cw.graph.nodes[kn].update(val=7.0)), ("toggle", lambda: cw.graph.nodes[tg].update(val=0.0)),
+                     ("num", lambda: cw.graph.nodes[nbx].update(val=3.5)), ("cel van een matrix", lambda: cw.node((mat, 1)).update(val=0.75)),
+                     ("meter", lambda: edw.cellvals.update({edw.compiled.views[mew]: 0.9})),
+                     ("trigger", lambda: cw.graph.nodes[tr].update(flash=CLOCK[0]))):
+    fake.draws.clear(); change(); edw.draw_changes()
+    parents = {d[2]["parent"] for d in canvas_draws()}
+    check(f"nieuwe waarde ({what}): alleen zijn eigen laag opnieuw", len(parents) == 1 and "canvas" not in parents, parents)
+    part = layers(); edw.draw()
+    check(f"nieuwe waarde ({what}): zelfde beeld als alles opnieuw", part == layers())
+check("een waarde verandert de indeling niet", cw.scene() == scene_)
+fake.draws.clear(); CLOCK[0] += 0.2; edw.draw_changes()
+check("trigger dooft vanzelf", any(d[0] == "draw_triangle" and d[2]["fill"] != editor.SEL for d in canvas_draws()))
+cw.graph.nodes[kn]["pos"] = (12, 10); fake.draws.clear(); edw.draw_changes()
+check("box verplaatst: het hele canvas opnieuw", any(d[2]["parent"] == "canvas" for d in canvas_draws()))
+cw.graph.nodes[kn]["pos"] = (10, 10); del cw.graph.nodes[mat]
 slw = cw.graph.add_node("slider", [], (400, 10)); cw.graph.connect(adw, slw, 0); edw.dirty = True; edw.push_program()
 check("slider met een draad: heeft een cel om naar te kijken", slw in edw.compiled.views, edw.note)
 edw.cellvals[edw.compiled.views[slw]] = 0.25; cw.graph.nodes[mew]["pos"] = (300, 400)
@@ -1339,7 +1371,7 @@ check("matrix: de gekozen cel krijgt een dikkere rand", [d for d in fake.draws i
 # alleen opnieuw tekenen als er iets te zien is dat veranderde
 def redraws(change=lambda: None):
     fake.draws.clear(); change(); eds.draw_changes()
-    return any(d[2].get("parent") == "canvas" for d in fake.draws)
+    return any(d[2].get("parent") != "iobar" for d in fake.draws)     # (waarden staan in hun eigen laag)
 
 
 CLOCK[0] = float(int(CLOCK[0]) + 100); fake.pos = [2000, 2000]; eds._mouse = (2000, 2000, False); redraws(); redraws()

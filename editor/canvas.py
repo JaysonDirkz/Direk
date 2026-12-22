@@ -45,6 +45,9 @@ def try_patch(data):
         pass
 
 
+LIVE_KEYS = ("val", "flash", "pulses")           # wat in een box verandert zonder dat de indeling verandert (zie Canvas.scene)
+
+
 class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
     def __init__(self, graph=None):
         self.root = graph or Graph()
@@ -338,19 +341,39 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
 
     # ---- onthouden zolang er niets verandert --------------------------------------------------
     def scene(self):
-        """Een sleutel van alles in de graph die je ziet (met wat in zijn boxes zit): verandert er iets, dan is hij anders."""
+        """Een sleutel van alles in de graph die je ziet (met wat in zijn boxes zit) behalve de waarden (zie values): verandert er iets,
+        dan is hij anders. De indeling hangt niet van de waarden af, en de MCU stuurt er honderden per seconde."""
+        def own(n):
+            d = {k: v for k, v in n.items() if k not in LIVE_KEYS and k != "sub"}
+            if d.get("cells"):
+                d["cells"] = [{k: v for k, v in c.items() if k not in LIVE_KEYS} for c in d["cells"]]
+            return repr(d)
+
         def walk(g):
             for u, n in g.nodes.items():
                 sub = n.get("sub")
                 if sub is None:
-                    yield u, repr(n)
+                    yield u, own(n)
                 else:
-                    yield u, repr({k: v for k, v in n.items() if k != "sub"}), tuple(walk(sub))
+                    yield u, own(n), tuple(walk(sub))
             yield repr(g.links), repr(g.outlets), repr(g.block_delays)
         g = self.graph
         d = self.drag
         up = [repr(x) for x in (self._above() if self.path else ())]
         return id(g), tuple(self.path), tuple(walk(g)), tuple(up), tuple(d["orig"]) if d and d.get("kind") == "move" else None
+
+    def values(self):
+        """De standen van alle bediening in de graph die je ziet, ook die in subpatches en matrices."""
+        out = []
+
+        def walk(g):
+            for n in g.nodes.values():
+                out.append(n.get("val"))
+                out.extend(c.get("val") for c in n.get("cells") or ())
+                if n.get("sub") is not None:
+                    walk(n["sub"])
+        walk(self.graph)
+        return out
 
     def _above(self):
         """Wat er buiten het geopende subpatch meetelt: de parameters en waarden erboven (grenzen als [knob 0 max])."""

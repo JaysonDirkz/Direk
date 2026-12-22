@@ -395,6 +395,7 @@ class EditorDevice:
         if self.sync_state == "dump" and time.time() > self.dump_deadline:
             self.sync_state, self.dump = None, None
             self.set_msg("de MCU antwoordde niet op het ophalen van de graph")
+        fresh_cells = False
         while self.link:
             try:
                 ev = self.link.events.get_nowait()
@@ -404,7 +405,7 @@ class EditorDevice:
             if kind == "cells" and not self.dirty:
                 for k, v in enumerate(ev[2]):
                     self.cellvals[ev[1] + k] = v
-                self.sync_bound_widgets()
+                fresh_cells = True
             elif kind == "pong":
                 if self.pong is not None:
                     continue                                    # een dubbele PONG van een herhaalde ping
@@ -487,6 +488,8 @@ class EditorDevice:
                              + "; de verbinding werkt door (details in Messages)", True)
                 if tb:
                     self.add_log(tb.rstrip(), "err")
+        if fresh_cells and not self.dirty:                      # een keer per frame: dit loopt de hele patch door, en er komen er honderden per seconde
+            self.sync_bound_widgets()
 
     # ---- overbelasting ------------------------------------------------------------------------
     def set_overload(self, mode):
