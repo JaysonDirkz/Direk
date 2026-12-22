@@ -2,7 +2,7 @@
 import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
-from graph import Graph, flatten
+from graph import has_lamp, lamp_fid, Graph, flatten
 from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
@@ -62,6 +62,7 @@ class DeviceAdopt:
         self._need_reset = False
         self._sent = (a.prog, watch, ctrl)
         a.place()
+        a.fold_lamps(self._s)
         a.g.has_if = a.has_if
         return a.g
 
@@ -495,6 +496,17 @@ class _Adoption:
             s.free.discard(ins["dst"])
             for c in cl[:5]:
                 self.consts[c] = cells[c]
+
+    def fold_lamps(self, s):
+        """De meter die flatten aan een trigger met een draad zet is geen eigen box: weg uit de patch, met behoud van zijn cel."""
+        g = self.g
+        for u in [u for u in g.nodes if has_lamp(g, u)]:
+            m = next((l[1] for l in g.links if l[0] == u and TYPES[g.nodes[l[1]]["type"]]["name"] == "meter"), None)
+            if m is not None:
+                g.remove_node(m)
+                for d in (s.out, s.chs, s.blocks):
+                    if m in d:
+                        d[lamp_fid(u)] = d.pop(m)
 
     # ---- posities --------------------------------------------------------------------
     def place(self):

@@ -333,7 +333,7 @@ frame(2)
 nb_ = cv.graph.add_node("num", pos=(700, 400)); cv.graph.connect(k, nb_, 0); ed.mark_dirty(0.0); frame(10)
 vc = ed.compiled.views[nb_]
 ed.link.events.put(("cells", vc, [to_raw(0.9)])); frame(2)
-check("getalbox toont de waarde van de MCU", "0.898" in texts() or "0.900" in texts(), texts())
+check("getalbox toont de waarde van de MCU", "0.9" in texts(), texts())
 cv.graph.remove_node(nb_); ed.mark_dirty(0.0); frame(10)
 ed.link.events.put(("error", "BAD_OP", 0))
 frame(2)
@@ -1231,6 +1231,21 @@ bar = [d for d in fake.draws if d[0] == "draw_rectangle"][-1]
 check("slider als statusbalk: gewone kleur", bar[2]["fill"] not in (editor.GREEN, editor.RED))
 check("slider als statusbalk: balk tot een kwart", abs((bar[1][1][1] - bar[1][0][1]) - (cw.rect(slw)[3] - 2) / 4) < 1e-6, bar)
 check("... en geen MIDI-learn", edw.learn_mode(slw) is None)
+cw.graph.connect(adw, tg, 0); cw.graph.connect(adw, tr, 0); edw.dirty = True; edw.push_program(); edw.dirty = False
+lamp_ = edw.compiled.views[editor.lamp_fid(tr)] if hasattr(editor, "lamp_fid") else edw.compiled.views[__import__("graph").lamp_fid(tr)]
+cw.graph.nodes[tr]["flash"] = 0
+
+
+def bolts():
+    fake.draws.clear(); edw.draw_trigger(tr, cw.rect(tr), editor.TEXT, 1.0, False)
+    return {d[2]["fill"] for d in fake.draws}
+
+
+edw.cellvals[lamp_] = 0.0; off_ = bolts(); edw.cellvals[lamp_] = 0.9
+check("trigger met een draad: licht op bij een flank", bolts() == {editor.SEL} and off_ != {editor.SEL})
+edw.link.events.put(("cells", edw.compiled.views[tg], [0.0])); edw.poll_events()
+check("toggle met een draad: neemt de stand van de MCU over, blijft te bedienen", cw.widget_value(tg) == 0 and not cw.is_level(tg)
+      and not edw.device.compile(cw.root, dry=True).writes)
 check("meter: groene balk", any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.GREEN for d in cd))
 
 # ---- MIDI-learn op bedieningsboxen ----------------------------------------------------------------------------

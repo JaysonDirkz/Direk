@@ -576,6 +576,19 @@ class Graph:
 FLAT_BASE = 100000
 
 
+def lamp_fid(f):
+    """Nummer van de meter aan een trigger met een draad op zijn ingang (box f in de platte graph). Een puls is te kort om terug te
+    melden; de meter houdt hem ~0,3 s vast, en zo licht de knop in de editor op bij een flank."""
+    return (f + 1) * FLAT_BASE + 1
+
+
+def has_lamp(g, u) -> bool:
+    """Is box u een trigger met een draad op zijn ingang? Dan zet flatten er een meter aan (lamp_fid)."""
+    return TYPES[g.nodes[u]["type"]].get("widget") == "trigger" and any(l[1] == u for l in g.links)
+
+
+
+
 def flatten(root: "Graph", prov=None):
     """Klapt subpatches (patcher/inlet/outlet) open tot een gewone graph. Een box in een subpatch krijgt het nummer
     (patcher-nummer + 1) * 100000 + eigen nummer; boxes op het hoogste niveau houden hun nummer.
@@ -585,7 +598,7 @@ def flatten(root: "Graph", prov=None):
     Een if-box wordt een poort met het nummer van de box: een && (voorwaarde, poort van de if eromheen) met "gate": True. Elke
     box erin krijgt "cond": het nummer van die poort."""
     if not any(TYPES[n["type"]]["kind"] in ("sub", "comment", "loop", "expr", "param", "macro", "if") or any(is_expr(a) for a in n["args"])
-               or is_level(root, u) for u, n in root.nodes.items()):
+               or is_level(root, u) or has_lamp(root, u) for u, n in root.nodes.items()):
         if prov is not None:
             for l in root.links:
                 prov[l] = [(id(root), l)]
@@ -610,6 +623,7 @@ def flatten(root: "Graph", prov=None):
         return u if ctx.base is None else (ctx.base + 1) * FLAT_BASE + u
 
     flat, owner = Graph(), {}
+    lamps = {}                                             # meter -> trigger met een draad (zie lamp_fid)
 
     def params(ctx):
         """De parameterboxen in deze graph erbij in de env (ze mogen elkaar gebruiken, in elke volgorde)."""
@@ -735,6 +749,8 @@ def flatten(root: "Graph", prov=None):
                         flat.nodes[f]["args"] = [arg_value(a, ctx.env) for a in n["args"]]
                     except GraphError as e:
                         raise GraphError(str(e), f)
+                if has_lamp(ctx.g, u):
+                    lamps[lamp_fid(f)] = f
                 if is_level(ctx.g, u):                         # een slider of num met een draad toont het signaal; de stand telt dan niet
                     flat.nodes[f].update(type=LOOKUP["num"]["id"], args=[], follow=True)
                     for k in ("val", "learn"):
@@ -810,6 +826,12 @@ def flatten(root: "Graph", prov=None):
     top = Ctx(root, None, None, None, None, dict(SYSTEM_CONSTS))
     build(top)
     wire(top)
+    for m, f in lamps.items():
+        flat.nodes[m] = {"type": LOOKUP["meter"]["id"], "args": [], "pos": flat.nodes[f]["pos"]}
+        if "cond" in flat.nodes[f]:
+            flat.nodes[m]["cond"] = flat.nodes[f]["cond"]
+        flat.links.append((f, m, 0))
+        owner[m] = owner.get(f, f)
     return flat, owner
 
 

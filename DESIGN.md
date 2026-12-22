@@ -65,7 +65,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   (`control_rate()` in de compiler, `clen_`/`dctl_` in de kern). Een box in het blokdeel rekent een keer per tick, met de regels van
   die rate: een puls duurt een tick, `counter`/`acc` tellen een keer per tick op, `delta`/`change` vergelijken met de vorige tick,
   `z` is een tick vertraging. Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
-  - **Bronnen:** bedieningsboxen (ook `trigger`: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
+  - **Bronnen:** bedieningsboxen (`toggle` en `trigger` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
   - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.in`: een bericht per
     tick, meer berichten in een tick wachten in de ring van 64) en de MIDI-uit-boxen. Een MIDI-uit-box met een audio-ingang leest de
     laatste sample van de vorige tick (het blokdeel rekent voor het sampledeel): een tick (1 ms) later dan per sample.
@@ -272,6 +272,9 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Een slider of num met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `num` die zijn ingang kopieert: hij toont
   de waarde en geeft hem door. Een num zonder draad leest zijn eigen cel, waar de editor (of `midi.bind`) de stand in schrijft: zo is een
   nodetype genoeg voor invoer en weergave (versie 28; eerder twee: `numbox` en `num`).
+  Een toggle of trigger met een draad blijft wel te bedienen: een flank op de ingang werkt als een klik. De MCU zet de stand van zo'n
+  toggle, dus hij staat in `views` en de editor neemt hem over (zoals bij MIDI-learn). Een puls van een trigger is te kort om terug te melden:
+  `flatten()` zet er een `meter` aan (`lamp_fid`), waaraan de editor ziet dat hij afging; `adopt()` laat die meter weer weg.
   Een matrix (`bus.knob 3 4 0 10`, `GRIDS` in `editor/nodespec.py`) bestaat alleen in de editor: `grid_sub()` in `graph.py` maakt er gewone
   bedieningsboxen (uid 1..N), een `bus.split` en een `bus.join` van, dus standen, MIDI-learn en terugmeldingen werken per cel zonder nieuwe firmware. Het
   maximum per bus is daarvoor 64 kanalen (`MAXCH`; was 16): alleen een grens van de editor, het budget aan cellen en programma blijft gelden.

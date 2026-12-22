@@ -1,5 +1,5 @@
 {
- "protocol_version": 28,
+ "protocol_version": 29,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -122,7 +122,7 @@
      "doc": "bovengrens"
     }
    ],
-   "doc": "getalbox: sleep verticaal over het getal om de waarde in te stellen (Shift = fijn), of kies hem en typ een getal + Enter. Met een draad op de ingang toont hij die waarde en is er niets in te vullen",
+   "doc": "getalbox: sleep verticaal over een cijfer om de waarde in te stellen: het cijfer bepaalt de stap (Shift = tien keer zo fijn), of kies hem en typ een getal + Enter. Met een draad op de ingang toont hij die waarde en is er niets in te vullen",
    "level_in": "met een draad toont de getalbox die waarde en is hij niet te bedienen; de uitgang geeft hem door",
    "out": "de ingestelde waarde, of met een draad de waarde van de ingang"
   },
@@ -1725,9 +1725,16 @@
    "cname": "TOGGLE",
    "name": "toggle",
    "widget": "toggle",
-   "inputs": [],
-   "doc": "schakelaar: een klik zet hem aan (1) of uit (0); slepen verplaatst de box",
-   "out": "1 als hij aan staat, anders 0"
+   "inputs": [
+    {
+     "name": "in",
+     "default": 0,
+     "doc": "elke stijgende flank (van 0 naar hoger dan 0) zet hem om, net als een klik"
+    }
+   ],
+   "doc": "schakelaar: een klik of een flank op de ingang zet hem aan (1) of uit (0); slepen verplaatst de box",
+   "out": "1 als hij aan staat, anders 0",
+   "state": 1
   },
   {
    "id": 82,
@@ -1738,10 +1745,16 @@
     "button"
    ],
    "widget": "trigger",
-   "inputs": [],
-   "state": 2,
-   "doc": "knop: een klik geeft een puls van een tick (block-rate, ~1 ms); slepen verplaatst de box",
-   "out": "1 gedurende een tick na een klik, anders 0"
+   "inputs": [
+    {
+     "name": "in",
+     "default": 0,
+     "doc": "elke stijgende flank (van 0 naar hoger dan 0) geeft een puls, net als een klik"
+    }
+   ],
+   "state": 3,
+   "doc": "knop: een klik of een flank op de ingang geeft een puls van een tick (block-rate, ~1 ms; met een sample-rate ingang een sample); slepen verplaatst de box",
+   "out": "1 gedurende een tick na een klik of flank, anders 0"
   },
   {
    "id": 83,

@@ -4,14 +4,15 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
-from canvas import BOX_ROUND, CHAR_W, IO_R, KNOB_HEAD, LINE_H, SIDE_W, TAG_CHAR_W, TEXT_PAD, wire_shape
+from graph import lamp_fid
+from canvas import num_digit, num_text, BOX_ROUND, CHAR_W, IO_R, KNOB_HEAD, LINE_H, SIDE_W, TAG_CHAR_W, TEXT_PAD, wire_shape
 from ui_style import (FONT_PX, BAR_DARK, BAR_OFF, ERR_RED, IOBAR_H, KEYS_SHIFT, LOAD_WARN, OK_GREEN, PROF_WARN, SUGG_ROW_H, TOOL_GRAY,
     WARN_AMBER, WHITE, _any_down, format_midi, use_palette)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
 # hoekpunten van de bliksemschicht van een trigger, in een vierkant van 1 bij 1
-BOLT = ((0.60, 0.02), (0.20, 0.56), (0.47, 0.56), (0.38, 0.98), (0.80, 0.42), (0.53, 0.42))
+BOLT = ((0.60, 0.00), (0.28, 0.57), (0.48, 0.57), (0.40, 1.00), (0.72, 0.42), (0.52, 0.42))
 
 
 def blend(a, b, t):
@@ -27,12 +28,11 @@ class EditorDraw:
         cell = self.compiled.views.get(self.cv.fid(uid)) if self.compiled else None
         return self.cellvals.get(cell) if cell is not None else None
 
-    def view_text(self, uid):
-        """Tekst van een getalbox: zijn stand, of met een draad de waarde van de cel waar hij naar kijkt ("-": nog niets bekend)."""
-        if not self.cv.is_level(uid):
-            return f"{self.cv.widget_value(uid):.6g}"
-        v = self.view_value(uid)
-        return "-" if v is None else f"{v:.3f}"
+    def view_text(self, uid, n=12):
+        """Tekst van een getalbox in hoogstens n tekens: zijn stand, of met een draad de waarde van de cel waar hij naar kijkt ("-": nog
+        niets bekend)."""
+        v = self.view_value(uid) if self.cv.is_level(uid) else self.cv.widget_value(uid)
+        return "-" if v is None else num_text(v, n)
 
     def block_rate(self, uid):
         """True als de box in de laatste compilatie block-rate is (het blokdeel: een keer per tick). Een expressiebox en een matrix zijn een box:
@@ -360,12 +360,13 @@ class EditorDraw:
                            fill=SEL if on else blend(WIRE, BOX_FILL, 0.8), rounding=1.5 * z, thickness=max(1.0, z), parent="canvas")
 
     def draw_trigger(self, uid, rect, col, z, editing):
-        """Knop: een bliksemschicht die na een klik even oplicht."""
+        """Knop: een bliksemschicht die na een klik of een flank op zijn ingang even oplicht."""
         x, y, w, h = rect
-        s = min(w, h) - 4
+        s = min(w, h) * 0.7
         ox, oy = x + (w - s) / 2, y + (h - s) / 2
         A, B, C, D, E, F = [((ox + px * s) * z, (oy + py * s) * z) for px, py in BOLT]
-        lit = time.time() - self.cv.node(uid).get("flash", 0) < 0.15
+        lamp = self.compiled.views.get(lamp_fid(self.cv.fid(uid))) if self.compiled else None
+        lit = time.time() - self.cv.node(uid).get("flash", 0) < 0.15 or self.cellvals.get(lamp, 0) > 0.5    # (de meter zakt na 1 terug)
         c = SEL if lit else (col if col != TEXT else WIRE)
         for tri in ((A, B, C), (A, C, F), (C, D, E), (C, E, F)):
             dpg.draw_triangle(*tri, color=(0, 0, 0, 0), fill=c, parent="canvas")   # zonder lijn: die steekt uit bij de punten
@@ -375,17 +376,27 @@ class EditorDraw:
         x, y, w, h = rect
         if editing:
             return
-        t = self.cv.typing
+        cv, t = self.cv, self.cv.typing
+        tx, n = cv.num_field(uid, rect if not cv.learn_tag(uid) else None)
+        level = cv.is_level(uid)
         if t is not None and t["uid"] == uid:                # aan het typen: de tekst met een streepje als cursor, in de kleur van een selectie
-            txt, c = t["text"] + "_", SEL
+            txt, c = (t["text"] + "_")[-n:], SEL
         else:
-            txt, c = self.view_text(uid), blend(col, BOX_FILL, 0.35) if self.cv.is_level(uid) else col
-        pad = 4 if self.cv.is_cell(uid) else TEXT_PAD
-        n = max(1, int((w - pad) / CHAR_W))
-        if len(txt) > n and t is None and "e" not in txt and "." in txt:   # past niet: minder cijfers achter de punt
-            txt = txt[:max(n, txt.index("."))].rstrip(".")
-        dpg.draw_text(((x + pad) * z, (y + (h - 13) / 2) * z), txt[-n:] if t is not None and t["uid"] == uid else txt, color=c,
-                      size=FONT_PX * z, parent="canvas")
+            txt, c = self.view_text(uid, n), blend(col, BOX_FILL, 0.35) if level else col
+            unit = None if level else self.num_unit_shown(uid, tx, rect)
+            i = num_digit(cv.widget_value(uid), unit, n) if unit else -1
+            if i >= 0:                                       # een streep onder het cijfer dat verandert als je hier sleept
+                dpg.draw_line(((tx + i * CHAR_W) * z, (y + h - 3) * z), ((tx + (i + 1) * CHAR_W - 1) * z, (y + h - 3) * z), color=SEL,
+                              thickness=max(1.0, z), parent="canvas")
+        dpg.draw_text((tx * z, (y + (h - 13) / 2) * z), txt, color=c, size=FONT_PX * z, parent="canvas")
+
+    def num_unit_shown(self, uid, tx, rect):
+        """De stap van het cijfer dat je van getalbox uid vasthoudt, of zou vastpakken waar de muis nu is; None = geen."""
+        d, (mx, my, _) = self.cv.drag, self._mouse
+        if d:
+            return d.get("unit") if d["kind"] == "value" and d["uid"] == uid else None
+        x, y, w, h = rect
+        return self.cv.num_unit_at(uid, mx) if tx - 4 <= mx <= x + w - 3 and y + 2 < my <= y + h else None
 
     def draw_meter(self, uid, rect, col, z, editing):
         """VU-meter: een balk van onder naar boven, -60 dB (leeg) tot 0 dB (vol); rood vanaf 0 dB (clippen)."""

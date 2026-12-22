@@ -1159,11 +1159,19 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       case DIREK_NUM: v = IN(0); break;       // getalbox zonder draad: de ingang is zijn eigen cel, daar schrijft de pc de stand in
       case DIREK_SLIDER: v = *dst; break;
-      case DIREK_KNOB: case DIREK_TOGGLE: v = *dst; break;   // de pc schrijft de stand in de eigen cel
+      case DIREK_KNOB: v = *dst; break;                      // de pc schrijft de stand in de eigen cel
+      case DIREK_TOGGLE: {                                   // idem; een stijgende flank op de ingang zet hem om. ST(0): 0 = net gemaakt
+        const float hi = IN(0) > 0.0f ? 2.0f : 1.0f;         // (dan alleen onthouden: niet omzetten bij het laden), 1 = laag, 2 = hoog
+        if (hi == 2.0f && ST(0) == 1.0f) *dst = *dst != 0.0f ? 0.0f : 1.0f;
+        ST(0) = hi;
+        v = *dst;
+        break;
+      }
       case DIREK_TRIGGER: {                                  // de pc telt per klik ST(0) op; een nieuwe stand geeft een sample lang 1
         float c = ST(0);
-        v = c != ST(1) ? 1.0f : 0.0f;
-        ST(1) = c;
+        const float hi = IN(0) > 0.0f ? 2.0f : 1.0f;         // of een stijgende flank op de ingang (ST(2) zoals bij toggle)
+        v = c != ST(1) || (hi == 2.0f && ST(2) == 1.0f) ? 1.0f : 0.0f;
+        ST(1) = c; ST(2) = hi;
         break;
       }
       case DIREK_MIDI_BIND: {

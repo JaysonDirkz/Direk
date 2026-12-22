@@ -645,7 +645,7 @@ cv.mouse_up(x + 5, y + 5)
 
 tg = make(cv, "toggle", 300, 100)
 tx, ty, tw, th = cv.rect(tg)
-check("toggle: klein vierkant, begint uit", tw == th and cv.widget_value(tg) == 0)
+check("toggle: klein vierkant met een ingang, begint uit", cv.pins(tg) == [0] and tw == th and cv.widget_value(tg) == 0)
 cv.pop_events()
 cv.mouse_down(tx + tw / 2, ty + th / 2); cv.mouse_up(tx + tw / 2, ty + th / 2)
 check("toggle: klik zet aan", cv.widget_value(tg) == 1 and ("param", tg) in cv.pop_events())
@@ -673,10 +673,35 @@ check("trigger: de teller wordt niet bewaard", "hits" not in str(cv.root.to_dict
 nm = make(cv, "num", 100, 300)
 mx, my, mw, mh = cv.rect(nm)
 check("num: een ingang, een uitgang, gewone hoogte", cv.has_outlet(nm) and cv.n_inputs(nm) == 1 and mh == BOX_H)
-cv.mouse_down(mx + mw / 2, my + mh / 2); cv.mouse_move(mx + mw / 2, my + mh / 2 - 100); cv.mouse_up(mx + mw / 2, my + mh / 2 - 100)
-check("num zonder grenzen: 100 px omhoog = +1", abs(cv.widget_value(nm) - 1.0) < 1e-9, cv.widget_value(nm))
-cv.mouse_down(mx + mw / 2, my + mh / 2); cv.mouse_move(mx + mw / 2, my + mh / 2 + 500); cv.mouse_up(mx + mw / 2, my + mh / 2 + 500)
-check("num zonder grenzen: ook negatief", abs(cv.widget_value(nm) + 4.0) < 1e-9, cv.widget_value(nm))
+import canvas_base  # noqa: E402
+D_ = lambda uid, i: cv.num_field(uid)[0] + (i + 0.5) * canvas_base.CHAR_W      # noqa: E731  (x van teken i)
+P_ = canvas_base.NUM_DRAG_PX
+
+
+def drag_digit(uid, i, steps, shift=False):
+    y_ = cv.rect(uid)[1] + 10
+    cv.mouse_down(D_(uid, i), y_, shift=shift); cv.mouse_move(D_(uid, i), y_ - steps * P_, shift=shift); cv.mouse_up(D_(uid, i), y_ - steps * P_)
+    return cv.widget_value(uid)
+
+
+got = []
+for v_, i_, n_ in ((0, 0, 3), (0, 2, 3), (0, 4, 3), (0, 1, 3), (123.4, 0, 1), (123.4, 1, 1), (123.4, 2, -3), (123.4, 4, 2), (123.4, 5, 2), (-12.5, 0, 1), (-12.5, 1, 1), (-12.5, 2, 1)):
+    cv.graph.nodes[nm]["val"] = float(v_); got.append(drag_digit(nm, i_, n_))
+check("num slepen: de stap is die van het cijfer onder de muis, ook in de lege ruimte erachter",
+      got == [3, 0.3, 0.003, 3, 223.4, 133.4, 120.4, 123.6, 123.42, -2.5, -2.5, -11.5], got)
+cv.graph.nodes[nm]["val"] = 9.0
+check("num slepen: Shift = tien keer zo fijn; geen afrondingsruis", drag_digit(nm, 0, 3, True) == 9.3 and drag_digit(nm, 2, 7) == 10.0, cv.widget_value(nm))
+T_ = canvas_base.num_text
+check("num: zoveel cijfers als er passen, geen nullen aan het eind", [T_(v_, 7) for v_ in (1.5, 2.0, 0.1 + 0.2, 1 / 3, -1 / 3, 100.0, 12345.678, 0.0, -0.0000001)]
+      == ["1.5", "2", "0.3", "0.33333", "-0.3333", "100", "12345.7", "0", "0"], [T_(v_, 7) for v_ in (1 / 3, 12345.678)])
+check("num: smaller = minder cijfers, breder = meer", [T_(3.14159265, k) for k in (1, 3, 5, 20)] == ["3", "3.1", "3.142", "3.141593"])
+check("num: te groot voor de box", [T_(v_, 5) for v_ in (1234567.0, -1234567.0)] == ["1.2e6", "-1e6"] and T_(1234567.0, 2) == "##")
+cv.graph.nodes[nm]["val"] = 1 / 3
+w0_ = cv.rect(nm)[2]; n0_ = cv.num_field(nm)[1]
+cv.graph.nodes[nm]["w"] = w0_ + 28; n1_ = cv.num_field(nm)[1]; cv.graph.nodes[nm]["w"] = 30; n2_ = cv.num_field(nm)[1]
+check("num: de boxbreedte bepaalt het aantal tekens", n1_ == n0_ + 4 and n2_ < n0_ and cv.rect(nm)[2] == 30, (n0_, n1_, n2_))
+del cv.graph.nodes[nm]["w"]; cv.graph.nodes[nm]["val"] = 1.0
+check("num zonder grenzen: ook negatief", drag_digit(nm, 0, -5) == -4, cv.widget_value(nm))
 cv.mouse_down(mx + 4, my + mh / 2)
 check("num: de linkerrand sleept de box", cv.drag["kind"] == "move")
 cv.mouse_up(mx + 4, my + mh / 2)

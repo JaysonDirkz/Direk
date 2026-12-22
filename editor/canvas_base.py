@@ -41,7 +41,7 @@ LINE_H = 14                            # extra hoogte per regel van een box met 
 MIN_W = 36
 
 
-NUM_W = 62                                        # getalbox
+NUM_W, NUM_MIN = 62, 28                            # getalbox: standaard- en minimumbreedte
 
 
 KNOB_HEAD = 16                                    # knob: hoogte van de kop (waarde, daar sleep je de box)
@@ -72,10 +72,60 @@ TAG_H = 17        # geleerde bedieningsbox: hoogte van de strook onderin met kan
 TAG_CHAR_W = CHAR_W   # die tekst heeft hetzelfde lettertype als de naam van een box (13 px)
 
 
-VALUE_DRAG_PX = 150                               # knob/getalbox: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
+VALUE_DRAG_PX = 150                               # knob: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
 
 
-NUM_STEP = 0.01                                # getalbox zonder grenzen: verandering per pixel
+NUM_DRAG_PX = 2                                   # getalbox: zoveel pixels slepen = een stap van het cijfer dat je vastpakte
+
+
+def num_text(v, n) -> str:
+    """Getal v in hoogstens n tekens: zoveel cijfers achter de punt als er passen (een float32 heeft er ongeveer 7 die tellen), zonder
+    nullen aan het eind. Past het deel voor de punt niet, dan als 1.2e6."""
+    if not math.isfinite(v):
+        return str(v)[:n]
+    lead = math.floor(math.log10(abs(v))) if v else 0
+    for d in range(max(0, min(10, 6 - lead)), -1, -1):
+        t = f"{v:.{d}f}"
+        t = t.rstrip("0").rstrip(".") if d else t
+        if len(t) <= n:
+            return "0" if t == "-0" else t
+    for d in range(5, -1, -1):
+        m, e = f"{v:.{d}e}".split("e")
+        t = (m.rstrip("0").rstrip(".") if d else m) + f"e{int(e)}"
+        if len(t) <= n:
+            return t
+    return "#" * n
+
+
+def _num_parts(t):
+    """(eerste cijfer, plek van de punt, einde van de cijfers, exponent) van een tekst uit num_text."""
+    m, _, e = t.partition("e")
+    return (1 if m[:1] == "-" else 0), (m.index(".") if "." in m else len(m)), len(m), int(e or 0)
+
+
+def num_unit(v, i, n) -> float:
+    """De stap van het cijfer op plek i van getal v in een box van n tekens: 100 bij het honderdtal, 0.01 bij de tweede plek achter
+    de punt. Rechts van het laatste cijfer telt door: daar staan de nullen die niet getekend worden."""
+    t, lead = num_text(v, n), math.floor(math.log10(abs(v))) if v else 0
+    if "#" in t or not math.isfinite(v):
+        return 10.0 ** (lead if math.isfinite(v) else 0)
+    first, dot, end, e = _num_parts(t)
+    i = max(first, min(i, end - 1 if e else n - 1))
+    if i == dot:
+        i -= 1                                                       # op de punt: het cijfer ervoor
+    k = dot - 1 - i if i < dot else dot - i
+    return 10.0 ** (k + e if e else max(k, lead - 6))                # fijner dan 7 cijfers bestaat niet in een float32
+
+
+def num_digit(v, unit, n) -> int:
+    """Op welke plek in num_text(v, n) het cijfer met stap `unit` staat (kan rechts van de tekst zijn), of -1."""
+    t = num_text(v, n)
+    if "#" in t or not math.isfinite(v):
+        return -1
+    first, dot, end, e = _num_parts(t)
+    k = round(math.log10(unit)) - e
+    i = dot - 1 - k if k >= 0 else dot - k
+    return i if first <= i < (end if e else n) else -1
 
 
 IO_W = SIDE_W     # breedte van een in-/uitgang: zo dik als de zijkant van een box

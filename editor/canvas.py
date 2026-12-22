@@ -16,13 +16,13 @@ import router
 from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, grid_cells, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
 from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, EDGE, HIT, IO_OUT, IO_PAD_X, IO_PAD_Y, IO_W, KNOB_HEAD, MIDI_BIND,
-    MIDI_OUT, NUM_STEP, NUM_W, PANEL_PAD, RESIZE_ZONE, SIDE_W, SQUARE, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
+    MIDI_OUT, NUM_DRAG_PX, NUM_MIN, NUM_W, PANEL_PAD, RESIZE_ZONE, SIDE_W, SQUARE, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
     _seg_dist, box_height, box_text, box_width, fmt_arg, pin_space, wire_hops, wire_shape, wrap_text)
 from canvas_edit import CanvasEdit
 from canvas_mouse import CanvasMouse
 from canvas_panel import CanvasPanel
 # herexport: wat naar de deelmodules verhuisde is ook hier te importeren
-from canvas_base import (MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, IO_H, IO_R, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
+from canvas_base import (num_digit, num_text, num_unit, MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, IO_H, IO_R, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
     SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, RESIZE_SNAP, WRAP_PAD, FREE_RADII, EXPR_ID, NAMES, BoxTextError,
     EXPR_TOKEN, parse_box_text, MIDI_NOTE_OUTS, PORT_WORDS, _is_number, _parse_own, _number, legacy_only, suggestions,
     _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot,
@@ -515,7 +515,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             mw, mh = WIDGET_SIZE[self.widget(uid)][1]
             return (max(mw, tw), mh + (TAG_H if tag else 0))
         if self.widget(uid) == "num":
-            return (NUM_W + tw, BOX_H)
+            return (NUM_MIN + tw, BOX_H)
         if self.is_grid(uid):
             return (0, 0)                                     # (zie grid_resize)
         # een tekstbox: zo smal als het langste woord; de hoogte is die van nu
@@ -581,7 +581,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         if self.wraps(uid):                                   # breed genoeg voor de langste regel die er nu staat
             return (max(n.get("w") or 0, self._text_width(uid, self.shown_text(uid)), self._panel_size(uid)[0]),
                     max(mh, n.get("h") or 0) if self.flipped(uid) else mh)
-        return (max(mw, n.get("w") or 0), max(mh, n.get("h") or 0))
+        return (max(mw, n.get("w") or mw + NUM_W - NUM_MIN), max(mh, n.get("h") or 0))      # getalbox
 
     def extent(self):
         """Rechteronderhoek van alle boxes (voor de grootte van het tekengebied)."""
@@ -621,21 +621,40 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             self.events.append(("param", uid))
 
     def drag_value(self, d, py, shift):
-        """knob/getalbox: verticaal slepen verandert de stand (omhoog = meer); Shift maakt het tien keer zo fijn.
+        """knob/getalbox: verticaal slepen verandert de stand (omhoog = meer); Shift maakt het tien keer zo fijn. Een getalbox telt
+        in stappen van het cijfer dat je vastpakte (d["unit"]); de cijfers erachter blijven staan.
         Een wissel van Shift tijdens het slepen begint opnieuw vanaf de huidige stand, zodat de waarde niet springt."""
         if shift != d.get("fine"):
             d["fine"], d["y0"], d["v0"] = shift, py, self.widget_value(d["uid"])
         lims = self.widget_limits(d["uid"])
         fine = 0.1 if shift else 1.0
-        if lims is None or not math.isfinite(lims[1] - lims[0]):
-            v = d["v0"] + (d["y0"] - py) * NUM_STEP * fine
+        if d.get("unit"):
+            unit = d["unit"] * fine
+            v = round(d["v0"] + int((d["y0"] - py) / NUM_DRAG_PX) * unit, 12)
             if lims is not None:
-                v = max(lims[0], v)
+                v = max(min(lims), min(max(lims), v))
         else:
             lo, hi = lims
             v = d["v0"] + (d["y0"] - py) * (hi - lo) / VALUE_DRAG_PX * fine
             v = max(min(lo, hi), min(max(lo, hi), v))
         self.set_value(d["uid"], v)
+
+    def start_value(self, uid, px, py, shift):
+        """Begin van het slepen aan een knob of getalbox (zie drag_value)."""
+        self.drag = {"kind": "value", "uid": uid, "fine": shift, "y0": py, "v0": self.widget_value(uid)}
+        if self.widget(uid) == "num":
+            self.drag["unit"] = self.num_unit_at(uid, px)
+
+    def num_field(self, uid, rect=None):
+        """(x van de tekst, aantal tekens dat past) van een getalbox; rect: de rechthoek van de box, als die al bekend is."""
+        x, _, w, _ = self.tag_rect(uid, rect)[0]
+        pad = 4 if self.is_cell(uid) else TEXT_PAD
+        return x + pad, max(1, int((w - pad - 1) / CHAR_W))
+
+    def num_unit_at(self, uid, px, rect=None):
+        """De stap van het cijfer van een getalbox op x = px: links groot, rechts klein."""
+        x, n = self.num_field(uid, rect)
+        return num_unit(self.widget_value(uid), int((px - x) // CHAR_W), n)
 
     # ---- een getal typen in een getalbox (zoals Max/Pd) --------------------------------------
     def type_num(self, ch) -> bool:

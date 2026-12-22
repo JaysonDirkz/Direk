@@ -74,9 +74,10 @@ specs
     * GUI bedienings objecten:
         * slider: een balk die de box vult, verticaal of horizontaal; met een draad op zijn ingang is hij een statusbalk (toont de waarde, niet te bedienen)
         * potmeter
-        * number box: een node voor invoer en weergave; met een draad op zijn ingang toont hij die waarde en is er niets in te vullen
-        * toggle switch die 0 of 1 geeft (vierkante drukknop)
-        * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick
+        * number box: een node voor invoer en weergave; met een draad op zijn ingang toont hij die waarde en is er niets in te vullen.
+          Zoveel cijfers als er in de box passen, zonder nullen aan het eind; slepen telt in stappen van het cijfer dat je vastpakt
+        * toggle switch die 0 of 1 geeft (vierkante drukknop); een flank op de ingang werkt als een klik
+        * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick; een flank op de ingang werkt als een klik
         * [bus] variant van elk GUI-object, met meteen de layout: [bus.knob 3 4 0 10] is een matrix van 3 x 4 knoppen met bereik 0 t/m 10
         * bediening in een subpatch is altijd zichtbaar en te bedienen in de patch erboven
     * GUI weergave objecten

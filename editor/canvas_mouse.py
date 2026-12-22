@@ -62,7 +62,7 @@ class CanvasMouse:
             self.set_slider_at(a, px, py)
         elif kind == "value" and not double:   # knob/getalbox: verticaal slepen verandert de stand
             self.sel = {a}
-            self.drag = {"kind": "value", "uid": a, "fine": shift, "y0": py, "v0": self.widget_value(a)}
+            self.start_value(a, px, py, shift)
         else:                           # box of inlet-zone: selecteren en verslepen, dubbelklik = bewerken
             if ctrl and not shift and TYPES[self.graph.nodes[a]["type"]]["kind"] in ("sub", "loop", "if"):
                 self.enter(a)                            # Ctrl+klik op een patcher opent hem ook
@@ -91,7 +91,7 @@ class CanvasMouse:
             self.drag = {"kind": "slider", "uid": p}
             self.set_slider_at(p, px, py)
         else:
-            self.drag = {"kind": "value", "uid": p, "fine": shift, "y0": py, "v0": self.widget_value(p)}
+            self.start_value(p, px, py, shift)
 
     def _start_rewire(self, links, end, cur):
         """Haalt de draden los aan het ene uiteinde ('inlet' = de ingangskant komt los) en laat ze aan de muis hangen;

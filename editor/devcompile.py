@@ -762,6 +762,9 @@ class Compilation:
         for u in s.binds:                                # MIDI-learn: de editor leest de stand terug die de MCU zet
             if spec_of[u].get("widget") in VALUE_WIDGETS:
                 views[u] = out_cell[u]
+        for u in real:                                   # een toggle met een draad zet de MCU ook zelf om
+            if spec_of[u].get("widget") == "toggle" and any(l[1] == u for l in self.eg.links):
+                views[u] = out_cell[u]
         watch_n = max(views.values()) + 1 if views else 0
         return Compiled(bytes(prog), self.seq, out_cell, watch_n, set(self.an.broken), sorted(self.writes.items()), self.fresh,
                         self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl)

@@ -1289,6 +1289,79 @@ def test_num_and_grids():
     h.close()
 
 
+def test_press_inputs():
+    """toggle en trigger met een draad op hun ingang: elke stijgende flank werkt als een klik."""
+    from graph import lamp_fid
+    g = Graph()
+    ad = g.add_node("adc", [0], (0, 0)); tg = g.add_node("toggle", [], (0, 50)); tr = g.add_node("trigger", [], (100, 50))
+    g.connect(ad, tg, 0); g.connect(ad, tr, 0)
+    for k, u in enumerate((tg, tr)):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
+    h, dev, c = setup(g)
+    ok("toggle en trigger met een sample-rate ingang: sample-rate", not {tg, tr} & c.ctrl, str(c.ctrl))
+    h.adc(0, [1.0, 1.0, 0.0, 0.5, 0.5, 0.0, -1.0, 0.2])
+    out = h.run(8)
+    ok("toggle: om op elke flank; hoog bij het laden telt niet", out[0] == [0, 0, 0, 1, 1, 1, 1, 0], str(out[0]))
+    ok("trigger: een sample 1 op elke flank", out[1] == [0, 0, 0, 1, 0, 0, 0, 1], str(out[1]))
+    cells = get_dump(h)["cells"]
+    ok("trigger met draad: de lamp houdt de puls vast", cells[c.views[lamp_fid(tr)]] > 0.9 and cells[c.views[tg]] == 0.0, str(c.views))
+    h.adc(0, [0.2] * 3)
+    g.nodes[tg]["val"] = 1.0; g.nodes[tr]["hits"] = 5            # ook met een draad blijft klikken werken
+    h.send_all(dev.frames(dev.compile(g)))
+    out = h.run(3)
+    ok("toggle met draad: een klik in de editor werkt ook", out[0] == [1.0] * 3, str(out[0]))
+    ok("trigger met draad: een klik in de editor werkt ook", out[1] == [1.0, 0.0, 0.0], str(out[1]))
+    h.adc(0, [0.0, 1.0, 1.0])
+    ok("toggle: daarna zet een flank hem weer uit", h.run(3)[0] == [1.0, 0.0, 0.0])
+    d = get_dump(h)
+    dev2, _ = connect(h)
+    g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+    names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
+    ok("adopt: toggle en trigger met hun draad, zonder de lamp", names == ["adc", "dac", "dac", "toggle", "trigger"] and len(g2.links) == 4, str(names))
+    ok("adopt: niets opnieuw te sturen", not dev2.frames(dev2.compile(g2)))
+    h.close()
+
+    g = Graph()                                          # block-rate: trigger -> toggle -> toggle
+    t1 = g.add_node("trigger", [], (0, 0)); t2 = g.add_node("toggle", [], (0, 50)); t3 = g.add_node("toggle", [], (0, 100))
+    g.connect(t1, t2, 0); g.connect(t2, t3, 0)
+    for k, u in enumerate((t2, t3)):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
+    h, dev, c = setup(g)
+    ok("toggle en trigger zonder audio: block-rate", {t1, t2, t3} <= c.ctrl, str(c.ctrl))
+    h.run(4)
+    seen = []
+    for k in range(4):
+        g.nodes[t1]["hits"] = 100 + k
+        h.send_all(dev.frames(dev.compile(g)))
+        out = h.run(3)
+        seen.append((out[0][2], out[1][2]))
+        for u in (t2, t3):                               # wat de editor met de terugmeldingen doet
+            v = get_dump(h)["cells"][c.views[u]]
+            g.nodes[u]["val"] = v; dev._s.shadow[c.views[u]] = v
+        h.run(3)
+    ok("trigger zet toggle om; de tweede toggle deelt nog eens door twee", seen == [(1, 1), (0, 1), (1, 0), (0, 0)], str(seen))
+    h.close()
+
+    g = Graph()                                          # blok-lus met een buffer ertussen en meer dan een blok samples
+    ad = g.add_node("adc", [0], (0, 0)); tg = g.add_node("toggle", [], (0, 50)); mu = g.add_node("*", [2], (0, 100))
+    g.connect(ad, tg, 0); g.connect(tg, mu, 0); g.connect(mu, g.add_node("dac", [0], (0, 200)), 0)
+    bt = g.add_node("bus.toggle", [2], (200, 50)); bs = g.add_node("bus.join", [2], (200, 0)); sp = g.add_node("bus.split", [1] * 2, (200, 100))
+    g.connect(ad, bs, 1); g.connect(bs, bt, 0); g.connect(bt, sp, 0)
+    for k in (0, 1):
+        g.connect(sp, g.add_node("dac", [1 + k], (200, 200)), 0, k)
+    h, dev, c = setup(g)
+    sig = [1.0 if k % 5 == 3 else 0.0 for k in range(40)]
+    want, st = [], 0
+    for x in sig:
+        st ^= int(x)
+        want.append(st)
+    h.adc(0, sig)
+    out = h.run(40)
+    ok("toggle met draad in een blok: per sample", out[0] == [2.0 * w for w in want], str(out[0]))
+    ok("bus.toggle met draad: kanaal k zet cel k om", out[1] == [0.0] * 40 and out[2] == [float(w) for w in want], str(out[2]))
+    h.close()
+
+
 def test_widget_learn():
     """MIDI-learn op bedieningsboxen (midi.bind): CC, noot, bend, velocity, aftertouch, program change en NRPN; LEARN 3."""
     from compiler import pack_patch, unpack_patch, PATCH_OFF
@@ -1955,7 +2028,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num_and_grids, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num_and_grids, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

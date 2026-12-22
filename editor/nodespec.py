@@ -142,7 +142,8 @@ def _grid(k, base, wat, limits, inp=None, out=True):
     doc = f"matrix van {wat}: bus.{base} 3 4" + (" 0 10" if limits else "") + " geeft 3 rijen en 4 kolommen" \
         + (" met bereik 0 tot 10" if limits else "") + f" (bus.{base} 8: een rij van 8). " \
         + ("De uitgang is een bus met een kanaal per cel, rij voor rij" if out else "De ingang is een bus met een kanaal per cel, rij voor rij") \
-        + ("; met een bus op de ingang toont hij die waarden en is hij niet te bedienen" if inp and out else "")
+        + ("; met een bus op de ingang toont hij die waarden en is hij niet te bedienen" if inp and out and b.get("level_in") else
+           "; een flank op een kanaal van de ingang werkt als een klik op die cel" if inp and out else "")
     s = dict(COMMENT, id=-10 - k, cname="GRID_" + b["cname"], name="bus." + base, aliases=[], kind="macro", grid=base, strs=[],
              inputs=[{"name": "in", "default": 0, "arg": False, "doc": inp}] if inp else [], outs=[],
              nums=[{"name": "rijen", "default": GRID_ROWS}, {"name": "kolommen", "default": GRID_COLS}]
@@ -156,8 +157,8 @@ def _grid(k, base, wat, limits, inp=None, out=True):
 
 GRIDS = [_grid(0, "slider", "schuiven", True, "bus met de waarden om te tonen (dan is er niets te bedienen)"),
          _grid(1, "knob", "draaiknoppen", True),
-         _grid(2, "toggle", "schakelaars", False),
-         _grid(3, "trigger", "drukknoppen", False),
+         _grid(2, "toggle", "schakelaars", False, "bus: een stijgende flank op kanaal k zet cel k om"),
+         _grid(3, "trigger", "drukknoppen", False, "bus: een stijgende flank op kanaal k geeft een puls van cel k"),
          _grid(4, "num", "getalboxen", True, "bus met de waarden om te tonen (dan is er niets in te vullen)"),
          _grid(5, "meter", "VU-meters", False, "bus met de signalen", out=False)]
 
@@ -461,13 +462,13 @@ def is_dsp(spec) -> bool:
 # Bronnen die binnen een tick niet veranderen (bedieningsboxen, MIDI-waarden: die komen tussen de blokken binnen). De rate volgt
 # de ingangen: een box uit CTRL_PURE of CTRL_EVENT met alleen block-rate ingangen draait in het blokdeel (eerst, een keer per tick),
 # met de regels van die rate (zie DESIGN.md, Block-rate). De rest is sample-rate.
-CTRL_SOURCES = {"slider", "knob", "toggle", "trigger", "samplerate", "blocksize",
+CTRL_SOURCES = {"slider", "knob", "samplerate", "blocksize",
                 "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn"}
 
 # Boxen met toestand die op hun ingangen reageren: per tick tellen, vergelijken met de vorige tick, een tick vertragen (z).
 # De MIDI-uit-boxen sturen per tick (midi.sysexoutbuf alleen met een buffer die zelf block-rate beschreven wordt, zie
 # control_rate). slide, phasor, lfo, noise en DaisySP lopen op samples: die blijven sample-rate.
-CTRL_EVENT = {"counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
+CTRL_EVENT = {"toggle", "trigger", "counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
 
 # MIDI in en uit zijn per definitie block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste

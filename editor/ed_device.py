@@ -649,17 +649,18 @@ class EditorDevice:
         self.set_msg(f"MIDI-learn losgekoppeld ({len(sel)}x)", False)
 
     def sync_bound_widgets(self):
-        """MIDI-learn: de stand die de MCU zelf zette (midi.bind) overnemen in de boxen en in wat de compiler denkt dat
+        """De stand die de MCU zelf zette (MIDI-learn, of een flank op de ingang van een toggle) overnemen in de boxen en in wat de compiler denkt dat
         de MCU heeft, zonder iets terug te sturen. Een box die je nu met de muis bedient, slaat hij over."""
         c, binds = self.compiled, self.device._s.binds
-        if not c or not binds:
+        if not c or not c.views:
             return
         d = self.cv.drag
         busy = self.cv.fid(d["uid"]) if d and self.cv.has(d.get("uid")) else None
         shadow = self.device._s.shadow
         for f, n in walk_fids(self.cv.root):
             cell = c.views.get(f)
-            if f not in binds or f == busy or cell is None or TYPES[n["type"]].get("widget") not in VALUE_WIDGETS:
+            widget = TYPES[n["type"]].get("widget")
+            if f == busy or cell is None or widget not in VALUE_WIDGETS or f not in binds and widget != "toggle":
                 continue
             v = self.cellvals.get(cell)
             if v is not None and n.get("val") != v:
