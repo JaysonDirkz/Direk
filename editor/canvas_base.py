@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, cells_dict, eval_expr, is_expr,
-    macro_error, max_args, mc_args_error, mc_role, port_nr)
+    macro_error, max_args, mc_args_error, mc_role, port_nr, count_error)
 from boxtext import TextError, box_from_text, box_to_text
 from patchfile import is_patch_text, loads
 from protocol import SPEC
@@ -391,6 +391,9 @@ def _parse_own(text, loopvars=()):
         err = mc_args_error(spec, args, partial=True)
         if err:
             raise BoxTextError(err)
+    err = count_error(spec, args)                    # selector, gate
+    if err:
+        raise BoxTextError(err)
     if spec["kind"] == "macro":                      # lookup, bank
         err = macro_error(spec, args, partial=True)
         if err:

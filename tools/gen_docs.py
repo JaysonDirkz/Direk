@@ -28,9 +28,13 @@ def main():
             ins += [f"{a['name']} = {fmt(a['default'])}" for a in n["args"]]
         if n["imm"]:
             ins.append(f"{n['imm']['name']} = {fmt(n['imm']['default'])} (vast nummer)")
+        if n["count"]:
+            ins = [f"n = {fmt(n['nums'][0]['default'])}"] + ([i["name"] for i in n["inputs"]] if n["count"] == "out" else ["kies", "in1 t/m in n"])
         also = ", ".join(f"`{a}`" for a in n["aliases"])
         doc = n["doc"] + (f". Ingang: {n['level_in']}" if n.get("level_in") else "") + (" *(editor)*" if "pc" in n["targets"] else "")
-        if n["outs"]:                                   # meerdere uitgangen: van links naar rechts
+        if n["count"] == "out":
+            doc += ". Uitgangen: uit1 t/m uit n"
+        elif n["outs"]:                                   # meerdere uitgangen: van links naar rechts
             doc += ". Uitgangen: " + "; ".join(f"{k + 1} `{o['name']}`: {o['doc']}" for k, o in enumerate(n["outs"]))
         if n.get("dsp") and n["strs"]:
             ins.insert(0, " ".join(d["name"] for d in n["strs"]) + " (buffer)")

@@ -1910,5 +1910,24 @@ cv.copy_selection(); cv.paste()
 new = [u for u in cv.sel if u != ph]
 check("rate: kopieren en plakken neemt de rate mee", new and cv.graph.nodes[new[0]].get("rate") == "sample")
 
+# ---- gate en selector: het getal in de box is het aantal uitgangen/ingangen ----------------------------------------------
+cv = Canvas()
+ga, se = make(cv, "gate 4", 10, 10), make(cv, "selector 3", 10, 80)
+check("gate 4: twee ingangen, vier uitgangen", (cv.pins(ga), cv.n_outlets(ga)) == ([0, 1], 4), (cv.pins(ga), cv.n_outlets(ga)))
+check("selector 3: keuze en drie ingangen, een uitgang", (cv.pins(se), cv.n_outlets(se)) == ([0, 1, 2, 3], 1), (cv.pins(se), cv.n_outlets(se)))
+g1, s1 = make(cv, "gate", 200, 10), make(cv, "selector", 200, 80)
+check("gate en selector zonder getal: twee", cv.n_outlets(g1) == 2 and cv.pins(s1) == [0, 1, 2])
+cv.graph.connect(ga, se, 1, 0); cv.graph.connect(ga, se, 3, 3)
+cv.begin_edit(ga); cv.commit_edit("gate 2")
+check("gate 4 -> gate 2: de draad van uitgang 4 vervalt, die van uitgang 1 blijft", cv.graph.links == [(ga, se, 1)], cv.graph.links)
+cv.undo()
+check("gate: Ctrl+Z geeft uitgang 4 en zijn draad terug", cv.n_outlets(ga) == 4 and cv.graph.outlet_of((ga, se, 3)) == 3, cv.graph.links)
+cv.begin_edit(se); cv.commit_edit("selector 2")
+check("selector 3 -> selector 2: de draad naar ingang 3 vervalt", cv.graph.links == [(ga, se, 1)], cv.graph.links)
+for t in ("gate 0", "gate 9", "selector 9", "selector 2.5", "gate 2 3"):
+    cv.new_box(300, 300)
+    check(f"{t}: geweigerd met een melding", not cv.commit_edit(t) and bool(cv.msg), cv.msg)
+    cv.cancel_edit()
+
 print("\n" + ("ALLES OK" if failed == 0 else f"{failed} TEST(S) GEFAALD"))
 sys.exit(1 if failed else 0)

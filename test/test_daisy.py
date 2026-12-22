@@ -98,7 +98,7 @@ def test_nodes():
             r = random.Random(seed * 1000 + spec["id"])
             g = Graph()
             srcs = [g.add_node("adc", [k]) for k in range(nin)]
-            op = g.add_node(spec["name"])
+            op = g.add_node(spec["name"], [spec["nums"][0]["default"] if spec["count"] != "in" else nin - 1] if spec["count"] else [])
             for k, s in enumerate(srcs):
                 g.connect(s, op, k)
             dac = g.add_node("dac", [0])
@@ -302,6 +302,69 @@ def test_buffers():
     o = h.run(8)
     ok("buffer met andere grootte begint leeg", o[1] == [0.0] * 8, str(o[1]))
     h.close()
+
+
+def test_gate_selector():
+    N = 64
+    ctl = [((i * 7) % 23) / 2 - 1.25 for i in range(N)]               # -1,25 .. 9,75 in stappen van een half: ook buiten het bereik
+    sig = [1.0 + i for i in range(N)]
+    for n in (1, 3, 8):
+        g = Graph()
+        c, a = g.add_node("adc", [0]), g.add_node("adc", [1])
+        ga = g.add_node("gate", [n]); g.connect(c, ga, 0); g.connect(a, ga, 1)
+        for k in range(n):
+            m = g.add_node("*"); g.connect(ga, m, 0, k); g.connect(g.add_node("const", [2]), m, 1)
+            g.connect(m, g.add_node("dac", [k]), 0)
+        se = g.add_node("selector", [n]); g.connect(c, se, 0)
+        for k in range(n):
+            p = g.add_node("+"); g.connect(a, p, 0); g.connect(g.add_node("const", [1000.0 * k]), p, 1); g.connect(p, se, 1 + k)
+        g.connect(se, g.add_node("dac", [9]), 0)
+        h, dev, cc = setup(g)
+        h.adc(0, ctl); h.adc(1, sig)
+        o = h.run(N)
+        pick = [int(x) if 0 <= x < n else None for x in ctl]
+        ok(f"gate {n}: elke uitgang per sample", all(o[k][i] == (2 * sig[i] if pick[i] == k else 0.0) for k in range(n) for i in range(N)))
+        ok(f"selector {n}: de gekozen ingang per sample", all(o[9][i] == (0.0 if pick[i] is None else sig[i] + 1000.0 * pick[i]) for i in range(N)))
+        ok(f"gate/selector {n}: audio-ingang, dus sample-rate", ga not in cc.ctrl and se not in cc.ctrl)
+        d = get_dump(h)
+        dev2, _ = connect(h)
+        g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        args = {TYPES[x["type"]]["name"]: x["args"] for x in g2.nodes.values()}
+        ok(f"adopt: gate en selector {n} krijgen hun aantal uit de draden", args["gate"] == [max(n, 2)] and args["selector"] == [max(n, 2)], str(args))
+        h.close()
+    # terug naar de vorige sample binnen een lus (eiland): zelfde uitkomst per sample
+    g = Graph()
+    c, a = g.add_node("adc", [0]), g.add_node("adc", [1])
+    p, z = g.add_node("+"), g.add_node("z")
+    ga, se = g.add_node("gate", [3]), g.add_node("selector", [2])
+    g.connect(a, p, 0); g.connect(z, p, 1); g.connect(c, ga, 0); g.connect(p, ga, 1)
+    g.connect(c, se, 0); g.connect(ga, se, 1, 0); g.connect(ga, se, 2, 1); g.connect(se, z, 0)
+    g.connect(p, g.add_node("dac", [0]), 0); g.connect(ga, g.add_node("dac", [1]), 0, 2)
+    h, dev, cc = setup(g)
+    ctl = [float(i // 5 % 3) for i in range(N)]
+    h.adc(0, ctl); h.adc(1, [1.0] * N)
+    o, y, w0, w1 = h.run(N), 0.0, [], []
+    for x in ctl:
+        v = 1.0 + y
+        w0.append(v); w1.append(v if x == 2 else 0.0)
+        y = v if x < 2 else 0.0
+    ok("gate en selector in een lus", o[0] == w0 and o[1] == w1, str(o[0][:20]))
+    h.close()
+    g = Graph()
+    k1, k2 = g.add_node("knob", [0, 3]), g.add_node("knob", [0, 1])
+    ga, se = g.add_node("gate", [4]), g.add_node("selector", [2])
+    for u in (ga, se): g.connect(k1, u, 0); g.connect(k2, u, 1)
+    g.connect(ga, g.add_node("dac", [0]), 0, 1); g.connect(se, g.add_node("dac", [1]), 0)
+    h, dev, cc = setup(g)
+    ok("gate/selector met alleen knoppen: block-rate", ga in cc.ctrl and se in cc.ctrl)
+    h.close()
+    for name, bad in (("gate", 0), ("gate", 9), ("selector", 9), ("selector", 2.5), ("selector", -1)):
+        g = Graph(); g.add_node(name, [bad])
+        try:
+            Device().compile(g); e = ""
+        except GraphError as x:
+            e = str(x)
+        ok(f"{name} {bad}: duidelijke melding", "kies 1 t/m 8" in e, e)
 
 
 def test_buffer_adopt():
@@ -2028,7 +2091,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num_and_grids, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num_and_grids, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

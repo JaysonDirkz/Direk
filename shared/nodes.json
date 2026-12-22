@@ -2005,121 +2005,124 @@
    "out": "de cel (onveranderd)"
   },
   {
-   "cname": "GATE",
+   "cname": "SELECTOR",
    "name": "selector",
-   "pd": {
-    "name": "selector~",
-    "lib": "vanilla"
-   },
+   "id": 96,
    "inputs": [
     {
-     "name": "n",
-     "default": 2,
-     "arg": true,
-     "doc": "aantal ingangen, 1 t/m 6 (in de box: selector 4)"
+     "name": "kies",
+     "default": 0,
+     "doc": "welke ingang: 0 = ingang 1, 1 = ingang 2, ...; naar beneden afgerond, buiten het bereik is het stil"
     },
     {
-     "name": "c",
+     "name": "in1",
      "default": 0,
-     "doc": "welke ingang: 0 = ingang 1, 1 = ingang 2, ...; afgerond naar beneden; buiten 0..n-1 is het stilte"
+     "doc": "ingang 1 (kies = 0)"
     },
     {
-     "name": "x1",
+     "name": "in2",
      "default": 0,
-     "doc": "ingang 1"
+     "doc": "ingang 2 (kies = 1)"
     },
     {
-     "name": "x2",
+     "name": "in3",
      "default": 0,
-     "doc": "ingang 2"
+     "doc": "ingang 3 (kies = 2)"
     },
     {
-     "name": "x3",
+     "name": "in4",
      "default": 0,
-     "doc": "ingang 3"
+     "doc": "ingang 4 (kies = 3)"
     },
     {
-     "name": "x4",
+     "name": "in5",
      "default": 0,
-     "doc": "ingang 4"
+     "doc": "ingang 5 (kies = 4)"
     },
     {
-     "name": "x5",
+     "name": "in6",
      "default": 0,
-     "doc": "ingang 5"
+     "doc": "ingang 6 (kies = 5)"
     },
     {
-     "name": "x6",
+     "name": "in7",
      "default": 0,
-     "doc": "ingang 6"
+     "doc": "ingang 7 (kies = 6)"
+    },
+    {
+     "name": "in8",
+     "default": 0,
+     "doc": "ingang 8 (kies = 7)"
     }
    ],
-   "doc": "selector~: laat de ingang door die de control-ingang kiest (0 = ingang 1, 1 = ingang 2, ...); de andere ingangen tellen niet mee. Aantal ingangen n (1 t/m 6) in de box, bijv. selector 4. Sample- of block-rate volgt de boxen erop aangesloten",
-   "out": "de gekozen ingang",
-   "id": 96
+   "nums": [
+    {
+     "name": "n",
+     "default": 2
+    }
+   ],
+   "count": "in",
+   "doc": "laat de ingang door die de linker ingang (kies) aanwijst: 0 = ingang 1, 1 = ingang 2, ...; naar beneden afgerond, buiten het bereik is het stil. n is het aantal ingangen, 1 t/m 8, bijv. selector 4",
+   "out": "de gekozen ingang"
   },
   {
-   "cname": "SELECTOR",
+   "cname": "GATE",
    "name": "gate",
-   "pd": {
-    "name": "gate~",
-    "lib": "vanilla"
-   },
+   "id": 97,
    "inputs": [
     {
-     "name": "n",
-     "default": 2,
-     "arg": true,
-     "doc": "aantal uitgangen, 1 t/m 8 (in de box: selector 4)"
+     "name": "kies",
+     "default": 0,
+     "doc": "welke uitgang: 0 = uitgang 1, 1 = uitgang 2, ...; naar beneden afgerond, buiten het bereik gaat het nergens heen"
     },
     {
-     "name": "c",
+     "name": "in",
      "default": 0,
-     "doc": "naar welke uitgang: 0 = uitgang 1, 1 = uitgang 2, ...; afgerond naar beneden; buiten 0..n-1 gaat het naar niets"
-    },
-    {
-     "name": "x",
-     "default": 0,
-     "doc": "signaal dat naar de gekozen uitgang gaat"
+     "doc": "het signaal voor de gekozen uitgang"
     }
    ],
+   "nums": [
+    {
+     "name": "n",
+     "default": 2
+    }
+   ],
+   "count": "out",
    "outs": [
     {
      "name": "uit1",
-     "doc": "uitgang 1 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 0, anders 0"
     },
     {
      "name": "uit2",
-     "doc": "uitgang 2 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 1, anders 0"
     },
     {
      "name": "uit3",
-     "doc": "uitgang 3 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 2, anders 0"
     },
     {
      "name": "uit4",
-     "doc": "uitgang 4 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 3, anders 0"
     },
     {
      "name": "uit5",
-     "doc": "uitgang 5 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 4, anders 0"
     },
     {
      "name": "uit6",
-     "doc": "uitgang 6 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 5, anders 0"
     },
     {
      "name": "uit7",
-     "doc": "uitgang 7 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 6, anders 0"
     },
     {
      "name": "uit8",
-     "doc": "uitgang 8 (0 als hij niet gekozen is)"
+     "doc": "het signaal als kies = 7, anders 0"
     }
    ],
-   "doc": "gate~: zet het signaal op de uitgang die de control-ingang kiest (0 = uitgang 1, 1 = uitgang 2, ...); de andere uitgangen zijn 0. Aantal uitgangen n (1 t/m 8) in de box, bijv. gate 4. Sample- of block-rate volgt de boxen erop aangesloten",
-   "out": "het signaal (ook op de gekozen uitgang)",
-   "id": 97
+   "doc": "stuurt het signaal naar de uitgang die de linker ingang (kies) aanwijst: 0 = uitgang 1, 1 = uitgang 2, ...; naar beneden afgerond; de andere uitgangen zijn 0. n is het aantal uitgangen, 1 t/m 8, bijv. gate 4"
   },
   {
    "id": 98,

@@ -60,6 +60,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Programmawissel:** er zijn twee programmabuffers (bytecode en voorbereid programma). Patchen mag geen stilte of klik geven; de toestand
   van wat blijft (fase, filters, delay-inhoud, buffers) blijft behouden.
 - Aanname: `process()` en de hoofdlus draaien op dezelfde kern (Daisy). Verandert dat, dan moet het vrijgeven van geheugen anders.
+- **Aantal aansluitingen in de box** (`count` in `nodes.json`: `selector n`, `gate n`): alleen de editor kent n. De instructie heeft altijd
+  alle ingangen/uitgangen; een ingang die er niet is leest de gedeelde constante 0, een uitgang die er niet is leest niemand. Zo hoeft de
+  kern n niet elke sample na te kijken. `gate` bezet wel altijd acht cellen (en acht tijdelijke buffers als hij per sample gelezen wordt).
+  `adopt` haalt n uit de laatste aangesloten draad (de bewaarde patch in de meta heeft het echte getal).
 - Een feedbacklus moet een `z` bevatten (precies een sample vertraging); de uitvoering is per sample.
 - **Block-rate (blokdeel):** een tweede samplerate naast de audio: een tick van ~1 ms (nu: elk blok van 48), voor de samples
   (`control_rate()` in de compiler, `clen_`/`dctl_` in de kern). Een box in het blokdeel rekent een keer per tick, met de regels van
@@ -220,6 +224,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   hele stuk gelijk is (`Hoist`: ingangspointers en masker, uitgangscel, tijdelijke uitgangsbuffer, imm-bytes, en de toestand in een
   lokale kopie die na de lus teruggaat) en draait dan de lus. Daarvoor laadde de algemene weg elke sample de pointers opnieuw uit het
   programma (de compiler kan ze niet vasthouden: een uitgang kan er in zijn ogen naar wijzen) en schreef hij elke sample de uitgangscel.
+  Een type zonder eigen aanroep heeft hooguit 9 ingangen (zo groot is `Hoist`; `selector`: de keuze en 8 signalen).
   Verder in `runGen`: een zuiver type (geen toestand, geen bijwerking) zonder tijdelijke uitgangsbuffer rekent alleen de laatste
   sample; het gewone geval (signaal op ingang 0, de rest vast) heeft een eigen lus zonder masker; de goedkoopste typen (`tinyOp`:
   `+ - * neg abs min max < > <= >= == != num z`) hebben een lus per combinatie van vaste en per-sample ingangen, vier samples per ronde.

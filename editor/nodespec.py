@@ -496,7 +496,7 @@ def can_force(spec, rate) -> bool:
 
 CTRL_PURE = {"+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "!", "&", "|", "^", "~",
              "<<", ">>", "?", "min", "max", "clip", "wrap", "fold", "map", "sin", "mtof",
-             "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer"}
+             "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer", "gate", "selector"}
 
 
 def base_name(spec):
@@ -759,6 +759,23 @@ def port_problem(sub):
     return None
 
 
+def count_max(spec) -> int:
+    return len(spec["inputs"]) - 1 if spec["count"] == "in" else len(spec["outs"])
+
+
+def count_error(spec, args):
+    """Melding als het aantal in- of uitgangen van een selector of gate niet kan, anders None."""
+    if spec["count"] and any(a is None or isinstance(a, str) or is_expr(a) or a != int(a) or not 1 <= a <= count_max(spec) for a in args[:1]):
+        return f"{spec['name']}: kies 1 t/m {count_max(spec)} {'ingangen' if spec['count'] == 'in' else 'uitgangen'}"
+    return None
+
+
+def box_count(node, spec) -> int:
+    """Het aantal signaalingangen (selector) of uitgangen (gate) uit de box."""
+    args = node["args"]
+    return int(args[0]) if args and count_error(spec, args) is None else int(spec["nums"][0]["default"])
+
+
 def n_inputs_of(node, spec) -> int:
     if spec.get("hidden_inputs"):                    # grenzen zijn alleen argumenten; een slider heeft wel een signaalingang (is_level)
         return 1 if spec.get("level_in") else 0
@@ -770,6 +787,8 @@ def n_inputs_of(node, spec) -> int:
         return bank_size(node)
     if spec is SYSEX_TEXT:
         return sum(1 for a in node["args"] if a is None)
+    if spec["count"] == "in":
+        return 1 + box_count(node, spec)             # selector: de keuze en n signalen
     return len(spec["inputs"])
 
 
@@ -822,6 +841,8 @@ def n_outlets_of(node, spec) -> int:
         return len(ports_of(node["sub"], "outlet"))
     if mc_role(spec) == "split":
         return len(node["args"]) + 1                 # een uitgang per groep plus een voor de rest
+    if spec["count"] == "out":
+        return box_count(node, spec)                 # gate: n uitgangen (de MCU schrijft ze altijd alle acht)
     if spec["outs"]:
         return len(spec["outs"])                     # midi.in: status, d1, d2, nieuw
     return 1

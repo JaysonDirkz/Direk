@@ -291,7 +291,10 @@ De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 i
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
 
-Versie 30: **gate en selector.** Twee nieuwe nodetypes, `selector` (96, de kern-naam `GATE`) en `gate` (97, `SELECTOR`), native in de kern: `gate` zet het signaal op de uitgang die de control kiest (0 = uitgang 1); `selector` laat de ingang door die de control kiest (0 = ingang 1). Het eerste argument is het aantal uitgangen (gate, 1 t/m 8) of ingangen (selector, 1 t/m 6: de instructie heeft max 8 ingangen, en n telt mee). Ze staan achteraan de kern-nodes, zodat de DaisySP-nodes niet schuiven. Een opgeslagen beeld van versie 29 wordt bij het opstarten geweigerd.
+Versie 30: **gate en selector.** Twee nieuwe nodetypes: `selector` (96) `[op][dst][ob][kies][in1..in8]` laat de ingang door die `kies`
+aanwijst, `gate` (97) `[op][dst][ob][kies][in]` zet het signaal op een van zijn acht uitgangen (dst..dst+7) en 0 op de rest. `kies` telt
+vanaf 0 en wordt naar beneden afgerond; buiten 0..7 is alles 0. Het aantal in de box (`selector 4`, `gate 4`) kent alleen de editor. De
+DaisySP-nodes schuiven twee nummers op (vanaf 98). Een opgeslagen beeld van versie 29 wordt bij het opstarten geweigerd.
 
 Versie 29: **ingang voor toggle en trigger.** `toggle` (`[op][dst][ob][toestand][in]`, een toestandscel) en `trigger` (nu drie
 toestandscellen) reageren op een stijgende flank van hun ingang. De toestandscel onthoudt 1 (laag) of 2 (hoog); 0 is net gemaakt. Een

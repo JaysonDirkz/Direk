@@ -1053,15 +1053,13 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
 // Het ob-bit in de kop spaart per instructie een load en vergelijking (de kop staat al in een register).
 static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0x3FFu;
 
+// gate en selector: de gekozen plek (naar beneden afgerond; buiten 0..7 of NaN: 8, dus geen enkele)
+static inline uint32_t choice(float c) { return (c >= 0.0f && c < 8.0f) ? (uint32_t)c : 8u; }
+
 // De berekening van elk type, voor sample s: de enige plek waar een node staat. Een eiland roept dit per sample aan (B = false:
 // de ingangen zijn cellen); de blokkernel runGen in een lus over de samples, met een vaste `op` (de compiler haalt de switch weg)
 // en de ingangen in P/M, die runGen een keer per instructie uit het programma haalt (zo blijven ze in registers: het programma
 // zelf kan de compiler niet per sample vasthouden, want een uitgang kan er in zijn ogen naar wijzen).
-// gate en selector: het aantal ingangen/uitgangen (1..8; NaN telt als 1) en de gekozen plek (afgerond naar beneden; buiten 0..7
-// of NaN: 99, dus buiten elk aantal)
-static inline int gateCount(float x) { return !(x >= 1.0f) ? 1 : (x >= 8.0f ? 8 : (int)x); }
-static inline int gateIndex(float c) { return (c >= 0.0f && c < 8.0f) ? (int)c : 99; }
-
 template <bool B, int V>
 #if defined(__GNUC__)
 __attribute__((always_inline))
@@ -1232,24 +1230,13 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_SAH: { if (IN(0) != 0.0f) ST(0) = IN(1); v = ST(0); break; }
-      // DIREK_GATE (naam: selector): ingang 0 = n (aantal ingangen 1..6), 1 = control, 2.. = ingangen 1..6; buiten 0..n-1 is het stilte
+      // hoeveel ingangen/uitgangen de box heeft (n) weet alleen de editor: een ingang die er niet is leest 0, een uitgang die er
+      // niet is leest niemand
+      case DIREK_SELECTOR: { const uint32_t k = choice(IN(0)); v = k < 8 ? IN(1 + k) : 0.0f; break; }
       case DIREK_GATE: {
-        const int n = gateCount(IN(0)), k = gateIndex(IN(1));
-        float x = 0.0f;
-        if (k < n && k < 6) {   // 6 signalen: IN(2)..IN(7); de instructie heeft max 8 ingangen
-          switch (k) {
-            case 0: x = IN(2); break; case 1: x = IN(3); break; case 2: x = IN(4); break;
-            case 3: x = IN(5); break; case 4: x = IN(6); break; default: x = IN(7); break;
-          }
-        }
-        v = x;
-        break;
-      }
-      // DIREK_SELECTOR (naam: gate): ingang 0 = n (aantal uitgangen 1..8), 1 = control, 2 = signaal; uitgang k (0-based) krijgt het signaal als k = control
-      case DIREK_SELECTOR: {
-        const int n = gateCount(IN(0)), k = gateIndex(IN(1));
-        const float x = IN(2);
-        for (int j = 0; j < 8; j++) dst[j] = (j == k && j < n) ? x : 0.0f;
+        const uint32_t k = choice(IN(0));
+        const float x = IN(1);
+        for (uint32_t j = 0; j < 8; j++) dst[j] = j == k ? x : 0.0f;
         v = dst[0];
         break;
       }
@@ -1499,7 +1486,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   if (ownKernel(OP)) { runFast(OP, w, n, in, out); return; }
   Hoist h;
   uint32_t vm = 0;                                       // bit k: ingang k per sample
-  for (uint8_t k = 0; k < DIREK_NIN[OP] && k < 8; k++) {
+  for (uint8_t k = 0; k < DIREK_NIN[OP] && k < 9; k++) {
     const uintptr_t u = w[3 + k].u;
     h.P[k] = (const float*)(u & ~(uintptr_t)1); h.M[k] = 0u - (uint32_t)(u & 1u); vm |= (uint32_t)(u & 1u) << k;
   }
