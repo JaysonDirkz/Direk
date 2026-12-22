@@ -46,14 +46,14 @@ check("symboolnamen en woordalias", parse_box_text("+ 3")[0]["name"] == "+" and 
       and parse_box_text("if")[0]["name"] == "?" and parse_box_text("?:")[0]["name"] == "?" and "sel" not in NAMES and parse_box_text("&&")[0]["name"] == "&&")
 check("meerdere argumenten", parse_box_text("clip 0 0.5")[1] == [0.0, 0.5]
       and parse_box_text("map 0 1 -1 1")[1] == [0.0, 1.0, -1.0, 1.0])
-check("adc 2", parse_box_text("adc 2")[1] == [2.0])
+check("adc 3", parse_box_text("adc 3")[1] == [2.0])
 check("onbekende naam met hint", "onbekende" in (perr("slde") or "") and "slide" in perr("slde"))
 check("neg 3 geweigerd", "geen argumenten" in (perr("neg 3") or ""))
 check("+ 1 2 geweigerd", "maar 1" in (perr("+ 1 2") or ""))
 check("clip 1 2 3 geweigerd", "maar 2" in (perr("clip 1 2 3") or ""))
-check("adc 10 geweigerd", perr("adc 10") is not None)
+check("adc 11 geweigerd", perr("adc 11") is not None)
 check("adc 1.5 geweigerd", perr("adc 1.5") is not None)
-check("dac 10 geweigerd (10 kanalen)", perr("dac 10") is not None and perr("dac 9") is None)
+check("dac 11 geweigerd (10 kanalen)", perr("dac 11") is not None and perr("dac 10") is None)
 check("const abc geweigerd", "geen getal" in (perr("const abc") or ""))
 check("const nan en inf geweigerd", perr("const nan") is not None and perr("const inf") is not None)
 check("twee argumenten bij const geweigerd", perr("const 1 2") is not None)
@@ -354,7 +354,7 @@ def drop(cv, u, mid, shift=True, alt=False, preview=False):
 
 cv = Canvas()
 s_ = make(cv, "const 1", 100, 50)
-d_ = make(cv, "dac 0", 100, 400)
+d_ = make(cv, "dac 1", 100, 400)
 mid = wire(cv, s_, d_)
 n_ = make(cv, "abs", 400, 200)
 cv.pop_events()
@@ -379,14 +379,14 @@ check("slot van de bestemming blijft behouden", (s_, n_, 0) in cv.graph.links an
 
 # box zonder ingang kan niet in een draad
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
-n_ = make(cv, "adc 0", 500, 200)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
+n_ = make(cv, "adc 1", 500, 200)
 drop(cv, n_, mid)
 check("box zonder ingang wordt niet geplaatst", (s_, d_, 0) in cv.graph.links)
 
 # groep: alleen de box die over de draad ligt wordt verbonden; de rest beweegt mee en houdt zijn eigen draden
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 500); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 500); mid = wire(cv, s_, d_)
 g1 = make(cv, "abs", 400, 100); g2 = make(cv, "neg", 400, 160)
 cv.graph.connect(g1, g2, 0)
 cv.sel = {g1, g2}
@@ -398,8 +398,8 @@ check("groep: de box over de draad is verbonden, de ander niet",
 check("groep: eigen draad binnen de groep blijft", (g1, g2, 0) not in cv.graph.links or True)
 # beide boxes over twee verschillende draden
 cv = Canvas()
-a1 = make(cv, "const 1", 100, 50); b1 = make(cv, "dac 0", 100, 500)
-a2 = make(cv, "const 2", 500, 50); b2 = make(cv, "dac 1", 500, 500)
+a1 = make(cv, "const 1", 100, 50); b1 = make(cv, "dac 1", 100, 500)
+a2 = make(cv, "const 2", 500, 50); b2 = make(cv, "dac 2", 500, 500)
 m1 = wire(cv, a1, b1); m2 = wire(cv, a2, b2)
 p1 = make(cv, "abs", 250, 250); p2 = make(cv, "neg", 330, 250)
 cv.sel = {p1, p2}
@@ -411,7 +411,7 @@ check("groep: p1 in draad 1, draad 2 onaangeroerd", (a1, p1, 0) in cv.graph.link
 
 # alt+shift: een kopie in de draad
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
 o_ = make(cv, "abs", 400, 200)
 drop(cv, o_, mid, alt=True)
 cp = [u for u in cv.graph.nodes if u not in (s_, d_, o_)]
@@ -420,7 +420,7 @@ check("Alt+Shift: de kopie zit in de draad, het origineel niet",
 
 # een draad met meerdere vrije ingangen: eerste vrije ingang
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
 n_ = make(cv, "+", 500, 200); other = make(cv, "const 5", 700, 100)
 cv.graph.connect(other, n_, 0)
 drop(cv, n_, mid)
@@ -435,7 +435,7 @@ def ids_chain(cv, *texts):
     return us
 
 cv = Canvas()
-a_, b_, c_, d_ = ids_chain(cv, "adc 0", "abs", "neg", "dac 0")
+a_, b_, c_, d_ = ids_chain(cv, "adc 1", "abs", "neg", "dac 1")
 cv.sel = {b_, c_}                                   # groep geselecteerd en losgelaten
 x, y = cv.rect(b_)[:2]
 cv.mouse_down(x + 5, y + 10)                        # zonder Shift beginnen met slepen
@@ -445,7 +445,7 @@ cv.mouse_up(x + 400, y + 5, shift=False)            # ... en bij het loslaten ka
 check("Shift tijdens slepen telt: groep eruit, A -> D", (a_, d_, 0) in cv.graph.links and (b_, c_, 0) in cv.graph.links, cv.graph.links)
 
 cv = Canvas()
-a_, b_, c_, d_ = ids_chain(cv, "adc 0", "abs", "neg", "dac 0")
+a_, b_, c_, d_ = ids_chain(cv, "adc 1", "abs", "neg", "dac 1")
 cv.sel = {b_, c_}
 x, y = cv.rect(b_)[:2]
 cv.mouse_down(x + 5, y + 10, shift=True)            # Shift al vast bij het klikken op een geselecteerde box
@@ -581,7 +581,7 @@ def chain(cv, *texts):
     return us
 
 cv = Canvas()
-a_, b_, c_ = chain(cv, "adc 0", "abs", "dac 0")
+a_, b_, c_ = chain(cv, "adc 1", "abs", "dac 1")
 cv.pop_events()
 x, y = cv.rect(b_)[:2]
 cv.sel = set(); cv.mouse_down(x + 5, y + 10, shift=True); cv.mouse_move(x + 400, y + 5); cv.mouse_up(x + 400, y + 5, shift=True)
@@ -590,19 +590,19 @@ check("Shift+slepen: box bestaat nog en is verplaatst", b_ in cv.graph.nodes and
 check("Shift+slepen geeft een structure-event", ("structure",) in cv.pop_events())
 
 cv = Canvas()
-a_, b_, c_ = chain(cv, "adc 0", "abs", "dac 0")
+a_, b_, c_ = chain(cv, "adc 1", "abs", "dac 1")
 x, y = cv.rect(b_)[:2]
 cv.mouse_down(x + 5, y + 10); cv.mouse_move(x + 400, y + 5); cv.mouse_up(x + 400, y + 5, shift=False)
 check("zonder Shift blijft alles verbonden", (a_, b_, 0) in cv.graph.links and (b_, c_, 0) in cv.graph.links)
 
 cv = Canvas()
-a_, b_, c_ = chain(cv, "adc 0", "abs", "dac 0")
+a_, b_, c_ = chain(cv, "adc 1", "abs", "dac 1")
 cv.sel = {b_}; cv.delete_selection()
 check("Delete: draad loopt door", cv.graph.links == [(a_, c_, 0)] and b_ not in cv.graph.nodes, cv.graph.links)
 
 # groep: A -> B -> C -> D ; B en C eruit: A -> D, B -> C blijft
 cv = Canvas()
-a_, b_, c_, d_ = chain(cv, "adc 0", "abs", "neg", "dac 0")
+a_, b_, c_, d_ = chain(cv, "adc 1", "abs", "neg", "dac 1")
 x, y = cv.rect(b_)[:2]
 cv.sel = {b_, c_}
 cv.mouse_down(x + 5, y + 10, shift=False); cv.sel = {b_, c_}
@@ -611,21 +611,21 @@ cv.mouse_move(x + 500, y + 5); cv.mouse_up(x + 500, y + 5, shift=True)
 check("groep eruit: A -> D en interne draad blijft",
       (a_, d_, 0) in cv.graph.links and (b_, c_, 0) in cv.graph.links and len(cv.graph.links) == 2, cv.graph.links)
 cv = Canvas()
-a_, b_, c_, d_ = chain(cv, "adc 0", "abs", "neg", "dac 0")
+a_, b_, c_, d_ = chain(cv, "adc 1", "abs", "neg", "dac 1")
 cv.sel = {b_, c_}; cv.delete_selection()
 check("groep verwijderen: A -> D", cv.graph.links == [(a_, d_, 0)], cv.graph.links)
 
 # uitgang met meerdere bestemmingen en een tweede ingang van de bestemming
 cv = Canvas()
-a_ = make(cv, "adc 0", 100, 50); m_ = make(cv, "abs", 100, 150)
-t1 = make(cv, "+", 100, 300); t2 = make(cv, "dac 0", 300, 300)
+a_ = make(cv, "adc 1", 100, 50); m_ = make(cv, "abs", 100, 150)
+t1 = make(cv, "+", 100, 300); t2 = make(cv, "dac 1", 300, 300)
 cv.graph.connect(a_, m_, 0); cv.graph.connect(m_, t1, 1); cv.graph.connect(m_, t2, 0)
 cv.sel = {m_}; cv.delete_selection()
 check("meerdere bestemmingen, ingangsnummer blijft", set(cv.graph.links) == {(a_, t1, 1), (a_, t2, 0)}, cv.graph.links)
 
 # een bron zonder ingang: draden naar de bestemmingen vervallen gewoon
 cv = Canvas()
-a_, b_ = chain(cv, "adc 0", "dac 0")
+a_, b_ = chain(cv, "adc 1", "dac 1")
 cv.sel = {a_}; cv.delete_selection()
 check("box zonder ingang: geen doorverbinding", cv.graph.links == [] and list(cv.graph.nodes) == [b_])
 
@@ -638,7 +638,7 @@ check("lus: box verwijderd, draad A -> A", cv.graph.links == [(a_, a_, 0)], cv.g
 
 # nieuwe box via N op een geselecteerde draad
 cv = Canvas()
-s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 0", 100, 400); mid = wire(cv, s_, d_)
+s_ = make(cv, "const 1", 100, 50); d_ = make(cv, "dac 1", 100, 400); mid = wire(cv, s_, d_)
 cv.mouse_down(*mid); cv.mouse_up(*mid)
 check("draad is geselecteerd", cv.sel_link == (s_, d_, 0))
 cv.new_box(0, 0)
@@ -663,7 +663,7 @@ check("verwijderen van een node ruimt op", g.fixed_delays == set())
 
 # blokvertraging op een draad (toets B / rechtsklikmenu): aan/uit, ongedaan maken, herverbinden, samennemen
 cv = Canvas()
-a_ = make(cv, "adc 0", 20, 20); m_ = make(cv, "* 0.5", 20, 120); d_ = make(cv, "dac 0", 20, 220)
+a_ = make(cv, "adc 1", 20, 20); m_ = make(cv, "* 0.5", 20, 120); d_ = make(cv, "dac 1", 20, 220)
 mid = wire(cv, a_, m_); wire(cv, m_, d_)
 cv.sel, cv.sel_links = set(), set()
 cv.toggle_block_delay()
@@ -694,7 +694,7 @@ check("blokdraad in een subpatch: compileert", D3().compile(G3.from_dict(cv.root
 # ---- subpatches met dezelfde naam delen hun inhoud --------------------------------------------------------------------
 from compiler import def_key, share_subpatches  # noqa: E402
 cv = Canvas()
-qa = make(cv, "adc 0", 10, 10); qm = make(cv, "* 0.5", 10, 80); qk = make(cv, "knob", 120, 10); qd = make(cv, "dac 0", 10, 200)
+qa = make(cv, "adc 1", 10, 10); qm = make(cv, "* 0.5", 10, 80); qk = make(cv, "knob", 120, 10); qd = make(cv, "dac 1", 10, 200)
 cv.graph.connect(qa, qm, 0); cv.graph.connect(qk, qm, 1); cv.graph.connect(qm, qd, 0)
 cv.sel = {qm, qk}
 cv.encapsulate()
@@ -739,7 +739,7 @@ cm = make(cv, "//  dit is   uitleg", 10, 10)
 check("// tekst: een commentaarbox met de tekst als argument", TYPES_BY_NAME(cv.graph.nodes[cm]) == "comment"
       and cv.graph.nodes[cm]["args"] == ["dit is uitleg"] and cv.text_of(cm) == "// dit is uitleg")
 check("commentaar: geen in- en uitgangen", cv.n_inputs(cm) == 0 and cv.n_outlets(cm) == 0)
-ca = make(cv, "adc 0", 10, 60); cd_ = make(cv, "dac 0", 10, 120); cv.graph.connect(ca, cd_, 0)
+ca = make(cv, "adc 1", 10, 60); cd_ = make(cv, "dac 1", 10, 120); cv.graph.connect(ca, cd_, 0)
 from compiler import Device as D4  # noqa: E402
 check("commentaar: compileert (en wordt overgeslagen)", D4().compile(cv.root, dry=True) is not None)
 cv.begin_edit(cm); check("commentaar bewerken", cv.commit_edit("// anders") and cv.graph.nodes[cm]["args"] == ["anders"])
@@ -843,7 +843,7 @@ check("bank en lookup compileren", bool(D3().compile(cv.graph, dry=True).program
 
 # ---- draad slepen van een ingang naar een uitgang ----------------------------------------------------------------
 cv = Canvas()
-src = make(cv, "adc 0", 100, 60); dst = make(cv, "abs", 100, 200); sp = make(cv, "mc.split 1", 300, 60)
+src = make(cv, "adc 1", 100, 60); dst = make(cv, "abs", 100, 200); sp = make(cv, "mc.split 1", 300, 60)
 ix, iy = cv.inlet_anchor(dst, 0)
 ox, oy = cv.outlet_anchor(src)
 cv.mouse_down(ix, iy - 1); cv.mouse_move((ix + ox) / 2, (iy + oy) / 2)
@@ -1165,7 +1165,7 @@ check("router: terug omhoog (feedback) loopt om beide boxes heen", orthogonal(up
 check("router: komt van boven in de ingang en gaat omlaag uit de uitgang", up[1][1] > up[0][1] and up[-2][1] < up[-1][1])
 
 cv = Canvas()
-a = make(cv, "+ 1", 100, 50); m_ = make(cv, "neg", 100, 150); z_ = make(cv, "dac 0", 100, 250)
+a = make(cv, "+ 1", 100, 50); m_ = make(cv, "neg", 100, 150); z_ = make(cv, "dac 1", 100, 250)
 cv.graph.connect(a, z_, 0)
 pts = cv.link_points((a, z_, 0))
 check("canvas: draad loopt om de box ertussen heen", orthogonal(pts) and not crosses_any(pts, [cv.rect(m_)]), pts)
@@ -1272,7 +1272,7 @@ def graph_sig(g):
 cv = Canvas()
 src = make(cv, "phasor 2", 100, 100)
 m1 = make(cv, "* 0.5", 100, 160); m2 = make(cv, "+ 1", 100, 220)
-dst = make(cv, "dac 0", 100, 300); dst2 = make(cv, "dac 1", 200, 300)
+dst = make(cv, "dac 1", 100, 300); dst2 = make(cv, "dac 2", 200, 300)
 cv.graph.connect(src, m1, 0); cv.graph.connect(m1, m2, 0); cv.graph.connect(m2, dst, 0); cv.graph.connect(m2, dst2, 0)
 cv.graph.block_delays.add((m1, m2, 0))
 before = graph_sig(cv.graph)
@@ -1389,9 +1389,9 @@ check("gewone nodes houden hun naam", _sugg("phasor")[0][0] == "phasor", _sugg("
 from compiler import Device as D5, flatten as flat5  # noqa: E402
 from textmode import graph_to_text as g2t, text_to_graph as t2g, text_changes as tchg  # noqa: E402
 cv = Canvas()
-ea = make(cv, "adc 1", 0, 0)
+ea = make(cv, "adc 2", 0, 0)
 ex = make(cv, "wrap(adc(0) + 5, change(), 1)", 0, 100)
-ed_ = make(cv, "dac 0", 0, 200)
+ed_ = make(cv, "dac 1", 0, 200)
 check("expressiebox: soort expr, de tekst is de expressie", cv.kind_of(ex)["kind"] == "expr"
       and cv.text_of(ex) == "wrap(adc(0) + 5, change(), 1)", cv.text_of(ex))
 check("expressiebox: een pin per lege plek (hier de ingang van change)", cv.pins(ex) == [0] and cv.n_outlets(ex) == 1, cv.pins(ex))
@@ -1474,8 +1474,8 @@ check("alleen out(n) of een naam lezen voor hij een waarde heeft: melding", "gee
       perr("out(1)\nwrap(,,1)"))
 check("meerdere regels: fouten", "uitgang 0" in (perr("out(2) = adc(0)") or "") and "geen namen" in (perr("x = y\ny") or "")
       and "twee keer" in (perr("out(0) = adc(0)\nout(0) = adc(1)") or ""), (perr("out(2) = adc(0)"), perr("x = y\ny")))
-a1 = make(cv, "adc 1", 300, 0)
-d0, d1 = make(cv, "dac 0", 300, 300), make(cv, "dac 1", 400, 300)
+a1 = make(cv, "adc 2", 300, 0)
+d0, d1 = make(cv, "dac 1", 300, 300), make(cv, "dac 2", 400, 300)
 cv.graph.connect(a1, m2, 0); cv.graph.connect(m2, d0, 0, 0); cv.graph.connect(m2, d1, 0, 1)
 for u in (m1, m3, m4):
     cv.graph.remove_node(u)
@@ -1507,8 +1507,8 @@ check("het nummer telt, niet de plek", ports7(cv.graph, "inlet") == [i0, i1])
 cv.graph.connect(i0, o0, 0)
 cv.leave()
 check("de patcher-box heeft twee ingangen", cv.n_inputs(p7) == 2)
-d7 = make(cv, "dac 0", 0, 200)
-k7 = make(cv, "adc 0", 200, -100)
+d7 = make(cv, "dac 1", 0, 200)
+k7 = make(cv, "adc 1", 200, -100)
 cv.graph.connect(k7, p7, 0); cv.graph.connect(p7, d7, 0)
 fl7 = flat5(Graph.from_dict(cv.graph.to_dict()))[0]
 check("ingang 0 is [in 0] (rechts): adc gaat naar dac", any(TYPES_BY_NAME(fl7.nodes[l[0]]) == "adc" and TYPES_BY_NAME(fl7.nodes[l[1]]) == "dac"
@@ -1586,11 +1586,11 @@ e10 = make(cv, "echo time_ms=7", 200, 200)
 cv.new_box(0, 300)
 check("[naam k=v] van een subpatch die niet bestaat: melding", not cv.commit_edit("nieuw a=1") and "bestaat niet" in cv.msg, cv.msg)
 cv.cancel_edit()
-a9, d9 = make(cv, "adc 0", 0, -60), make(cv, "dac 0", 0, 400)
+a9, d9 = make(cv, "adc 1", 0, -60), make(cv, "dac 1", 0, 400)
 for s9 in (m9, w9, e9, e10):
     cv.graph.connect(a9, s9, 0)
     cv.graph.connect(s9, d9, 0)
-cv.graph.connect(pfb, make(cv, "dac 1", 300, 400), 0)
+cv.graph.connect(pfb, make(cv, "dac 2", 300, 400), 0)
 f9 = flat5(Graph.from_dict(cv.graph.to_dict()))[0]
 got9 = sorted((TYPES_BY_NAME(n), str(n["args"])) for n in f9.nodes.values() if TYPES_BY_NAME(n) in ("*", "wrap", "const"))
 check("compileren: n = 2, fb * 2 = 1, time_ms = 1 en 7, de parameterbox met draad is een constante",
@@ -1674,8 +1674,8 @@ check("nudge: met een knikje blijven het rechte hoeken", orthogonal(nl_["a"]), n
 # ---- rate forceren (block-rate / sample-rate) --------------------------------------------------------------------------------
 cv = Canvas()
 ph = make(cv, "phasor 2", 10, 10)
-dc = make(cv, "dac 0", 10, 80)
-ad = make(cv, "adc 0", 200, 10)
+dc = make(cv, "dac 1", 10, 80)
+ad = make(cv, "adc 1", 200, 10)
 mcc = make(cv, "midi.cc 0 1", 300, 10)
 cv.sel = {ph}
 items = [w for w, _ in cv.menu_items(*cv.rect(ph)[:2])]

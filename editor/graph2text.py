@@ -2,10 +2,10 @@
 import heapq
 import re
 
-from compiler import (BANK, FLAT_BASE, Graph, GraphError, LOOP_MUL, SYSEX_TEXT, TYPES, arg_slots, delay_late, flatten, mc_role,
+from compiler import (ADC_MULTI, DAC_MULTI, multi_channels, BANK, FLAT_BASE, Graph, GraphError, LOOP_MUL, SYSEX_TEXT, TYPES, arg_slots, delay_late, flatten, mc_role,
     n_inputs_of, n_outlets_of, port_name, ports_of, sub_name)
 from textparse import (Assign, BINARY, Bare, Call, Comment, FUNCS, For, IDENT, KEYWORDS, Member, Name, Num, Op, PLACE_W,
-    PREFIXES, Param, Return, SINKS, Sink, Str, SubDef, TextError, UNARY_OF, anchor_key, arg_ast, children, out_names, parse,
+    PREFIXES, Multi, Param, Return, SINKS, Sink, Str, SubDef, TextError, UNARY_OF, anchor_key, arg_ast, children, out_names, parse,
     print_program, text_name)
 
 
@@ -291,6 +291,10 @@ class _Gen:
             e = arg_ast(n["args"][0] if n["args"] else sp["args"][0]["default"])
             e.uid = u
             return e
+        if sp is ADC_MULTI or sp is DAC_MULTI:          # adc(0, 2) en dac(0, 2): de kanalen; dac-waarden staan in de regel
+            c = Call("adc" if sp is ADC_MULTI else "dac", [arg_ast(float(ch)) for ch in multi_channels(n)])
+            c.uid = u
+            return c
         strs, ins, tail = self.input_exprs(u)
         name = sp["name"]
         op = None
@@ -455,6 +459,13 @@ class _Gen:
             st.uid = u
             return st
         used = bool(self.out.get(u)) or sp.get("widget") or sp.get("viewer") or n.get("name") or sp["kind"] == "const"
+        if sp is DAC_MULTI:                              # dac(0, 2) = a, b: een waarde per kanaal
+            _s, ins, _t = self.input_exprs(u)
+            vals = [x if x is not None else arg_ast(0.0) for x in ins]
+            st = Sink(self.expr(u), Multi(vals))
+            st.uid = u
+            st.rate = n.get("rate")
+            return st
         e = self.expr(u)
         if not used and sp["name"] in SINKS and isinstance(e, Call) and e.args and e.args[0] is not None \
                 and not isinstance(e.args[0], (Str, Num)) and not sp["strs"]:

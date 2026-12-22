@@ -283,7 +283,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, mc-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 26)
+## Protocol (versie 27)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -296,6 +296,8 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 27: **gate en selector.** Twee nieuwe nodetypes, `gate` (95, de kern-naam `SELECTOR`) en `selector` (96, `GATE`), native in de kern: `gate` zet het signaal op de uitgang die de control kiest (0 = uitgang 1); `selector` laat de ingang door die de control kiest (0 = ingang 1). Het eerste argument is het aantal uitgangen of ingangen (1 t/m 8); de MCU heeft altijd 8 uitgangen en 8 ingangen per box (de niet gebruikte staan op de standaard 0). De DSP-nodes schuiven twee nummers op. Een opgeslagen beeld van versie 26 wordt bij het opstarten geweigerd.
 
 Versie 26: **block-rate forceren en ticks.** Twee nieuwe nodetypes, `ticks2samps` (93) en `samps2ticks` (94): een tick is een
 block-rate sample (nu een blok); de DaisySP-nodes schuiven twee nummers op. `ticks` heet nu `uptime` (samples sinds het opstarten,

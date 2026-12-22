@@ -4,10 +4,10 @@ expr_graph, code_subpatch; die gebruiken dezelfde _Builder, en die gebruikt ze w
 import re
 
 from nodespec import can_force
-from compiler import (BANK, BANK_MAX, COMMENT, Device, EXPR, Graph, GraphError, LOOKUP, LOOKUP_NODE, LOOP, MAX_LOOP, OLD_NOTE,
+from compiler import (ADC_MULTI, DAC_MULTI, BANK, BANK_MAX, COMMENT, Device, EXPR, Graph, GraphError, LOOKUP, LOOKUP_NODE, LOOP, MAX_LOOP, OLD_NOTE,
     PARAM, SYSEX_TEXT, SYSTEM_CONSTS, TYPES, arg_slots, copy_def, delay_late, flatten, macro_error, mc_args_error, mc_role,
     n_outlets_of, port_nr, ports_of, sub_name, walk_patchers)
-from textparse import (Assign, BINARY, Call, Comment, FOLD, FUNCS, For, KEYWORDS, Member, Name, Node, Num, Op, PREFIXES, Param,
+from textparse import (Assign, BINARY, Call, Comment, FOLD, FUNCS, For, KEYWORDS, Member, Multi, Name, Node, Num, Op, PREFIXES, Param,
     Parser, Return, SINKS, SYMOPS, Sink, Str, SubDef, TextError, UNARY, anchor_key, arg_ast, assigns, children, first_reads,
     out_names, parse, print_expr, reads, sub_params, text_name)
 
@@ -69,6 +69,14 @@ class _Shared:
         self.stack.pop()
         self.built[name] = g
         return g
+
+
+def _multi_chans(e, name):
+    """De kanalen van een adc(...)/dac(...) met meerdere getallen (adc(0, 2, 4) of dac(1, 3)), anders None (een enkel kanaal is
+    de gewone box). Alleen vaste getallen; de code editor telt vanaf 0."""
+    if e.fn.lower() != name or len(e.args) < 2 or any(not isinstance(a, Num) or a.v != int(a.v) for a in e.args):
+        return None
+    return [float(a.v) for a in e.args]
 
 
 class _Builder:
@@ -297,6 +305,8 @@ class _Builder:
         spec = FUNCS.get(fn)
         if spec is None:
             raise TextError(f"onbekende functie '{e.fn}'", e.line)
+        if spec["name"] in ("adc", "dac") and _multi_chans(e, spec["name"]) is not None:
+            return self.make(ADC_MULTI if spec["name"] == "adc" else DAC_MULTI, _multi_chans(e, spec["name"]), e.key, e.line)
         if spec["name"] in OLD_NOTE:                         # midi.gate/pitch/vel: nu een uitgang van midi.note
             raise TextError(f"{spec['name']} is nu een uitgang van midi.note: gate, pitch, vel = midi.note(ch)", e.line)
         args = list(e.args)
@@ -577,6 +587,14 @@ class _Builder:
                     self.env[t] = ("out", uid, j)
             return
         if isinstance(st, Sink):
+            if isinstance(st.expr, Multi):                     # dac(0, 1) = a, b: een dac-box met een ingang per kanaal
+                chans = _multi_chans(st.call, "dac")
+                if chans is None or len(chans) != len(st.expr.items):
+                    raise TextError("dac(0, 1) = a, b: een waarde per kanaal (dac met meer kanalen, zelfde aantal)", st.line)
+                uid = self.make(DAC_MULTI, chans, st.call.key, st.line)
+                for k, ex in enumerate(st.expr.items):
+                    self.wires.append((self.port_value(ex, st.line), uid, k, st.line))
+                return
             if st.call.fn.lower() == "out" and st.call.fn not in self.sh.defs:
                 c = st.call
                 if len(c.args) != 1 or not isinstance(c.args[0], Num) or c.args[0].v != int(c.args[0].v) or c.args[0].v < 0:
@@ -1063,6 +1081,9 @@ def _pin_args(x, spec):
     while nstr < len(x.args) and isinstance(x.args[nstr], Str):
         nstr += 1
     n_in = 0 if spec.get("hidden_inputs") else len(spec["inputs"])
+    if spec["cname"] == "GATE" and nstr < len(x.args):       # selector n: alleen de n signaal-ingangen zijn pinnen (niet de rest)
+        n_arg = x.args[nstr]
+        n_in = 2 + min(8, max(1, int(n_arg.v))) if isinstance(n_arg, Num) else n_in
     named = {i for i, inp in enumerate(spec["inputs"]) if inp["name"] in x.named}
     args = list(x.args) + [None] * max(0, nstr + n_in - len(x.args))
     pins = {i for i, a in enumerate(args) if (a is None or isinstance(a, _Ext)) and 0 <= i - nstr < n_in and i - nstr not in named}

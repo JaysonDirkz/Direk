@@ -246,6 +246,8 @@ code editor
     - in de nodes: typ `for i 0 8`; binnenin mag een argument `i` gebruiken (`dac i+2`, `const i`), en `inlet mix` / `outlet mix`
       geven de naam; een loop deelt niets met andere loops (geen naam als bij subpatches)
     - bedieningsboxen in een loop hebben één stand voor alle kopieën
+    - een mc.adc op de ingang van een loop: het aantal kopieën is het aantal kanalen van de mc (`for i in 0..4` bij mc.adc met 4 kanalen), en kopie k krijgt kanaal k
+* meerdere audio-kanalen: `adc 1 2 3 4` (code editor: `a, b = adc(0, 2)`) geeft een uitgang per kanaal; `dac 1 2` (code editor: `dac(0, 2) = a, b`) heeft een ingang per kanaal. Elk kanaal wordt een eigen adc/dac
 * commentaar:
     - `//` in de tekst wordt in de nodes een commentaarbox (alleen in de editor, gaat niet naar de mcu)
     - terug naar tekst komt het commentaar boven de regel van de box die er het dichtst onder staat

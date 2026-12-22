@@ -91,7 +91,7 @@ def rand_val(r):
 def test_nodes():
     h = Harness7()
     for spec in proto.SPEC["nodes"]:
-        if spec.get("dsp") or spec.get("internal") or spec["kind"] in ("const", "mc", "virtual") or spec["imm"] or spec.get("widget") or spec.get("viewer") or "pc" in spec["targets"] or spec["name"].startswith("midi.") or spec["name"] in ("noise", "samplerate", "blocksize", "uptime", "ticks2samps", "samps2ticks") or spec["strs"]:
+        if spec.get("dsp") or spec.get("internal") or spec["kind"] in ("const", "mc", "virtual") or spec["imm"] or spec.get("widget") or spec.get("viewer") or "pc" in spec["targets"] or spec["name"].startswith("midi.") or spec["name"] in ("noise", "samplerate", "blocksize", "uptime", "ticks2samps", "samps2ticks", "gate", "selector") or spec["strs"]:   # gate/selector: eigen test (test_gate_selector)
             continue
         cname, nin = spec["cname"], len(spec["inputs"])
         for seed in range(3):
@@ -176,6 +176,59 @@ def test_sysnodes():
     ok("ticks telt samples", o1[4][:3] == [0.0, 1.0, 2.0] and o1[4][-1] == 999.0, str(o1[4][-2:]))
     o2 = h.run(64)
     ok("ticks loopt door over blokken, blocksize volgt", o2[4][0] == 1000.0 and o2[3][0] == 64.0, str((o2[4][0], o2[3][0])))
+    h.close()
+
+
+def test_gate_selector():
+    """gate (1 ingang, n uitgangen: control kiest de uitgang) en selector (n ingangen, control kiest er een); n = 2 resp. 3.
+    De plek wordt afgerond naar beneden; buiten 0..n-1 is het stilte (gate: geen uitgang; selector: 0)."""
+    ctl_v = [0.0, 1.0, 2.0, 3.0, -1.0, 1.9, 0.5, 5.0]
+    g = Graph()
+    ctl = g.add_node("adc", [0])
+    sig = g.add_node("adc", [3])
+    gt = g.add_node("gate", [2])                          # uitgang 1 en 2
+    g.connect(ctl, gt, 1); g.connect(sig, gt, 2)
+    xs = [g.add_node("adc", [k]) for k in (1, 2, 3)]
+    sl = g.add_node("selector", [3])                      # ingang 1..3
+    g.connect(ctl, sl, 1)
+    for k, x in enumerate(xs):
+        g.connect(x, sl, 2 + k)
+    g.connect(gt, g.add_node("dac", [1]), 0, 0)
+    g.connect(gt, g.add_node("dac", [2]), 0, 1)
+    g.connect(sl, g.add_node("dac", [0]), 0)
+    h, dev, c = setup(g)
+    h.adc(0, ctl_v)
+    h.adc(1, [10.0] * 8); h.adc(2, [20.0] * 8); h.adc(3, [30.0] * 8)
+    o = h.run(8)
+    ok("selector: kiest ingang 1..3 op control 0..2 (afgerond), buiten 0..n-1 stilte", o[0] == [10.0, 20.0, 30.0, 0.0, 0.0, 20.0, 10.0, 0.0], str(o[0]))
+    ok("gate: uitgang 1 (control 0 en 0.5) krijgt het signaal, de rest 0", o[1] == [30.0, 0.0, 0.0, 0.0, 0.0, 0.0, 30.0, 0.0], str(o[1]))
+    ok("gate: uitgang 2 (control 1 en 1.9); control buiten 0..n-1: nergens", o[2] == [0.0, 30.0, 0.0, 0.0, 0.0, 30.0, 0.0, 0.0], str(o[2]))
+    h.close()
+
+
+def test_loop_mc():
+    """Een for-loop op een mc.adc: het aantal kopieen is de breedte van de mc, en kopie k krijgt kanaal k."""
+    from textmode import text_to_graph
+    g = text_to_graph("x = mc.adc(0, 2, 4, 6)\nfor i in 0..4 {\n  dac(i) = x * 0.5\n}\n").graph
+    h, dev, c = setup(g)
+    for k in range(8):
+        h.adc(k, [float(k + 1)] * 8)
+    o = h.run(8)
+    ok("for op mc.adc (4 kanalen): dac k = kanaal 2k * 0.5", [o[k][0] for k in range(4)] == [0.5 * 1, 0.5 * 3, 0.5 * 5, 0.5 * 7], str([o[k][0] for k in range(4)]))
+    ok("for op mc: buiten de breedte geen dac", all(o[k][0] == 0.0 for k in range(4, 8)), str([o[k][0] for k in range(4, 8)]))
+    h.close()
+
+
+def test_multi_io():
+    """adc met meerdere kanalen (uitgang k = kanaal k) en dac met meerdere kanalen (ingang k naar kanaal k): een adc/dac per kanaal."""
+    from textmode import text_to_graph
+    g = text_to_graph("a, b = adc(0, 2)\ndac(0, 1) = a, b * 0.5\n").graph
+    h, dev, c = setup(g)
+    for k in range(4):
+        h.adc(k, [float(k + 1)] * 8)
+    o = h.run(8)
+    ok("adc(0, 2): dac 0 = kanaal 0", o[0][0] == 1.0, str(o[0][0]))
+    ok("adc(0, 2) * 0.5: dac 1 = kanaal 2 * 0.5", o[1][0] == 1.5, str(o[1][0]))
     h.close()
 
 
@@ -1887,7 +1940,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_gate_selector, test_loop_mc, test_multi_io, test_buffers, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

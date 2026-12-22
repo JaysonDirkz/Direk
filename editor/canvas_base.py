@@ -11,12 +11,13 @@ from typing import Optional
 
 from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, eval_expr, is_expr,
     macro_error, max_args, mc_args_error, mc_role, port_nr)
-from nodespec import pd_imm_base, pd_name
+from nodespec import ADC_MULTI, DAC_MULTI, pd_imm_base, pd_name
 from textmode import TextError, box_from_text, box_to_text
 from protocol import SPEC
 
 
 MAX_NODES = SPEC["limits"]["out_cells"]
+MULTI_IO = (ADC_MULTI, DAC_MULTI)                   # adc/dac met meerdere kanalen (adc 1 2 3)
 
 
 CHAR_W = 7        # breedte van een teken in het standaardlettertype van Dear PyGui (13 px)
@@ -182,6 +183,8 @@ def box_text(spec, args):
     if any(isinstance(a, dict) for a in args):          # een uitdrukking (adc i+2, * fb): de Direk-naam, zoals in het .pd-bestand
         return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
     base = pd_imm_base(spec)
+    if any(spec is m for m in MULTI_IO):              # adc~ 1 2 = Direk adc 0 1: elk kanaal telt vanaf 1
+        return " ".join([display_name(spec)] + [fmt_arg(v + base) for v in args])
     if base and spec["imm"]:                          # adc~ 1 = Direk adc 0: Pd telt de kanalen vanaf 1
         k = len(arg_slots(spec))
         if k < len(args) and isinstance(args[k], float):
@@ -266,8 +269,12 @@ def _parse_own(text, loopvars=()):
     if spec["name"] in OLD_NOTE:                     # midi.gate/pitch/vel: nu een uitgang van midi.note
         raise BoxTextError(f"{spec['name']} is nu midi.note ch, uitgang {OLD_NOTE[spec['name']] + 1} "
                            f"({MIDI_NOTE_OUTS[OLD_NOTE[spec['name']]]})")
+    if (spec is LOOKUP["adc"] or spec is LOOKUP["dac"]) and sum(_number(t) is not None for t in tokens[1:]) >= 2:
+        spec = ADC_MULTI if spec is LOOKUP["adc"] else DAC_MULTI      # adc 1 2 3: meerdere kanalen
+        base = pd_imm_base(spec) if tokens[0].lower() in (spec["name"].lower(), pd_name(spec).lower()) else 0
     name, args = display_name(spec), []
-    base = pd_imm_base(spec) if tokens[0].lower() == pd_name(spec).lower() else 0   # adc~ 1 = adc 0
+    # adc 1 = adc~ 1 = Direk adc 0: de box toont het kanaal vanaf 1 (zie box_text), dus ook de naam adc telt vanaf 1
+    base = pd_imm_base(spec) if tokens[0].lower() in (spec["name"].lower(), pd_name(spec).lower()) else 0
     rest = tokens[1:]
     if spec["strs"]:                                  # leidende woorden: buffernaam, modus
         k = 0
@@ -298,6 +305,10 @@ def _parse_own(text, loopvars=()):
         if args[k] < base:
             raise BoxTextError(f"{name}: kanaal moet {base} of hoger zijn (Pd telt vanaf {base})")
         args[k] -= base
+    if any(spec is m for m in MULTI_IO) and base:                  # elk kanaal telt vanaf 1 (zoals bij adc 1)
+        if any(v < base for v in args):
+            raise BoxTextError(f"{name}: kanaal moet {base} of hoger zijn (Pd telt vanaf {base})")
+        args = [v - base for v in args]
     m = max_args(spec)
     if spec["strs"]:
         from compiler import split_args, strs_error

@@ -22,7 +22,7 @@ De uid's worden bij het lezen 1, 2, 3, ... in de volgorde van het bestand (de vo
 import math
 import re
 
-from nodespec import LOOKUP, NO_NUM, arg_slots, pd_name
+from nodespec import LOOKUP, NO_NUM, arg_slots, pd_name, spec_for
 
 FORMAT_VERSION = 4                     # 2 = het JSON-formaat; 4: standaardwaarden van ingangen zoals in Pd/cyclone
 META = "direk/daisy"                   # het platform en de instellingen van de patch
@@ -297,6 +297,8 @@ def _pd_form(n, spec, wired, outs_used):
     args = args[len(strs):]
     slots = arg_slots(spec)
     base = pd.get("imm_base", 0)
+    if spec.get("cname") in ("ADC_MULTI", "DAC_MULTI"):    # adc~ 1 3: elk kanaal telt vanaf 1
+        return pd["name"], [float(a) + base for a in args]
     if spec["imm"]:
         k = len(slots)
         if len(args) == k:
@@ -325,7 +327,7 @@ def _box_words(n, wired=frozenset(), outs_used=0):
     """De woorden van een gewone box of van de restore-regel van een subpatch (zonder positie). wired: de ingangen met een
     draad, outs_used: het aantal uitgangen dat gebruikt wordt (de hoogste + 1)."""
     t = n["type"]
-    spec = LOOKUP.get(t.lower())
+    spec = spec_for(t.lower(), n.get("args")) if t.lower() in LOOKUP else None
     kind = spec["kind"] if spec else None
     form = _pd_form(n, spec, wired, outs_used) if kind != "port" else None
     if t == "patcher":
@@ -585,6 +587,13 @@ def _box_node(words, x, y, restore=False):
             params[k] = arg_in(v)
         else:
             args.append(arg_in(w))
+    if spec is not None and spec["name"] in ("adc", "dac") and spec["imm"] and spec.get("pd") \
+            and t.lower() == spec["pd"]["name"].lower() and sum(not isinstance(a, str) for a in args) >= 2:
+        base = spec["pd"].get("imm_base", 0)                    # adc~ 1 3: meerdere kanalen, terug naar de Direk-vorm (adc 0 2)
+        node.update(type=spec["name"], args=[a - base for a in args] + node.pop("nrs", []))
+        if width is not None:
+            node["w"] = _px(width)
+        return node
     node.update(type=spec["name"] if spec else t, args=args + node.pop("nrs", []))
     if spec is not None and spec.get("pd") and t.lower() == spec["pd"]["name"].lower() and spec["kind"] != "port":
         _from_pd_form(node, spec)                      # Pd-naam (phasor~, dac~ 1): terug naar de Direk-vorm

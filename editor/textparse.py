@@ -136,6 +136,12 @@ class Param(Assign):
         self.name = name
 
 
+class Multi(Node):
+    """a, b: een lijst van waarden (alleen rechts van dac(0, 1) = a, b)."""
+    def __init__(self, items, line=0):
+        self.items, self.line = items, line
+
+
 class Sink(Node):
     """F(...) = expr: de expressie gaat naar de eerste ingang van F."""
     def __init__(self, call, expr, line=0):
@@ -181,6 +187,8 @@ def children(e):
         return list(enumerate(e.operands))
     if isinstance(e, Member):
         return [("m", e.base)]
+    if isinstance(e, Multi):
+        return list(enumerate(e.items))
     return []
 
 
@@ -520,6 +528,12 @@ class Parser:
         if self.at("="):
             self.next()
             v = self.expr()
+            if self.at(","):                              # dac(0, 1) = a, b: een waarde per kanaal
+                vs = [v]
+                while self.at(","):
+                    self.next()
+                    vs.append(self.expr())
+                v = Multi(vs, line)
             self.end_of_line()
             return Sink(e, v, line)
         self.end_of_line()
@@ -679,6 +693,8 @@ def print_expr(e, need=0):
 
 
 def _print(e):
+    if isinstance(e, Multi):
+        return ", ".join(print_expr(x) for x in e.items)
     if isinstance(e, Num):
         return fmt_num(e.v)
     if isinstance(e, Str):

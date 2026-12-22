@@ -6,9 +6,9 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (ADC_MULTI, DAC_MULTI, multi_channels, spec_for, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, convert_old_notes, delay_late, drop_wired_args, is_expr,
-    lookup, macro_error, max_args, mc_args_error, mc_role, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
+    lookup, macro_error, mc_channels, max_args, mc_args_error, mc_role, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
 
 
@@ -22,6 +22,15 @@ def macro_sub(node, fid=0, used=None):
     een write per waarde (vaste plek en waarde: die draaien een keer per blok) en een read met clip."""
     spec = TYPES[node["type"]]
     g = Graph()
+    if spec is ADC_MULTI or spec is DAC_MULTI:          # adc 1 2 3: een adc per kanaal, uitgang k = kanaal k (dac: ingang k)
+        for k, ch in enumerate(multi_channels(node)):   # de poorten blijven alle staan (hun volgorde is hun nummer)
+            if spec is ADC_MULTI:
+                o = g.add_node("outlet", [float(k)])
+                if used is None or k in used:
+                    g.connect(g.add_node("adc", [float(ch)]), o, 0)
+            else:
+                g.connect(g.add_node("inlet", [float(k)]), g.add_node("dac", [float(ch)]), 0)
+        return g
     if spec is LOOKUP_NODE:
         vals = [a if isinstance(a, (int, float)) else 0.0 for a in node["args"] if not isinstance(a, str)] or [0.0]
         name = f"lookup.{fid}"
@@ -241,7 +250,7 @@ class Graph:
 
     # ---- bewerken ---------------------------------------------------------
     def add_node(self, type_name: str, args=None, pos=(0, 0), uid=None) -> int:
-        spec = lookup(type_name)
+        spec = spec_for(type_name, args)                  # adc 0 2: meerdere kanalen (ook bij het laden)
         if spec is None:
             raise GraphError(f"onbekende node '{type_name}'")
         if uid is None:
@@ -512,6 +521,39 @@ class Graph:
 FLAT_BASE = 100000
 
 
+def _mc_adc_src(ctx, u):
+    """De bron (mc.adc-box) van de draad op inlet u van de loop waar ctx in zit, of None."""
+    k = ports_of(ctx.g, "inlet").index(u)
+    link = next((l for l in ctx.parent.g.links if l[1] == ctx.puid and l[2] == k), None)
+    if link is None:
+        return None
+    src = ctx.parent.g.nodes[link[0]]
+    return src if src["type"] == LOOKUP["mc.adc"]["id"] else None
+
+
+def mc_channel_source(ctx, u):
+    """Het kanaal (audio-ingang) voor deze kopie van een loop, als de inlet u een mc.adc krijgt; anders None."""
+    src = _mc_adc_src(ctx, u)
+    if src is None:
+        return None
+    chans = mc_channels(src, TYPES[src["type"]])
+    return chans[ctx.k] if ctx.k < len(chans) else None
+
+
+def loop_mc_width(ctx, u, err_uid):
+    """Het aantal kanalen van de mc.adc op een ingang van loop-box u (in ctx), of None als er geen mc op hangt."""
+    ins = ports_of(ctx.g.nodes[u]["sub"], "inlet") if ctx.g.nodes[u].get("sub") is not None else []
+    widths = set()
+    for l in ctx.g.links:
+        if l[1] == u and l[2] < len(ins):
+            src = ctx.g.nodes[l[0]]
+            if src["type"] == LOOKUP["mc.adc"]["id"]:
+                widths.add(len(mc_channels(src, TYPES[src["type"]])))
+    if len(widths) > 1:
+        raise GraphError("loop: de mc's op de ingangen hebben verschillende breedtes", err_uid)
+    return widths.pop() if widths else None
+
+
 def flatten(root: "Graph", prov=None):
     """Klapt subpatches (patcher/inlet/outlet) open tot een gewone graph. Een box in een subpatch krijgt het nummer
     (patcher-nummer + 1) * 100000 + eigen nummer; boxes op het hoogste niveau houden hun nummer.
@@ -605,6 +647,9 @@ def flatten(root: "Graph", prov=None):
                     raise GraphError(f"loop: {e}" if isinstance(e, GraphError) else "loop: geef for naam van tot", fid(ctx, u))
                 if not var:
                     raise GraphError("loop: geef de naam van de loopvariabele (for i 0 8)", fid(ctx, u))
+                w = loop_mc_width(ctx, u, fid(ctx, u))            # een mc.adc op een ingang: het aantal kopieen is zijn breedte
+                if w is not None and hi - lo != w:
+                    raise GraphError(f"loop: de mc heeft {w} kanalen, dus for {var} {lo} {lo + w}", fid(ctx, u))
                 if hi - lo > MAX_LOOP:
                     raise GraphError(f"loop: hoogstens {MAX_LOOP} keer", fid(ctx, u))
                 copies = []
@@ -667,6 +712,14 @@ def flatten(root: "Graph", prov=None):
         if sp["name"] == "inlet" and ctx.copies is not None and ctx.k > 0 and carried(ctx.g, u) is not None:
             prev, o = ctx.copies[ctx.k - 1], carried(ctx.g, u)          # doorgeven: de outlet van de vorige kopie
             return follow(prev, next((l for l in prev.g.links if l[1] == o and l[2] == 0), None), seen)
+        if sp["name"] == "inlet" and ctx.parent is not None and ctx.copies is not None:
+            mc = mc_channel_source(ctx, u)                       # een mc.adc op de ingang: kopie k krijgt kanaal k
+            if mc is not None:
+                f = fid(ctx, u)                                  # de inlet verdwijnt; zijn nummer geldt voor de adc van deze kopie
+                flat.nodes[f] = {"type": LOOKUP["adc"]["id"], "args": [mc], "pos": ctx.g.nodes[u]["pos"]}
+                if ctx.top is not None:
+                    owner[f] = ctx.top
+                return (f, 0, [])
         if sp["name"] == "inlet" and ctx.parent is not None:
             k = ports_of(ctx.g, "inlet").index(u)
             return follow(ctx.parent, next((l for l in ctx.parent.g.links if l[1] == ctx.puid and l[2] == k), None), seen)
@@ -720,6 +773,11 @@ def flatten(root: "Graph", prov=None):
     top = Ctx(root, None, None, None, None, dict(SYSTEM_CONSTS))
     build(top)
     wire(top)
+    # een mc.adc die alleen naar loop-ingangen gaat: die kanalen maakt elke kopie zelf (zie resolve); geen losse adc's
+    linked = {l[0] for l in flat.links} | {l[1] for l in flat.links}
+    for f in [f for f, n in flat.nodes.items() if n["type"] == LOOKUP["mc.adc"]["id"] and f not in linked]:
+        del flat.nodes[f]
+        owner.pop(f, None)
     return flat, owner
 
 

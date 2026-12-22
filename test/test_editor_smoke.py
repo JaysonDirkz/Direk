@@ -532,7 +532,7 @@ key(KEY_ESC)
 
 # 13. N met een geselecteerde draad plaatst de nieuwe box erin; Shift+loslaten plaatst een versleepte box in een draad
 ctrl_n(100, 400); type_enter("const 1")
-ctrl_n(100, 560); type_enter("dac 0")
+ctrl_n(100, 560); type_enter("dac 1")
 c1, c2 = max(cv.graph.nodes) - 1, max(cv.graph.nodes)
 cv.graph.connect(c1, c2, 0)
 mid = [(a + b) / 2 for a, b in zip(cv.outlet_anchor(c1), cv.inlet_anchor(c2, 0))]
@@ -1468,8 +1468,8 @@ edt.set_view("nodes"); tframe()
 # weergaven: Ctrl+T gaat nodes -> code -> split -> nodes; in de split volgen code en nodes elkaar
 eds = editor.Editor(); eds.build(); eds.link = None
 cvs = eds.cv
-cvs.new_box(40, 40); cvs.commit_edit("adc 0")
-cvs.new_box(40, 140); cvs.commit_edit("dac 0")
+cvs.new_box(40, 40); cvs.commit_edit("adc 1")
+cvs.new_box(40, 140); cvs.commit_edit("dac 1")
 a_u, d_u = sorted(cvs.graph.nodes)
 cvs.graph.connect(a_u, d_u, 0)
 fake.keys_down, fake.pressed = set(CTRL), {editor.KEY_T}; eds.frame(); fake.keys_down, fake.pressed = set(), set()
@@ -1589,7 +1589,7 @@ def compiles():
 
 
 try:
-    pa = mk("adc 0", 0, 0); pd = mk("dac 0", 0, 300)
+    pa = mk("adc 1", 0, 0); pd = mk("dac 1", 0, 300)
     pf = mk("fb 0.5", 200, 0); pm = mk("* fb", 0, 100)
     pe = mk("echo wrap(in(0), , time_ms) * fb", 100, 150)
     cv.graph.connect(pa, pm, 0); cv.graph.connect(pm, pd, 0); cv.graph.connect(pa, pe, 0); cv.graph.connect(pe, pd, 0)

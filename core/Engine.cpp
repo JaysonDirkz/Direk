@@ -1047,6 +1047,11 @@ static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask
 // de ingangen zijn cellen); de blokkernel runGen in een lus over de samples, met een vaste `op` (de compiler haalt de switch weg)
 // en de ingangen in P/M, die runGen een keer per instructie uit het programma haalt (zo blijven ze in registers: het programma
 // zelf kan de compiler niet per sample vasthouden, want een uitgang kan er in zijn ogen naar wijzen).
+// gate en selector: het aantal ingangen/uitgangen (1..8; NaN telt als 1) en de gekozen plek (afgerond naar beneden; buiten 0..7
+// of NaN: 99, dus buiten elk aantal)
+static inline int gateCount(float x) { return !(x >= 1.0f) ? 1 : (x >= 8.0f ? 8 : (int)x); }
+static inline int gateIndex(float c) { return (c >= 0.0f && c < 8.0f) ? (int)c : 99; }
+
 template <bool B, int V>
 #if defined(__GNUC__)
 __attribute__((always_inline))
@@ -1208,6 +1213,27 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_SAH: { if (IN(0) != 0.0f) ST(0) = IN(1); v = ST(0); break; }
+      // DIREK_GATE (naam: selector): ingang 0 = n (aantal ingangen 1..8), 1 = control, 2.. = ingangen 1..8; buiten 0..n-1 is het stilte
+      case DIREK_GATE: {
+        const int n = gateCount(IN(0)), k = gateIndex(IN(1));
+        float x = 0.0f;
+        if (k < n) {
+          switch (k) {
+            case 0: x = IN(2); break; case 1: x = IN(3); break; case 2: x = IN(4); break; case 3: x = IN(5); break;
+            case 4: x = IN(6); break; case 5: x = IN(7); break; case 6: x = IN(8); break; default: x = IN(9); break;
+          }
+        }
+        v = x;
+        break;
+      }
+      // DIREK_SELECTOR (naam: gate): ingang 0 = n (aantal uitgangen 1..8), 1 = control, 2 = signaal; uitgang k (0-based) krijgt het signaal als k = control
+      case DIREK_SELECTOR: {
+        const int n = gateCount(IN(0)), k = gateIndex(IN(1));
+        const float x = IN(2);
+        for (int j = 0; j < 8; j++) dst[j] = (j == k && j < n) ? x : 0.0f;
+        v = dst[0];
+        break;
+      }
       case DIREK_POSDELTA: case DIREK_NEGDELTA: {
         float x = IN(0), d = x - ST(0), r = IN(2) - IN(1);
         ST(0) = x;
