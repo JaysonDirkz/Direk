@@ -38,7 +38,7 @@ def pd_imm_base(spec):
 # commentaarbox: bestaat alleen in de editor (niet in nodes.json: dan veranderen de type-id's van de MCU niet)
 COMMENT = dict(next(iter(SPEC["nodes"])), id=-1, cname="COMMENT", name="comment", aliases=["//"], legacy=[], kind="comment",
                inputs=[], outs=[], args=[], strs=[{"name": "tekst", "optional": True}], nums=[], imm=None, state=0, immlen=0,
-               targets=["pc"], doc="commentaar: tekst op het canvas (// tekst); gaat niet naar de MCU. In de code editor een // regel",
+               targets=["pc"], doc="commentaar: tekst op het canvas (// tekst); gaat niet naar de MCU",
                out="")
 
 
@@ -65,11 +65,11 @@ TYPES[LOOP["id"]] = LOOP
 LOOKUP["for"] = LOOKUP["loop"] = LOOP
 
 
-# expressiebox: meerdere nodes op een regel in een box, in de notatie van de code editor (wrap(adc(0) + 5, change(), )). Bestaat
+# expressiebox: meerdere nodes op een regel in een box, in tekst (zie boxtext.py; wrap(adc(0) + 5, change(), )). Bestaat
 # alleen in de editor: het tekstargument is de expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per
 # uitgang. De compiler klapt hem open zoals een subpatch; hij deelt niets met andere boxes en je opent hem niet.
 EXPR = dict(COMMENT, id=-3, cname="EXPR", name="expr", aliases=[], kind="expr", strs=[{"name": "expressie"}],
-            doc="expressiebox: meerdere nodes op een regel, zoals in de code editor: wrap(adc(0) + 5, change(), ). Een lege plek is een pin")
+            doc="expressiebox: meerdere nodes op een regel: wrap(adc(0) + 5, change(), ). Een lege plek is een pin")
 
 
 TYPES[EXPR["id"]] = EXPR
@@ -255,9 +255,9 @@ def arg_value(a, env=None):
 
 
 def port_name(g, u):
-    """De naam van een inlet/outlet (tekstargument, of de naam uit de code editor)."""
+    """De naam van een inlet/outlet (tekstargument)."""
     n = g.nodes[u]
-    return next((a for a in n["args"] if isinstance(a, str)), None) or n.get("name")
+    return next((a for a in n["args"] if isinstance(a, str)), None)
 
 
 BIND = next(n for n in SPEC["nodes"] if n["name"] == "midi.bind")
@@ -415,11 +415,6 @@ CTRL_SOURCES = {"slider", "knob", "toggle", "trigger", "numbox", "samplerate", "
 CTRL_EVENT = {"counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
 
-# De regels van voor block-rate (alleen pure bewerkingen, trigger per sample): om te melden welke boxen van een oude patch
-# nu van rate veranderen.
-LEGACY_SOURCES = CTRL_SOURCES - {"trigger"}
-
-
 # MIDI in en uit zijn per definitie block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste
 # sample) en niet te forceren naar sample-rate.
 MIDI_BLOCK = {"midi.in", "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn",
@@ -453,13 +448,11 @@ def base_name(spec):
     return spec["mc"]["base"] if mc_role(spec) == "chan" else spec["name"]
 
 
-def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
+def control_rate(g, an, nodes, spec_of) -> set:
     """De boxen die block-rate zijn (het blokdeel): een bron, of een box uit CTRL_PURE/CTRL_EVENT waarvan alle ingangen uit
     het blokdeel komen (via een gewone, niet vertraagde draad: een lus blijft per sample). `read`/`write`/`midi.sysexoutbuf`
-    alleen op een buffer die uitsluitend vanuit het blokdeel beschreven wordt (geen `write` per sample, geen looper/granular).
-    legacy: de regels van voor block-rate (alleen pure bewerkingen), om te melden wat er in een oude patch verandert."""
-    sources = LEGACY_SOURCES if legacy else CTRL_SOURCES
-    event = set() if legacy else CTRL_EVENT - {"midi.sysexoutbuf"}
+    alleen op een buffer die uitsluitend vanuit het blokdeel beschreven wordt (geen `write` per sample, geen looper/granular)."""
+    event = CTRL_EVENT - {"midi.sysexoutbuf"}
     pos = {u: k for k, u in enumerate(an.order)}
     ins = {}
     for l in g.links:
@@ -498,9 +491,9 @@ def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
         if b in dspbufs or n is None or any(i is None or not 0 <= i < n for i in idx):
             continue
         fixed |= {w for w, i in zip(ws, idx) if idx.count(i) == 1}
-    forced = {} if legacy else {u: nodes[u].get("rate") for u in an.order
-                                if nodes[u].get("rate") in ("block", "sample") and can_force(spec_of[u], nodes[u]["rate"])}
-    always = {u for u in an.order if not legacy and names[u] in MIDI_BLOCK} | {u for u, r in forced.items() if r == "block"}
+    forced = {u: nodes[u].get("rate") for u in an.order
+              if nodes[u].get("rate") in ("block", "sample") and can_force(spec_of[u], nodes[u]["rate"])}
+    always = {u for u in an.order if names[u] in MIDI_BLOCK} | {u for u, r in forced.items() if r == "block"}
     while True:
         ctrl = set(always)                               # geforceerd block-rate en MIDI: ingangen per sample leveren hun laatste sample
         for u in an.order:
@@ -510,8 +503,8 @@ def control_rate(g, an, nodes, spec_of, legacy=False) -> set:
             if not all((spec_of[l[0]]["kind"] == "const" or (l[0] in ctrl and pos[l[0]] < pos[u] and l not in an.broken))
                        and l not in g.block_delays for l in ins.get(u, ())):
                 continue
-            bufop = ("read", "write") if legacy else ("read", "write", "midi.sysexoutbuf")
-            if name in sources or name in CTRL_PURE or name in event or (name in bufop and buf(u) in safe) or u in fixed:
+            bufop = ("read", "write", "midi.sysexoutbuf")
+            if name in CTRL_SOURCES or name in CTRL_PURE or name in event or (name in bufop and buf(u) in safe) or u in fixed:
                 ctrl.add(u)
         still = {b for b in safe if all(w in ctrl for w in writes.get(b, ()))}
         if still == safe:

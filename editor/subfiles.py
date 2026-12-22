@@ -1,4 +1,4 @@
-"""Subpatches als bestanden: een map 'subpatches' naast het patchbestand, een bestand <naam>.pd per subpatch (een Pd-abstractie).
+"""Subpatches als bestanden: een map subpatchers/ naast het patchbestand, een bestand <naam>.direk per subpatch.
 
 Een patch houdt zijn eigen kopie van elke subpatch. Elke subpatch-box onthoudt in "synced" welke versie (een hash van de
 inhoud) hij het laatst met zijn bestand deelde. Daarmee is te zien wie er veranderd is:
@@ -13,8 +13,9 @@ import hashlib
 import os
 import re
 
-from pdfile import graph_to_pd, pd_to_dict
-from compiler import INSTANCE_KEYS, TYPES, Graph, sub_name, walk_patchers
+import patchfile
+from compiler import GraphError, INSTANCE_KEYS, TYPES, Graph, sub_name, walk_patchers
+from patchfile import EXT
 
 DIR_NAME = "subpatchers"
 OUT_OF_SYNC = ("nieuwer", "beide")
@@ -23,7 +24,7 @@ TEXT = {"nieuwer": "het bestand is nieuwer", "beide": "de patch en het bestand z
 
 def sub_dir(patch_path):
     """De subpatch-map van het project waar het patchbestand in staat."""
-    return os.path.join(os.path.dirname(os.path.abspath(patch_path or "patch.pd")), DIR_NAME)
+    return os.path.join(os.path.dirname(os.path.abspath(patch_path or "patch" + EXT)), DIR_NAME)
 
 
 def is_project(patch_path):
@@ -33,18 +34,17 @@ def is_project(patch_path):
 
 def project_path(chosen):
     """Opslaan als: het gekozen pad (map + naam). Is de map al een project, dan komt de patch erin; anders wordt het
-    een nieuwe projectmap met die naam: <map>/<naam>/<naam>.pd."""
+    een nieuwe projectmap met die naam: <map>/<naam>/<naam>.direk."""
     folder, name = os.path.split(os.path.abspath(chosen))
-    stem = os.path.splitext(name)[0] if name.lower().endswith((".pd", ".json")) else name
-    stem = stem or "patch"
+    name = patchfile.with_ext(name)
     if os.path.isdir(os.path.join(folder, DIR_NAME)):
-        return os.path.join(folder, stem + ".pd")
-    return os.path.join(folder, stem, stem + ".pd")
+        return os.path.join(folder, name)
+    return os.path.join(folder, name[:-len(EXT)], name)
 
 
 def file_of(folder, name):
     safe = re.sub(r"[^\w.-]", "_", name or "")
-    return os.path.join(folder, safe + ".pd")
+    return os.path.join(folder, safe + EXT)
 
 
 def _strip(d):
@@ -58,29 +58,27 @@ def _strip(d):
 
 
 def content_hash(g):
-    # over de Pd-tekst: die rondt af zoals het bestand, dus de patch en zijn bestand geven na opslaan dezelfde hash
-    return hashlib.md5(graph_to_pd(_strip(g.to_dict())).encode("utf-8")).hexdigest()[:16]
+    """Hash van de inhoud zoals hij in het bestand staat: na opslaan geven de patch en zijn bestand dezelfde hash."""
+    return hashlib.md5(patchfile.dumps(_strip(g.to_dict())).encode("utf-8")).hexdigest()[:16]
 
 
 def read(folder, name):
-    """De graph uit <naam>.pd, of None (geen bestand of onleesbaar)."""
+    """De graph uit <naam>.direk, of None (geen bestand of onleesbaar)."""
     try:
-        with open(file_of(folder, name), encoding="utf-8") as f:
-            return Graph.from_dict(pd_to_dict(f.read()))
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return Graph.from_dict(patchfile.read(file_of(folder, name)))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, GraphError):
         return None
 
 
 def write(folder, name, g):
     os.makedirs(folder, exist_ok=True)
-    with open(file_of(folder, name), "w", encoding="utf-8") as f:
-        f.write(graph_to_pd(_strip(g.to_dict())))
+    patchfile.write(file_of(folder, name), _strip(g.to_dict()))
 
 
 def names_in(folder):
     """Alle subpatchnamen in de map (voor de suggesties)."""
     try:
-        return sorted(f[:-3] for f in os.listdir(folder) if f.lower().endswith(".pd"))
+        return sorted(f[:-len(EXT)] for f in os.listdir(folder) if f.lower().endswith(EXT))
     except OSError:
         return []
 

@@ -26,7 +26,7 @@ class FakeDPG(types.ModuleType):
     mvKey_Up, mvKey_Down, mvKey_Tab, mvKey_Return, mvKey_F2 = 265, 264, 258, 257, 291
     mvKey_Z, mvKey_Y, mvKey_A, mvKey_F, mvKey_F1, mvKey_Left, mvKey_Right = 90, 89, 65, 70, 290, 263, 262
     mvKey_LAlt, mvKey_RAlt = 342, 346
-    mvKey_T, mvKey_H = 84, 72
+    mvKey_H = 72
     mvKey_LControl, mvKey_RControl, mvKey_LShift, mvKey_RShift = 341, 345, 340, 344
     mvMouseButton_Left = 0
 
@@ -119,13 +119,13 @@ pkg.dearpygui = fake
 sys.modules["dearpygui"], sys.modules["dearpygui.dearpygui"] = pkg, fake
 
 import editor  # noqa: E402
-import ui_style, ed_code, ed_device, ed_draw, ed_files  # noqa: E402,E401
+import ui_style, ed_device, ed_draw, ed_files, ed_help, patchfile  # noqa: E402,E401
 import compiler  # noqa: E402
 
 
 def edset(name, value):
     """Vervangt een naam in editor.py en in de modules waarin de Editor is opgesplitst (elk leest zijn eigen kopie)."""
-    for m in (editor, ui_style, ed_code, ed_device, ed_draw, ed_files):
+    for m in (editor, ui_style, ed_device, ed_draw, ed_files, ed_help):
         if hasattr(m, name):
             setattr(m, name, value)
 
@@ -361,26 +361,29 @@ check("Delete verwijdert de box en zijn draad", m not in cv.graph.nodes and cv.g
 check("na Delete wordt het nieuwe programma gestuurd", len(ed.link.batches) > n_b)
 
 # 9. opslaan en laden
-loose = str(Path(tempfile.mkdtemp()) / "patch.pd")
+loose = str(Path(tempfile.mkdtemp()) / "patch.direk")
 fake.values[ed.file_name] = loose
 fake.config.pop("saveas_dlg", None)
 ed.save()
 check("Opslaan van een los bestand: vraagt om een projectmap (Opslaan als)", not os.path.exists(loose)
       and fake.config.get("saveas_dlg", {}).get("show") is True, ed.note)
 ed.on_save_as("saveas_dlg", {"file_path_name": loose})
-path = os.path.join(os.path.dirname(loose), "patch", "patch.pd")
+path = os.path.join(os.path.dirname(loose), "patch", "patch.direk")
 check("Opslaan als: een projectmap met de patch en subpatchers/", os.path.exists(path)
       and os.path.isdir(os.path.join(os.path.dirname(path), "subpatchers")) and fake.values[ed.file_name] == path, ed.note)
 ed.save()
 check("Opslaan in een project: gewoon opslaan", "opgeslagen" in ed.note, ed.note)
+fake.values[ed.file_name] = path[:-len(".direk")] + ".pd"
+ed.save()
+check("Opslaan met een oude naam in het veld: schrijft <naam>.direk, nooit over de .pd", "opgeslagen" in ed.note
+      and fake.values[ed.file_name] == path and not os.path.exists(path[:-len(".direk")] + ".pd"), ed.note)
 n_before = {u: (n["type"], n["args"], n["pos"]) for u, n in cv.graph.nodes.items()}
 ed2 = editor.Editor()
 ed2.build()
 fake.values[ed2.file_name] = path
 ed2.load()
 n_after = {u: (n["type"], n["args"], n["pos"]) for u, n in ed2.cv.graph.nodes.items()}
-# het .pd-bestand nummert de boxes opnieuw 1, 2, ... (zelfde volgorde)
-check("opslaan en laden geeft dezelfde graph", [n_before[u] for u in sorted(n_before)] == [n_after[u] for u in sorted(n_after)]
+check("opslaan en laden geeft dezelfde graph, met dezelfde nummers", n_before == n_after
       and ed2.dirty, (n_before, n_after))
 
 # 10. kopieren: Ctrl+C / Ctrl+V en Alt+slepen, los en als groep
@@ -835,14 +838,14 @@ _old = os.getcwd(); os.chdir(_tf.mkdtemp())
 edl = editor.Editor(); edl.build()
 fake.configure_item("open_dlg", show=False); fake.configure_item("saveas_dlg", show=False)   # de echte kiezers sluiten zichzelf
 edl.cv.graph.add_node("abs", pos=(50, 50))
-fake.values[edl.file_name] = "ander.pd"
-open("ander.pd", "w").write(__import__("pdfile").dict_to_pd(compiler.Graph().to_dict()))
+fake.values[edl.file_name] = "ander.direk"
+patchfile.write("ander.direk", compiler.Graph().to_dict())
 edl.request_load(); edl.show_load_modal()             # de hoofdlus toont de vraag
 check("niet opgeslagen patch: eerst een vraag", edl._load_pending and fake.config["load_modal"].get("show") is True and len(edl.cv.graph.nodes) == 1)
 edl.load_answer("cancel")
 check("annuleren laat de patch staan", len(edl.cv.graph.nodes) == 1 and not edl._load_pending)
 edl.request_load(); edl.load_answer("save")
-check("opslaan en laden: patch.pd geschreven, daarna ander.pd geladen", os.path.exists("patch.pd") and len(edl.cv.graph.nodes) == 0)
+check("opslaan en laden: patch.direk geschreven, daarna ander.direk geladen", os.path.exists("patch.direk") and len(edl.cv.graph.nodes) == 0)
 edl.request_load()
 check("geen vraag als er niets is veranderd", not edl._load_pending)
 edl.cv.graph.add_node("abs"); edl.request_load(); edl.load_answer("discard")
@@ -851,7 +854,7 @@ check("laden zonder opslaan gooit de wijziging weg", len(edl.cv.graph.nodes) == 
 # opengaat sluit Dear PyGui meteen weer. De vraag moet daarna toch verschijnen, anders blijft laden geblokkeerd.
 edl.cv.graph.add_node("abs")
 fake.configure_item("open_dlg", show=True)
-edl.on_open("open_dlg", {"file_path_name": "ander.pd"})
+edl.on_open("open_dlg", {"file_path_name": "ander.direk"})
 edl.show_load_modal()
 check("Openen... terwijl de kiezer nog open is: vraag wacht", edl._load_pending and not fake.config["load_modal"].get("show"))
 fake.configure_item("open_dlg", show=False); edl.show_load_modal()
@@ -943,8 +946,8 @@ fake.draws.clear(); edd.draw()
 check("laatst verzonden MIDI-bericht in de IO-balk", any(d[0] == "draw_text" and "MIDI uit: CC 7 = 100, kanaal 3  [B2 07 64]" in str(d[1][1]) for d in fake.draws),
       [d[1][1] for d in fake.draws if d[0] == "draw_text" and d[2].get("parent") == "iobar"])
 check("ACTIVITY met het laatst verzonden bericht wordt gelezen", proto.decode_activity(bytes(22) + bytes([0x90, 1, 2, 3, 0xB0, 4, 5, 6])).get("last_out") == (0xB0, 4, 5))
-check("MIDI-berichten leesbaar", editor.format_midi(0xB0, 74, 127) == "CC 74 = 127, kanaal 1  [B0 4A 7F]" and editor.format_midi(0xE3, 0, 64).startswith("pitch bend +0, kanaal 4")
-      and editor.format_midi(0x90, 60, 0).startswith("noot uit 60"), editor.format_midi(0xE3, 0, 64))
+check("MIDI-berichten leesbaar", ui_style.format_midi(0xB0, 74, 127) == "CC 74 = 127, kanaal 1  [B0 4A 7F]" and ui_style.format_midi(0xE3, 0, 64).startswith("pitch bend +0, kanaal 4")
+      and ui_style.format_midi(0x90, 60, 0).startswith("noot uit 60"), ui_style.format_midi(0xE3, 0, 64))
 check("decode_activity: laatste bericht en volgnummer", proto.decode_activity(bytes(22) + bytes([0xB2, 7, 99, 3])).get("last") == (0xB2, 7, 99))
 check("decode_activity: oude firmware zonder laatste bericht", "last" not in proto.decode_activity(bytes(22)))
 # de complete patch (subpatch met naam) in de meta van de Daisy, en terug bij laden uit de Daisy
@@ -955,10 +958,9 @@ check("Ctrl+E geeft het subpatch een naam", edd.cv.graph.nodes[pp]["args"] == ["
 edd.cv.set_args(pp, ["mijn_ingang"])
 edd.push_program()
 meta7 = edd.meta_bytes()
-_rec7, _pd = compiler.unpack_patch(meta7), __import__("pdfile").dict_to_pd
-# NGP2: de patch als Pd-tekst (die rondt posities af) plus de uid's; dus vergelijken als Pd-tekst en op uid's
-check("Daisy-meta bevat de ingepakte patch (NGP2, .pd-tekst)", meta7[compiler.patch_offset(len(meta7)):compiler.patch_offset(len(meta7)) + 4] == b"NGP2"
-      and _pd(_rec7["patch"]) == _pd(edd.cv.root.to_dict()) and [n["uid"] for n in _rec7["patch"]["nodes"]] == sorted(edd.cv.root.nodes))
+_rec7 = compiler.unpack_patch(meta7)
+check("Daisy-meta bevat de ingepakte patch (NGP3), precies zoals hij is", meta7[compiler.patch_offset(len(meta7)):compiler.patch_offset(len(meta7)) + 4] == b"NGP3"
+      and _rec7["patch"] == json.loads(json.dumps(edd.cv.root.to_dict())))
 prog7, cells7 = edd.compiled.program, [0.0] * _D["cells"]
 for a_, r_ in edd.compiled.writes:
     cells7[a_] = r_
@@ -1065,7 +1067,7 @@ check("Alt+pijltje: een stap ongedaan maken", {u: cvu.graph.nodes[u]["pos"][1] f
 altk(editor.KEY_V)
 check("Alt+V: midden verticaal", len({cvu.graph.nodes[u]["pos"][1] for u in cvu.graph.nodes}) == 1)
 pressk(90, ctrl=True)
-altk(editor.KEY_H, shift=True)
+altk(ui_style.KEY_H, shift=True)
 xs_ = sorted(cvu.graph.nodes[u]["pos"][0] + cvu.rect(u)[2] / 2 for u in cvu.graph.nodes)
 check("Alt+Shift+H: horizontaal verdelen", len(cvu.graph.nodes) == 3 and cvu.undo_stack, xs_)
 pressk(90, ctrl=True)
@@ -1139,13 +1141,13 @@ a1 = ct.graph.add_node("adc", [], (10, 10)); s1 = ct.graph.add_node("slider", []
 ct.graph.connect(a1, m1, 0); ct.graph.connect(s1, m1, 1); ct.graph.nodes[s1]["val"] = 0.25
 cc = ct.graph.add_node("midi.cc", [2, 74], (200, 10)); ct.graph.nodes[cc]["learn"] = {"kind": "cc", "ch": 2, "num": 74}
 tmpd = tempfile.mkdtemp()
-edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn.pd.pd")})
-saved = os.path.join(tmpd, "mijn", "mijn.pd")
-check("Opslaan als: projectmap mijn/mijn.pd (dubbele .pd eraf)", os.path.exists(saved) and fake.values.get(edt.file_name) == saved, os.listdir(tmpd))
+edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn.direk.direk")})
+saved = os.path.join(tmpd, "mijn", "mijn.direk")
+check("Opslaan als: projectmap mijn/mijn.direk (dubbele extensie eraf)", os.path.exists(saved) and fake.values.get(edt.file_name) == saved, os.listdir(tmpd))
 edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "zonder")})
-check("Opslaan als: ook zonder .pd", os.path.exists(os.path.join(tmpd, "zonder", "zonder.pd")), os.listdir(tmpd))
+check("Opslaan als: ook zonder extensie", os.path.exists(os.path.join(tmpd, "zonder", "zonder.direk")), os.listdir(tmpd))
 edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn", "tweede")})
-check("Opslaan als in een bestaande projectmap: de patch komt erin", os.path.exists(os.path.join(tmpd, "mijn", "tweede.pd")),
+check("Opslaan als in een bestaande projectmap: de patch komt erin", os.path.exists(os.path.join(tmpd, "mijn", "tweede.direk")),
       os.listdir(os.path.join(tmpd, "mijn")))
 edt.on_save_as("saveas_dlg", {"file_path_name": saved})
 text = open(saved, encoding="utf-8").read()
@@ -1172,7 +1174,23 @@ edt3.frame()
 check("bestand op het venster gesleept: geopend", len(edt3.cv.graph.nodes) == 4 and edt3.cur_path == saved, (edt3.note, edt3.cur_path))
 editor.dropfiles._dropped.append(os.path.join(tmpd, "x.txt"))
 edt3.frame()
-check("gesleept bestand dat geen .pd is: melding", "geen .pd" in edt3.note, edt3.note)
+check("gesleept bestand dat geen .direk is: melding", "geen .direk" in edt3.note, edt3.note)
+_shown, _name = len(edt3.cv.graph.nodes), fake.values[edt3.file_name]
+editor.dropfiles._dropped.append(os.path.join(tmpd, "oud.pd"))
+edt3.frame()
+check("gesleepte oude .pd: melding dat hij omgezet moet worden", "convert_patches" in edt3.note and edt3.note_err
+      and fake.values[edt3.file_name] == _name, edt3.note)
+for _nm, _txt, _want in (("oud.pd", "#N canvas 0 50 1000 700 12;\n", "convert_patches"), ("oud.json", '{"version": 2, "nodes": []}', "convert_patches"),
+                         ("kapot.direk", '{"format": "direk", "version": 5, "nodes": [{', "mislukt"),
+                         ("nieuw.direk", '{"format": "direk", "version": 99}', "nieuwere Direk"),
+                         ("raar.direk", '{"format": "direk", "version": 5, "nodes": [{"id": 1, "type": "bestaatniet"}], "wires": []}', "bestaat niet"),
+                         ("args.direk", '{"format": "direk", "version": 5, "nodes": [{"id": 1, "type": "clip", "args": [null, {"expr": "q("}, "x"]}], "wires": []}', "laden mislukt")):
+    with open(os.path.join(tmpd, _nm), "w") as _f:
+        _f.write(_txt)
+    fake.values[edt3.file_name] = os.path.join(tmpd, _nm)
+    edt3.load()
+    check(f"laden van {_nm}: melding, de patch blijft", _want in edt3.note and len(edt3.cv.graph.nodes) == _shown and edt3.cur_path == saved, edt3.note)
+fake.values[edt3.file_name] = _name
 edt3.cv.graph.add_node("neg", [], (0, 0))
 fake.configure_item("saveas_dlg", show=False)          # de echte kiezer sluit zichzelf na het kiezen
 editor.dropfiles._dropped.append(saved)
@@ -1181,8 +1199,8 @@ check("slepen met niet-opgeslagen wijzigingen: eerst de vraag", edt3._load_pendi
 edt4 = editor.Editor(); edt4.build(); edt4.link = None
 edt4.open_file()
 check("Openen...: de bestandskiezer gaat open", fake.config.get("open_dlg", {}).get("show") is True)
-edt4.on_open("open_dlg", {"file_path_name": saved + ".pd"})
-check("Openen...: kiezen opent het bestand (dubbele .pd eraf)", len(edt4.cv.graph.nodes) == 4 and edt4.cur_path == saved, (edt4.note, edt4.cur_path))
+edt4.on_open("open_dlg", {"file_path_name": saved + ".direk"})
+check("Openen...: kiezen opent het bestand (dubbele extensie eraf)", len(edt4.cv.graph.nodes) == 4 and edt4.cur_path == saved, (edt4.note, edt4.cur_path))
 check("slepen: op Windows geinstalleerd of netjes False, nooit een fout", editor.dropfiles.install("bestaat niet") is False)
 
 # ---- bedieningsboxen tekenen: knob, toggle, trigger, numbox, meter -------------------------------------------
@@ -1383,155 +1401,6 @@ key(editor.KEY_ESCAPE)
 ed.box_menu(5000, 5000)
 check("rechtsklik op een lege plek: geen menu", fake.config["box_menu"]["show"] is False)
 
-# ---- code editor: Ctrl+T, live lezen en sturen, fouten met regelnummer, terug naar de nodes ----------------------------
-from compiler import TYPES as _T  # noqa: E402
-edt = editor.Editor(); edt.build(); edt.link = None
-
-
-def tframe(n=1):
-    for _ in range(n):
-        CLOCK[0] += 0.016
-        edt.frame()
-
-
-def tkey(k, ctrl=False):
-    fake.keys_down, fake.pressed = (set(CTRL) if ctrl else set()), {k}
-    tframe()
-    fake.keys_down, fake.pressed = set(), set()
-
-
-def type_code(text):
-    fake.values["code"] = text
-    fake.callbacks["code"]()
-    CLOCK[0] += editor.CODE_DELAY + 0.05
-    tframe()
-
-
-edt.cv.new_box(40, 40); edt.cv.commit_edit("knob 0 2")
-knob_uid = max(edt.cv.root.nodes)
-tkey(editor.KEY_T, ctrl=True)
-check("Ctrl+T: code editor aan, het canvas weg", edt.text_mode and fake.config["text_area"].get("show") is True
-      and fake.config["area"].get("show") is False)
-check("de tekst komt uit de graph", fake.values["code"].startswith("knob1 = knob(0, 2)"), fake.values["code"])
-type_code("knob1 = knob(0, 2)\nosc = dsy.osc(220) * knob1\ndac(0) = osc\n")
-names_ = sorted(_T[n["type"]]["name"] for n in edt.cv.root.nodes.values())
-check("tekst typen: na even wachten wordt het de graph (dsy.osc(220) * knob1: een expressiebox)",
-      names_ == ["dac", "expr", "knob"], names_)
-check("... de knob houdt zijn uid (en stand)", knob_uid in edt.cv.root.nodes and edt.cv.root.nodes[knob_uid]["name"] == "knob1")
-check("... en gaat naar de MCU", edt.dirty or edt.compiled is not None)
-tframe(5)
-check("paneel met de bedieningsbox", edt._panel_key and edt._panel_key[0][0] == knob_uid)
-before = sorted(edt.cv.root.nodes)
-type_code("knob1 = knob(0, 2)\ndac(0) = y\n")
-check("fout: melding met regelnummer, de graph blijft", str(fake.values[edt.code_err]).startswith("regel 2:")
-      and sorted(edt.cv.root.nodes) == before, fake.values[edt.code_err])
-edt.set_view("nodes"); tframe()
-check("met een fout in de code blijft de code editor aan", edt.text_mode and "fout in de code" in edt.note, edt.note)
-type_code("knob1 = knob(0, 2)\ndac(0) = dsy.osc(330) * knob1\n")
-edt.set_view("nodes"); tframe()
-check("fout opgelost: terug naar de nodes", not edt.text_mode and fake.config["area"].get("show") is True)
-# een patch met een if-box kan niet als code: de code editor weigert, en een lopende code-weergave gaat terug naar de nodes
-n_ = len(edt.cv.root.nodes)
-for view_ in ("code", "split"):
-    if_ = edt.cv.root.add_node("if", [], (400, 40))
-    edt.set_view(view_); tframe()
-    check(f"if-box: niet naar {view_}, met een melding", edt.view == "nodes" and "if-box" in edt.note, (edt.view, edt.note))
-    edt.cv.root.remove_node(if_)
-    edt.set_view(view_); tframe()
-    check(f"zonder if-box: wel naar {view_}", edt.view == view_, edt.note)
-    edt.cv.new_box(400, 40); edt.cv.commit_edit("if")
-    if view_ == "code":
-        edt.refresh_text()
-    tframe(3)
-    check(f"if-box erbij in {view_}: terug naar de nodes, er gaat niets verloren", edt.view == "nodes" and "if-box" in edt.note
-          and len(edt.cv.root.nodes) == n_ + 1, (edt.view, edt.note))
-    edt.cv.undo()
-check("Ctrl+Z in de nodes draait de tekstwijziging terug", edt.cv.undo()
-      and [n["args"][0] for n in edt.cv.root.nodes.values() if _T[n["type"]]["name"] == "expr"] == ["mul(dsy.osc(220), )"])
-edt.cv.set_graph(compiler.Graph())
-tkey(editor.KEY_T, ctrl=True)
-edt.cv.set_graph(compiler.Graph.from_dict({"version": 2, "nodes": [{"uid": 5, "type": "adc", "args": [1], "pos": [0, 0]},
-                                                                  {"uid": 6, "type": "dac", "args": [2], "pos": [0, 60]}],
-                                          "links": [[5, 6, 0]]}))
-tframe()
-check("een andere patch laden in de code editor: de tekst volgt", fake.values["code"] == "adc1 = adc(1)\ndac(2) = adc1\n", fake.values["code"])
-
-type_code("knob1 = knob(0, 2)\nosc = dsy.osc(220) * knob1\ndac(0) = osc\nn = num(osc)\n")
-tframe(3)
-check("paneel met een num-box (tekst, zonder 'active'): geen fout", len(edt._panel_key) == 2)
-type_code("sub half(x) {\n    return x * 0.5\n}\ndac(0) = half(adc(0))\ndac(1) = half(adc(1))\n")
-pats = [n for n in edt.cv.root.nodes.values() if n.get("sub") is not None]
-check("sub in de tekst: twee subpatch-boxes", len(pats) == 2 and all(n["args"] == ["half"] for n in pats), pats)
-# een subpatch open (zoals in de split) en in de code nieuwe boxes in het hoofdpatch: die worden in het hoofdpatch
-# uit elkaar gezet, niet in het subpatch dat je bekijkt (daar bestaan hun uid's niet: KeyError, de editor viel om)
-edt.cv.path = [next(u for u, n in edt.cv.root.nodes.items() if n.get("sub") is not None)]
-sub_path = list(edt.cv.path)
-type_code("sub half(x) {\n    return x * 0.5\n}\ndac(0) = half(adc(0))\ndac(1) = half(adc(1))\n"
-          + "".join(f"k{i} = knob({i}, 2)\ndac({i + 2}) = k{i}\n" for i in range(6)))
-check("nieuwe boxes in het hoofdpatch terwijl een subpatch open staat: geen fout, het subpatch blijft open",
-      edt.cv.path == sub_path and sum(_T[n["type"]]["name"] == "knob" for n in edt.cv.root.nodes.values()) == 6)
-edt.cv.path = []
-type_code("sub ongebruikt(x) {\n    return x\n}\ndac(0) = adc(0)\n")
-check("sub die nergens gebruikt wordt: melding", "ongebruikt" in edt.note, edt.note)
-type_code("// uitleg\ndac(0) = adc(0)\n")
-check("// in de tekst: een commentaarbox in de nodes", any(_T[n["type"]]["name"] == "comment" and n["args"] == ["uitleg"]
-                                                       for n in edt.cv.root.nodes.values()))
-type_code("for i in 0..3 {\n    dac(i) = adc(i)\n}\n")
-check("for in de tekst: een loop-box in de nodes", any(_T[n["type"]]["name"] == "for" and n["args"] == ["i", 0.0, 3.0]
-                                                       for n in edt.cv.root.nodes.values()))
-edt.set_view("nodes"); tframe()
-
-# weergaven: Ctrl+T gaat nodes -> code -> split -> nodes; in de split volgen code en nodes elkaar
-eds = editor.Editor(); eds.build(); eds.link = None
-cvs = eds.cv
-cvs.new_box(40, 40); cvs.commit_edit("adc 0")
-cvs.new_box(40, 140); cvs.commit_edit("dac 0")
-a_u, d_u = sorted(cvs.graph.nodes)
-cvs.graph.connect(a_u, d_u, 0)
-fake.keys_down, fake.pressed = set(CTRL), {editor.KEY_T}; eds.frame(); fake.keys_down, fake.pressed = set(), set()
-check("Ctrl+T: code", eds.view == "code" and eds.text_mode)
-fake.keys_down, fake.pressed = set(CTRL), {editor.KEY_T}; eds.frame(); fake.keys_down, fake.pressed = set(), set()
-check("Ctrl+T nog eens: split, nodes en code allebei te zien", eds.view == "split" and not eds.text_mode
-      and fake.config["area"].get("show") is True and fake.config["text_area"].get("show") is True
-      and fake.config["split_bar"].get("show") is True and fake.config["gui_panel"].get("show") is False)
-check("de code: een regel per box, zonder @(x, y)", fake.values["code"] == "adc1 = adc(0)\ndac(0) = adc1\n",
-      fake.values["code"])
-cvs._begin(); cvs.graph.nodes[d_u]["pos"] = (100, 200); cvs._end(); eds.frame()
-check("split: een box verschuiven in de nodes laat de code zoals hij is (geen plekken in de code)",
-      fake.values["code"] == "adc1 = adc(0)\ndac(0) = adc1\n", fake.values["code"])
-cvs.sel = set(); eds.frame()
-check("geen selectie: geen regel gekleurd", not eds._gutter_key[3])
-lh = eds._line_h()
-fake.pos = [500, editor.CODE_PAD_Y + lh * 1.5]
-fake.mouse_clicked = True; eds.frame(); fake.mouse_clicked = False
-check("split: klik op een regel selecteert zijn boxes", d_u in cvs.sel, cvs.sel)
-eds.frame()
-check("split: geselecteerde boxes kleuren hun regelnummer", eds._gutter_key[3] == frozenset({2}), eds._gutter_key)
-fake.active.add("code")
-fake.pressed = {editor.KEY_UP}; eds.frame(); fake.pressed = set()
-check("split: pijltje omhoog in de code selecteert de boxes van die regel", cvs.sel == {a_u} and eds._code_cur[0] == 1,
-      (cvs.sel, eds._code_cur))
-fake.pressed = {editor.KEY_DOWN}; eds.frame(); fake.pressed = set()
-check("split: pijltje omlaag weer terug", cvs.sel == {d_u} and eds._code_cur[0] == 2, (cvs.sel, eds._code_cur))
-fake.pressed = {editor.KEY_LEFT}; eds._code_cur = (2, 0); eds.frame(); fake.pressed = set()
-check("split: pijltje links aan het begin van een regel gaat naar het einde van de vorige", cvs.sel == {a_u}
-      and eds._code_cur == (1, len(fake.values["code"].split("\n")[0])), (cvs.sel, eds._code_cur))
-fake.pressed = {editor.KEY_RIGHT}; eds.frame(); fake.pressed = set()
-check("split: pijltje rechts aan het einde gaat naar de volgende regel", cvs.sel == {d_u} and eds._code_cur == (2, 0), eds._code_cur)
-cvs.sel = {a_u}; eds.frame()
-check("split: dezelfde regel houden verandert de selectie in de nodes niet", cvs.sel == {a_u}, cvs.sel)
-old_code = fake.values["code"]
-fake.values["code"] = old_code.replace("dac(0) = adc1", "dac(0) = adc1 ")
-fake.callbacks["code"](); eds.frame()
-check("typen zet de cursor achter de wijziging", eds._code_cur[0] == 2, eds._code_cur)
-fake.values["code"] = old_code; fake.callbacks["code"](); CLOCK[0] += editor.CODE_DELAY + 0.05; eds.frame()
-fake.active.discard("code"); cvs.sel = {d_u}
-check("split: losse boxes in de nodes blijven losse boxes na een wijziging in de code", sorted(cvs.graph.nodes) == [a_u, d_u]
-      and cvs.sel == {d_u}, (cvs.graph.nodes, cvs.sel))
-fake.keys_down, fake.pressed = set(CTRL), {editor.KEY_T}; eds.frame(); fake.keys_down, fake.pressed = set(), set()
-check("Ctrl+T vanuit split: terug naar de nodes", eds.view == "nodes" and fake.config["text_area"].get("show") is False
-      and fake.config["area"].get("width") == -1)
-
 # kleurmodi (licht, donker, geel, groen): canvaskleuren wisselen en de keuze wordt onthouden
 check("standaard licht, typcursor zwart", editor.BG == editor.PALETTES["licht"]["BG"] and editor.CURSOR == (0, 0, 0, 255))
 edk = editor.Editor(); edk.build(); edk.link = None
@@ -1553,23 +1422,23 @@ check("donker: donkere achtergrond en boxen", editor.BG == editor.PALETTES["donk
       and {editor.PALETTES["donker"]["BOX_FILL"], editor.PALETTES["donker"]["BOX_SEL_FILL"]} & set(bgs), bgs[:3])
 check("donker: geen witte vlakken op het canvas", not any(d[2].get("fill") == editor.WHITE for d in fake.draws if d[2].get("parent") == "canvas"))
 check("donker: typcursor licht (zichtbaar op de donkere box)", editor.CURSOR == editor.PALETTES["donker"]["CURSOR"])
-with open(editor.PREFS_PATH, encoding="utf-8") as f_:
+with open(ui_style.PREFS_PATH, encoding="utf-8") as f_:
     check("keuze bewaard in de voorkeuren", json.load(f_) == {"mode": "donker"})
 edk2 = editor.Editor()
 check("volgende start: weer donker", edk2.mode == "donker" and editor.BG == editor.PALETTES["donker"]["BG"])
 edk2.set_mode("licht")
 check("terug naar licht", editor.BG == editor.PALETTES["licht"]["BG"] and editor.load_prefs() == {"mode": "licht"})
-editor.save_prefs({"dark": True, "split_code_w": 0.4})                       # oude voorkeuren (van voor de kleurmodi)
+editor.save_prefs({"dark": True, "iets": 0.4})                       # oude voorkeuren (van voor de kleurmodi)
 edk3 = editor.Editor()
 check("oude voorkeur dark: true -> donker", edk3.mode == "donker" and editor.BG == editor.PALETTES["donker"]["BG"])
 edk3.set_mode("geel")
-check("oude sleutel dark vervalt, de rest blijft", editor.load_prefs() == {"split_code_w": 0.4, "mode": "geel"})
+check("oude sleutel dark vervalt, de rest blijft", editor.load_prefs() == {"iets": 0.4, "mode": "geel"})
 editor.save_prefs({"mode": "paars"})
 check("onbekende modus in de voorkeuren: licht", editor.Editor().mode == "licht")
 edset("PREFS_PATH", os.path.join(tempfile.mkdtemp(), "nee", "prefs.json"))   # map bestaat niet: niet bewaren, geen fout
 edk3.set_mode("licht")
 check("voorkeuren niet te schrijven: geen fout", editor.load_prefs() == {})
-# ---- parameters in de editor: hernoemen, opslaan, code editor, uitklappen, undo ------------------------------------------
+# ---- parameters in de editor: hernoemen, opslaan, uitklappen, undo ------------------------------------------
 ed = editor.Editor(); ed.build(); ed.link = FakeLink(); ed.link.events.put(("pong", PONG)); ed.poll_events(); cv = ed.cv
 ed.set_autosave(True)
 
@@ -1636,12 +1505,6 @@ try:
     cv.undo(); ed.mark_dirty(0.0); settle()
     cv.redo(); ed.mark_dirty(0.0); settle()
     check("undo/redo van een parameter: geen crash", True)
-    key_t = editor.KEY_T
-    fake.keys_down = {341}; fake.pressed = {key_t}; frame(); fake.pressed = set(); fake.keys_down = set(); frame(3)
-    check("Ctrl+T naar tekst met parameters", ed.text_mode, ed.note)
-    fake.keys_down = {341}; fake.pressed = {key_t}; frame(); fake.pressed = set(); fake.keys_down = set(); frame(3)
-    check("... en terug: parameters en waarden heel", not ed.text_mode and cv.graph.nodes[pe].get("params") == {"time_ms": 6.0}
-          and any(n["args"] == ["fb", 0.5] for n in cv.graph.nodes.values()), [(n["args"], n.get("params")) for n in cv.graph.nodes.values()])
     cv.sel = {pe}
     check("subpatch met waarden uitklappen", cv.explode() is not False, cv.msg)
     ed.mark_dirty(0.0); settle()
@@ -1658,7 +1521,7 @@ pdir = tempfile.mkdtemp()
 eds.on_save_as("saveas_dlg", {"file_path_name": os.path.join(pdir, "proj")})
 cs.new_box(10, 10); cs.commit_edit("echo wrap(in(0), , 100)"); se = max(cs.graph.nodes)
 eds.save()
-check("project opslaan: subpatch als bestand", os.path.exists(os.path.join(pdir, "proj", "subpatchers", "echo.pd")), eds.note)
+check("project opslaan: subpatch als bestand", os.path.exists(os.path.join(pdir, "proj", "subpatchers", "echo.direk")), eds.note)
 other = compiler.Graph.from_dict(cs.graph.nodes[se]["sub"].to_dict()); other.add_node("+", [1.0], (300, 300))
 editor.subfiles.write(os.path.join(pdir, "proj", "subpatchers"), "echo", other)    # een andere patch veranderde echo
 CLOCK[0] += 2; eds.frame()
@@ -1693,7 +1556,6 @@ check("callbacks uit de wachtrij krijgen hun argumenten", cc.msg == "knop2:7", c
 
 
 from canvas_base import _action as canvas_mod_action  # noqa: E402
-import ed_code as editor_code  # noqa: E402
 
 
 @canvas_mod_action
@@ -1731,19 +1593,6 @@ edc.draw = boom
 edc.frame()
 edc.draw = _orig_draw
 check("fout in een stap van de hoofdlus: de andere stappen lopen door", True)
-_orig_t2g = editor_code.text_to_graph
-editor_code.text_to_graph = boom
-edc.set_view("code"); edc.frame()
-fake.values["code"] = "abs1 = abs()\nneg1 = neg()\nk = knob(0, 1)\n"; fake.callbacks["code"]()
-CLOCK[0] += editor.CODE_DELAY + 0.05; edc.frame()
-editor_code.text_to_graph = _orig_t2g
-check("fout bij het verwerken van de code: de nodes blijven, de code editor zegt het",
-      cc._key(cc.root.to_dict()) == good and edc.tm_err is not None and "interne fout" in str(edc.tm_err), edc.tm_err)
-fake.values["code"] = "abs1 = abs()\nneg1 = neg()\nk = knob(0, 1)\n"; fake.callbacks["code"]()
-CLOCK[0] += editor.CODE_DELAY + 0.05; edc.frame()
-check("... daarna werkt de code editor weer", edc.tm_err is None and any(_T[n["type"]]["name"] == "knob" for n in cc.root.nodes.values()), edc.tm_err)
-edc.set_view("nodes"); edc.frame()
-
 for name, pal in editor.PALETTES.items():
     check("palet compleet: " + name, set(pal) == set(editor.PALETTES["licht"])
           and set(pal["IO_FILL"]) == set(pal["IO_LINE"]) == set(editor.PALETTES["licht"]["IO_FILL"]))

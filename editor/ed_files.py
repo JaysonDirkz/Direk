@@ -4,9 +4,11 @@ import os
 import time
 import dearpygui.dearpygui as dpg
 
+import patchfile
 import subfiles
-from pdfile import dict_to_pd, is_pd_text, pd_to_dict
+from canvas import try_patch
 from compiler import Graph, GraphError
+from patchfile import EXT, OLD_EXT
 
 
 class EditorFiles:
@@ -28,9 +30,7 @@ class EditorFiles:
         try:
             if subfiles.is_project(path):
                 left = subfiles.save_all(self.cv.root, subfiles.sub_dir(path))   # eerst: zet "synced" in de patch
-            text = dict_to_pd(dict(self.cv.root.to_dict(), update_hz=self.update_hz, rates=1))   # rates: block-rate-regels
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
+            patchfile.write(path, dict(self.cv.root.to_dict(), update_hz=self.update_hz))
         except OSError as e:
             self.set_msg(f"opslaan mislukt: {e}")
             return False
@@ -57,15 +57,16 @@ class EditorFiles:
             " - rechtsklik op de box: opnieuw laden of opslaan naar bestand"
 
     def save(self, *_):
-        path = dpg.get_value(self.file_name)
+        path = patchfile.with_ext(dpg.get_value(self.file_name))   # "naam" of "naam.pd" wordt naam.direk
         if not subfiles.is_project(path):                       # een los bestand: eerst een project van maken
             self.set_msg("deze patch staat nog niet in een projectmap: kies een plek en een naam (Opslaan als)")
             return self.save_as()
-        self.write_patch(path)
+        if self.write_patch(path):
+            dpg.set_value(self.file_name, path)
 
     def save_as(self, *_):
         """Opent de bestandskiezer in de map van het huidige bestand, met de huidige naam voorgevuld."""
-        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch.pd")
+        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch" + EXT)
         name = os.path.splitext(os.path.basename(cur))[0] or "patch"
         dpg.configure_item("saveas_dlg", default_path=os.path.dirname(cur), default_filename=name, show=True)
 
@@ -73,9 +74,7 @@ class EditorFiles:
         path = (app_data or {}).get("file_path_name", "")
         if not path:
             return
-        while path.lower().endswith(".pd.pd"):                # de kiezer plakt het filter er soms nog eens achter
-            path = path[:-3]
-        path = subfiles.project_path(path)                   # <map>/<naam>/<naam>.pd, of in een bestaand project
+        path = subfiles.project_path(path)                   # <map>/<naam>/<naam>.direk, of in een bestaand project
         try:
             os.makedirs(subfiles.sub_dir(path), exist_ok=True)
         except OSError as e:
@@ -85,21 +84,23 @@ class EditorFiles:
 
     def open_file(self, *_):
         """Openen...: de bestandskiezer in de map van het huidige bestand."""
-        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch.pd")
+        cur = os.path.abspath(dpg.get_value(self.file_name) or "patch" + EXT)
         dpg.configure_item("open_dlg", default_path=os.path.dirname(cur), show=True)
 
     def on_open(self, sender, app_data, *_):
         path = (app_data or {}).get("file_path_name", "")
-        while path.lower().endswith((".pd.pd", ".json.json")):   # de kiezer plakt het filter er soms nog eens achter
-            path = os.path.splitext(path)[0]
+        while path.lower().endswith(EXT + EXT):              # de kiezer plakt het filter er soms nog eens achter
+            path = path[:-len(EXT)]
         if path:
             self.open_dropped([path])
 
     def open_dropped(self, paths):
-        """Bestanden uit de Verkenner op het venster gesleept: open het eerste .pd-bestand (of een oud .json-bestand) (met de vraag om eerst op te slaan)."""
-        js = [p for p in paths if p.lower().endswith((".pd", ".json"))]
+        """Bestanden uit de Verkenner op het venster gesleept: open het eerste .direk-bestand (met de vraag om eerst op te slaan)."""
+        js = [p for p in paths if p.lower().endswith(EXT)]
         if not js:
-            return self.set_msg("losgelaten bestand is geen .pd")
+            if any(p.lower().endswith(OLD_EXT) for p in paths):
+                return self.set_msg(f"een oude patch: zet hem om naar {EXT} met tools/convert_patches.py", True)
+            return self.set_msg(f"dat is geen {EXT}-bestand", True)
         if self._load_pending:
             return self.set_msg("beantwoord eerst de vraag over opslaan")
         dpg.set_value(self.file_name, js[0])
@@ -132,9 +133,9 @@ class EditorFiles:
         if what == "save":
             path = self.cur_path
             if not path:                                       # nog geen bestand: kies een naam die niets overschrijft
-                path = "patch.pd"
+                path = "patch" + EXT
                 if os.path.exists(path):
-                    path = time.strftime("patch-%Y%m%d-%H%M%S.pd")
+                    path = time.strftime("patch-%Y%m%d-%H%M%S") + EXT
             if not self.write_patch(path):
                 return
         self.load()
@@ -142,26 +143,19 @@ class EditorFiles:
     def load(self, *_):
         path = dpg.get_value(self.file_name)
         try:
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-            data = pd_to_dict(text) if is_pd_text(text) else json.loads(text)   # .json: het oude formaat
+            data = patchfile.read(path)
+            try_patch(data)
             g = Graph.from_dict(data)
-        except (OSError, ValueError, KeyError, IndexError, GraphError) as e:
+        except (OSError, patchfile.PatchFileError, GraphError) as e:
             return self.set_msg(f"laden mislukt: {e}")
-        try:
-            self.update_hz = max(1, min(100, int(data.get("update_hz", self.update_hz))))
-        except (TypeError, ValueError, AttributeError):
-            pass
+        except Exception as e:                              # noqa: BLE001  een met de hand bewerkt bestand met iets vreemds erin
+            return self.set_msg(f"laden mislukt: een argument in {path} klopt niet ({e})")
+        self.update_hz = max(1, min(100, int(data.get("update_hz", self.update_hz))))
         dpg.set_value(self.update_input, self.update_hz)
         self.cv.set_graph(g)
-        self.rate_check = data.get("rates") is None     # bewaard met de regels van voor block-rate: na het compileren melden wat verandert
-        old = path.lower().endswith(".json")
-        if old:                                 # oud formaat: Opslaan schrijft <naam>.pd ernaast
-            path = os.path.splitext(path)[0] + ".pd"
-            dpg.set_value(self.file_name, path)
-        self.cur_path, self._saved_snapshot = path, (None if old else self._snapshot())
+        self.cur_path, self._saved_snapshot = path, self._snapshot()
         self.set_project(path)
         self.cv.fix_overlaps()                  # na de momentopname: verschoven boxes tellen als niet opgeslagen (Ctrl+Z zet terug)
         self.cellvals.clear()
-        self.set_msg(f"geladen: {path}" + (" (oud .json-formaat: Opslaan schrijft dit .pd-bestand)" if old else "") + self.sync_note({k: v for k, v in self.sub_status.items() if v in subfiles.OUT_OF_SYNC}))
+        self.set_msg(f"geladen: {path}" + self.sync_note({k: v for k, v in self.sub_status.items() if v in subfiles.OUT_OF_SYNC}))
         self.mark_dirty()

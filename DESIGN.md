@@ -80,8 +80,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     `noise`, `uptime`, `slide` (de smoother van block naar audio), `meter`, delays, en alle DaisySP-nodes (gestart op de audio-samplerate).
   - **Block → audio:** de waarde blijft de hele tick staan (trapjes); smoothing is een box (`slide`).
   - **Forceren** (protocol 26): per box `"rate": "block"` of `"sample"` in de patch (editor: rechtsklik of R, een `b`/`s` rechtsboven in de
-    box; code editor: `@block`/`@sample` achter de regel, voor de box of expressiebox van die regel). Geforceerd sample-rate: nooit in het
-    blokdeel, en wat erop volgt dus ook niet. Geforceerd block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert de laatste
+    box). Geforceerd sample-rate: nooit in het blokdeel, en wat erop volgt dus ook niet. Geforceerd block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert de laatste
     sample van de vorige tick). Niet block-rate te forceren: DaisySP, `adc`, `dac`, `meter` en de interne blok-typen (`can_force` in
     `nodespec.py`). Een subpatch-, expressie-, loop- of macrobox geeft zijn rate door aan alles erin zonder eigen rate.
   - **Tijd per rate:** een box rekent in de samples van zijn eigen rate. Hz is overal gelijk: een geforceerde `phasor`/`lfo` stapt met de
@@ -90,8 +89,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     (een tick = nu een blok, `blocksize` samples). `samplerate` blijft de audio-samplerate.
   - **Gepland:** een tick van ~1 ms los van de blokgrootte (elk blok als het blok >= 1 ms is, anders elke k blokken), zie
     `projects/seed_mch_node` en de control routine.
-  - **Editor:** block-rate boxen en draden hebben een eigen kleur. Een patch die met de oude regels bewaard is (zonder `"rates": 1`),
-    meldt bij het laden welke boxen nu van rate veranderen (bijv. een `counter` op `midi.gate` telt nu per tick in plaats van per sample).
+  - **Editor:** block-rate boxen en draden hebben een eigen kleur.
   - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
@@ -215,7 +213,6 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     `validate()` eist dat een sprong op een instructie eindigt, binnen het blokdeel/sampledeel en (in een eiland) in het eiland blijft.
     `if.skip` staat als eigen geval in de twee uitvoerlussen; de andere typen krijgen er geen test bij.
   - **Overnemen van de MCU:** `adopt` kan een if niet uit het programma terugbouwen (`has_if`); alleen `recall` met de bewaarde patch.
-  - De **code editor** weigert een patch met een if (`graph_to_text`) en gaat terug naar de nodes; de notatie is nog niet ontworpen.
   - Tests: `test_if.py` (o.a. 80 willekeurige patches, blok == per sample, met aan- en uitzetten) en `test_if_box` in `test_daisysp.py`.
     Cycli zijn nog niet op de Daisy gemeten.
 - **Een berekening per type, een blokkernel voor alle typen.** Elk type staat een keer in `step()` (de berekening van een sample).
@@ -277,7 +274,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).
   De if-box (type `if`, id -9) staat er ook niet in; op de MCU bestaat hij als `&&`, `if.skip` en `if.hold` (zie sectie 4).
   En de expressiebox (meerdere nodes op een regel, `wrap(adc(0) + 5, change())`, type `expr`, id -3): het tekstargument is de
-  expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per uitgang (`textmode.expr_graph`, dezelfde tekst
+  expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per uitgang (`boxtext.expr_graph`, dezelfde tekst
   geeft dezelfde uid's). `flatten()` klapt hem open als een subpatch (zelfde nummering); hij deelt niets en je opent hem niet.
   Een box kan meerdere regels hebben (`_box_program`: regels zonder `=`, `naam = ...` en `out(k) = ...`); `expr_graph`
   bouwt ze met een gedeelde teller voor de pinnen, gelezen `out(n)` wordt intern de naam `"out(n)"` in de env van de builder, `program_text` is de vaste
@@ -289,45 +286,41 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Parameters gebruiken hetzelfde mechanisme als loopvariabelen: een parameterbox (type `param`, id -4, args `[naam, waarde]`)
   en `node["params"]` van een subpatch-box (`{naam: waarde}`) vullen `ctx.env` in `flatten()` (`params()` rekent de
   parameterboxen van een graph uit, ook als ze elkaar gebruiken; `SYSTEM_CONSTS` = samplerate/blocksize). Een naam als getal
-  staat als `{"expr": "fb"}` in de args. Een parameterbox met een draad wordt een constante. De code editor kent `Param`
-  (`param fb = 0.5`) en named args bij een subpatch-aanroep die geen ingang zijn (`echo(x, time_ms: 6)`); in een sub is elke
-  gelezen naam zonder waarde een parameter (`sub_params`). `graph_shape` telt een constante op een ingang als argument.
+  staat als `{"expr": "fb"}` in de args. Een parameterbox met een draad wordt een constante.
   Subpatches als bestanden (`editor/subfiles.py`): een project is een map met `subpatchers/`; elke subpatch-box bewaart in
   `synced` de hash (`content_hash`: de inhoud zonder standen, MIDI-learn en synced) die hij het laatst met zijn bestand deelde.
   `status` vergelijkt inhoud, bestand en synced: nieuw, ok, lokaal (wordt geschreven), nieuwer of beide (niet synchroon,
   wordt niet overschreven). `save_all` draait in `write_patch` voor het patchbestand geschreven wordt (synced staat er dan
   in); de editor ververst de status elke seconde voor het `*`-teken en de gele rand.
-  Bestandsformaat (sinds 2026-12-21, `editor/pdfile.py`): een patch en een subpatch-bestand zijn Pd-tekst (`.pd`), het enige
-  formaat voor alle editors (standalone, Pd/plugdata, later Max en web). Vertaald op het niveau van `Graph.to_dict()`, dus de rest
-  van de editor merkt er niets van. Een box is `#X obj x y naam args @attributen, f breedte;` (@name, @learn, @block/@sample, @val,
-  @w/@h, @synced, @nr); args: getal, woord, `=expr`, `=` (lege plek); parameters van een subpatch `k=v`. GUI-boxen worden
-  Pd-GUI-objecten (tgl, bng, vsl, nbx, vu, floatatom) met de naam in het label- en MIDI-learn in het receive-veld (@-attributen
-  kunnen daar niet: Pd negeert dan al hun velden); knob blijft een Direk-box. Een vertraagde draad wordt een box `[wire.z]` /
-  `[wire.zb]` in de draad en bij lezen weer een markering. Uid's worden bij lezen 1, 2, ... in bestandsvolgorde (zelfde volgorde,
-  dus zelfde programma). In/uitgangen: `[inlet~ naam @nr 1]`, want Pd maakt geen `[inlet~ 1]`. Pd-namen (sinds 2026-12-21): een
-  node met `"pd": {"name", "lib", "imm_base", "outs", "no_strs"}` in nodes.json heet in de editor en het bestand zoals in Pd of
-  cyclone (alleen bij dezelfde betekenis en volgorde van ingangen); `imm_base` 1 = Pd telt kanalen vanaf 1, `outs` = uitgangen
-  van het Pd-object (gebruikt de box er meer, dan blijft de Direk-naam), een uitdrukking of lege plek houdt ook de Direk-naam.
-  De standaardwaarde van een ongekoppelde ingang is die van Pd/cyclone (`[*~]` = maal 0, `[phasor~]` = 0 Hz, `[mtof~]` = 0,
-  `[scale~]` inhi 127; sinds bestandsversie 4); standaardwaarden achteraan worden niet geschreven. Een constante is `[sig~ v]`.
-  Meta-object `[direk/daisy ...]`. Direk is niet in productie: bij een wijziging worden de patches omgezet, er is geen
-  leescode voor oude formaten.
-  `[direk/daisy]` keurt goed wat in `pd/direk/daisy_names.h` staat (gegenereerd door `tools/gen_header.py`). Namen uit de code
-  editor met een komma gaan als losse woorden (`@name a b`): Pd 0.52 bewaart geen komma in een woord. Alleen zelfgekozen
-  namen gaan in het bestand (`pdfile.own_name`): een naam die stam + nummer is (mul1, knob3, c12, split_01) verzint de code editor
-  bij openen zelf opnieuw. Zo krijgen bijna geen boxen een @-attribuut dat Pd of cyclone kan weigeren. Pd zelf (0.52) opent en bewaart de
-  patches zonder verlies, behalve dat het getallen op 6 cijfers schrijft. `content_hash` rekent over de Pd-tekst, zodat patch en
-  bestand na afronden dezelfde hash geven. De patch op de MCU (`patchpack`, in de meta vanaf byte 4096) is `NGP2` + lengte + zlib(Pd-tekst, NUL, JSON): de Pd-tekst is
-  dezelfde als in een .pd-bestand (elke editor kan hem lezen tot de NUL), de JSON erachter is de boekhouding van deze editor
-  (uid's per box in bestandsvolgorde, celindeling, buffers, bestandsnaam), zodat `recall` de uid's en cellen terugvindt. Kleiner
-  dan NGP1 (patch.pd: 3,1 kB tegen 4,4 kB). De firmware ziet de meta als ondoorzichtige
-  bytes, dus geen firmware-wijziging. Getest op de Daisy: META_WRITE (zonder SAVE) en DUMP geven de complete patch terug.
-  De code editor schrijft hem als gewone expressie (`inline_exprs`; de buitenste node houdt de uid van de box, zodat
-  heen en terug de box zijn uid en plek houdt). Terug leest `_Builder.boxed` (met `boxes=True`, de editor) de grootste
-  expressie vanaf elke waarde: wat er niet in mag (een naam, een bedieningsbox, een subpatch, `in(n)`, `blk(...)`) wordt
-  een `_Ext`, een pin met een draad van buiten; met meer dan een node wordt het een expressiebox (`expr_graph` op de tekst
-  zonder de `_Ext`'s). `text_changes` vergelijkt `graph_shape` (de platte graph zonder nummers), omdat een expressiebox
-  anders genummerd openklapt dan losse boxes.
+- **Bestandsformaat** (`.direk`, versie 5, `editor/patchfile.py`): JSON met een box en een draad per regel, zodat een wijziging in
+  git een regel is. Het bestand volgt `Graph.to_dict()` (de vorm in het geheugen, ook van undo en klembord), maar alles staat er een keer in:
+  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `adc 0`), `args`, `pos` en wat er verder gezet is. Hoe de
+    editor een box toont (nu Pd/cyclone-namen, zie hieronder) staat los van het bestand;
+  - een draad is `[bron, uitgang, doel, ingang]`, met `"sample"` of `"block"` erachter bij een vaste vertraging. De volgorde telt
+    (een lus breekt op de laatst gemaakte draad);
+  - de inhoud van een subpatch staat bij zijn naam in `subs`; de standen en MIDI-learn van boxes erin zijn per subpatch-box eigen en staan
+    bij die box in `state`, met het pad van id's als sleutel. De inhoud van een expressiebox volgt uit zijn tekst (`_expr_body`). Zou
+    dat iets anders geven dan er is, dan schrijft `_Encoder` de inhoud in de box zelf (`sub`): opslaan verliest nooit iets;
+  - getallen zijn exact (geen afronding zoals in Pd), dus lezen geeft precies dezelfde patch: zelfde uid's, zelfde programma, en de
+    `content_hash` van een subpatch is de md5 van zijn bestandstekst zonder standen;
+  - `patchfile.write` schrijft naast het bestand en wisselt dan om: een mislukte opslag laat het oude bestand heel. Lezen controleert de
+    vorm en geeft een `PatchFileError` met de box erbij, geen halve patch. Een bestand van een nieuwere versie wordt geweigerd.
+  - De patch op de MCU (`patchpack`, in de meta vanaf byte 4096) is dezelfde inhoud: `NGP3` + lengte + zlib(JSON `{"patch", "cells",
+    "bufs", "file"}`). De firmware ziet de meta als ondoorzichtige bytes, dus geen protocolwijziging. Een patch die nog als NGP2 (Pd-tekst)
+    op de MCU staat komt terug als platte graph; opnieuw opslaan vanuit het bestand zet hem goed.
+  - Waarom geen Pd-tekst meer (versie 3 en 4, 2026-12-21): die moest ook in Pd te openen zijn. Dat kostte `@`-attributen, boxen in draden,
+    GUI-objecten met een ander aantal velden, nieuwe nummers bij elk openen, afgeronde posities en een kopie van elke subpatch per box, en
+    elke nieuwe eigenschap van een box moest ook in Pd passen. De Pd-external ligt stil (`pd/README.md`), dus alleen de node-editor telt.
+  - Direk is niet in productie: bij een nieuwe versie worden de patches omgezet, de editor heeft geen leescode voor oude formaten.
+    `tools/convert_patches.py` is de enige plek die `.pd` en `.json` nog leest.
+- **Namen op het scherm:** een node met `"pd": {"name", "lib", "imm_base", "outs", "no_strs"}` in nodes.json heet in de editor zoals in
+  Pd of cyclone (alleen bij dezelfde betekenis en volgorde van ingangen); `imm_base` 1 = kanalen tellen vanaf 1, `outs` = uitgangen van
+  het Pd-object (gebruikt de box er meer, dan blijft de Direk-naam), een uitdrukking of lege plek houdt ook de Direk-naam. De
+  standaardwaarde van een ongekoppelde ingang is die van Pd/cyclone (`[*~]` = maal 0, `[phasor~]` = 0 Hz, `[mtof~]` = 0, `[scale~]` inhi 127).
+- **Stilgezet (2026-12-22):** de code editor (de hele patch als tekst) en de Pd-external. Reden: elke wijziging aan de node-editor moest
+  ook daarin passen. De code editor is uit de editor gehaald en staat in git, commit `f2c51de` (`editor/textmode.py`, `textparse.py`,
+  `text2graph.py`, `graph2text.py`, `ed_code.py`). De tekst in een box (expressiebox, `[naam code]`) hoort bij de node-editor en staat nu
+  in `editor/boxtext.py`. `pd/` blijft zoals het was en wordt niet meegegenereerd.
 - **Interne nodes** (`"internal": true`, nu alleen `midi.bind`) maakt de compiler zelf; ze zijn niet te typen en staan niet in de hulp of `NODES.md`.
   `midi.bind` (MIDI-learn op een bedieningsbox) staat vooraan in het programma en schrijft via een ingang-pointer in de cel van de box;
   zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. De MCU houdt daarvoor per kanaal
@@ -350,10 +343,10 @@ python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, 
 python3 test/test_patchstore.py   # de complete patch in de meta
 python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (poort weg) stopt de leesthread
 python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
-python3 test/test_pdfile.py       # het bestandsformaat (.pd): lezen, schrijven, heen en terug, zelfde MCU-programma
+python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
+python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI
-python3 test/test_textmode.py     # code editor: lezen, schrijven, heen-en-terug (zelfde uid's en MCU-programma)
 ```
 
 DaisySP staat in `$DAISYSP_DIR` of naast deze repository. Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem

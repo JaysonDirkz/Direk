@@ -1,0 +1,129 @@
+"""Editor-deel: de uitleg bij de box onder de muis en het hulpvenster."""
+import time
+import dearpygui.dearpygui as dpg
+
+import subfiles
+from canvas import display_name
+from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
+from protocol import SPEC
+from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
+use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
+
+
+class EditorHelp:
+    """Editor-deel: uitleg en hulp. Zie editor.py."""
+
+    # ---- hulp: uitleg bij een box en het hulpvenster ----------------------------------------------------
+    def tip_lines(self, hit):
+        """Regels uitleg bij wat onder de muis ligt: ('box'|'slider'|'inlet'|'outlet', uid, slot) -> [str]."""
+        kind, uid, slot = hit
+        n = self.cv.graph.nodes.get(uid)
+        if n is None:
+            return []
+        spec = TYPES[n["type"]]
+        if kind == "inlet":
+            if spec.get("hidden_inputs") or slot >= len(spec["inputs"]):
+                return [f"ingang {slot + 1} van {display_name(spec)}"]
+            i = spec["inputs"][slot]
+            n_in = len(spec["inputs"])
+            lines = [f"ingang {slot + 1}/{n_in}: {i['name']}" + (f" - {i['doc']}" if i.get("doc") else "")]
+            src = [l for l in self.cv.graph.links if l[1] == uid and l[2] == slot]
+            if src:
+                lines.append(f"komt van: {self.cv.text_of(src[0][0])}")
+            else:
+                lines.append(("niet verbonden; waarde uit het argument of standaard " if i["arg"] else "niet verbonden; standaard ") + f"{i['default']:g}")
+            if i["arg"]:
+                lines.append("ook in te vullen als argument in de box (een draad gaat voor)")
+            return lines
+        if kind == "outlet":
+            head = f"uitgang {slot + 1}" if self.cv.n_outlets(uid) > 1 else "uitgang"
+            if spec.get("role") == "split" or (spec.get("mc") or {}).get("role") == "split":
+                sizes = [int(a) for a in n["args"]]
+                head += f": {sizes[slot]} kanaal/kanalen" if slot < len(sizes) else ": de overige kanalen"
+                return [head]
+            if spec["outs"] and slot < len(spec["outs"]):          # node met meerdere uitgangen (midi.in): elke uitgang eigen uitleg
+                o = spec["outs"][slot]
+                lines = [f"{head}: {o['name']} - {o['doc']}"]
+            else:
+                lines = [head + (f": {spec['out']}" if spec.get("out") else "")]
+            cells = self.compiled.chan.get(self.cv.fid(uid)) if self.compiled else None
+            cell = (cells[slot] if spec["outs"] and slot < len(cells) else cells[0]) if cells else None
+            v = self.cellvals.get(cell) if cell is not None else None
+            if v is not None and not spec.get("viewer"):
+                lines.append(f"nu: {v:.4g}")
+            return lines
+        lines = [" ".join([display_name(spec)] + arg_names(spec)), spec["doc"]]
+        ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"]]
+        if ins and not spec.get("hidden_inputs"):
+            lines.append("ingangen: " + ", ".join(ins))
+        if spec.get("imm"):
+            lines.append(f"vast nummer: {spec['imm']['name']}")
+        if spec["outs"]:
+            lines.append("uitgangen: " + ", ".join(o["name"] for o in spec["outs"]))
+        label = self.cv.midi_label(uid) if spec["name"].startswith("midi.") or self.cv.widget(uid) in LEARN_WIDGETS else ""
+        if label:
+            lr = n.get("learn") if self.cv.is_learned(uid) else None
+            lines.append(f"MIDI: {label[3:]}" + (" (via MIDI-learn)" if lr else "")
+                         + ("" if self.learn_mode(uid) is None else "; L = MIDI-learn")
+                         + ("; Shift+L = loskoppelen" if self.cv.widget(uid) in LEARN_WIDGETS else ""))
+        elif self.cv.widget(uid) in LEARN_WIDGETS:
+            lines.append("L = MIDI-learn")
+        if self.pong and spec["id"] not in self.pong["supported"] and spec["kind"] in ("op", "mc", "delay"):
+            lines.append("! niet beschikbaar op de MCU")
+        st = self.sub_status.get(self.cv.sub_label(uid))
+        if st in subfiles.OUT_OF_SYNC:
+            lines.append(f"* niet synchroon met subpatchers/{self.cv.sub_label(uid)}.direk: {subfiles.TEXT[st]} "
+                         f"(rechtsklik: opnieuw laden of opslaan naar bestand)")
+        return lines
+
+    def update_tip(self):
+        """Onthoudt waar de muis stil boven ligt; na TIP_DELAY seconden verschijnt de uitleg."""
+        cv, now = self.cv, time.time()
+        mx, my, hovered = getattr(self, "_mouse", (0, 0, False))
+        hit = None
+        if hovered and cv.drag is None and cv.edit is None and not self.sugg:
+            hit = cv.hit(mx, my)
+            if hit and hit[0] == "link":
+                hit = None
+        key = tuple(hit) if hit else None
+        if key != self._tip_key:                                # ander ding onder de muis: de wachttijd begint opnieuw
+            self._tip_key, self._tip_since = key, now
+        self._tip = self.tip_lines(hit) if hit and now - self._tip_since >= TIP_DELAY else None
+
+    def build_help(self):
+        with dpg.window(tag="help_win", label="Hulp", show=False, width=700, height=540, pos=[140, 70]):
+            dpg.add_text("Bediening", color=OK_GREEN)
+            for k, v in HELP_KEYS:
+                dpg.add_text(f"{k}:  {v}", wrap=660)
+            dpg.add_separator()
+            dpg.add_text("Nodes (typ in een box de naam met argumenten)", color=OK_GREEN)
+            self.help_filter = dpg.add_input_text(hint="zoek een node of woord...", width=300, callback=self.fill_help_list)
+            with dpg.child_window(tag="help_list", border=True, height=-1):
+                pass
+        self.fill_help_list()
+
+    def help_entries(self, query=""):
+        q = (query or "").strip().lower()
+        out = []
+        for spec in SPEC["nodes"] + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
+            if spec.get("internal") or spec["name"] in OLD_NOTE:
+                continue
+            head = " ".join([display_name(spec)] + arg_names(spec))
+            hay = " ".join([spec["name"], *spec["aliases"], spec["doc"]]).lower()
+            if q and q not in hay:
+                continue
+            off = bool(self.pong and spec["id"] not in self.pong["supported"] and spec["kind"] in ("op", "mc", "delay"))
+            out.append((head, spec["doc"] + ("  [niet op de MCU]" if off else ""), off))
+        return out
+
+    def fill_help_list(self, *_):
+        dpg.delete_item("help_list", children_only=True)
+        for head, doc, off in self.help_entries(dpg.get_value(self.help_filter)):
+            dpg.add_text(head, parent="help_list", color=GRAY if off else WARN_AMBER)
+            dpg.add_text("     " + doc, parent="help_list", wrap=640, color=GRAY if off else WHITE)
+
+    def toggle_help(self):
+        self.help_open = not self.help_open
+        dpg.configure_item("help_win", show=self.help_open)
+        if self.help_open:
+            self.fill_help_list()

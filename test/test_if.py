@@ -15,10 +15,9 @@ import protocol as proto                                                       #
 from canvas import Canvas                                                      # noqa: E402
 from compiler import (Device, FLAT_BASE, Graph, GraphError, IF_HOLD, IF_SKIP, TYPES, n_inputs_of, n_outlets_of, pack_patch,   # noqa: E402
                       unpack_patch)
-from pdfile import dict_to_pd, pd_to_dict                                      # noqa: E402
+import patchfile                                                                # noqa: E402
 from sim7 import Harness7                                                      # noqa: E402
 from test_daisy import connect, get_dump, setup                                # noqa: E402
-from textmode import TextError, graph_to_text                                  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -281,17 +280,6 @@ def test_errors():
     except GraphError as x:
         e = str(x)
     ok("oude firmware: melding", e is not None and "firmware" in e, e)
-    try:
-        graph_to_text(g); e = None
-    except TextError as x:
-        e = str(x)
-    ok("code editor weigert een patch met een if", e is not None and "if-box" in e, e)
-    g2 = Graph(); p = g2.add_node("patcher", ["x"]); new_if(g2.nodes[p]["sub"], None)
-    try:
-        graph_to_text(g2); e = None
-    except TextError as x:
-        e = str(x)
-    ok("... ook dieper in de patch", e is not None and "if-box" in e, e)
 
 
 def rand_graph(rng, n_if):
@@ -456,11 +444,19 @@ def test_store():
     g.nodes[f]["args"] = ["stem"]
     box(s, "outlet", box(s, "*", inl(s, 1), args=[2.0]), args=[0.0])
     box(g, "dac", f, args=[0])
-    back = Graph.from_dict(pd_to_dict(dict_to_pd(g.to_dict())))
-    ok(".pd heen en terug: zelfde programma", Device().compile(back, dry=True).program == Device().compile(g, dry=True).program)
+    back = Graph.from_dict(patchfile.loads(patchfile.dumps(g.to_dict())))
+    ok(".direk heen en terug: zelfde programma", Device().compile(back, dry=True).program == Device().compile(g, dry=True).program)
     n = next(n for n in back.nodes.values() if TYPES[n["type"]]["kind"] == "if")
-    ok(".pd: de naam blijft", n["args"] == ["stem"] and len(n["sub"].nodes) == len(s.nodes), n["args"])
+    ok(".direk: de naam blijft", n["args"] == ["stem"] and len(n["sub"].nodes) == len(s.nodes), n["args"])
     ok("json heen en terug", Graph.from_dict(json.loads(json.dumps(g.to_dict()))).to_dict() == g.to_dict())
+    # een if in een subpatch die twee keer gebruikt wordt: de inhoud staat een keer in het bestand, de standen per box
+    g3 = Graph(); p1 = g3.add_node("patcher", ["x"]); f3, s3 = new_if(g3.nodes[p1]["sub"], None)
+    k3 = s3.add_node("knob", []); s3.nodes[k3]["val"] = 0.25
+    p2 = g3.add_node("patcher", ["x"]); g3.nodes[p2]["sub"] = Graph.from_dict(g3.nodes[p1]["sub"].to_dict())
+    g3.nodes[p2]["sub"].nodes[f3]["sub"].nodes[k3]["val"] = 0.75
+    text = patchfile.dumps(g3.to_dict())
+    ok(".direk: een if in een gedeelde subpatch, met eigen standen", Graph.from_dict(patchfile.loads(text)).to_dict() == g3.to_dict()
+       and text.count('"type": "if"') == 1, text)
     r = Run(g)
     d = get_dump(r.h)
     prog = bytes(d["prog"][:d["plen"]])

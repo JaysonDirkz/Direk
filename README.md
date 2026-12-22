@@ -17,14 +17,17 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
 - `editor/editor.py`: de GUI (Pure Data-stijl, eigen canvas op een Dear PyGui-drawlist); delen in `ed_draw.py` (tekenen),
-  `ed_files.py` (bestanden), `ed_device.py` (de MCU, MIDI-learn), `ed_code.py` (code editor, paneel, hulp), `ui_style.py`
+  `ed_files.py` (bestanden), `ed_device.py` (de MCU, MIDI-learn), `ed_help.py` (uitleg en hulp), `ui_style.py`
   (kleuren, voorkeuren, toetsen)
 - `editor/canvas.py`: alle canvas-logica zonder GUI (boxes, hit-testing, slepen, verbinden, tekst parsen, geen overlap); delen in
   `canvas_mouse.py`, `canvas_edit.py` en `canvas_base.py` (maten, boxtekst, draadvormen)
 - `editor/router.py`: draden met rechte hoeken om de boxes heen en naast elkaar (zonder GUI)
 - `editor/compiler.py`: graph, volgorde en feedback-analyse, celindeling (`Device`) en de berichten naar de MCU; verzamelt alleen,
   de code staat in `nodespec.py`, `graph.py`, `device.py`, `devcompile.py`, `adopt.py`, `devcommon.py` en `patchpack.py`
-- `editor/textmode.py`: de code editor zonder GUI; verzamelt alleen, de code staat in `textparse.py`, `text2graph.py` en `graph2text.py`
+- `editor/patchfile.py`: het bestandsformaat (`.direk`); `editor/subfiles.py`: subpatches als bestand in een project
+- `editor/boxtext.py`: de tekst in een box met meer dan een node (`wrap(adc(0) + 5, change())`)
+- `tools/convert_patches.py`: zet oude patches (`.pd`, `.json`) om naar `.direk`
+- `pd/`: een prototype van een Pd-external; ligt stil, zie [pd/README.md](pd/README.md)
 - `editor/protocol.py` (framing en berichten), `editor/link.py` (serieel)
 - `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), canvas-logica en een smoketest van de editor
@@ -116,33 +119,30 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** = midden horizontaal / verticaal;
   **Alt+Shift+H** / **Alt+Shift+V** = horizontaal / verticaal verdelen (vanaf drie boxes).
 - **COM-poort**: precies een poort wordt automatisch gekozen en na 100 ms verbonden; bij meerdere kies je er een in het uitklapmenu, dat verbindt meteen. *Device > Refresh Ports* leest de poorten opnieuw.
-- **File > Load** (het bestand in het veld *File*) vraagt eerst of een niet opgeslagen patch bewaard moet worden (zonder eerdere naam wordt het `patch.pd`, of `patch-<tijd>.pd` als die al bestaat).
-- **Projecten:** een patch staat in een projectmap: `delay/delay.pd` met de map `delay/subpatchers/` ernaast. **File > Save As...**
-  opent een bestandskiezer: kies een plek en typ een naam (`delay`), dan maakt de editor `delay/delay.pd` en
+- **File > Load** (het bestand in het veld *File*) vraagt eerst of een niet opgeslagen patch bewaard moet worden (zonder eerdere naam wordt het `patch.direk`, of `patch-<tijd>.direk` als die al bestaat).
+- **Projecten:** een patch staat in een projectmap: `delay/delay.direk` met de map `delay/subpatchers/` ernaast. **File > Save As...**
+  opent een bestandskiezer: kies een plek en typ een naam (`delay`), dan maakt de editor `delay/delay.direk` en
   `delay/subpatchers/`. Kies je een bestaande projectmap, dan komt de patch daarin (een project kan meer patches hebben).
-  **Save** van een los bestand (zoals een oude `patch.pd`) vraagt eerst om een projectmap (Save As); openen gaat gewoon.
-- **Bestandsformaat:** een patch is Pd-tekst (`.pd`); Direk is een dialect van Pd, dus Pd en plugdata openen hem ook (Direk-boxen
-  die Pd niet kent zijn daar rode boxen, maar ze en hun draden blijven bewaard). Heeft Pd of cyclone een box met dezelfde
-  betekenis, dan heet de box zo, ook in de editor: `phasor~`, `+~`, `clip~`, `scale~` (map), `delta~`, `table` (buffer),
-  `tabread~` (read), `adc~`/`dac~` (Pd telt kanalen vanaf 1: `dac~ 1` = `dac 0`), een constante is `[sig~ 0.5]`. Een ingang zonder
-  draad of argument heeft de standaardwaarde van Pd/cyclone (meestal 0: `[*~]` vermenigvuldigt met 0). De oude namen
-  typ je nog gewoon. Een box met een uitdrukking (`adc i+2` in een lus) houdt zijn Direk-naam, net als een `dac` waarvan je de
-  uitgang gebruikt (`dac~` heeft er geen). Het bestand eindigt met `[direk/daisy version 3 update_hz 10]`: in plugdata zet
-  dat de controle van [direk/daisy] aan. GUI-boxen zijn de Pd-GUI-objecten (toggle = `tgl`,
-  trigger = `bng`, slider = `vsl`, numbox = `nbx`, meter = `vu`, num = getalbox); hun naam staat in het label, MIDI-learn in het
-  receive-veld (`midi.cc.0.74`). Extra's op andere boxen zijn @-attributen (`[clip~ 0 1 @block]`; `@name lfo` alleen voor een naam die je zelf in de
-  code editor gaf, verzonnen namen als `mul1` komen niet in het bestand), een vertraging op een
-  draad is een box `[wire.z]` / `[wire.zb]` in de draad. Alles staat in [editor/pdfile.py](editor/pdfile.py). Een oud `.json`-bestand
-  opent nog (Opslaan schrijft dan `.pd` ernaast); een hele map omzetten: `py -3 tools/json_to_pd.py <map>`.
+  **Save** van een los bestand (niet in een projectmap) vraagt eerst om een projectmap (Save As); openen gaat gewoon.
+- **Bestandsformaat:** een patch is een `.direk`-bestand: JSON met een box en een draad per regel, dus goed te lezen en met git te
+  vergelijken (een box verplaatsen verandert een regel). De inhoud van een subpatch staat er een keer in. Mislukt het opslaan
+  halverwege, dan blijft het oude bestand heel. De vorm staat bovenin [editor/patchfile.py](editor/patchfile.py).
+- **Oude patches (`.pd`, `.json`) omzetten:** `py -3 tools/convert_patches.py <map of bestand>` (Windows; elders `python3`). Elke
+  `<naam>.pd` krijgt een `<naam>.direk` ernaast, ook in `subpatchers/`; het oude bestand blijft staan. De editor zelf opent alleen `.direk`.
+- **Namen van boxes:** heeft Pd of cyclone een box met dezelfde betekenis, dan heet de box zo in de editor: `phasor~`, `+~`,
+  `clip~`, `scale~` (map), `delta~`, `table` (buffer), `tabread~` (read), `adc~`/`dac~` (tellen vanaf 1: `dac~ 1` = `dac 0`), een
+  constante is `[sig~ 0.5]`. Een ingang zonder draad of argument heeft de standaardwaarde van Pd/cyclone (meestal 0: `[*~]`
+  vermenigvuldigt met 0). De Direk-namen (`phasor`, `dac 0`) typ je net zo goed; die staan ook in het bestand. Een box met een
+  uitdrukking (`adc i+2` in een lus) houdt zijn Direk-naam, net als een `dac` waarvan je de uitgang gebruikt (`dac~` heeft er geen).
 - **Subpatches als bestanden:** bij elke keer opslaan schrijft de editor elke subpatch van de patch als
-  `subpatchers/<naam>.pd` (nieuwe, en die je in deze patch veranderd hebt). `[naam]` typen haalt een subpatch uit die map als
+  `subpatchers/<naam>.direk` (nieuwe, en die je in deze patch veranderd hebt). `[naam]` typen haalt een subpatch uit die map als
   hij nog niet in de patch zit; de namen staan ook in de suggesties. Een patch houdt zijn eigen kopie. Is het bestand
   intussen veranderd (door een andere patch), dan wordt het niet overschreven: de box toont `echo *` met een gele rand, de
   uitleg en de melding bij opslaan en laden zeggen wat er is ("het bestand is nieuwer" of "allebei veranderd"), en rechtsklik
   geeft *Reload from File* (Ctrl+Z zet terug) of *Save to File (Overwrite)*. Standen van knoppen en
   MIDI-learn in een subpatch horen bij de box en tellen niet als verandering.
 - **File > Open...** opent een bestandskiezer om een patch te openen (net als Load, dus met de vraag om eerst op te slaan); werkt op elk systeem.
-- **Slepen:** sleep een `.pd`-patch uit de Verkenner op het venster om hem te openen (net als Laden). Op Windows getest; op Linux en
+- **Slepen:** sleep een `.direk`-patch uit de Verkenner op het venster om hem te openen (net als Laden). Op Windows getest; op Linux en
   macOS probeert de editor het via GLFW (de bibliotheek onder Dear PyGui). Dat is daar nog niet getest, en zonder OpenGL-context
   (macOS met Metal) lukt het niet; gebruik dan *File > Open...*.
 - **Draden** kun je ook van een ingang naar een uitgang slepen. **Herverbinden:** geselecteerde draden hebben een wit handvat aan beide
@@ -155,7 +155,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Uitlijnen tijdens slepen:** een ingang klikt recht onder de uitgang waar zijn draad vandaan komt (en een uitgang recht boven
   de ingang waar zijn draad heen gaat), binnen 10 px, zodat de draad recht omlaag loopt. Anders klikken randen, middens en in- en
   uitgangen vast op die van omringende boxes (binnen 6 px). Een doorzichtige roze lijn laat zien waarop.
-- **Klembord:** Ctrl+C zet de selectie als JSON-tekst op het systeemklembord; Ctrl+V plakt die weer, ook in een andere geopende editor. Je kunt ook de complete inhoud van een patchbestand (bijv. `patch.pd`) kopieren en met Ctrl+V plakken: de boxes komen dan bij wat er al staat, in de weergave waar je bent (Ctrl+Z maakt het ongedaan). MIDI-learn-koppelingen gaan mee.
+- **Klembord:** Ctrl+C zet de selectie als JSON-tekst op het systeemklembord; Ctrl+V plakt die weer, ook in een andere geopende editor. Je kunt ook de complete inhoud van een patchbestand (bijv. `patch.direk`) kopieren en met Ctrl+V plakken: de boxes komen dan bij wat er al staat, in de weergave waar je bent (Ctrl+Z maakt het ongedaan). MIDI-learn-koppelingen gaan mee.
 - **Subpatch (Ctrl+E):** de selectie wordt een subpatch-box met een naam (`sub1`, `sub2`, ...; de box toont alleen de naam, dubbelklik bewerkt hem). Elke draad die de selectie in- of uitgaat wordt een `[in n]` of `[out n]`.
 - **If-box (`[if]` of `[if naam]`):** een subpatch die alleen rekent als zijn eerste ingang niet 0 is. Typ `if`, of zet een selectie erin
   met Ctrl+Shift+E (rechtsklik: *Put in If*); Ctrl+klik opent hem, *Remove If, Keep Contents* haalt de if weer weg.
@@ -167,7 +167,6 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   - Audio die blijft staan is een gelijkspanning: wil je stilte zonder klik, laat dan eerst een envelope uitklinken. Dat kan vanzelf:
     maak de voorwaarde `gate || env > 0`, met de envelope *in* de if en de `>` *erbuiten* op block-rate. De if gaat dan uit zodra
     de envelope 0 is.
-  - De code editor kent de if-box (nog) niet: een patch met een if blijft in de weergave Nodes.
 - **Subpatch typen:** `[sub naam]` maakt een lege subpatch, `[naam code]` een met de code als losse boxen erin (de code zoals in
   een expressiebox, ook met meerdere regels: lege plekken en `in(n)` worden de ingangen, regels zonder `=` en `out(n) =` de
   uitgangen). `[naam]` van een bestaande subpatch is nog een box met dezelfde inhoud; `[naam code]` met een naam die al bestaat
@@ -177,7 +176,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   de naam mag overal waar een getal mag, ook in subpatches: `[* fb]`, `wrap(, , n)`, `for i 0 n`. Een subpatch kan namen
   gebruiken die nergens een waarde krijgen (`[echo wrap(in(0), , time_ms) * fb]`); de box geeft ze: `[echo time_ms=6 fb=0.5]`.
   Twee echo-boxen delen de inhoud, elk met eigen waarden; een waarde van de box wint van een parameter met dezelfde naam.
-  Ontbreekt een waarde, dan geeft compileren een fout. In de code editor: `param fb = 0.5` en `echo(x, time_ms: 6, fb: 0.5)`.
+  Ontbreekt een waarde, dan geeft compileren een fout.
   **Hernoemen** (`[fb 0.5]` wordt `[gain 0.5]`, of `[echo time_ms=6]` wordt `[echo tm=6]`) hernoemt ook waar de naam gebruikt
   wordt: in boxes, expressieboxen, loopgrenzen en subpatches. Geeft een andere box van een gedeelde subpatch zelf een waarde
   met die naam, dan blijft de inhoud gelijk en krijgt de box die de parameter van buiten gebruikte `fb=gain` (of `tm=time_ms`).
@@ -193,7 +192,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Subpatch uitklappen:** de boxes uit het subpatch komen terug als losse boxes op de plek van de patcher-box (het omgekeerde
   van Ctrl+E). Draden via een `inlet` of `outlet` worden rechtstreekse draden, een blokvertraging blijft alleen op draden die al
   binnen het subpatch liepen (net als bij het compileren, dus de patch klinkt hetzelfde). Ctrl+Z zet het subpatch terug.
-- **Subpatches bewaren in en terughalen uit de Daisy:** bij elke opslag zet de editor de complete patch (subpatches met namen, boxformaten, MIDI-learn, buffernamen en de bestandsnaam) gecomprimeerd in de meta-ruimte van de Daisy (16 kB, vanaf byte 1024).
+- **Subpatches bewaren in en terughalen uit de Daisy:** bij elke opslag zet de editor de complete patch (subpatches met namen, boxformaten, MIDI-learn, buffernamen en de bestandsnaam) gecomprimeerd in de meta-ruimte van de Daisy (16 kB, vanaf byte 4096).
   Laad je de graph uit de Daisy (bij verbinden), dan komt die patch terug in plaats van een platte graph, zonder iets opnieuw te sturen: de toestand op de Daisy blijft. De editor controleert eerst of de bewaarde patch precies het programma geeft dat draait; zo niet (bijv. gewijzigd en nog niet bewaard),
   dan komt de platte graph terug en staat de reden in de melding. Opslaan stuurt alleen de stukken meta die veranderd zijn.
 - **Messages:** *Messages* in de menubalk opent een lijst met alle meldingen van deze sessie (nieuwste bovenaan, met tijd; fouten rood, waarschuwingen oranje). Zolang het venster dicht is telt het de nieuwe fouten, bijv. *Messages (2)*. *Wissen* maakt de lijst leeg.
@@ -213,20 +212,12 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   **Shift+L** koppelt de geselecteerde boxen los. De koppeling gaat mee in het patchbestand, het klembord en de Daisy.
 - **Uitleg bij in- en uitgangen:** houd de muis stil boven een ingang/uitgang voor naam, beschrijving, standaardwaarde, waar de draad vandaan komt en (bij uitgangen) de actuele waarde.
 - **Pinnen:** een ingang met een getal in de box heeft geen pin (`clip 0 1`: alleen `in`). Een draad op een ingang wist het getal ervan.
-- **Weergave (View, Ctrl+T):** nodes, code of split (code links, nodes rechts; sleep de grijze rand ertussen). De code editor
-  toont de hele patch als tekst (zie SPEC.md) met regelnummers. Bestaande boxes houden hun plek, nieuwe krijgen er automatisch een. In de split volgen code en
-  nodes elkaar; een klik op een regel selecteert zijn boxes, geselecteerde boxes kleuren hun regelnummer blauw. Ga je met de
-  pijltjes, Home/End of PgUp/PgDn naar een andere regel, dan selecteert dat ook zijn boxes. Dear PyGui kan de cursor niet
-  uitlezen: de editor houdt hem zelf bij (klik, toetsen, typen); na bijv. dubbelklikken kan hij er even naast zitten.
-- **Expressiebox (meerdere nodes in een box):** met haakjes typ je zoals in de code editor, bijv. `wrap(adc(0) + 5, change(), 1)`.
+- **Expressiebox (meerdere nodes in een box):** met haakjes typ je een expressie, bijv. `wrap(adc(0) + 5, change(), 1)`.
   Elke lege plek is een pin (van links naar rechts), ook de ingangen die aan het einde van een aanroep ontbreken; een naam zonder
   haakjes (`change`) heeft al zijn ingangen open. De box heeft de uitgang(en) van de buitenste aanroep (`dsy.svf(adc(0))`: alle
   uitgangen van svf). Niet in een expressiebox: bedieningsboxen, dac/midi-uitgangen, subpatches, loops, mc-boxen en namen van draden.
   cpu per box telt de hele expressie. Is het maar een node (`clip(, 0, 1)`), dan wordt het een gewone box in de gewone notatie
-  (behalve met een lege plek: `if(, , 5)`). In de code editor staat een expressiebox als gewone expressie en elke losse box
-  op een eigen regel (losse boxes blijven dus los); terug naar de nodes
-  wordt elke expressie met meer dan een node weer een expressiebox (een naam uit een andere regel wordt een draad op een pin;
-  bedieningsboxen, subpatches en `blk(...)` blijven eigen boxes).
+  (behalve met een lege plek: `if(, , 5)`).
 - **sysex uit:** `midi.sysexout("abc", , 65, )` stuurt `F0 'a' 'b' 'c' <in1> 65 <in2> F7` zodra een ingang verandert (en bij het
   laden). Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een ingang wordt een byte (afgerond, begrensd op
   0..127). `[midi.sysexoutbuf naam]` stuurt buffer `naam` als sysex als gate stijgt (`midi.sysexoutbuf naam steeds`: zolang gate
@@ -242,7 +233,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   maakt buffer `seq` van 8 plekken met een ingang per plek (elke sample geschreven), uitgang = grootte; lees hem met `read seq`.
   Beide bestaan alleen in de editor: de compiler klapt ze open tot `buffer`, `write`, `read` en constanten (zoals een expressiebox),
   dus de firmware hoeft niet te veranderen. Een lookup kost een eigen buffer (`lookup.<nummer>`, van de 16) en per waarde een
-  `write` die een keer per blok draait. In de code editor: `v, n = lookup(idx, 4, 5, 8, 3)` en `bank("seq", 8, a, b)`.
+  `write` die een keer per blok draait.
 - **Meerdere regels in een box:** Enter geeft een nieuwe regel, Tab maakt de box af (ook voor een keuze uit de lijst).
   Elke regel zonder `=` is de volgende uitgang (`wrap(, , 100)` en `change()` op twee regels: twee uitgangen);
   `out(1) = x` kiest de uitgang, `out(1)` rechts van `=` leest hem, en `var1 = ...` is een naam die alleen in de box bestaat.

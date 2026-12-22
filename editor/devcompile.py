@@ -3,7 +3,7 @@ de volgorde, de blokplanning en de bytes van het programma."""
 from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
 from graph import Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
 from nodespec import (BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
-    VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, CTRL_EVENT, holds_value, is_dsp, mc_args_error,
+    VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
 
 
@@ -367,9 +367,6 @@ class Compilation:
         erbij: sample_x, met hun plek in apos."""
         eg, an, spec_of, dev = self.eg, self.an, self.spec_of, self.dev
         ctrl = self.ctrl = control_rate(eg, an, self.nodes, spec_of)
-        self.ctrl_legacy = control_rate(eg, an, self.nodes, spec_of, legacy=True)   # voor de melding bij een oude patch
-        # boxen die nu per tick rekenen en dat met de oude regels per sample deden (pure bewerkingen geven hetzelfde: niet gemeld)
-        self.rate_changed = sorted(spec_of[u]["name"] for u in ctrl - self.ctrl_legacy if spec_of[u]["name"] in CTRL_EVENT | {"trigger"})
         sample = self.sample = [u for u in an.order if u not in ctrl]
         apos = self.apos = {u: k for k, u in enumerate(an.order)}
         sset = self.sset = set(sample)
@@ -763,5 +760,4 @@ class Compilation:
                 views[u] = out_cell[u]
         watch_n = max(views.values()) + 1 if views else 0
         return Compiled(bytes(prog), self.seq, out_cell, watch_n, set(self.an.broken), sorted(self.writes.items()), self.fresh,
-                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl, self.ctrl_legacy,
-                        self.rate_changed)
+                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl)

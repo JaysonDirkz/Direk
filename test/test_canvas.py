@@ -1387,7 +1387,6 @@ check("gewone nodes houden hun naam", _sugg("phasor")[0][0] == "phasor", _sugg("
 
 # ---- expressiebox: meerdere nodes op een regel in een box ---------------------------------------------------------------
 from compiler import Device as D5, flatten as flat5  # noqa: E402
-from textmode import graph_to_text as g2t, text_to_graph as t2g, text_changes as tchg  # noqa: E402
 cv = Canvas()
 ea = make(cv, "adc 1", 0, 0)
 ex = make(cv, "wrap(adc(0) + 5, change(), 1)", 0, 100)
@@ -1398,15 +1397,15 @@ check("expressiebox: een pin per lege plek (hier de ingang van change)", cv.pins
 cv.graph.connect(ea, ex, 0); cv.graph.connect(ex, ed_, 0)
 G5 = Graph.from_dict(cv.graph.to_dict())
 names5 = sorted(TYPES_BY_NAME(n) for n in flat5(G5)[0].nodes.values())
-ref5 = t2g("dac(0) = wrap(adc(0) + 5, change(adc(1)), 1)", boxes=False).graph
-check("expressiebox klapt open tot dezelfde nodes als de tekst", names5 == sorted(TYPES_BY_NAME(n) for n in ref5.nodes.values()), names5)
-check("expressiebox compileert even groot als de tekstversie", len(D5().compile(G5).program) == len(D5().compile(ref5).program))
+cvr = Canvas()                                                      # dezelfde patch met losse boxes
+r5 = [make(cvr, t, 0, 100 * k) for k, t in enumerate(("adc 0", "+ 5", "adc 1", "change", "wrap 0 1", "dac 0"))]
+for s5, d5, i5 in ((0, 1, 0), (1, 4, 0), (2, 3, 0), (3, 4, 1), (4, 5, 0)):
+    cvr.graph.connect(r5[s5], r5[d5], i5)
+ref5 = cvr.graph
+check("expressiebox klapt open tot dezelfde nodes als losse boxes", names5 == sorted(TYPES_BY_NAME(n) for n in ref5.nodes.values()), names5)
+check("expressiebox compileert even groot als losse boxes", len(D5().compile(G5).program) == len(D5().compile(ref5).program))
 check("expressiebox: opslaan en laden houdt de inhoud",
       Graph.from_dict(G5.to_dict()).to_dict() == G5.to_dict() and G5.nodes[ex].get("sub") is not None)
-txt5, keys5 = g2t(cv.graph)
-check("expressiebox naar tekst: een gewone expressie, losse boxes een eigen regel",
-      txt5.strip() == "adc1 = adc(1)\nwrap1 = wrap(adc(0) + 5, change(adc1), 1)\ndac(0) = wrap1", txt5)
-check("expressiebox: tekst doet hetzelfde (geen waarschuwing)", not tchg(cv.graph, txt5, keys5))
 check("lege plekken: van links naar rechts, ook aan het einde", (lambda u: cv.pins(u) == [0, 1])(make(cv, "wrap(add(, 5), wrap(, 0, 10), 100)", 300, 0)))
 check("getal op een ingang zonder argument: een const erin", cv.pins(make(cv, "clip(0.5, 0, 1)", 300, 100)) == [])
 check("naam zonder haakjes in een expressie: alle ingangen open", cv.text_of(make(cv, "wrap(change)", 300, 200)) == "wrap(change())")
@@ -1438,7 +1437,6 @@ check("expressiebox in een loop: i per kopie", sorted(n["args"][0] for n in fl5.
 
 # ---- expressiebox met meerdere regels: elke regel zonder = is een uitgang, out(n) = kiest de uitgang, namen blijven in de box
 from canvas import BOX_H  # noqa: E402
-from textmode import graph_shape  # noqa: E402
 
 
 def out_src(cv, uid):
@@ -1479,10 +1477,6 @@ d0, d1 = make(cv, "dac 0", 300, 300), make(cv, "dac 1", 400, 300)
 cv.graph.connect(a1, m2, 0); cv.graph.connect(m2, d0, 0, 0); cv.graph.connect(m2, d1, 0, 1)
 for u in (m1, m3, m4):
     cv.graph.remove_node(u)
-txt6, keys6 = g2t(cv.graph)
-check("box met meerdere regels naar tekst: gewone regels", "wrap(adc1, , 100)" in txt6 and "change(" in txt6, txt6)
-check("... de tekst doet hetzelfde (geen waarschuwing)", not tchg(cv.graph, txt6, keys6))
-check("... terug: dezelfde vorm", graph_shape(t2g(txt6).graph) == graph_shape(cv.graph))
 check("box met meerdere uitgangen: opslaan en laden", Graph.from_dict(cv.graph.to_dict()).to_dict() == cv.graph.to_dict())
 cv.sel = {m2}
 cv.edit_selected()
@@ -1596,9 +1590,6 @@ got9 = sorted((TYPES_BY_NAME(n), str(n["args"])) for n in f9.nodes.values() if T
 check("compileren: n = 2, fb * 2 = 1, time_ms = 1 en 7, de parameterbox met draad is een constante",
       got9 == [("*", "[2.0]"), ("const", "[0.5]"), ("wrap", "[None, 1.0]"), ("wrap", "[None, 1.0]"), ("wrap", "[None, 7.0]")], got9)
 check("opslaan en laden houdt de waarden van de subpatch-box", Graph.from_dict(cv.graph.to_dict()).nodes[e9].get("params") == {"time_ms": {"expr": "n/2"}})
-txt9, keys9 = g2t(cv.graph)
-check("naar tekst: param en echo(..., time_ms: ...)", "param fb = 0.5" in txt9 and "time_ms: n / 2" in txt9, txt9)
-check("... de tekst doet hetzelfde", not tchg(cv.graph, txt9, keys9))
 cv.sel = {e10}; cv.edit_selected(); cv.commit_edit("echo")
 try:
     flat5(Graph.from_dict(cv.graph.to_dict()))

@@ -1735,17 +1735,14 @@ def test_block_rate():
     h.midi_out.clear(); h.run(3); h.run(3); h.cmd("MOUT")
     ok("ccout block-rate: een bericht bij een nieuwe stand", h.midi_out == [(0xB0, 7, 64)], str(h.midi_out))
     h.close()
-    # oude regels: alleen pure bewerkingen (zo meldt de editor wat er in een oude patch verandert)
-    old = c.ctrl_legacy
-    ok("oude regels: counter, delta, z, trigger, ccout niet block-rate", not ({cn, dl, zz, tr, ct, co} & old) and kn in old, str(old))
 
 
 def test_rate_force():
     """Rate met de hand forceren (node-veld "rate"): block-rate ook met een audio-ingang (die levert zijn laatste sample, van de
     vorige tick), sample-rate ook met block-rate ingangen; MIDI blijft block-rate. Een geforceerde phasor stapt met de tickduur.
-    ticks2samps/samps2ticks rekenen met de blokgrootte; uptime telt samples. De rate gaat mee door opslaan, subpatches,
-    expressieboxen en de code editor (@block / @sample achter een regel)."""
-    from textmode import text_to_graph, graph_to_text
+    ticks2samps/samps2ticks rekenen met de blokgrootte; uptime telt samples. De rate gaat mee door opslaan, subpatches en
+    expressieboxen."""
+    from boxtext import expr_graph
     g = Graph()
     kn = g.add_node("knob", [0, 1000], (0, 0)); g.nodes[kn]["val"] = 100.0
     pb = g.add_node("phasor", [], (0, 40)); g.connect(kn, pb, 0); g.nodes[pb]["rate"] = "block"
@@ -1800,26 +1797,17 @@ def test_rate_force():
     c = Device().compile(g, dry=True)
     names = {u: TYPES[n["type"]]["name"] for u, n in flatten(g)[0].nodes.items()}
     inner = {names[u] for u in c.ctrl if u in names}
-    ok("subpatch @block: phasor erin block-rate, de slide met eigen sample-rate niet",
+    ok("subpatch geforceerd naar block: phasor erin block-rate, de slide met eigen sample-rate niet",
        "phasor" in inner and "slide" not in inner, str(inner))
-    # code editor: @block / @sample per regel; een expressie is een box
-    src = "k = knob()\np = phasor(k * 4) @block\nq = slide(p, 4, 4) @sample\ndac(0) = q\n"
-    b = text_to_graph(src)
-    rates = sorted((TYPES[n["type"]]["name"], n.get("rate")) for n in b.graph.nodes.values() if n.get("rate"))
-    ok("code editor: @block op een expressie, @sample op een box", rates == [("expr", "block"), ("slide", "sample")], str(rates))
-    t, _ = graph_to_text(b.graph)
-    ok("code editor: terug naar tekst met @block / @sample", "p = phasor(k * 4) @block" in t and "q = slide(p, 4, 4) @sample" in t, t)
-    c = Device().compile(b.graph, dry=True)
-    fl = flatten(b.graph)[0]
-    ok("expressiebox @block: alles erin block-rate", {TYPES[fl.nodes[u]["type"]]["name"] for u in c.ctrl if u in fl.nodes} >= {"phasor", "*"},
-       str(c.ctrl))
-    for bad, why in (("k = knob()\ndac(0) = k @block", "naar block-rate"), ("x = midi.cc(0, 1) @sample", "naar sample-rate"),
-                     ("@block", "aan het einde"), ("p = phasor(1) @block @sample", "hooguit een rate")):
-        try:
-            text_to_graph(bad)
-            ok(f"code editor fout: {bad!r}", False)
-        except Exception as e:                                         # noqa: BLE001
-            ok(f"code editor fout: {bad!r}", why in str(e), str(e))
+    # een expressiebox geeft zijn rate ook door
+    g = Graph()
+    k = g.add_node("knob", [0, 1], (0, 0))
+    ex = g.add_node("expr", ["phasor(mul(, 4))"], (0, 40)); g.nodes[ex]["sub"] = expr_graph("phasor(mul(, 4))"); g.nodes[ex]["rate"] = "block"
+    g.connect(k, ex, 0); g.connect(ex, g.add_node("dac", [0], (0, 80)), 0)
+    c = Device().compile(g, dry=True)
+    fl = flatten(g)[0]
+    ok("expressiebox geforceerd naar block: alles erin block-rate",
+       {TYPES[fl.nodes[u]["type"]]["name"] for u in c.ctrl if u in fl.nodes} >= {"phasor", "*"}, str(c.ctrl))
 
 
 def test_block_diff(n_graphs=40):

@@ -12,7 +12,8 @@ from typing import Optional
 from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, eval_expr, is_expr,
     macro_error, max_args, mc_args_error, mc_role, port_nr)
 from nodespec import pd_imm_base, pd_name
-from textmode import TextError, box_from_text, box_to_text
+from boxtext import TextError, box_from_text, box_to_text
+from patchfile import is_patch_text, loads
 from protocol import SPEC
 
 
@@ -177,9 +178,9 @@ def box_text(spec, args):
         nr = port_nr({"args": args})
         name = next((a for a in args if isinstance(a, str)), None)
         return " ".join(["in" if spec["name"] == "inlet" else "out"] + ([str(nr)] if nr is not None else []) + ([name] if name else []))
-    if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek (uit de code editor) en tekst kan alleen in de tekstnotatie
+    if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek en tekst kan alleen in de tekstnotatie
         return box_to_text(spec, args)
-    if any(isinstance(a, dict) for a in args):          # een uitdrukking (adc i+2, * fb): de Direk-naam, zoals in het .pd-bestand
+    if any(isinstance(a, dict) for a in args):          # een uitdrukking (adc i+2, * fb): de Direk-naam, zoals in het bestand
         return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
     base = pd_imm_base(spec)
     if base and spec["imm"]:                          # adc~ 1 = Direk adc 0: Pd telt de kanalen vanaf 1
@@ -200,8 +201,8 @@ def box_height(text):
 
 
 def parse_box_text(text, loopvars=()):
-    """'clip 0 0.5' -> (node-spec, [0.0, 0.5]). Met haakjes is het de notatie van de code editor (clip(, 0, 0.5), zie
-    textmode.box_from_text), bedoeld voor boxes met meerdere nodes op een regel. Gooit BoxTextError met een leesbare
+    """'clip 0 0.5' -> (node-spec, [0.0, 0.5]). Met haakjes is het een expressie (clip(, 0, 0.5), zie
+    boxtext.box_from_text), bedoeld voor boxes met meerdere nodes op een regel. Gooit BoxTextError met een leesbare
     melding. loopvars: de loopvariabelen op deze plek (in een loop-box): dan mag een getal ook een uitdrukking zijn (dac i+2)."""
     st = text.strip()
     words = st.replace(",", ".").split()
@@ -569,10 +570,9 @@ def snapshot_to_json(snap) -> str:
 
 
 def patch_to_snapshot(data):
-    """Een compleet patchbestand (zoals Opslaan het schrijft: version/nodes met uid/links) als selectie, om te plakken.
-    None als het geen geldige patch is."""
+    """Een complete patch (graph-dict) als selectie, om te plakken. None als het geen geldige patch is."""
     try:
-        if not isinstance(data, dict) or "nodegui" in data or not data.get("nodes") or "uid" not in data["nodes"][0]:
+        if not data.get("nodes"):
             return None
         g = Graph.from_dict(data)                         # controleert de patch en zet de outlets bij de links
     except Exception:                                      # noqa: BLE001
@@ -589,27 +589,13 @@ def patch_to_snapshot(data):
             "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")}}
 
 
-def is_patch_json(text):
-    """Is de tekst een compleet patchbestand (en geen selectie uit Ctrl+C)?"""
-    try:
-        if text.lstrip().startswith("#N canvas"):         # Pd-tekst: het bestandsformaat
-            return True
-        data = json.loads(text)
-        return isinstance(data, dict) and "nodegui" not in data and bool(data.get("nodes")) and "uid" in data["nodes"][0]
-    except Exception:                                      # noqa: BLE001  geen JSON of een andere vorm
-        return False
-
-
 def snapshot_from_json(text):
     """Omgekeerde van snapshot_to_json; None bij alles wat geen geldige selectie is.
-    Een compleet patchbestand (Pd-tekst zoals Opslaan hem schrijft, of het oude JSON) wordt ook geaccepteerd."""
+    De tekst van een compleet patchbestand (.direk) wordt ook geaccepteerd."""
     try:
-        from pdfile import is_pd_text, pd_to_dict
-        if is_pd_text(text):
-            return patch_to_snapshot(pd_to_dict(text))
+        if is_patch_text(text):
+            return patch_to_snapshot(loads(text))
         data = json.loads(text)
-        if isinstance(data, dict) and "nodegui" not in data:
-            return patch_to_snapshot(data)
         if not isinstance(data, dict) or data.get("nodegui") != 1 or not data["nodes"]:
             return None
         nodes, vals, sizes, subs, learns, rates = [], {}, {}, {}, {}, {}

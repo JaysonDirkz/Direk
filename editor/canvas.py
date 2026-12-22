@@ -13,7 +13,7 @@ import re
 import time
 
 import router
-from compiler import (Graph, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
+from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
 from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, HIT, IO_GAP_Y, IO_PAD_X, IO_PAD_Y, IO_R, IO_W, KNOB_HEAD, MIDI_BIND,
     MIDI_OUT, NUMBOX_STEP, NUMBOX_TRI, NUM_W, RESIZE_ZONE, SLIDER_HEAD, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
@@ -24,8 +24,23 @@ from canvas_mouse import CanvasMouse
 from canvas_base import (MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, SLIDER_W, SLIDER_H, IO_H, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
     SLIDER_MIN_W, SLIDER_MIN_H, SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, FREE_RADII, EXPR_ID, NAMES, BoxTextError, display_name,
     EXPR_TOKEN, parse_box_text, MIDI_NOTE_OUTS, PORT_WORDS, _is_number, _parse_own, _number, legacy_only, suggestions,
-    _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot, is_patch_json,
+    _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot,
     snapshot_from_json, Edit)
+
+
+def try_patch(data):
+    """Probeert een graph-dict uit een bestand: maken, tekenen (alle niveaus) en compileren, los van de patch in de editor.
+    Gooit een fout als er iets niet klopt (een met de hand bewerkt bestand); een gewone compileerfout telt niet, die toont
+    de editor bij de box."""
+    cv = Canvas(Graph.from_dict(data))
+    for path in cv._graph_paths():
+        cv.path = path
+        for u in cv.graph.nodes:
+            cv.rect(u), cv.text_of(u), cv.pins(u), cv.n_outlets(u)
+    try:
+        Device().compile(cv.root, dry=True)
+    except GraphError:
+        pass
 
 
 class Canvas(CanvasMouse, CanvasEdit):

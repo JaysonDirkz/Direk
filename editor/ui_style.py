@@ -64,8 +64,8 @@ HELP_KEYS = [
     ("draadeinde slepen", "geselecteerde draden hebben handvatten: sleep er een naar een andere ingang/uitgang; met meerdere draden geselecteerd gaat die kant van allemaal mee (Alt + sleep vanaf een aangesloten ingang kan ook)"),
     ("rechtsklik op een box", "menu: subpatch maken, naam wijzigen, verwijderen, rate forceren; bij een subpatch ook uitklappen en openen"),
     ("R", "rate van de geselecteerde boxen forceren: automatisch -> block -> sample -> automatisch. Automatisch volgt de ingangen "
-          "(alles block-rate: de box ook); een geforceerde box heeft een b of s rechtsboven, en in de code editor @block of @sample "
-          "achter zijn regel. MIDI is altijd block-rate; DaisySP en adc/dac zijn altijd sample-rate"),
+          "(alles block-rate: de box ook); een geforceerde box heeft een b of s rechtsboven. "
+          "MIDI is altijd block-rate; DaisySP en adc/dac zijn altijd sample-rate"),
     ("Ctrl+Z / Ctrl+Y", "ongedaan maken / opnieuw (ook Ctrl+Shift+Z)"),
     ("Ctrl+A", "alles selecteren"),
     ("pijltjes", "selectie schuiven (Shift = 10 stappen)"),
@@ -83,34 +83,7 @@ HELP_KEYS = [
     ("Shift+scrollwiel", "horizontaal schuiven"),
     ("Ctrl+scrollwiel", "zoomen rond de muis"),
     ("F1", "dit hulpvenster"),
-    ("Ctrl+T", "weergave wisselen: nodes, code of split (code links, nodes rechts; de rand ertussen kun je slepen). De code "
-               "editor is C++-achtig: osc1 = dsy.osc(440) * 0.5, dac(0) = osc1 (zie SPEC.md). In split kiest een klik op een regel (of de pijltjes) zijn boxes, en geselecteerde "
-               "boxes kleuren hun regelnummer. In 'code' staan de bedieningsboxen in een paneel ernaast"),
 ]
-
-
-CODE_DELAY = 0.3                      # seconden na de laatste toets in de code editor: dan lezen en (als het klopt) sturen
-
-
-PANEL_W = 270                         # breedte van het paneel met bedieningsboxen in de weergave 'code'
-
-
-VIEWS = ("nodes", "code", "split")    # de weergaven (Ctrl+T wisselt in deze volgorde)
-
-
-GUTTER_W = 40                         # breedte van de kolom met regelnummers naast de code
-
-
-CODE_PAD_Y = 3                        # ruimte boven de eerste regel in het tekstveld (FramePadding van Dear PyGui)
-
-
-CODE_PAD_X = 4                        # ruimte links van de eerste letter in het tekstveld
-
-
-SPLIT_BAR_W = 8                       # de sleepbare rand tussen nodes en code
-
-
-SPLIT_MIN = 200                       # zo smal kan een helft van de split hooguit worden
 
 
 PING_TRIES = 6
@@ -276,7 +249,7 @@ def use_palette(g):
 set_palette("licht")
 
 
-PREFS_PATH = os.path.join(os.path.expanduser("~"), ".direk.json")   # voorkeuren van de editor (kleurmodus, breedte van de split)
+PREFS_PATH = os.path.join(os.path.expanduser("~"), ".direk.json")   # voorkeuren van de editor (kleurmodus)
 OLD_PREFS_PATH = os.path.join(os.path.expanduser("~"), ".daisyvizz.json")   # van voor de naam Direk
 
 
@@ -314,9 +287,6 @@ TOOL_GRAY = (175, 205, 230, 255)
 
 
 OK_GREEN, WARN_AMBER, ERR_RED = (90, 230, 130, 255), (255, 200, 80, 255), (255, 110, 110, 255)
-
-
-SEL_HL = (96, 156, 255, 255)         # regelnummer van een regel waarvan de boxes geselecteerd zijn
 
 
 VIEWPORT_TITLE = "Direk"
@@ -389,14 +359,7 @@ KEY_LEFT, KEY_RIGHT = _key("mvKey_Left"), _key("mvKey_Right")
 KEY_ENTER, KEY_F2 = _key("mvKey_Return", "mvKey_Enter"), _key("mvKey_F2")
 
 
-KEY_T = _key("mvKey_T")
 KEY_R = _key("mvKey_R")
-
-
-KEY_HOME, KEY_END = _key("mvKey_Home"), _key("mvKey_End")
-
-
-KEY_PGUP, KEY_PGDN = _key("mvKey_Prior", "mvKey_PageUp"), _key("mvKey_Next", "mvKey_PageDown")
 
 
 ALIGN_LABELS = {label: mode for mode, label, _key in ALIGN_MENU}
