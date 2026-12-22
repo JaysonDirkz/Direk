@@ -25,7 +25,9 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   De editor valt nooit om en blijft nooit half staan: elke stap van de hoofdlus en elke callback (die met
   `manual_callback_management` ook in de hoofdlus lopen) is bewaakt; een onverwachte fout komt met traceback in Messages,
   een halve bewerking wordt teruggedraaid (een bewerking is een transactie) en een graph die niet meer heel is gaat terug
-  naar het laatste herstelpunt. Daarna werkt de editor gewoon door.
+  naar het laatste herstelpunt. Daarna werkt de editor gewoon door. Ook de leesthread van de seriele verbinding stopt
+  alleen als de poort weg is (`closed`); een fout bij het ontleden of ontcijferen komt als `fault` in Messages, de parser
+  begint schoon en de thread leest door.
 - **MCU** (`core/`): voert de bytecode uit, **deelt zelf niets uit** (geen allocator, geen heap) en **controleert** alles wat binnenkomt:
   een ongeldig programma geeft een `ERROR` en het draaiende programma blijft ongemoeid.
 - De MCU meldt in `PONG` wat de editor moet weten: versie, limieten, ondersteunde nodetypes, poolgroottes en de grootte van elk
@@ -320,6 +322,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-patch, opslaan, dump/adopt (g++ voor de PC)
 python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, geheugenbudget op de Seed (DaisySP + arm-none-eabi-g++)
 python3 test/test_patchstore.py   # de complete patch in de meta
+python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (poort weg) stopt de leesthread
 python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
 python3 test/test_pdfile.py       # het bestandsformaat (.pd): lezen, schrijven, heen en terug, zelfde MCU-programma
 python3 test/test_canvas.py       # canvas-logica

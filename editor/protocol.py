@@ -101,6 +101,7 @@ def encode_frame(cmd: int, payload: bytes = b"") -> bytes:
 
 class FrameParser:
     """Voer ruwe bytes in; krijg (cmd, payload)-tuples terug. Slechte frames worden geteld."""
+    MAX_FRAME = 4096      # langer zonder 0-byte is geen frame (ruis): weggooien, zodat de buffer niet eindeloos groeit
 
     def __init__(self):
         self.buf = bytearray()
@@ -110,6 +111,9 @@ class FrameParser:
         frames = []
         for b in data:
             if b != 0:
+                if len(self.buf) >= self.MAX_FRAME:
+                    self.buf = bytearray()
+                    self.bad_frames += 1
                 self.buf.append(b)
                 continue
             if not self.buf:

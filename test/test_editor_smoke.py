@@ -647,6 +647,12 @@ ed.save_inflight = True
 ed.link.events.put(("saved",))
 ed.flush_save(timeout=1.0)
 check("flush_save wacht tot SAVED binnen is", not ed.save_inflight)
+link_before = ed.link
+ed.link.events.put(("fault", "ontleden van ontvangen bytes", "RuntimeError: kapot", 1, "Traceback (most recent call last):\n  ...\nRuntimeError: kapot"))
+ed.poll_events()
+check("fout in de leesthread: melding, de verbinding blijft", "leesthread" in ed.note and "kapot" in ed.note
+      and ed.link is link_before, ed.note)
+check("... met de traceback in de meldingen", any(t.startswith("Traceback") for _, t, _k in ed.log))
 
 # ---- COM-poort: precies een poort wordt gekozen en (na 100 ms) verbonden; bij meerdere gebeurt niets ----------------
 made = []

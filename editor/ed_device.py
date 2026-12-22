@@ -424,6 +424,12 @@ class EditorDevice:
                     self.last_midi_out = (a["last_out"], now if fresh else now - 10.0)
             elif kind == "closed":
                 self.disconnect(f"verbinding verbroken: {ev[1]}")
+            elif kind == "fault":                               # fout in de leesthread; de verbinding werkt door
+                where, first, n, tb = ev[1:5]
+                self.set_msg(f"interne fout in de leesthread ({where}): {first}" + (f" ({n}x)" if n > 1 else "")
+                             + "; de verbinding werkt door (details in Messages)", True)
+                if tb:
+                    self.add_log(tb.rstrip(), "err")
 
     # ---- overbelasting ------------------------------------------------------------------------
     def set_overload(self, mode):

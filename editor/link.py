@@ -1,6 +1,7 @@
 """Seriele verbinding met de MCU: leest in een eigen thread, levert events via een queue."""
 import queue
 import threading
+import traceback
 
 import protocol as proto
 
@@ -45,20 +46,51 @@ class SerialLink:
         self.ser = ser
         self.events = queue.Queue()
         self.parser = proto.FrameParser()
+        self._faults = {}                   # foutregel -> hoe vaak: een fout die blijft terugkomen niet elke keer melden
         self._wlock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._reader, daemon=True)
         self._thread.start()
 
     def _reader(self):
-        try:
-            while not self._stop.is_set():
+        """De leesthread. Alleen een fout bij het lezen van de poort (poort weggehaald, enz.) stopt hem, met 'closed'. Elke
+        andere fout (ontleden, ontcijferen) wordt gemeld met een 'fault'-event; daarna leest hij gewoon door."""
+        while not self._stop.is_set():
+            try:
                 data = self.ser.read(256)
+            except Exception as e:
+                if not self._stop.is_set():                 # bij close() is een leesfout geen nieuws
+                    self.events.put(("closed", str(e)))
+                return
+            try:
                 if data:
-                    for cmd, payload in self.parser.feed(data):
-                        self._dispatch(cmd, payload)
-        except Exception as e:          # poort weggehaald, enz.
-            self.events.put(("closed", str(e)))
+                    self._handle(data)
+            except Exception:                               # een fout in de verwerking: de verbinding blijft
+                self._fault("verwerken van ontvangen bytes", reset=True)
+
+    def _handle(self, data):
+        try:
+            frames = self.parser.feed(data)
+        except Exception:                                   # de parser zit in een onbekende toestand: schoon beginnen
+            self._fault("ontleden van ontvangen bytes", reset=True)
+            return
+        for cmd, payload in frames:
+            self._dispatch(cmd, payload)
+
+    def _fault(self, where, reset=False):
+        """Meldt een fout in de leesthread (de eerste keer met traceback; daarna alleen af en toe met het aantal)."""
+        try:
+            tb = traceback.format_exc()
+            first = tb.strip().splitlines()[-1]
+            n = self._faults.get((where, first), 0) + 1
+            self._faults[(where, first)] = n
+            if reset:
+                bad, self.parser = self.parser.bad_frames + 1, proto.FrameParser()
+                self.parser.bad_frames = bad
+            if n == 1 or n in (10, 100, 1000) or n % 10000 == 0:
+                self.events.put(("fault", where, first, n, tb if n == 1 else None))
+        except Exception:                                   # melden mag de leesthread nooit laten stoppen
+            pass
 
     def _dispatch(self, cmd, payload):
         ev = proto.EVT
@@ -83,8 +115,9 @@ class SerialLink:
                 self.events.put(("profile", proto.decode_profile(payload)))
             elif cmd == ev["COMMITTED"]:
                 self.events.put(("committed", proto.decode_committed(payload)))
-        except Exception:
+        except Exception:                   # een bericht dat niet te ontcijferen is: tellen en (af en toe) melden
             self.parser.bad_frames += 1
+            self._fault(f"ontcijferen van bericht {cmd}")
 
     def _send(self, frame: bytes):
         with self._wlock:
