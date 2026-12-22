@@ -11,7 +11,6 @@ from typing import Optional
 
 from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, eval_expr, is_expr,
     macro_error, max_args, mc_args_error, mc_role, port_nr)
-from nodespec import pd_imm_base, pd_name
 from boxtext import TextError, box_from_text, box_to_text
 from patchfile import is_patch_text, loads
 from protocol import SPEC
@@ -149,11 +148,6 @@ class BoxTextError(ValueError):
     pass
 
 
-def display_name(spec):
-    """De naam in de box: de Pd-naam als Pd (of cyclone) een box met dezelfde betekenis heeft (phasor~), anders de Direk-naam."""
-    return pd_name(spec)
-
-
 def fmt_arg(v):
     if is_expr(v):                                   # uitdrukking in een loopvariabele (i+2)
         return v["expr"].replace(" ", "")
@@ -180,14 +174,7 @@ def box_text(spec, args):
         return " ".join(["in" if spec["name"] == "inlet" else "out"] + ([str(nr)] if nr is not None else []) + ([name] if name else []))
     if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek en tekst kan alleen in de tekstnotatie
         return box_to_text(spec, args)
-    if any(isinstance(a, dict) for a in args):          # een uitdrukking (adc i+2, * fb): de Direk-naam, zoals in het bestand
-        return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
-    base = pd_imm_base(spec)
-    if base and spec["imm"]:                          # adc~ 1 = Direk adc 0: Pd telt de kanalen vanaf 1
-        k = len(arg_slots(spec))
-        if k < len(args) and isinstance(args[k], float):
-            args = list(args[:k]) + [args[k] + base] + list(args[k + 1:])
-    return " ".join([display_name(spec)] + [fmt_arg(v) for v in args])
+    return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
 
 
 def box_width(text, n_inputs=0):
@@ -231,7 +218,7 @@ MIDI_NOTE_OUTS = ("gate", "pitch", "vel")
 FREE_NOT = {"in", "out", "blk", "sub", "for", "return", "if", "param", "loop", "comment"}   # nooit een parameternaam
 
 
-PORT_WORDS = {"in": "inlet", "inlet": "inlet", "inlet~": "inlet", "out": "outlet", "outlet": "outlet", "outlet~": "outlet"}
+PORT_WORDS = {"in": "inlet", "inlet": "inlet", "out": "outlet", "outlet": "outlet"}
 
 
 def _is_number(w):
@@ -269,8 +256,7 @@ def _parse_own(text, loopvars=()):
                            f"({MIDI_NOTE_OUTS[OLD_NOTE[spec['name']]]})")
     if spec["kind"] == "if" and (len(tokens) > 2 or any(_number(t) is not None for t in tokens[1:])):
         raise BoxTextError("if heeft alleen een naam (mag ook weg); de voorwaarde is zijn eerste ingang. Kiezen tussen twee waarden is ? a b")
-    name, args = display_name(spec), []
-    base = pd_imm_base(spec) if tokens[0].lower() == pd_name(spec).lower() else 0   # adc~ 1 = adc 0
+    name, args = spec["name"], []
     rest = tokens[1:]
     if spec["strs"]:                                  # leidende woorden: buffernaam, modus
         k = 0
@@ -296,11 +282,6 @@ def _parse_own(text, loopvars=()):
                 raise BoxTextError(f"'{t}' is geen getal (namen hier: {', '.join(loopvars)})")
             raise BoxTextError(f"'{t}' is geen getal")
         args.append(v)
-    if base and spec["imm"] and len(args) > len(arg_slots(spec)) and isinstance(args[len(arg_slots(spec))], float):
-        k = len(arg_slots(spec))
-        if args[k] < base:
-            raise BoxTextError(f"{name}: kanaal moet {base} of hoger zijn (Pd telt vanaf {base})")
-        args[k] -= base
     m = max_args(spec)
     if spec["strs"]:
         from compiler import split_args, strs_error

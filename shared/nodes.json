@@ -126,11 +126,7 @@
     }
    ],
    "doc": "a + b, verzadigend",
-   "out": "a + b",
-   "pd": {
-    "name": "+~",
-    "lib": "vanilla"
-   }
+   "out": "a + b"
   },
   {
    "id": 4,
@@ -151,11 +147,7 @@
     }
    ],
    "doc": "a - b, verzadigend",
-   "out": "a - b",
-   "pd": {
-    "name": "-~",
-    "lib": "vanilla"
-   }
+   "out": "a - b"
   },
   {
    "id": 5,
@@ -176,11 +168,7 @@
     }
    ],
    "doc": "a * b, verzadigend",
-   "out": "a * b",
-   "pd": {
-    "name": "*~",
-    "lib": "vanilla"
-   }
+   "out": "a * b"
   },
   {
    "id": 6,
@@ -201,11 +189,7 @@
     }
    ],
    "doc": "a / b; delen door 0 geeft 0",
-   "out": "a / b (delen door 0 geeft 0)",
-   "pd": {
-    "name": "/~",
-    "lib": "vanilla"
-   }
+   "out": "a / b (delen door 0 geeft 0)"
   },
   {
    "id": 7,
@@ -226,11 +210,7 @@
     }
    ],
    "doc": "rest van a / b (teken van a, zoals fmod); b = 0 geeft 0",
-   "out": "rest van a / b",
-   "pd": {
-    "name": "%~",
-    "lib": "cyclone"
-   }
+   "out": "rest van a / b"
   },
   {
    "id": 8,
@@ -256,11 +236,7 @@
     }
    ],
    "doc": "absolute waarde",
-   "out": "absolute waarde van a",
-   "pd": {
-    "name": "abs~",
-    "lib": "vanilla"
-   }
+   "out": "absolute waarde van a"
   },
   {
    "id": 10,
@@ -281,11 +257,7 @@
     }
    ],
    "doc": "a == b",
-   "out": "1 als a gelijk is aan b, anders 0",
-   "pd": {
-    "name": "==~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a gelijk is aan b, anders 0"
   },
   {
    "id": 11,
@@ -306,11 +278,7 @@
     }
    ],
    "doc": "a != b",
-   "out": "1 als a ongelijk is aan b, anders 0",
-   "pd": {
-    "name": "!=~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a ongelijk is aan b, anders 0"
   },
   {
    "id": 12,
@@ -331,11 +299,7 @@
     }
    ],
    "doc": "a < b",
-   "out": "1 als a < b, anders 0",
-   "pd": {
-    "name": "<~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a < b, anders 0"
   },
   {
    "id": 13,
@@ -356,11 +320,7 @@
     }
    ],
    "doc": "a > b",
-   "out": "1 als a > b, anders 0",
-   "pd": {
-    "name": ">~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a > b, anders 0"
   },
   {
    "id": 14,
@@ -381,11 +341,7 @@
     }
    ],
    "doc": "a <= b",
-   "out": "1 als a <= b, anders 0",
-   "pd": {
-    "name": "<=~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a <= b, anders 0"
   },
   {
    "id": 15,
@@ -406,11 +362,7 @@
     }
    ],
    "doc": "a >= b",
-   "out": "1 als a >= b, anders 0",
-   "pd": {
-    "name": ">=~",
-    "lib": "cyclone"
-   }
+   "out": "1 als a >= b, anders 0"
   },
   {
    "id": 16,
@@ -636,11 +588,7 @@
     }
    ],
    "doc": "kleinste van a en b",
-   "out": "de kleinste van a en b",
-   "pd": {
-    "name": "min~",
-    "lib": "vanilla"
-   }
+   "out": "de kleinste van a en b"
   },
   {
    "id": 27,
@@ -658,11 +606,7 @@
     }
    ],
    "doc": "grootste van a en b",
-   "out": "de grootste van a en b",
-   "pd": {
-    "name": "max~",
-    "lib": "vanilla"
-   }
+   "out": "de grootste van a en b"
   },
   {
    "id": 28,
@@ -688,11 +632,7 @@
     }
    ],
    "doc": "begrenst in tot lo..hi",
-   "out": "in, vastgezet tussen lo en hi",
-   "pd": {
-    "name": "clip~",
-    "lib": "vanilla"
-   }
+   "out": "in, vastgezet tussen lo en hi"
   },
   {
    "id": 29,
@@ -782,11 +722,7 @@
     }
    ],
    "doc": "schaalt in van inlo..inhi naar outlo..outhi (zonder begrenzing)",
-   "out": "in omgerekend van het bereik inlo..inhi naar outlo..outhi",
-   "pd": {
-    "name": "scale~",
-    "lib": "cyclone"
-   }
+   "out": "in omgerekend van het bereik inlo..inhi naar outlo..outhi"
   },
   {
    "id": 32,
@@ -813,11 +749,7 @@
    ],
    "state": 1,
    "doc": "loopt naar in toe: omhoog met vertraging up, omlaag met vertraging down (1 = direct)",
-   "out": "in, met glijdende overgang (hoger: up, lager: down; in samples)",
-   "pd": {
-    "name": "slide~",
-    "lib": "cyclone"
-   }
+   "out": "in, met glijdende overgang (hoger: up, lager: down; in samples)"
   },
   {
    "id": 33,
@@ -847,11 +779,7 @@
    ],
    "state": 1,
    "doc": "in minus de vorige waarde van in",
-   "out": "in minus de vorige in",
-   "pd": {
-    "name": "delta~",
-    "lib": "cyclone"
-   }
+   "out": "in minus de vorige in"
   },
   {
    "id": 35,
@@ -866,11 +794,7 @@
    ],
    "state": 1,
    "doc": "+1 als in steeg, -1 als in daalde, anders 0",
-   "out": "1 bij stijgen, -1 bij dalen, anders 0",
-   "pd": {
-    "name": "change~",
-    "lib": "cyclone"
-   }
+   "out": "1 bij stijgen, -1 bij dalen, anders 0"
   },
   {
    "id": 36,
@@ -965,11 +889,7 @@
    ],
    "state": 2,
    "doc": "ramp 0..1 met freq Hz",
-   "out": "zaagtand 0..1 met frequentie freq",
-   "pd": {
-    "name": "phasor~",
-    "lib": "vanilla"
-   }
+   "out": "zaagtand 0..1 met frequentie freq"
   },
   {
    "id": 40,
@@ -1064,12 +984,7 @@
    },
    "doc": "audio-ingang n (0..9): het huidige sample, -1..1",
    "id": 45,
-   "out": "het huidige sample van deze audio-ingang",
-   "pd": {
-    "name": "adc~",
-    "lib": "vanilla",
-    "imm_base": 1
-   }
+   "out": "het huidige sample van deze audio-ingang"
   },
   {
    "cname": "DAC",
@@ -1088,13 +1003,7 @@
    },
    "doc": "v naar audio-uitgang n (0..9); geeft v door; bij twee dac's op dezelfde uitgang wint de laatste",
    "id": 46,
-   "out": "v (gaat ook naar de audio-uitgang)",
-   "pd": {
-    "name": "dac~",
-    "lib": "vanilla",
-    "imm_base": 1,
-    "outs": 0
-   }
+   "out": "v (gaat ook naar de audio-uitgang)"
   },
   {
    "cname": "MC_ADC",
@@ -1277,11 +1186,7 @@
    ],
    "doc": "MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz)",
    "id": 56,
-   "out": "frequentie in Hz",
-   "pd": {
-    "name": "mtof~",
-    "lib": "vanilla"
-   }
+   "out": "frequentie in Hz"
   },
   {
    "cname": "NOISE",
@@ -1290,11 +1195,7 @@
    "doc": "ruisgenerator: een nieuwe willekeurige waarde -1..1 per sample",
    "id": 57,
    "state": 1,
-   "out": "willekeurige waarde -1..1, nieuw bij elk sample",
-   "pd": {
-    "name": "noise~",
-    "lib": "vanilla"
-   }
+   "out": "willekeurige waarde -1..1, nieuw bij elk sample"
   },
   {
    "cname": "SAH",
@@ -1406,11 +1307,7 @@
    ],
    "doc": "samples naar milliseconden",
    "id": 64,
-   "out": "milliseconden",
-   "pd": {
-    "name": "sampstoms~",
-    "lib": "cyclone"
-   }
+   "out": "milliseconden"
   },
   {
    "cname": "MS2S",
@@ -1424,11 +1321,7 @@
    ],
    "doc": "milliseconden naar samples",
    "id": 65,
-   "out": "samples",
-   "pd": {
-    "name": "mstosamps~",
-    "lib": "cyclone"
-   }
+   "out": "samples"
   },
   {
    "cname": "MS2HZ",
@@ -1504,12 +1397,7 @@
    ],
    "immlen": 7,
    "doc": "declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte",
-   "out": "de grootte van de buffer in samples",
-   "pd": {
-    "name": "table",
-    "lib": "vanilla",
-    "outs": 0
-   }
+   "out": "de grootte van de buffer in samples"
   },
   {
    "cname": "WRITE",
@@ -1574,14 +1462,7 @@
    ],
    "immlen": 2,
    "doc": "leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0)",
-   "out": "de waarde uit de buffer",
-   "pd": {
-    "name": "tabread~",
-    "lib": "vanilla",
-    "no_strs": [
-     "modus"
-    ]
-   }
+   "out": "de waarde uit de buffer"
   },
   {
    "cname": "MC_READ",
@@ -1660,11 +1541,7 @@
    "id": 75,
    "targets": [
     "pc"
-   ],
-   "pd": {
-    "name": "inlet~",
-    "lib": "vanilla"
-   }
+   ]
   },
   {
    "cname": "OUTLET",
@@ -1687,12 +1564,7 @@
    "id": 76,
    "targets": [
     "pc"
-   ],
-   "pd": {
-    "name": "outlet~",
-    "lib": "vanilla",
-    "outs": 0
-   }
+   ]
   },
   {
    "cname": "MIDI_IN",

@@ -22,7 +22,7 @@ from canvas_edit import CanvasEdit
 from canvas_mouse import CanvasMouse
 # herexport: wat naar de deelmodules verhuisde is ook hier te importeren
 from canvas_base import (MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, SLIDER_W, SLIDER_H, IO_H, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
-    SLIDER_MIN_W, SLIDER_MIN_H, SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, FREE_RADII, EXPR_ID, NAMES, BoxTextError, display_name,
+    SLIDER_MIN_W, SLIDER_MIN_H, SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, FREE_RADII, EXPR_ID, NAMES, BoxTextError,
     EXPR_TOKEN, parse_box_text, MIDI_NOTE_OUTS, PORT_WORDS, _is_number, _parse_own, _number, legacy_only, suggestions,
     _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot,
     snapshot_from_json, Edit)

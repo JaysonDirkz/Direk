@@ -64,7 +64,7 @@ check("min en plus blijven nodes", parse_box_text("-")[0]["name"] == "-" and par
 check("geen suggesties bij een getal", __import__("canvas").suggestions("0.5") == [])
 check("lege tekst geweigerd", perr("   ") is not None)
 check("tekstnotatie met haakjes: een node, getoond in de gewone notatie", parse_box_text("clip(, 0, 1)")[1] == [0.0, 1.0]
-      and box_text(NAMES["clip"], [0.0, 1.0]) == "clip~ 0 1")
+      and box_text(NAMES["clip"], [0.0, 1.0]) == "clip 0 1")
 check("tekstnotatie: lege plek blijft leeg en wordt zo getoond", parse_box_text("if(, , 5)")[1] == [None, 5.0]
       and box_text(NAMES["?"], [None, 5.0]) == "if(, , 5)")
 check("tekstnotatie: geen namen van draden", "geen namen" in (perr("clip(x, 0, 1)") or ""))
@@ -141,7 +141,7 @@ cv.begin_edit(m); cv.commit_edit("neg")
 check("minder ingangen: draad naar slot 1 vervalt", (k, m, 1) not in cv.graph.links and cv.graph.nodes[m]["args"] == [])
 cv.pop_events()
 cv.begin_edit(m); cv.commit_edit("clip 0 2")
-check("argumenten worden bewaard als lijst (getoond met de Pd-naam)", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.text_of(m) == "clip~ 0 2")
+check("argumenten worden bewaard als lijst (getoond met de Direk-naam)", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.text_of(m) == "clip 0 2")
 cv.begin_edit(m); cv.commit_edit("   ")
 check("lege tekst bij bestaande box: ongewijzigd", cv.graph.nodes[m]["args"] == [0.0, 2.0] and cv.edit is None)
 
@@ -543,6 +543,21 @@ check("numbox: het driehoekje sleept de box", cv.drag["kind"] == "move")
 cv.mouse_up(mx + 4, my + mh / 2)
 nm2 = make(cv, "numbox 0 1", 300, 300)
 check("numbox 0 1: tekst en grenzen", cv.text_of(nm2) == "numbox 0 1" and cv.widget_limits(nm2) == (0, 1))
+# de naam in de box is de naam uit nodes.json: zelfde naam als in een expressie en in het bestand, kanalen vanaf 0
+for sp_ in {id(s): s for s in NAMES.values()}.values():
+    if sp_["kind"] in ("op", "midi") and not sp_["strs"] and not sp_.get("viewer") and sp_["name"] not in ("const", "midi.gate", "midi.pitch", "midi.vel"):
+        t_ = box_text(sp_, [])
+        if t_ != sp_["name"] or parse_box_text(t_)[0] is not sp_:
+            check(f"naam in de box: {sp_['name']}", False, t_)
+check("adc 0 en dac 0: kanalen vanaf 0", box_text(*parse_box_text("adc 0")) == "adc 0" and parse_box_text("adc 0")[1] == [0.0]
+      and parse_box_text("adc(0)")[1] == [0.0] and box_text(*parse_box_text("dac 3")) == "dac 3")
+for t_ in ("phasor~", "adc~ 1", "*~ 2"):               # de Pd-namen van voor .direk: melding met de goede naam
+    try:
+        parse_box_text(t_); e_ = ""
+    except BoxTextError as x_:
+        e_ = str(x_)
+    check(f"{t_}: geen Pd-namen meer, wel een suggestie", "bedoel je" in e_ and t_.split("~")[0] in e_.split("bedoel je")[1], e_)
+
 # een getal typen (zoals Max/Pd): selecteren, cijfers, Enter; Esc of een klik annuleert
 cv.sel, cv.sel_links = {nm}, set(); cv.pop_events()
 for ch in "-12.5.3":                                # de tweede punt telt niet

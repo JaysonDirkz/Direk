@@ -3,7 +3,6 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
-from canvas import display_name
 from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
 from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
@@ -23,7 +22,7 @@ class EditorHelp:
         spec = TYPES[n["type"]]
         if kind == "inlet":
             if spec.get("hidden_inputs") or slot >= len(spec["inputs"]):
-                return [f"ingang {slot + 1} van {display_name(spec)}"]
+                return [f"ingang {slot + 1} van {spec['name']}"]
             i = spec["inputs"][slot]
             n_in = len(spec["inputs"])
             lines = [f"ingang {slot + 1}/{n_in}: {i['name']}" + (f" - {i['doc']}" if i.get("doc") else "")]
@@ -52,7 +51,7 @@ class EditorHelp:
             if v is not None and not spec.get("viewer"):
                 lines.append(f"nu: {v:.4g}")
             return lines
-        lines = [" ".join([display_name(spec)] + arg_names(spec)), spec["doc"]]
+        lines = [" ".join([spec["name"]] + arg_names(spec)), spec["doc"]]
         ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"]]
         if ins and not spec.get("hidden_inputs"):
             lines.append("ingangen: " + ", ".join(ins))
@@ -108,7 +107,7 @@ class EditorHelp:
         for spec in SPEC["nodes"] + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
             if spec.get("internal") or spec["name"] in OLD_NOTE:
                 continue
-            head = " ".join([display_name(spec)] + arg_names(spec))
+            head = " ".join([spec["name"]] + arg_names(spec))
             hay = " ".join([spec["name"], *spec["aliases"], spec["doc"]]).lower()
             if q and q not in hay:
                 continue

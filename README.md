@@ -129,11 +129,9 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   halverwege, dan blijft het oude bestand heel. De vorm staat bovenin [editor/patchfile.py](editor/patchfile.py).
 - **Oude patches (`.pd`, `.json`) omzetten:** `py -3 tools/convert_patches.py <map of bestand>` (Windows; elders `python3`). Elke
   `<naam>.pd` krijgt een `<naam>.direk` ernaast, ook in `subpatchers/`; het oude bestand blijft staan. De editor zelf opent alleen `.direk`.
-- **Namen van boxes:** heeft Pd of cyclone een box met dezelfde betekenis, dan heet de box zo in de editor: `phasor~`, `+~`,
-  `clip~`, `scale~` (map), `delta~`, `table` (buffer), `tabread~` (read), `adc~`/`dac~` (tellen vanaf 1: `dac~ 1` = `dac 0`), een
-  constante is `[sig~ 0.5]`. Een ingang zonder draad of argument heeft de standaardwaarde van Pd/cyclone (meestal 0: `[*~]`
-  vermenigvuldigt met 0). De Direk-namen (`phasor`, `dac 0`) typ je net zo goed; die staan ook in het bestand. Een box met een
-  uitdrukking (`adc i+2` in een lus) houdt zijn Direk-naam, net als een `dac` waarvan je de uitgang gebruikt (`dac~` heeft er geen).
+- **Namen van boxes:** een box heet in de editor zoals in [NODES.md](NODES.md), in een expressie en in het bestand: `phasor`, `clip 0 1`,
+  `adc 0`, `dac 0` (kanalen tellen vanaf 0). De Pd-namen (`phasor~`, `adc~ 1`) kent de editor niet meer; oude `.pd`-patches krijgen
+  bij het omzetten de goede namen. Een ingang zonder draad of argument is meestal 0: `[*]` vermenigvuldigt dan met 0.
 - **Subpatches als bestanden:** bij elke keer opslaan schrijft de editor elke subpatch van de patch als
   `subpatchers/<naam>.direk` (nieuwe, en die je in deze patch veranderd hebt). `[naam]` typen haalt een subpatch uit die map als
   hij nog niet in de patch zit; de namen staan ook in de suggesties. Een patch houdt zijn eigen kopie. Is het bestand

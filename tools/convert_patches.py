@@ -109,6 +109,17 @@ def _comment_text(words):
     return text.replace(" ,", ",").replace(" ;", ";").strip()
 
 
+# de Pd- en cyclone-namen die boxes in versie 3 en 4 hadden -> Direk-naam
+PD_NAMES = {
+    "+~": "+", "-~": "-", "*~": "*", "/~": "/", "%~": "%", "abs~": "abs", "==~": "==", "!=~": "!=", "<~": "<", ">~": ">",
+    "<=~": "<=", ">=~": ">=", "min~": "min", "max~": "max", "clip~": "clip", "scale~": "map", "slide~": "slide",
+    "delta~": "delta", "change~": "change", "phasor~": "phasor", "adc~": "adc", "dac~": "dac", "mtof~": "mtof",
+    "noise~": "noise", "sampstoms~": "s2ms", "mstosamps~": "ms2s", "table": "buffer", "tabread~": "read", "inlet~": "inlet",
+    "outlet~": "outlet",
+}
+PD_FROM_1 = {"adc", "dac"}                             # deze telden met hun Pd-naam vanaf 1: [adc~ 1] = adc 0
+
+
 def _from_pd_form(node, spec):
     """De argumenten van een box met een Pd-naam: kanalen terug vanaf 0, en standaardwaarden van ingangen achteraan weg (zoals de box ze
     zelf zou hebben)."""
@@ -117,7 +128,7 @@ def _from_pd_form(node, spec):
     rest = args[len(strs):]
     slots = arg_slots(spec)
     if spec["imm"] and len(slots) < len(rest) and isinstance(rest[len(slots)], float):
-        rest[len(slots)] -= (spec.get("pd") or {}).get("imm_base", 0)   # het kanaal blijft staan: [dac~ 1] = [dac 0]
+        rest[len(slots)] -= spec["name"] in PD_FROM_1  # het kanaal blijft staan: [dac~ 1] = [dac 0]
     if len(rest) <= len(slots):
         while rest and isinstance(rest[-1], float) and rest[-1] == float(spec["inputs"][slots[len(rest) - 1]]["default"]):
             rest.pop()
@@ -263,7 +274,7 @@ def _box_node(words, x, y, restore=False):
         return node
     if t == "pd" and restore:
         t = "patcher"
-    spec = LOOKUP.get(t.lower())
+    spec = LOOKUP.get(PD_NAMES.get(t.lower(), t.lower()))
     sub_kind = spec is not None and spec["kind"] == "sub"
     args, params = [], {}
     for w in words[1:]:
@@ -273,7 +284,7 @@ def _box_node(words, x, y, restore=False):
         else:
             args.append(arg_in(w))
     node.update(type=spec["name"] if spec else t, args=args + node.pop("nrs", []))
-    if spec is not None and spec.get("pd") and t.lower() == spec["pd"]["name"].lower() and spec["kind"] != "port":
+    if t.lower() in PD_NAMES and spec["kind"] != "port":
         _from_pd_form(node, spec)                      # Pd-naam (phasor~, dac~ 1): terug naar de Direk-vorm
     if params:
         node["params"] = params

@@ -20,19 +20,6 @@ for _n in SPEC["nodes"]:
         continue
     for _name in [_n["name"]] + _n["aliases"] + _n["legacy"]:      # legacy: oude namen (bijv. ladder voor dsy.ladder)
         LOOKUP[_name.lower()] = _n
-    if _n.get("pd"):                               # de naam in Pd (of cyclone): phasor~, +~, scale~, ...
-        LOOKUP[_n["pd"]["name"].lower()] = _n
-
-
-def pd_name(spec):
-    """De naam van de box in Pd/cyclone als die dezelfde betekenis heeft (phasor~ voor phasor), anders de Direk-naam."""
-    pd = spec.get("pd")
-    return pd["name"] if pd else spec["name"]
-
-
-def pd_imm_base(spec):
-    """1 als Pd de in/uitgang vanaf 1 telt (adc~ 1 = Direk adc 0), anders 0."""
-    return (spec.get("pd") or {}).get("imm_base", 0)
 
 
 # commentaarbox: bestaat alleen in de editor (niet in nodes.json: dan veranderen de type-id's van de MCU niet)

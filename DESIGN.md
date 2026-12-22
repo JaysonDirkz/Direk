@@ -294,8 +294,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   in); de editor ververst de status elke seconde voor het `*`-teken en de gele rand.
 - **Bestandsformaat** (`.direk`, versie 5, `editor/patchfile.py`): JSON met een box en een draad per regel, zodat een wijziging in
   git een regel is. Het bestand volgt `Graph.to_dict()` (de vorm in het geheugen, ook van undo en klembord), maar alles staat er een keer in:
-  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `adc 0`), `args`, `pos` en wat er verder gezet is. Hoe de
-    editor een box toont (nu Pd/cyclone-namen, zie hieronder) staat los van het bestand;
+  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `adc 0`), `args`, `pos` en wat er verder gezet is. Diezelfde
+    naam staat in de box;
   - een draad is `[bron, uitgang, doel, ingang]`, met `"sample"` of `"block"` erachter bij een vaste vertraging. De volgorde telt
     (een lus breekt op de laatst gemaakte draad);
   - de inhoud van een subpatch staat bij zijn naam in `subs`; de standen en MIDI-learn van boxes erin zijn per subpatch-box eigen en staan
@@ -313,10 +313,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     elke nieuwe eigenschap van een box moest ook in Pd passen. De Pd-external ligt stil (`pd/README.md`), dus alleen de node-editor telt.
   - Direk is niet in productie: bij een nieuwe versie worden de patches omgezet, de editor heeft geen leescode voor oude formaten.
     `tools/convert_patches.py` is de enige plek die `.pd` en `.json` nog leest.
-- **Namen op het scherm:** een node met `"pd": {"name", "lib", "imm_base", "outs", "no_strs"}` in nodes.json heet in de editor zoals in
-  Pd of cyclone (alleen bij dezelfde betekenis en volgorde van ingangen); `imm_base` 1 = kanalen tellen vanaf 1, `outs` = uitgangen van
-  het Pd-object (gebruikt de box er meer, dan blijft de Direk-naam), een uitdrukking of lege plek houdt ook de Direk-naam. De
-  standaardwaarde van een ongekoppelde ingang is die van Pd/cyclone (`[*~]` = maal 0, `[phasor~]` = 0 Hz, `[mtof~]` = 0, `[scale~]` inhi 127).
+- **Namen op het scherm:** een box heet overal hetzelfde: de Direk-naam uit nodes.json, in de box, in een expressie en in het bestand
+  (`phasor`, `adc 0`; kanalen tellen vanaf 0). Van 2026-12-21 tot 2026-12-22 waren het Pd/cyclone-namen (`phasor~`, `adc~ 1`); zonder
+  Pd-external gaf dat alleen verwarring, want `adc~ 1` was `adc(0)` in een expressie. Alleen `tools/convert_patches.py` kent ze nog
+  (`PD_NAMES`). De standaardwaarden van een ongekoppelde ingang van toen zijn gebleven, anders zouden patches anders klinken (`[*]` = maal
+  0, `[phasor]` = 0 Hz, `[mtof]` = 0, `[map]` inhi 127).
 - **Stilgezet (2026-12-22):** de code editor (de hele patch als tekst) en de Pd-external. Reden: elke wijziging aan de node-editor moest
   ook daarin passen. De code editor is uit de editor gehaald en staat in git, commit `f2c51de` (`editor/textmode.py`, `textparse.py`,
   `text2graph.py`, `graph2text.py`, `ed_code.py`). De tekst in een box (expressiebox, `[naam code]`) hoort bij de node-editor en staat nu

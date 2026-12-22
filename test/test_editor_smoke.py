@@ -1111,7 +1111,7 @@ cl = ct.graph.add_node("clip", [], (50, 50)); ab = ct.graph.add_node("abs", [], 
 tl = edt.tip_lines(("inlet", cl, 1))
 check("inlet-uitleg: nummer, naam, beschrijving, standaard", "ingang 2/3: lo - ondergrens" == tl[0] and "niet verbonden" in tl[1] and "argument" in tl[2], tl)
 tl = edt.tip_lines(("inlet", cl, 0))
-check("inlet-uitleg: waar de draad vandaan komt", tl[1] == "komt van: abs~", tl)
+check("inlet-uitleg: waar de draad vandaan komt", tl[1] == "komt van: abs", tl)
 tl = edt.tip_lines(("outlet", cl, 0))
 check("outlet-uitleg beschrijft de uitkomst", "vastgezet tussen lo en hi" in tl[0], tl)
 mk = ct.graph.add_node("mc.split", [2, 3], (200, 50))
