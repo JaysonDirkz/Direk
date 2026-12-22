@@ -70,7 +70,7 @@ HELP_KEYS = [
     ("toggle / trigger", "(altijd vierkant) klikken, of een flank op de ingang (van <= 0 naar > 0), zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
     ("slider", "slepen zet de waarde; aan de linker- of bovenrand (of met Ctrl) versleep je de box. Breder dan hoog is hij horizontaal (ook via rechtsklik). Met een draad op de ingang is hij een statusbalk"),
     ("T", "in- en uitgangen van de geselecteerde boxen draaien: ingangen links en uitgangen rechts, of weer boven en onder (ook via rechtsklik)"),
-    ("matrix: bus.knob 3 4 0 10", "rijen, kolommen, min, max; ook bus.slider, bus.toggle, bus.trigger, bus.num en bus.meter. Een getal = een rij. De uitgang is een bus, rij voor rij; de rand of Ctrl+slepen versleept hem"),
+    ("matrix: sliders 3 4 0 10", "rijen, kolommen, min, max; ook knobs, nums, toggles en triggers. Een getal = een rij. Rij en kolom kiezen een cel, waarde geeft of zet zijn stand; een ingang zonder draad verandert niets (de cel is dan die je het laatst aanraakte). De rand of Ctrl+slepen versleept hem"),
     ("bediening in een subpatch", "staat ook in de box van het subpatch en werkt daar meteen; Ctrl+klik opent het subpatch"),
     ("rechterkant van een box slepen", "box breder of smaller maken (de lichtere zijkant is de greep, bij een gedraaide box de onderkant; bediening en getalbox schaal je aan de rechter- en onderrand). Smaller dan de tekst: die loopt over meer regels. De aansluitingen verdelen zich over de breedte"),
     ("draadeinde slepen", "geselecteerde draden hebben handvatten: sleep er een naar een andere ingang/uitgang; met meerdere draden geselecteerd gaat die kant van allemaal mee (Alt + sleep vanaf een aangesloten ingang kan ook)"),

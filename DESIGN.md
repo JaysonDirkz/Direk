@@ -97,6 +97,12 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
+- **Bediening en MIDI alleen na een gebeurtenis (`idle.skip`):** vooraan in het blokdeel staan de MIDI-learn-koppelingen en alle boxen die alleen
+  veranderen door MIDI of door de editor: bediening, `midi.cc`, `midi.gate` e.d., en rekenwerk dat alleen daarvan en van constanten afhangt (`IDLE_OK`,
+  `idle_part()`). `idle.skip` slaat dat stuk over zolang er geen MIDI, `MEM_WRITE`, programmawissel of andere blokgrootte was. Na zo'n gebeurtenis
+  draait het twee ticks: de tweede zet de puls van een trigger weer op 0. Boxen die uit zichzelf doorlopen (`counter`, `z`, `delta`, `slide`), die aan
+  een vertraagde draad zitten of in een if staan horen er niet bij. Het gemiddelde daalt, de piek in de tick na een gebeurtenis niet: reken voor het
+  budget dus met alles aan.
 - **Profiler (cpu per box), steekproeven:** `runSample<true>` zet voor elke instructie haar nummer in `cur_` (in `process()` maar tussen
   de instructies: `kCurRest`, erbuiten `kCurIdle`); `runSample<false>` is de gewone lus, dus uit kost hij niets. Een timer van de firmware
   (`setProfiler`, hogere prioriteit dan de audio, een frequentie die geen veelvoud van de bloksnelheid is) roept `profileSample()` aan,
@@ -274,15 +280,19 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= DIREK_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
   Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `editor/nodespec.py` (id -1): hij bestaat
   alleen in de editor, en zo veranderen de type-id's en `direk_types.h` van de MCU niet. `flatten()` laat hem weg.
-  Een slider of num met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `num` die zijn ingang kopieert: hij toont
+  Een slider, knob of num met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `num` die zijn ingang kopieert: hij toont
   de waarde en geeft hem door. Een num zonder draad leest zijn eigen cel, waar de editor (of `midi.bind`) de stand in schrijft: zo is een
   nodetype genoeg voor invoer en weergave (versie 28; eerder twee: `numbox` en `num`).
   Een toggle of trigger met een draad blijft wel te bedienen: een flank op de ingang werkt als een klik. De MCU zet de stand van zo'n
   toggle, dus hij staat in `views` en de editor neemt hem over (zoals bij MIDI-learn). Een puls van een trigger is te kort om terug te melden:
   `flatten()` zet er een `meter` aan (`lamp_fid`), waaraan de editor ziet dat hij afging; `adopt()` laat die meter weer weg.
-  Een matrix (`bus.knob 3 4 0 10`, `GRIDS` in `editor/nodespec.py`) bestaat alleen in de editor: `grid_sub()` in `graph.py` maakt er gewone
-  bedieningsboxen (uid 1..N), een `bus.split` en een `bus.join` van, dus standen, MIDI-learn en terugmeldingen werken per cel zonder nieuwe firmware. Het
-  maximum per bus is daarvoor 64 kanalen (`MAXCH`; was 16): alleen een grens van de editor, het budget aan cellen en programma blijft gelden.
+  Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
+  `[op][dst][ob][toestand][rij][kolom][waarde][min][max][draden][rijen][kolommen]` (min en max niet bij toggles en triggers). De uitgangscellen zijn rij, kolom,
+  waarde en daarachter een cel per stand; `draden` zegt welke van rij, kolom en waarde een draad hebben, de andere worden niet gelezen. De eerste
+  toestandscel schrijft de editor: volgnummer x 128 + cel + 1 van de cel die je aanraakte; de derde schrijft `midi.bindc`. Zo is een veld van
+  64 cellen een instructie in plaats van tientallen boxes. (Tot versie 30 was een matrix een veld losse boxes met een bus: `bus.knob`
+  e.d. Kiezen op rij en kolom vroeg dan een `bus.read` erbij en alle cellen kostten elke tick rekentijd. `patchfile.py` zet zo'n oude box om in
+  een subpatch met dezelfde bediening, `OLD_GRIDS`.) Een bus heeft hoogstens 64 kanalen (`MAXCH`), een matrix hoogstens 64 cellen.
   De standen en MIDI-learn per cel staan als `cells` bij de box, en horen net als `val` en `learn` bij de box en niet bij het bestand van
   een subpatch.
   De bediening in een subpatch staat ook in de box van dat subpatch (`canvas_panel.py`): een onderdeel heeft een pad (box, onderdeel, ...) en `fid()`

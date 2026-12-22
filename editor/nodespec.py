@@ -131,36 +131,17 @@ TYPES[MIDI_NOTE["id"]] = MIDI_NOTE
 LOOKUP["midi.note"] = MIDI_NOTE
 
 
-# bus.knob 3 4 0 10: een matrix van 3 rijen en 4 kolommen bedieningsboxen in een box, met een bus als uitgang (en bij slider, num en
-# meter een bus als ingang). Bestaat alleen in de editor: hij klapt open tot de gewone boxen met een bus.join (graph.grid_sub).
-# De standen en MIDI-learn van de cellen staan in node["cells"], rij voor rij.
+# Een matrix (sliders 3 4 0 10): 3 rijen en 4 kolommen bediening in een box, een node op de MCU (spec["grid"]: het type van een cel). Zijn
+# uitgangscellen zijn rij, kolom, waarde en daarachter de stand van elke cel (GRID_OUT + k). De standen en MIDI-learn staan in node["cells"],
+# rij voor rij.
 GRID_ROWS, GRID_COLS = 1, 4                        # zonder argumenten; een getal is een rij van zoveel
+GRID_OUT = 3                                       # zoveel uitgangscellen voor de cellen van de matrix
 
 
-def _grid(k, base, wat, limits, inp=None, out=True):
-    b = LOOKUP[base]
-    doc = f"matrix van {wat}: bus.{base} 3 4" + (" 0 10" if limits else "") + " geeft 3 rijen en 4 kolommen" \
-        + (" met bereik 0 tot 10" if limits else "") + f" (bus.{base} 8: een rij van 8). " \
-        + ("De uitgang is een bus met een kanaal per cel, rij voor rij" if out else "De ingang is een bus met een kanaal per cel, rij voor rij") \
-        + ("; met een bus op de ingang toont hij die waarden en is hij niet te bedienen" if inp and out and b.get("level_in") else
-           "; een flank op een kanaal van de ingang werkt als een klik op die cel" if inp and out else "")
-    s = dict(COMMENT, id=-10 - k, cname="GRID_" + b["cname"], name="bus." + base, aliases=[], kind="macro", grid=base, strs=[],
-             inputs=[{"name": "in", "default": 0, "arg": False, "doc": inp}] if inp else [], outs=[],
-             nums=[{"name": "rijen", "default": GRID_ROWS}, {"name": "kolommen", "default": GRID_COLS}]
-             + ([{"name": "min", "default": 0}, {"name": "max", "default": 1}] if limits else []),
-             doc=doc, out="een bus met de waarde van elke cel, rij voor rij" if out else "")
-    if not out:
-        s["viewer"] = True
-    TYPES[s["id"]] = LOOKUP[s["name"]] = s
-    return s
+GRID_IN = 3                                        # rij, kolom, waarde (min en max zijn alleen argumenten)
 
 
-GRIDS = [_grid(0, "slider", "schuiven", True, "bus met de waarden om te tonen (dan is er niets te bedienen)"),
-         _grid(1, "knob", "draaiknoppen", True),
-         _grid(2, "toggle", "schakelaars", False, "bus: een stijgende flank op kanaal k zet cel k om"),
-         _grid(3, "trigger", "drukknoppen", False, "bus: een stijgende flank op kanaal k geeft een puls van cel k"),
-         _grid(4, "num", "getalboxen", True, "bus met de waarden om te tonen (dan is er niets in te vullen)"),
-         _grid(5, "meter", "VU-meters", False, "bus met de signalen", out=False)]
+NO_LIMIT = 3e38                                    # bovengrens van een matrix met alleen een ondergrens (nums 2 4 0)
 
 
 def grid_shape(node) -> tuple:
@@ -319,6 +300,12 @@ def port_name(g, u):
 BIND = next(n for n in SPEC["nodes"] if n["name"] == "midi.bind")
 
 
+BINDC = next(n for n in SPEC["nodes"] if n["name"] == "midi.bindc")   # MIDI-learn op een cel van een matrix
+
+
+IDLE_SKIP = next(n for n in SPEC["nodes"] if n["name"] == "idle.skip")   # slaat bediening en MIDI over zolang er niets binnenkomt
+
+
 TMP_GET = next(n for n in SPEC["nodes"] if n["name"] == "tmp.get")     # blokuitvoering: buffer -> cel in een eiland
 
 
@@ -471,6 +458,9 @@ CTRL_SOURCES = {"slider", "knob", "samplerate", "blocksize",
 CTRL_EVENT = {"toggle", "trigger", "counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
 
+# Matrices: altijd block-rate (een audio-ingang levert zijn laatste sample).
+GRID_NAMES = {n["name"] for n in SPEC["nodes"] if n.get("grid")}
+
 # MIDI in en uit zijn per definitie block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste
 # sample) en niet te forceren naar sample-rate.
 MIDI_BLOCK = {"midi.in", "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn",
@@ -487,7 +477,7 @@ def can_force(spec, rate) -> bool:
     name = spec["name"]
     if spec["kind"] in ("sub", "expr", "loop", "if") or (spec["kind"] == "macro" and not name.startswith("midi.")):
         return True                                       # geeft zijn rate door aan alles erin (zonder eigen rate)
-    if spec.get("internal") or spec["kind"] in ("const", "comment", "port", "param", "virtual", "macro") or name in MIDI_BLOCK:
+    if spec.get("internal") or spec["kind"] in ("const", "comment", "port", "param", "virtual", "macro") or name in MIDI_BLOCK or name in GRID_NAMES:
         return False
     if rate == "block":
         return not is_dsp(spec) and name not in NO_BLOCK
@@ -497,6 +487,11 @@ def can_force(spec, rate) -> bool:
 CTRL_PURE = {"+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "!", "&", "|", "^", "~",
              "<<", ">>", "?", "min", "max", "clip", "wrap", "fold", "map", "sin", "mtof",
              "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer", "gate", "selector"}
+
+
+# Wat alleen verandert door MIDI of de editor (idle.skip): een bron, of een box die niets anders doet dan op zijn ingangen reageren en een
+# tick later weer stil staat (de puls van een trigger). Tellers, z, delta e.d. lopen door en horen er niet bij.
+IDLE_OK = CTRL_SOURCES | CTRL_PURE | {"toggle", "trigger"} | GRID_NAMES
 
 
 def base_name(spec):
@@ -549,7 +544,7 @@ def control_rate(g, an, nodes, spec_of) -> set:
         fixed |= {w for w, i in zip(ws, idx) if idx.count(i) == 1}
     forced = {u: nodes[u].get("rate") for u in an.order
               if nodes[u].get("rate") in ("block", "sample") and can_force(spec_of[u], nodes[u]["rate"])}
-    always = {u for u in an.order if names[u] in MIDI_BLOCK} | {u for u, r in forced.items() if r == "block"}
+    always = {u for u in an.order if names[u] in MIDI_BLOCK or names[u] in GRID_NAMES} | {u for u, r in forced.items() if r == "block"}
     while True:
         ctrl = set(always)                               # geforceerd block-rate en MIDI: ingangen per sample leveren hun laatste sample
         for u in an.order:
@@ -633,17 +628,6 @@ def macro_error(spec, args, partial=False):
     waarden van lookup; partial: de box wordt nog getypt (een ontbrekende naam meldt de compiler later)."""
     strs = [a for a in args if isinstance(a, str)]
     nums = [a for a in args if not isinstance(a, str)]
-    if spec.get("grid"):
-        name = spec["name"]
-        if strs:
-            return f"{name}: rijen en kolommen, bijv. {name} 3 4"
-        if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in nums[:2]):
-            return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
-        if len(nums) > len(spec["nums"]):
-            return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
-        if len(nums) and math.prod(nums[:2]) > MAXCH:
-            return f"{name}: hoogstens {MAXCH} cellen"
-        return None
     if spec is LOOKUP_NODE:
         if strs:
             return "lookup: alleen getallen (of parameters), bijv. lookup 4 5 8 3"
@@ -759,12 +743,34 @@ def port_problem(sub):
     return None
 
 
+def grid_error(spec, args):
+    """Melding als de argumenten van een matrix (sliders 3 4 0 10) niet kunnen, anders None."""
+    name = spec["name"]
+    if any(isinstance(a, str) for a in args):
+        return f"{name}: rijen en kolommen, bijv. {name} 3 4"
+    if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in args[:2]):
+        return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
+    if len(args) > len(spec["nums"]):
+        return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
+    if args and math.prod(args[:2]) > MAXCH:
+        return f"{name}: hoogstens {MAXCH} cellen"
+    return None
+
+
+def grid_limits(node, spec):
+    """(min, max) van een matrix voor de MCU; gelijk = geen grenzen."""
+    lims = widget_limits({"args": node["args"][2:4]}, LOOKUP[spec["grid"]])
+    return (0.0, 0.0) if lims is None else (float(lims[0]), min(NO_LIMIT, float(lims[1])))
+
+
 def count_max(spec) -> int:
     return len(spec["inputs"]) - 1 if spec["count"] == "in" else len(spec["outs"])
 
 
 def count_error(spec, args):
-    """Melding als het aantal in- of uitgangen van een selector of gate niet kan, anders None."""
+    """Melding als het aantal in- of uitgangen van een selector of gate niet kan (of de maat van een matrix), anders None."""
+    if spec.get("grid"):
+        return grid_error(spec, args)
     if spec["count"] and any(a is None or isinstance(a, str) or is_expr(a) or a != int(a) or not 1 <= a <= count_max(spec) for a in args[:1]):
         return f"{spec['name']}: kies 1 t/m {count_max(spec)} {'ingangen' if spec['count'] == 'in' else 'uitgangen'}"
     return None
@@ -787,6 +793,8 @@ def n_inputs_of(node, spec) -> int:
         return bank_size(node)
     if spec is SYSEX_TEXT:
         return sum(1 for a in node["args"] if a is None)
+    if spec.get("grid"):
+        return GRID_IN
     if spec["count"] == "in":
         return 1 + box_count(node, spec)             # selector: de keuze en n signalen
     return len(spec["inputs"])
@@ -849,8 +857,13 @@ def n_outlets_of(node, spec) -> int:
 
 
 def n_outs(spec) -> int:
-    """Aantal uitgangscellen van een gewone node: 1, of meer bij een node met meerdere uitgangen (achter elkaar: dst, dst+1, ...)."""
+    """Aantal uitgangen van een gewone node (een matrix heeft er meer cellen achter, zie box_cells): 1, of meer bij een node met meerdere uitgangen (achter elkaar: dst, dst+1, ...)."""
     return max(1, len(spec["outs"]))
+
+
+def box_cells(node, spec) -> int:
+    """Aantal uitgangscellen van een box (niet van een multikanaals box): zijn uitgangen, en bij een matrix de cellen erachter."""
+    return GRID_OUT + math.prod(grid_shape(node)) if spec.get("grid") else n_outs(spec)
 
 
 def mc_args_error(spec, args, partial=False):

@@ -53,6 +53,16 @@ def with_ext(path):
         name = name[:-len(ext)]
 
 
+def _set_own(box, own):
+    """Zet stand en MIDI-learn op een box; die per cel van een oude matrix gaan naar de losse bediening in zijn subpatch."""
+    if box.get("sub") is not None and "cells" in own:
+        at = {b["uid"]: b for b in box["sub"]["nodes"]}
+        for k, c in enumerate(own.pop("cells")):
+            if k + 1 in at:
+                at[k + 1].update(c)
+    box.update(own)
+
+
 class PatchFileError(ValueError):
     """Het bestand is geen (geldige) Direk-patch."""
 
@@ -238,11 +248,45 @@ def _own(n, where):
         _need(isinstance(lr, dict) and isinstance(lr.get("kind"), str) and _is_id(lr.get("ch", 0)) and _is_id(lr.get("num", 0)),
               f"{where}: \"learn\" klopt niet")
         out["learn"] = dict(lr)
-    if n.get("cells") is not None:                        # een matrix (bus.knob 3 4): hetzelfde per cel
+    if n.get("cells") is not None:                        # een matrix (knobs 3 4): hetzelfde per cel
         _need(isinstance(n["cells"], list) and len(n["cells"]) <= MAXCH and all(isinstance(c, dict) for c in n["cells"]),
               f"{where}: \"cells\" klopt niet")
         out["cells"] = [_own({k: c[k] for k in ("val", "learn") if k in c}, where) for c in n["cells"]]
     return out
+
+
+# Oude patch: een matrix met een bus als uitgang (bus.knob 3 4) is een subpatch met losse bediening geworden, die hetzelfde doet. Type ->
+# (type van een cel, maat van een cel, heeft hij grenzen, een ingang, een uitgang).
+OLD_GRIDS = {"bus.slider": ("slider", (20, 80), True, True, True), "bus.knob": ("knob", (36, 50), True, False, True),
+             "bus.toggle": ("toggle", (22, 22), False, True, True), "bus.trigger": ("trigger", (22, 22), False, True, True),
+             "bus.num": ("num", (56, 20), True, True, True), "bus.meter": ("meter", (12, 80), False, True, False)}
+
+
+def old_grid(n, where):
+    """De box van een oude matrix (zoals in het bestand) als subpatch-box: de cellen (nummer 1, 2, ...), bus.split en bus.join."""
+    kind, size, limits, has_in, has_out = OLD_GRIDS[n["type"].lower()]
+    args = [_arg(a, where) for a in n.get("args", [])]
+    _need(all(_is_num(a) and a >= 1 for a in args[:2]), f"{where}: rijen en kolommen kloppen niet")
+    rows, cols = ([int(a) for a in args[:2]] if len(args) > 1 else (1, int(args[0])) if args else (1, 4))
+    count, gap = rows * cols, 8
+    _need(count <= MAXCH, f"{where}: te veel cellen")
+    w, h = size
+    nodes, links, outlets = [], [], []
+    for k in range(count):
+        c = {"uid": k + 1, "type": kind, "args": args[2:4] if limits else [],
+             "pos": [30.0 + k % cols * (w + gap), 90.0 + k // cols * (h + 24)]}
+        nodes.append(c if kind in ("toggle", "trigger") else dict(c, w=float(w), h=float(h)))
+    inl, sp, jo, out = range(count + 1, count + 5)
+    below = 90.0 + rows * (h + 24)
+    if has_in:
+        nodes += [{"uid": inl, "type": "inlet", "args": [0.0], "pos": [30.0, 10.0]},
+                  {"uid": sp, "type": "bus.split", "args": [1.0] * count, "pos": [30.0, 45.0]}]
+        links.append([inl, sp, 0])
+    if has_out:
+        nodes += [{"uid": jo, "type": "bus.join", "args": [float(count)], "pos": [30.0, below]},
+                  {"uid": out, "type": "outlet", "args": [0.0], "pos": [30.0, below + 40.0]}]
+        links += [[k + 1, jo, k] for k in range(count)] + [[jo, out, 0]]
+    return {"version": 2, "nodes": nodes, "links": links, "outlets": outlets, "fixed_delays": []}, f"{kind}s_{rows}x{cols}"
 
 
 class _Decoder:
@@ -276,6 +320,12 @@ class _Decoder:
         _need(isinstance(n, dict) and _is_id(n.get("id")) and n["id"] > 0 and isinstance(n.get("type"), str),
               f"{where}: een box zonder \"id\" of \"type\"")
         where = f"{where}, box {n['id']} ({n['type']})"
+        if n["type"].lower() in OLD_GRIDS:
+            sub, name = old_grid(n, where)
+            box = {k: v for k, v in n.items() if k not in ("args", "w", "h", "cells", "val", "learn")}
+            out = dict(self.node(dict(box, type="lookup", args=[]), where), type="patcher", args=[name], sub=sub)
+            _set_own(out, _own(n, where))
+            return out
         spec = LOOKUP.get(n["type"].lower())
         _need(spec is not None and not spec.get("internal"), f"{where}: deze node bestaat niet")
         args, pos = n.get("args", []), n.get("pos", [0, 0])
@@ -326,7 +376,7 @@ class _Decoder:
                 g = box and box.get("sub")
             if box is not None:
                 _need(isinstance(own, dict), f"{where}: \"state\" klopt niet")
-                box.update(_own(own, where))
+                _set_own(box, _own(own, where))
         return body
 
 

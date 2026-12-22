@@ -7,6 +7,7 @@ De GUI roept mouse_down/move/up en de bewerk-functies aan en tekent de toestand.
 De klasse Canvas staat hier (toestand, ongedaan maken, geometrie, in-/uitgangen, hit-testing); de muis staat in canvas_mouse.py
 (CanvasMouse), het bewerken in canvas_edit.py (CanvasEdit), maten en losse functies in canvas_base.py.
 """
+import contextlib
 import json
 import math
 import re
@@ -16,8 +17,8 @@ import router
 from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, grid_cells, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
 from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, EDGE, HIT, IO_OUT, IO_PAD_X, IO_PAD_Y, IO_W, KNOB_HEAD, MIDI_BIND,
-    MIDI_OUT, NUM_DRAG_PX, NUM_MIN, NUM_W, PANEL_PAD, RESIZE_ZONE, SIDE_W, SQUARE, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
-    _seg_dist, box_height, box_text, box_width, fmt_arg, pin_space, wire_hops, wire_shape, wrap_text)
+    MIDI_OUT, NUM_DRAG_PX, NUM_MIN, NUM_W, PANEL_PAD, RESIZE_ZONE, SQUARE, TAG_CHAR_W, TAG_H, VALUE_DRAG_PX, WIDGET_SIZE, _HITS,
+    _seg_dist, box_height, box_text, box_width, fmt_arg, memo, pin_space, wire_hops, wire_shape, wrap_text)
 from canvas_edit import CanvasEdit
 from canvas_mouse import CanvasMouse
 from canvas_panel import CanvasPanel
@@ -68,6 +69,8 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         self._route_cache = {}    # (graph, draad) -> (p, q, boxes in het zoekgebied, gebied, punten)
         self._shapes = (None, {})  # (de routes waar ze bij horen, {draad: punten om te tekenen})
         self.sub_folder = None     # de subpatchers-map van het project (None: geen project, geen bestanden)
+        self._memo, self._frozen = (None, {}), None   # (scene, uitkomsten), en die uitkomsten zolang freeze() loopt (zie memo)
+        self._still = (None, None, [], [])   # (wat je versleept, aantallen, rechthoeken en aansluitingen van de andere boxes): zie _snap_move
         self._rect_memo = {}      # (graph, uid) -> (sleutel, rechthoek)
         self._renamed = []        # paden van subpatches die in de lopende bewerking een andere naam kregen
 
@@ -333,21 +336,67 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         ev, self.events = self.events, []
         return ev
 
+    # ---- onthouden zolang er niets verandert --------------------------------------------------
+    def scene(self):
+        """Een sleutel van alles in de graph die je ziet (met wat in zijn boxes zit): verandert er iets, dan is hij anders."""
+        def walk(g):
+            for u, n in g.nodes.items():
+                sub = n.get("sub")
+                if sub is None:
+                    yield u, repr(n)
+                else:
+                    yield u, repr({k: v for k, v in n.items() if k != "sub"}), tuple(walk(sub))
+            yield repr(g.links), repr(g.outlets), repr(g.block_delays)
+        g = self.graph
+        d = self.drag
+        up = [repr(x) for x in (self._above() if self.path else ())]
+        return id(g), tuple(self.path), tuple(walk(g)), tuple(up), tuple(d["orig"]) if d and d.get("kind") == "move" else None
+
+    def _above(self):
+        """Wat er buiten het geopende subpatch meetelt: de parameters en waarden erboven (grenzen als [knob 0 max])."""
+        g = self.root
+        for u in self.path:
+            for n in g.nodes.values():
+                if TYPES[n["type"]]["kind"] == "param":
+                    yield n["args"]
+            n = g.nodes[u]
+            yield n["type"], n["args"], n.get("params")
+            g = n["sub"]
+
+    @contextlib.contextmanager
+    def freeze(self, scene=None):
+        """Binnen dit blok verandert de patch niet: de indeling wordt maar een keer uitgerekend, en blijft bewaard zolang scene()
+        hetzelfde is (scene: die sleutel, als hij al bekend is)."""
+        if self._frozen is not None:
+            yield
+            return
+        key = self.scene() if scene is None else scene
+        if self._memo[0] != key:
+            self._memo = (key, {})
+        self._frozen = self._memo[1]
+        try:
+            yield
+        finally:
+            self._frozen = None
+
     # ---- geometrie ----------------------------------------------------------
 
     def n_inputs(self, uid):
         n = self.graph.nodes[uid]
         return n_inputs_of(n, TYPES[n["type"]])        # (de grenzen van een slider zijn alleen argumenten; bus.join heeft er n)
 
+    @memo
     def pins(self, uid):
         """De ingangen met een pin (zonder getal in de box), van links naar rechts; de nummers zijn die van alle ingangen."""
         n = self.graph.nodes[uid]
         return visible_inputs(n, TYPES[n["type"]])
 
+    @memo
     def n_outlets(self, uid):
         n = self.graph.nodes[uid]
         return n_outlets_of(n, TYPES[n["type"]])
 
+    @memo
     def kind_of(self, uid):
         return TYPES[self.node(uid)["type"]]
 
@@ -360,6 +409,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return self.kind_of(uid).get("widget")
 
     # ---- in-/uitgangen en MIDI-koppeling (voor de kleuren en het label naast een midi-box) -------------------
+    @memo
     def io_kind(self, uid):
         """'audio' (adc/dac/...), 'learned' (midi-box die via MIDI-learn aan een bericht gekoppeld is), 'midi' of None."""
         name = self.kind_of(uid)["name"]
@@ -409,6 +459,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         arrow = "->" if self.kind_of(uid)["name"] in MIDI_OUT else "<-"
         return f"{arrow} {what}, {chs}"
 
+    @memo
     def learn_tag(self, uid):
         """Kort label in een geleerde bedieningsbox: kanaal en nummer, bijv. 'CC74 k3', 'N60 k1' (noot), 'PB k2'
         (pitch bend), 'AT k1' (aftertouch), 'PC k1' (program change); k = MIDI-kanaal 1..16. Leeg zonder koppeling."""
@@ -421,6 +472,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
                 "prog": "PC"}[lr["kind"]]
         return f"{what} k{int(lr.get('ch', 0)) + 1}"
 
+    @memo
     def tag_rect(self, uid, rect=None):
         """(inhoud, strook) van een bedieningsbox: de rechthoek waarin de bediening getekend wordt en, als hij geleerd is, de
         strook met het label (None zonder label). Een getalbox heeft het label rechts in dezelfde regel.
@@ -468,17 +520,17 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return bool(self.node(uid).get("flip"))
 
     def grip_rect(self, uid):
-        """De lichtere dikke zijkant waaraan je een tekstbox schaalt: rechts, of onder bij een gedraaide box. None als hij er geen
-        heeft (bediening, getalbox, commentaar)."""
+        """De rand waaraan je een tekstbox schaalt: rechts, of onder bij een gedraaide box. None als hij er geen heeft (bediening, getalbox, commentaar)."""
         if not self.wraps(uid) or self.kind_of(uid)["kind"] == "comment":
             return None
         x, y, w, h = self.rect(uid)
-        return (x, y + h - SIDE_W, w, SIDE_W) if self.flipped(uid) else (x + w - SIDE_W, y, SIDE_W, h)
+        return (x, y + h - RESIZE_ZONE, w, RESIZE_ZONE) if self.flipped(uid) else (x + w - RESIZE_ZONE, y, RESIZE_ZONE, h)
 
     def wraps(self, uid):
         """Mag de tekst van deze box over meer regels lopen als je hem smaller maakt? (Niet bij bediening: die heeft geen tekst.)"""
         return not self.widget(uid) and not self.is_grid(uid)
 
+    @memo
     def shown_text(self, uid):
         """De tekst van een box zoals hij erin staat: met regeleinden als de box smaller gemaakt is dan de tekst."""
         text, w = self.text_of(uid), self.node(uid).get("w")
@@ -492,9 +544,10 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         """Waar de bediening in de box van een subpatch begint: onder zijn naam."""
         return TEXT_PAD, self.title_height(uid)
 
+    @memo
     def title_height(self, uid):
         """De hoogte van de tekst in een tekstbox (bij een subpatch met bediening staat die daaronder)."""
-        return box_height(self.shown_text(uid)) + (SIDE_W if self.flipped(uid) else 0)
+        return box_height(self.shown_text(uid))
 
     def _panel_size(self, uid):
         """(breedte, hoogte) die de bediening van een subpatch in zijn box nodig heeft, met de rand; (0, 0) als er geen is."""
@@ -522,9 +575,9 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return (max(self._text_width(uid, wrap_text(self.text_of(uid), 0)), self._panel_size(uid)[0]), self._text_height(uid))
 
     def _text_height(self, uid):
-        """De hoogte die een tekstbox nodig heeft; gedraaid ook voor de zijkanten boven en onder en de aansluitingen ernaast."""
+        """De hoogte die een tekstbox nodig heeft; gedraaid ook voor de aansluitingen ernaast."""
         h = box_height(self.shown_text(uid)) + self._panel_size(uid)[1]
-        return max(h + 2 * SIDE_W, pin_space(self._n_side(uid))) if self.flipped(uid) else h
+        return max(h, pin_space(self._n_side(uid))) if self.flipped(uid) else h
 
     def slider_size(self, uid):
         """(breedte, hoogte) van een slider zoals hij geschaald is, zonder de strook van MIDI-learn."""
@@ -542,6 +595,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         n, ((d, _), (m, _)) = self.node(uid), WIDGET_SIZE[self.widget(uid)]
         return max(m, min(v for v in (n.get("w"), n.get("h")) if v) if n.get("w") or n.get("h") else d)
 
+    @memo
     def rect(self, uid):
         """(x, y, breedte, hoogte) van een box. Onthouden zolang type, argumenten, plek en maat gelijk blijven."""
         if isinstance(uid, tuple):                         # een onderdeel van een box
@@ -618,6 +672,8 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         """Nieuwe stand van een bedieningsbox: alleen die cel gaat naar de MCU."""
         if self.node(uid).get("val") != v:
             self.node(uid)["val"] = v
+            if self.is_cell(uid):
+                self.touch(uid)
             self.events.append(("param", uid))
 
     def drag_value(self, d, py, shift):
@@ -705,6 +761,8 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             n = self.node(uid)
             n["hits"] = next(_HITS)                 # niet bewaard: elke klik een nieuwe stand van de teller
             n["flash"] = time.time()                # de editor laat de knop even oplichten
+            if self.is_cell(uid):
+                self.touch(uid)
             self.events.append(("param", uid))
 
     def set_slider_at(self, uid, px, py):
@@ -714,6 +772,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         t = (px - x0) / (x1 - x0) if self.slider_horizontal(uid) else (py - y0) / (y1 - y0)
         self.set_value(uid, lo + (hi - lo) * max(0.0, min(1.0, t)))
 
+    @memo
     def pin_pos(self, uid, side, k):
         """Het punt op de rand van de box waar een aansluiting zit: side 'in' met ingang k of 'out' met uitgang k. Ze staan van
         links naar rechts boven en onder, of bij een gedraaide box van boven naar beneden links en rechts."""
@@ -740,12 +799,12 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return self.pin_pos(uid, "out", j)[0] - IO_W / 2
 
     def inlet_anchor(self, uid, slot):
-        """Waar een draad op een ingang aankomt: in de halve cirkel op de bovenrand (gedraaid: de linkerrand)."""
+        """Waar een draad op een ingang aankomt: in de cirkel boven de bovenrand (gedraaid: naast de linkerrand)."""
         x, y = self.pin_pos(uid, "in", slot)
         return (x - IO_OUT, y) if self.flipped(uid) else (x, y - IO_OUT)
 
     def outlet_anchor(self, uid, j=0):
-        """Waar een draad uit een uitgang vertrekt: in de halve cirkel onder de onderrand (gedraaid: naast de rechterrand)."""
+        """Waar een draad uit een uitgang vertrekt: in de cirkel onder de onderrand (gedraaid: naast de rechterrand)."""
         x, y = self.pin_pos(uid, "out", j)
         return (x + IO_OUT, y) if self.flipped(uid) else (x, y + IO_OUT)
 
@@ -757,6 +816,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             pts = [self.outlet_anchor(s, self.graph.outlet_of(link)), self.inlet_anchor(d, slot)]
         return pts
 
+    @memo
     def routes(self, moving=None):
         """{draad: punten} voor alle draden van de zichtbare graph. Boxes die je nu versleept (of `moving`) tellen niet als
         obstakel: zo kun je een box met Shift in een draad zetten. Een draad wordt alleen opnieuw berekend als zijn
@@ -855,7 +915,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
                         return item
                 if w_ == "slider" and not self.is_level(uid) and px > x + EDGE and py > y + EDGE and py < self.tag_rect(uid)[0][3] + y:
                     return ("slider", uid, 0)
-                if w_ == "knob" and py > y + KNOB_HEAD:
+                if w_ == "knob" and not self.is_level(uid) and py > y + KNOB_HEAD:
                     return ("value", uid, 0)
                 if w_ == "num" and not self.is_level(uid) and px > x + EDGE and py > y + 2:
                     return ("value", uid, 0)

@@ -1,5 +1,5 @@
 {
- "protocol_version": 30,
+ "protocol_version": 31,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -1718,7 +1718,8 @@
    ],
    "doc": "draaiknop (potmeter) met eigen grenzen: een constante die je instelt door verticaal over de knop te slepen (Shift = fijn); de kop verplaatst de box",
    "hidden_inputs": true,
-   "out": "de stand van de knop"
+   "out": "de stand van de knop",
+   "level_in": "met een draad toont de knop de waarde van het signaal in zijn bereik en is hij niet te bedienen; de uitgang geeft die waarde door"
   },
   {
    "id": 81,
@@ -2125,7 +2126,374 @@
    "doc": "stuurt het signaal naar de uitgang die de linker ingang (kies) aanwijst: 0 = uitgang 1, 1 = uitgang 2, ...; naar beneden afgerond; de andere uitgangen zijn 0. n is het aantal uitgangen, 1 t/m 8, bijv. gate 4"
   },
   {
-   "id": 98,
+   "cname": "IDLE_SKIP",
+   "name": "idle.skip",
+   "internal": true,
+   "inputs": [],
+   "immlen": 2,
+   "doc": "intern (vooraan in het blokdeel): slaat de volgende n bytes programma over (n als u16; hele instructies, geen if.skip erin) zolang er geen MIDI en niets van de editor binnenkwam. Daar staan de bediening, de MIDI-waarden en alles wat alleen daarvan afhangt: hun cellen blijven gelijk. Na een gebeurtenis draait dat stuk twee ticks (de tweede zet de puls van een trigger terug)",
+   "out": "niets (dst wordt niet geschreven)",
+   "id": 98
+  },
+  {
+   "cname": "MIDI_BINDC",
+   "name": "midi.bindc",
+   "internal": true,
+   "inputs": [
+    {
+     "name": "ch",
+     "default": 0,
+     "doc": "MIDI-kanaal 0..15"
+    },
+    {
+     "name": "num",
+     "default": 0,
+     "doc": "CC-nummer, NRPN-nummer of noot (niet gebruikt bij bend, kanaal-aftertouch en program change)"
+    },
+    {
+     "name": "mode",
+     "default": 0,
+     "doc": "bron (0 CC, 1 bend, 2 NRPN, 3 noot ingedrukt, 4 velocity van de noot, 5 kanaal-aftertouch, 6 polyfone aftertouch, 7 program change) + 8 x actie (0 schalen naar lo..hi, 1 omzetten, 2 teller +0,5, 3 ruwe waarde) + 32 x het nummer van de cel"
+    },
+    {
+     "name": "lo",
+     "default": 0,
+     "doc": "ondergrens (actie 0)"
+    },
+    {
+     "name": "hi",
+     "default": 1,
+     "doc": "bovengrens (actie 0)"
+    },
+    {
+     "name": "target",
+     "default": 0,
+     "doc": "de cel die bijgewerkt wordt (de stand van de box, of de klikteller van een trigger)"
+    },
+    {
+     "name": "touch",
+     "default": 0,
+     "doc": "toestandscel 2 van de matrix: krijgt het nummer van de cel + 2, zodat de matrix die cel kiest"
+    }
+   ],
+   "doc": "intern (MIDI-learn op een cel van een matrix, zoals sliders): als midi.bind, met 32 x het nummer van de cel bij mode opgeteld; meldt de matrix ook welke cel het was",
+   "out": "de laatst geziene MIDI-waarde + 1 (0 = nog niets gezien)",
+   "id": 99
+  },
+  {
+   "cname": "SLIDERS",
+   "name": "sliders",
+   "grid": "slider",
+   "inputs": [
+    {
+     "name": "rij",
+     "default": 0,
+     "doc": "de rij die je kiest, vanaf 0 (naar beneden afgerond, begrensd). Zonder draad: de rij die je het laatst aanraakte"
+    },
+    {
+     "name": "kolom",
+     "default": 0,
+     "doc": "de kolom die je kiest, vanaf 0. Zonder draad: de kolom die je het laatst aanraakte"
+    },
+    {
+     "name": "waarde",
+     "default": 0,
+     "doc": "een verandering van dit signaal zet de gekozen cel op die waarde (binnen min en max); verandert het niet, dan blijft de stand van de editor of MIDI staan"
+    },
+    {
+     "name": "min",
+     "default": 0,
+     "hidden": true,
+     "doc": "onderkant van het bereik (argument)"
+    },
+    {
+     "name": "max",
+     "default": 1,
+     "hidden": true,
+     "doc": "bovenkant van het bereik (argument)"
+    }
+   ],
+   "nums": [
+    {
+     "name": "rijen",
+     "default": 1
+    },
+    {
+     "name": "kolommen",
+     "default": 4
+    },
+    {
+     "name": "min",
+     "default": 0
+    },
+    {
+     "name": "max",
+     "default": 1
+    }
+   ],
+   "immlen": 3,
+   "state": 4,
+   "outs": [
+    {
+     "name": "rij",
+     "doc": "de gekozen rij"
+    },
+    {
+     "name": "kolom",
+     "doc": "de gekozen kolom"
+    },
+    {
+     "name": "waarde",
+     "doc": "de stand van de gekozen schuif"
+    }
+   ],
+   "doc": "schuiven in rijen en kolommen: sliders 3 4 0 10 geeft 3 rijen en 4 kolommen met bereik 0 tot 10 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
+   "id": 100
+  },
+  {
+   "cname": "KNOBS",
+   "name": "knobs",
+   "grid": "knob",
+   "inputs": [
+    {
+     "name": "rij",
+     "default": 0,
+     "doc": "de rij die je kiest, vanaf 0 (naar beneden afgerond, begrensd). Zonder draad: de rij die je het laatst aanraakte"
+    },
+    {
+     "name": "kolom",
+     "default": 0,
+     "doc": "de kolom die je kiest, vanaf 0. Zonder draad: de kolom die je het laatst aanraakte"
+    },
+    {
+     "name": "waarde",
+     "default": 0,
+     "doc": "een verandering van dit signaal zet de gekozen cel op die waarde (binnen min en max); verandert het niet, dan blijft de stand van de editor of MIDI staan"
+    },
+    {
+     "name": "min",
+     "default": 0,
+     "hidden": true,
+     "doc": "onderkant van het bereik (argument)"
+    },
+    {
+     "name": "max",
+     "default": 1,
+     "hidden": true,
+     "doc": "bovenkant van het bereik (argument)"
+    }
+   ],
+   "nums": [
+    {
+     "name": "rijen",
+     "default": 1
+    },
+    {
+     "name": "kolommen",
+     "default": 4
+    },
+    {
+     "name": "min",
+     "default": 0
+    },
+    {
+     "name": "max",
+     "default": 1
+    }
+   ],
+   "immlen": 3,
+   "state": 4,
+   "outs": [
+    {
+     "name": "rij",
+     "doc": "de gekozen rij"
+    },
+    {
+     "name": "kolom",
+     "doc": "de gekozen kolom"
+    },
+    {
+     "name": "waarde",
+     "doc": "de stand van de gekozen knop"
+    }
+   ],
+   "doc": "draaiknoppen in rijen en kolommen: knobs 2 4 0 10 geeft 2 rijen en 4 kolommen met bereik 0 tot 10 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
+   "id": 101
+  },
+  {
+   "cname": "NUMS",
+   "name": "nums",
+   "grid": "num",
+   "inputs": [
+    {
+     "name": "rij",
+     "default": 0,
+     "doc": "de rij die je kiest, vanaf 0 (naar beneden afgerond, begrensd). Zonder draad: de rij die je het laatst aanraakte"
+    },
+    {
+     "name": "kolom",
+     "default": 0,
+     "doc": "de kolom die je kiest, vanaf 0. Zonder draad: de kolom die je het laatst aanraakte"
+    },
+    {
+     "name": "waarde",
+     "default": 0,
+     "doc": "een verandering van dit signaal zet de gekozen cel op die waarde (binnen min en max, als die er zijn); verandert het niet, dan blijft de stand van de editor of MIDI staan"
+    },
+    {
+     "name": "min",
+     "default": 0,
+     "hidden": true,
+     "doc": "onderkant van het bereik (argument)"
+    },
+    {
+     "name": "max",
+     "default": 0,
+     "hidden": true,
+     "doc": "bovenkant van het bereik (argument)"
+    }
+   ],
+   "nums": [
+    {
+     "name": "rijen",
+     "default": 1
+    },
+    {
+     "name": "kolommen",
+     "default": 4
+    },
+    {
+     "name": "min",
+     "default": 0,
+     "doc": "ondergrens (zonder: geen grenzen)"
+    },
+    {
+     "name": "max",
+     "default": 0,
+     "doc": "bovengrens"
+    }
+   ],
+   "immlen": 3,
+   "state": 4,
+   "outs": [
+    {
+     "name": "rij",
+     "doc": "de gekozen rij"
+    },
+    {
+     "name": "kolom",
+     "doc": "de gekozen kolom"
+    },
+    {
+     "name": "waarde",
+     "doc": "het gekozen getal"
+    }
+   ],
+   "doc": "getalboxen in rijen en kolommen: nums 2 4 geeft 2 rijen en 4 kolommen, nums 2 4 0 127 met bereik 0 tot 127 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
+   "id": 102
+  },
+  {
+   "cname": "TOGGLES",
+   "name": "toggles",
+   "grid": "toggle",
+   "inputs": [
+    {
+     "name": "rij",
+     "default": 0,
+     "doc": "de rij die je kiest, vanaf 0 (naar beneden afgerond, begrensd). Zonder draad: de rij die je het laatst aanraakte"
+    },
+    {
+     "name": "kolom",
+     "default": 0,
+     "doc": "de kolom die je kiest, vanaf 0. Zonder draad: de kolom die je het laatst aanraakte"
+    },
+    {
+     "name": "waarde",
+     "default": 0,
+     "doc": "een verandering van dit signaal zet de gekozen schakelaar aan (> 0) of uit"
+    }
+   ],
+   "nums": [
+    {
+     "name": "rijen",
+     "default": 1
+    },
+    {
+     "name": "kolommen",
+     "default": 4
+    }
+   ],
+   "immlen": 3,
+   "state": 4,
+   "outs": [
+    {
+     "name": "rij",
+     "doc": "de gekozen rij"
+    },
+    {
+     "name": "kolom",
+     "doc": "de gekozen kolom"
+    },
+    {
+     "name": "waarde",
+     "doc": "1 als de gekozen schakelaar aan staat, anders 0"
+    }
+   ],
+   "doc": "schakelaars in rijen en kolommen: toggles 4 16 geeft 4 rijen en 16 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
+   "id": 103
+  },
+  {
+   "cname": "TRIGGERS",
+   "name": "triggers",
+   "grid": "trigger",
+   "inputs": [
+    {
+     "name": "rij",
+     "default": 0,
+     "doc": "de rij die je kiest, vanaf 0 (naar beneden afgerond, begrensd). Zonder draad: de rij die je het laatst aanraakte"
+    },
+    {
+     "name": "kolom",
+     "default": 0,
+     "doc": "de kolom die je kiest, vanaf 0. Zonder draad: de kolom die je het laatst aanraakte"
+    },
+    {
+     "name": "waarde",
+     "default": 0,
+     "doc": "een stijgende flank (van <= 0 naar > 0) geeft een puls van de gekozen knop, net als een klik"
+    }
+   ],
+   "nums": [
+    {
+     "name": "rijen",
+     "default": 1
+    },
+    {
+     "name": "kolommen",
+     "default": 4
+    }
+   ],
+   "immlen": 3,
+   "state": 4,
+   "outs": [
+    {
+     "name": "rij",
+     "doc": "de gekozen rij"
+    },
+    {
+     "name": "kolom",
+     "doc": "de gekozen kolom"
+    },
+    {
+     "name": "waarde",
+     "doc": "een puls van een tick (1) als de gekozen knop ingedrukt wordt, anders 0"
+    }
+   ],
+   "doc": "drukknoppen in rijen en kolommen: triggers 4 4 geeft 4 rijen en 4 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
+   "id": 104
+  },
+  {
+   "id": 105,
    "cname": "DSP_OSC",
    "name": "dsy.osc",
    "aliases": [
@@ -2176,7 +2544,7 @@
    "out": "het signaal (-amp..amp)"
   },
   {
-   "id": 99,
+   "id": 106,
    "cname": "DSP_FM2",
    "name": "dsy.fm2",
    "legacy": [
@@ -2212,7 +2580,7 @@
    "out": "het signaal -1..1"
   },
   {
-   "id": 100,
+   "id": 107,
    "cname": "DSP_FORMANT",
    "name": "dsy.formantosc",
    "legacy": [
@@ -2248,7 +2616,7 @@
    "out": "het signaal"
   },
   {
-   "id": 101,
+   "id": 108,
    "cname": "DSP_HARM",
    "name": "dsy.harmosc",
    "legacy": [
@@ -2326,7 +2694,7 @@
    "out": "het signaal"
   },
   {
-   "id": 102,
+   "id": 109,
    "cname": "DSP_OSCBANK",
    "name": "dsy.oscbank",
    "legacy": [
@@ -2398,7 +2766,7 @@
    "out": "het signaal"
   },
   {
-   "id": 103,
+   "id": 110,
    "cname": "DSP_VARSAW",
    "name": "dsy.varsaw",
    "legacy": [
@@ -2434,7 +2802,7 @@
    "out": "het signaal"
   },
   {
-   "id": 104,
+   "id": 111,
    "cname": "DSP_VARSHAPE",
    "name": "dsy.varshape",
    "legacy": [
@@ -2482,7 +2850,7 @@
    "out": "het signaal"
   },
   {
-   "id": 105,
+   "id": 112,
    "cname": "DSP_VOSIM",
    "name": "dsy.vosim",
    "legacy": [
@@ -2524,7 +2892,7 @@
    "out": "het signaal"
   },
   {
-   "id": 106,
+   "id": 113,
    "cname": "DSP_ZOSC",
    "name": "dsy.zosc",
    "legacy": [
@@ -2566,7 +2934,7 @@
    "out": "het signaal"
   },
   {
-   "id": 107,
+   "id": 114,
    "cname": "DSP_GRAINLET",
    "name": "dsy.grainlet",
    "legacy": [
@@ -2608,7 +2976,7 @@
    "out": "het signaal"
   },
   {
-   "id": 108,
+   "id": 115,
    "cname": "DSP_ADSR",
    "name": "dsy.adsr",
    "legacy": [
@@ -2655,7 +3023,7 @@
    "out": "de envelope 0..1"
   },
   {
-   "id": 109,
+   "id": 116,
    "cname": "DSP_ADENV",
    "name": "dsy.adenv",
    "legacy": [
@@ -2708,7 +3076,7 @@
    "out": "de envelope min..max"
   },
   {
-   "id": 110,
+   "id": 117,
    "cname": "DSP_METRO",
    "name": "dsy.metro",
    "legacy": [
@@ -2732,7 +3100,7 @@
    "out": "1 in het sample van een tik, anders 0"
   },
   {
-   "id": 111,
+   "id": 118,
    "cname": "DSP_MAYTRIG",
    "name": "dsy.maytrig",
    "legacy": [
@@ -2761,7 +3129,7 @@
    "out": "de gate als hij doorgelaten wordt, anders 0"
   },
   {
-   "id": 112,
+   "id": 119,
    "cname": "DSP_SAMPLEHOLD",
    "name": "dsy.samplehold",
    "legacy": [
@@ -2795,7 +3163,7 @@
    "out": "de vastgehouden waarde"
   },
   {
-   "id": 113,
+   "id": 120,
    "cname": "DSP_SMOOTHRAND",
    "name": "dsy.smoothrand",
    "legacy": [
@@ -2819,7 +3187,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 114,
+   "id": 121,
    "cname": "DSP_BASSDRUM",
    "name": "dsy.bassdrum",
    "legacy": [
@@ -2883,7 +3251,7 @@
    "out": "het signaal"
   },
   {
-   "id": 115,
+   "id": 122,
    "cname": "DSP_SNARE",
    "name": "dsy.snare",
    "legacy": [
@@ -2941,7 +3309,7 @@
    "out": "het signaal"
   },
   {
-   "id": 116,
+   "id": 123,
    "cname": "DSP_SYNTHBD",
    "name": "dsy.synthbd",
    "legacy": [
@@ -3011,7 +3379,7 @@
    "out": "het signaal"
   },
   {
-   "id": 117,
+   "id": 124,
    "cname": "DSP_SYNTHSD",
    "name": "dsy.synthsd",
    "legacy": [
@@ -3069,7 +3437,7 @@
    "out": "het signaal"
   },
   {
-   "id": 118,
+   "id": 125,
    "cname": "DSP_HIHAT",
    "name": "dsy.hihat",
    "legacy": [
@@ -3127,7 +3495,7 @@
    "out": "het signaal"
   },
   {
-   "id": 119,
+   "id": 126,
    "cname": "DSP_HIHAT_RING",
    "name": "dsy.hihat.ring",
    "legacy": [
@@ -3185,7 +3553,7 @@
    "out": "het signaal"
   },
   {
-   "id": 120,
+   "id": 127,
    "cname": "DSP_AUTOWAH",
    "name": "dsy.autowah",
    "legacy": [
@@ -3226,7 +3594,7 @@
    "out": "het signaal"
   },
   {
-   "id": 121,
+   "id": 128,
    "cname": "DSP_CHORUS",
    "name": "dsy.chorus",
    "legacy": [
@@ -3289,7 +3657,7 @@
    "out": "linkerkanaal"
   },
   {
-   "id": 122,
+   "id": 129,
    "cname": "DSP_DECIMATOR",
    "name": "dsy.decimator",
    "legacy": [
@@ -3330,7 +3698,7 @@
    "out": "het signaal"
   },
   {
-   "id": 123,
+   "id": 130,
    "cname": "DSP_FLANGER",
    "name": "dsy.flanger",
    "legacy": [
@@ -3377,7 +3745,7 @@
    "out": "het signaal"
   },
   {
-   "id": 124,
+   "id": 131,
    "cname": "DSP_OVERDRIVE",
    "name": "dsy.overdrive",
    "legacy": [
@@ -3406,7 +3774,7 @@
    "out": "het signaal"
   },
   {
-   "id": 125,
+   "id": 132,
    "cname": "DSP_PHASER",
    "name": "dsy.phaser",
    "legacy": [
@@ -3459,7 +3827,7 @@
    "out": "het signaal"
   },
   {
-   "id": 126,
+   "id": 133,
    "cname": "DSP_PITCHSHIFT",
    "name": "dsy.pitchshift",
    "legacy": [
@@ -3500,7 +3868,7 @@
    "out": "het signaal"
   },
   {
-   "id": 127,
+   "id": 134,
    "cname": "DSP_SRR",
    "name": "dsy.srr",
    "aliases": [
@@ -3533,7 +3901,7 @@
    "out": "het signaal"
   },
   {
-   "id": 128,
+   "id": 135,
    "cname": "DSP_TREMOLO",
    "name": "dsy.tremolo",
    "legacy": [
@@ -3574,7 +3942,7 @@
    "out": "het signaal"
   },
   {
-   "id": 129,
+   "id": 136,
    "cname": "DSP_WAVEFOLDER",
    "name": "dsy.wavefolder",
    "legacy": [
@@ -3609,7 +3977,7 @@
    "out": "het signaal"
   },
   {
-   "id": 130,
+   "id": 137,
    "cname": "DSP_SVF",
    "name": "dsy.svf",
    "legacy": [
@@ -3672,7 +4040,7 @@
    "out": "laagdoorlaat"
   },
   {
-   "id": 131,
+   "id": 138,
    "cname": "DSP_LADDER",
    "name": "dsy.ladder",
    "legacy": [
@@ -3725,7 +4093,7 @@
    "out": "het signaal"
   },
   {
-   "id": 132,
+   "id": 139,
    "cname": "DSP_ONEPOLE",
    "name": "dsy.onepole",
    "legacy": [
@@ -3760,7 +4128,7 @@
    "out": "het signaal"
   },
   {
-   "id": 133,
+   "id": 140,
    "cname": "DSP_SOAP",
    "name": "dsy.soap",
    "legacy": [
@@ -3805,7 +4173,7 @@
    "out": "banddoorlaat"
   },
   {
-   "id": 134,
+   "id": 141,
    "cname": "DSP_DCBLOCK",
    "name": "dsy.dcblock",
    "legacy": [
@@ -3828,7 +4196,7 @@
    "out": "het signaal zonder dc"
   },
   {
-   "id": 135,
+   "id": 142,
    "cname": "DSP_CLOCKEDNOISE",
    "name": "dsy.clockednoise",
    "legacy": [
@@ -3857,7 +4225,7 @@
    "out": "willekeurige waarde -1..1"
   },
   {
-   "id": 136,
+   "id": 143,
    "cname": "DSP_DUST",
    "name": "dsy.dust",
    "legacy": [
@@ -3881,7 +4249,7 @@
    "out": "impulsen"
   },
   {
-   "id": 137,
+   "id": 144,
    "cname": "DSP_FRACTAL",
    "name": "dsy.fractal",
    "legacy": [
@@ -3911,7 +4279,7 @@
    "out": "willekeurige waarde"
   },
   {
-   "id": 138,
+   "id": 145,
    "cname": "DSP_PARTICLE",
    "name": "dsy.particle",
    "legacy": [
@@ -3980,7 +4348,7 @@
    "out": "het signaal"
   },
   {
-   "id": 139,
+   "id": 146,
    "cname": "DSP_STRING",
    "name": "dsy.string",
    "legacy": [
@@ -4027,7 +4395,7 @@
    "out": "het signaal"
   },
   {
-   "id": 140,
+   "id": 147,
    "cname": "DSP_DRIP",
    "name": "dsy.drip",
    "legacy": [
@@ -4056,7 +4424,7 @@
    "out": "het signaal"
   },
   {
-   "id": 141,
+   "id": 148,
    "cname": "DSP_MODAL",
    "name": "dsy.modal",
    "legacy": [
@@ -4124,7 +4492,7 @@
    "out": "het signaal"
   },
   {
-   "id": 142,
+   "id": 149,
    "cname": "DSP_RESONATOR",
    "name": "dsy.resonator",
    "legacy": [
@@ -4177,7 +4545,7 @@
    "out": "het signaal"
   },
   {
-   "id": 143,
+   "id": 150,
    "cname": "DSP_STRINGVOICE",
    "name": "dsy.stringvoice",
    "legacy": [
@@ -4245,7 +4613,7 @@
    "out": "het signaal"
   },
   {
-   "id": 144,
+   "id": 151,
    "cname": "DSP_DELAY",
    "name": "dsy.delay",
    "aliases": [
@@ -4284,7 +4652,7 @@
    "out": "het vertraagde signaal"
   },
   {
-   "id": 145,
+   "id": 152,
    "cname": "DSP_LOOPER",
    "name": "dsy.looper",
    "legacy": [
@@ -4340,7 +4708,7 @@
    "out": "het signaal (lus + ingang)"
   },
   {
-   "id": 146,
+   "id": 153,
    "cname": "DSP_GRANULAR",
    "name": "dsy.granular",
    "legacy": [
@@ -4381,7 +4749,7 @@
    "out": "het signaal"
   },
   {
-   "id": 147,
+   "id": 154,
    "cname": "DSP_XFADE",
    "name": "dsy.xfade",
    "aliases": [
@@ -4425,7 +4793,7 @@
    "out": "de mix"
   },
   {
-   "id": 148,
+   "id": 155,
    "cname": "DSP_LIMITER",
    "name": "dsy.limiter",
    "legacy": [
@@ -4454,7 +4822,7 @@
    "out": "het signaal"
   },
   {
-   "id": 149,
+   "id": 156,
    "cname": "DSP_DELAY_RD",
    "name": "dsy.delay.rd",
    "legacy": [

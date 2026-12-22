@@ -92,7 +92,7 @@ class Engine {
 
   // ---- directe toegang (tests, eigen UI) ----------------------------------------------
   float cell(int i) const { return m_[i]; }
-  void setCell(int i, float v) { m_[i] = v; }
+  void setCell(int i, float v) { m_[i] = v; wake(); }
   uint16_t progLen() const { return plen_[active_]; }
   void reset();                                              // wist graph en cellen (zoals RESET van de editor)
 
@@ -220,6 +220,18 @@ class Engine {
   bool ovlOn_ = false;                     // setOverloadModes: de firmware kent de overbelastingsmodi
   volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..3
   volatile uint8_t active_ = 0;
+  // idle.skip: zoveel ticks draaien de bediening, de MIDI-waarden en wat daarvan afhangt nog. Elke gebeurtenis (MIDI, MEM_WRITE, een ander
+  // programma) zet hem op 2, na de wijziging zelf: komt process() er net tussen, dan ziet de tick erna hem. De tweede tick zet de puls van
+  // een trigger terug. evRun_: de keuze voor deze tick; evProg_: het programma van de vorige tick.
+  void wake() {
+#if defined(__GNUC__)
+    __asm__ volatile("" ::: "memory");     // de compiler laat de wijziging zelf voor deze schrijfactie staan
+#endif
+    events_ = 2;
+  }
+  volatile uint8_t events_ = 2;
+  bool evRun_ = true;
+  uint8_t evProg_ = 0;
   bool patching_ = false;
   uint16_t watch_ = 0;
   uint8_t meta_[DIREK_META_BYTES];

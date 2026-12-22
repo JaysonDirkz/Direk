@@ -34,7 +34,7 @@ class CanvasEdit:
             if not self.pins(u):
                 continue
             x, y, w, h = self.rect(u)
-            for l, pts in self.routes(moving=uids).items():          # de route zoals tijdens het slepen (zonder de groep)
+            for l, pts in self.routes(frozenset(uids)).items():          # de route zoals tijdens het slepen (zonder de groep)
                 if l[0] in uids or l[1] in uids or not self._crosses(l, (x, y, w, h), pts):
                     continue
                 mx, my = _midpoint(pts)

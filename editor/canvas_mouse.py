@@ -233,11 +233,15 @@ class CanvasMouse:
         een andere box (binnen SNAP_PIN): dan loopt hij recht omlaag; anders randen, middens en in-/uitgangen van
         omringende boxes (binnen SNAP_D). Geeft (dx, dy, geleiders); een geleider is ('v', x, van, tot) of ('h', y, van, tot)."""
         mine = [(ox, oy) + self.rect(u)[2:] for u, (ox, oy) in orig.items() if u in self.graph.nodes]
-        others = [self.rect(u) for u in self.graph.nodes if u not in orig]
+        g, was = self.graph, self._still                      # de andere boxes staan stil zolang je sleept: een keer uitrekenen
+        if was[0] is not orig or was[1] != (len(g.nodes), len(g.links)):
+            still = [u for u in g.nodes if u not in orig]
+            self._still = was = (orig, (len(g.nodes), len(g.links)), [self.rect(u) for u in still],
+                                 [p for u in still if not self.flipped(u) for p in self._pins(u)])
+        others, other_pins = was[2:]
         if not mine or not others:
             return dx, dy, []
         my_pins = {u: self._pins(u, (ox + dx, oy + dy)) for u, (ox, oy) in orig.items() if u in self.graph.nodes}
-        other_pins = [p for u in self.graph.nodes if u not in orig and not self.flipped(u) for p in self._pins(u)]
         pairs, rows = [], []                                  # (van mij, van de andere kant): x, en y tussen twee gedraaide boxes
         for link in self.graph.links:
             s_, d_, slot = link

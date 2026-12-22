@@ -1078,7 +1078,7 @@ edu.toggle_help()
 check("F1 opent het hulpvenster", edu.help_open and fake.config["help_win"]["show"] is True)
 fake.pressed = {editor.KEY_F1}; edu.handle_input(); fake.pressed = set()
 check("F1 sluit hem weer", not edu.help_open)
-check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 11)   # + 6 matrixboxen, if, midi.note, lookup, bank, midi.sysexout
+check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 5)   # + if, midi.note, lookup, bank, midi.sysexout
 edu.pong = dict(PONG, supported={n["id"] for n in proto.SPEC["nodes"] if n["name"] != "adc"})
 check("hulp: nodes die deze MCU niet kent zijn gemarkeerd", any(off for _, _, off in edu.help_entries("adc")) and not any(off for hd, _, off in edu.help_entries("clip") if hd.startswith("clip")))
 edu.zoom = 1.0
@@ -1260,7 +1260,7 @@ edl.link.events.put(("learned", 0, 0, 74)); edl.poll_events()
 check("knob gekoppeld aan CC 74", edl.cv.graph.nodes[kl].get("learn") == {"kind": "cc", "ch": 0, "num": 74} and edl.cv.graph.nodes[kl]["args"] == [0, 10])
 check("knob: oranje en label", edl.cv.io_kind(kl) == "learned" and edl.cv.midi_label(kl) == "<- CC 74, kanaal 1", edl.cv.midi_label(kl))
 edl.push_program()
-check("knob: midi.bind in het programma en de knob in views", edl.compiled.program[0] == __import__("compiler").BIND["id"] and kl in edl.compiled.views)
+check("knob: midi.bind in het programma en de knob in views", __import__("compiler").BIND["id"] in edl.compiled.program[:12] and kl in edl.compiled.views)
 edl.dirty = False
 edl.link.events.put(("cells", edl.compiled.views[kl], [7.5])); edl.poll_events()
 check("stand van de MCU komt in de knob, zonder terugschrijven", edl.cv.graph.nodes[kl]["val"] == 7.5
@@ -1294,7 +1294,7 @@ check("velocity-label op een knob", (edl.cv.graph.nodes[kl].update(learn={"kind"
 
 # een reeks: alles wat geselecteerd is, ook de cellen van een matrix, met een keer L
 eds = editor.Editor(); eds.build(); eds.link = FakeLink(); eds.link.events.put(("pong", PONG7)); eds.poll_events(); cs = eds.cv
-sk = cs.graph.add_node("knob", [], (10, 100)); sm = cs.graph.add_node("bus.slider", [2, 2], (10, 300)); sc = cs.graph.add_node("midi.cc", [], (10, 10))
+sk = cs.graph.add_node("knob", [], (10, 100)); sm = cs.graph.add_node("sliders", [2, 2], (10, 300)); sc = cs.graph.add_node("midi.cc", [], (10, 10))
 ss = cs.graph.add_node("patcher", ["x"], (300, 100)); cs.graph.nodes[ss]["sub"].add_node("toggle", [], (10, 10), uid=3)
 cs.sel = set(cs.graph.nodes); eds.link.batches.clear(); eds.start_learn()
 check("reeks: midi-box, knob, toggle van het subpatch, vier schuiven", len(eds.learn["todo"]) == 7 and eds.learn["todo"][0] == (sc,) and "1 van 7" in eds.note, eds.learn)
@@ -1326,6 +1326,33 @@ eds.link.events.put(("cells", eds.compiled.views[cs.fid((sm, 2))], [0.5])); eds.
 check("stand van de MCU komt in de cel van de matrix", cs.widget_value((sm, 2)) == 0.5)
 check("uitleg bij een cel en bij bediening van een subpatch", "cel 3" in eds.tip_lines(("slider", (sm, 2), 0))[0] and "CC 32" in " ".join(eds.tip_lines(("slider", (sm, 2), 0)))
       and "x" in eds.tip_lines(("press", (ss, 3), 0))[0], eds.tip_lines(("press", (ss, 3), 0)))
+# cellen van triggers tellen hun pulsen: een andere stand laat de cel oplichten; rij en kolom wijzen de gekozen cel aan
+tg_ = cs.graph.add_node("triggers", [2, 2], (10, 600)); ad_ = cs.graph.add_node("adc", [0], (10, 560)); cs.graph.connect(ad_, tg_, 2)
+eds.dirty = True; eds.push_program(); eds.dirty = False
+for v_ in (0.0, 1.0):
+    eds.link.events.put(("cells", eds.compiled.views[cs.fid((tg_, 3))], [v_])); eds.poll_events()
+    check(f"triggers: puls van de MCU, teller {v_}", (cs.node((tg_, 3)).get("flash", 0) > 0) == (v_ > 0))
+eds.link.events.put(("cells", eds.compiled.views[tg_], [1.0, 0.0])); eds.poll_events()
+cs.sel = set(); r_ = cs.rect((tg_, 2)); fake.draws.clear(); eds.draw()
+check("matrix: de gekozen cel krijgt een dikkere rand", [d for d in fake.draws if d[0] == "draw_rectangle" and d[2].get("color") == editor.SEL and tuple(d[1][0]) == tuple(r_[:2])])
+
+# alleen opnieuw tekenen als er iets te zien is dat veranderde
+def redraws(change=lambda: None):
+    fake.draws.clear(); change(); eds.draw_changes()
+    return any(d[2].get("parent") == "canvas" for d in fake.draws)
+
+
+CLOCK[0] = float(int(CLOCK[0]) + 100); fake.pos = [2000, 2000]; eds._mouse = (2000, 2000, False); redraws(); redraws()
+check("niets veranderd: niet opnieuw getekend", not redraws() and not redraws())
+def poke(d, k, v): return lambda: d.__setitem__(k, v)
+for what_, do_ in (("een box verplaatst", poke(cs.graph.nodes[sk], "pos", (12, 100))), ("een stand", poke(cs.graph.nodes[sk], "val", 0.7)),
+                   ("een stand in een subpatch", poke(cs.graph.nodes[ss]["sub"].nodes[3], "val", 1.0)), ("een cel", lambda: cs.set_value((sm, 1), 0.9)),
+                   ("de selectie", lambda: cs.sel.add(sk)), ("een draad", lambda: cs.graph.connect(sk, tg_, 0)), ("de zoom", lambda: setattr(eds, "zoom", 1.25)),
+                   ("een waarde van de MCU", poke(eds.cellvals, eds.compiled.views[tg_], 0.0)), ("een foutmelding bij een box", poke(eds.err_until, sk, CLOCK[0] + 50)),
+                   ("een klik op een trigger", lambda: (cs.click_widget((tg_, 1)), cs.node((tg_, 1)).update(flash=CLOCK[0]))), ("een ander niveau", lambda: cs.enter(ss)), ("terug", cs.leave)):
+    check(f"wel opnieuw getekend na: {what_}", redraws(do_) and not redraws())
+CLOCK[0] += 0.3; check("de trigger dooft weer", redraws())
+eds.zoom = 1.0; CLOCK[0] += 1.0; check("elke halve seconde toch een keer", redraws())
 cs.sel = {sm}; r_ = cs.rect((sm, 1))
 acts = [a for a, _ in cs.menu_items(r_[0] + 4, r_[1] + 4)]
 check("rechtsklik op een cel: MIDI-learn van alleen die", {"learn", "learn_one", "unlearn_one"} <= set(acts), acts)

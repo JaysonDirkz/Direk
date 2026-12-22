@@ -136,6 +136,7 @@ void Engine::init(float sampleRate) {
   invSr_ = 1.0f / sr_;
   oscInv_ = invSr_;
   meterK_ = expf(-1.0f / (0.3f * sr_));
+  wake();
 }
 
 // ---- DaisySP-instanties --------------------------------------------------------------------
@@ -360,6 +361,7 @@ void Engine::cmdMemWrite(const uint8_t* p, size_t len) {
     const uint8_t bit = (uint8_t)(1u << ((addr + i) & 7));
     if (keep) keep_[(addr + i) >> 3] |= bit; else keep_[(addr + i) >> 3] &= (uint8_t)~bit;
   }
+  wake();
 }
 
 void Engine::cmdProgWrite(const uint8_t* p, size_t len) {
@@ -397,6 +399,9 @@ static bool hasReader(const uint8_t* p, size_t len, uint8_t rdOp, uint32_t a) {
   return false;
 }
 
+// een matrix (sliders, knobs, nums, toggles, triggers)
+static constexpr bool gridOp(uint8_t op) { return op >= DIREK_SLIDERS && op <= DIREK_TRIGGERS; }
+
 // ctl: het blokdeel (bytes); daar geen tijdelijke buffers en geen eiland (het draait een keer, op sample 0)
 bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const {
 #define FAIL(c) do { *code = (c); return false; } while (0)
@@ -414,12 +419,23 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     if (pc < ctl && ob != DIREK_OB_NONE) FAIL(DIREK_ERR_BAD_ADDR);
     // in een eiland schrijft alleen tmp.put een tijdelijke buffer (dan hoeft de rest het niet te controleren); tmp.put moet er een hebben
     if ((op == DIREK_TMP_PUT) != (obuf != DIREK_OB_NONE) && (op == DIREK_TMP_PUT || (ob & DIREK_OB_ISLAND))) FAIL(DIREK_ERR_BAD_ADDR);
-    if (pc < skipEnd && (pc + il > skipEnd || op == DIREK_IF_SKIP || (skipIsl && !(ob & DIREK_OB_ISLAND)))) FAIL(DIREK_ERR_BAD_ADDR);
+    if (pc < skipEnd && (pc + il > skipEnd || op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP || (skipIsl && !(ob & DIREK_OB_ISLAND)))) FAIL(DIREK_ERR_BAD_ADDR);
     if (op == DIREK_IF_SKIP) {                             // hele instructies, binnen hetzelfde deel; een if.skip in een eiland blijft erin
       if (rd16(p + pc + 4) >= DIREK_MAX_CELLS || obuf != DIREK_OB_NONE) FAIL(DIREK_ERR_BAD_ADDR);
       skipEnd = pc + il + rd16(p + pc + 6);
       skipIsl = (ob & DIREK_OB_ISLAND) != 0;
       if (skipEnd > (pc < ctl ? ctl : len)) FAIL(DIREK_ERR_BAD_ADDR);
+    }
+    if (op == DIREK_IDLE_SKIP) {                           // alleen in het blokdeel
+      skipEnd = pc + il + rd16(p + pc + 4);
+      skipIsl = false;
+      if (pc >= ctl || skipEnd > ctl) FAIL(DIREK_ERR_BAD_ADDR);
+    }
+    if (gridOp(op)) {                                      // [draden][rijen][kolommen]: de cellen staan achter de drie uitgangen
+      const uint8_t* g = p + pc + immAt(op);
+      const unsigned cells = (unsigned)g[1] * g[2];
+      if (g[0] > 7 || cells < 1 || cells > 64) FAIL(DIREK_ERR_BAD_IMM);
+      if ((unsigned)rd16(p + pc + 1) + 3 + cells > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
     }
     // if.hold vult altijd een tijdelijke buffer (dus nooit in het blokdeel of een eiland)
     if (op == DIREK_IF_HOLD && (rd16(p + pc + 4) >= DIREK_MAX_CELLS || obuf == DIREK_OB_NONE)) FAIL(DIREK_ERR_BAD_ADDR);
@@ -519,6 +535,7 @@ void Engine::cmdProgCommit(const uint8_t* p, size_t len) {
   watch_ = watch;
   if (sweep_ >= watch_) sweep_ = 0;
   active_ = other;                                       // de wissel: een enkele schrijfactie, het audioblok erna draait het nieuwe programma
+  wake();
   patching_ = false;
   uint8_t b[2];
   wr16(b, (uint16_t)n);
@@ -768,6 +785,7 @@ bool Engine::deserialize(const uint8_t* buf, size_t len) {
   if (div) cellsDivMs = div;
   ovl_ = buf[11] <= 3 ? buf[11] : 0;
   active_ = other;
+  wake();
   return true;
 }
 
@@ -890,6 +908,7 @@ void Engine::midiMsg(uint8_t status, uint8_t d1, uint8_t d2) {
       c.note = c.stack[c.depth - 1];                      // terug naar de vorige ingedrukte noot
     }
   }
+  wake();                                                 // na de wijziging: de volgende tick draait wat van MIDI afhangt
 }
 
 // LEARN-verzoek van feed() overnemen (aan de MIDI-kant, zodat het nooit midden in een learnMsg() verandert).
@@ -1000,7 +1019,10 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
   const DWord* const dec = dec_[a];
   const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
   for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
+  if (blk_ != (uint32_t)n || evProg_ != a) { evProg_ = a; wake(); }   // ander programma of andere blokgrootte (blocksize)
   blk_ = (uint32_t)n;
+  evRun_ = events_ != 0;                                 // idle.skip: draaien de bediening en MIDI deze tick?
+  if (evRun_) events_ = (uint8_t)(events_ - 1);
   const bool prof = profState_ != kProfOff;
   if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
   curBuf_ = bufs_[a];
@@ -1052,6 +1074,9 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
 // (of nullptr). De kop: op | nummer van de instructie << 8 (12 bits, voor de profiler) | stap naar de volgende kop << 20 (10 bits) | heeft ob (bit 30) | eiland (bit 31).
 // Het ob-bit in de kop spaart per instructie een load en vergelijking (de kop staat al in een register).
 static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0x3FFu;
+
+// Een rij of kolom van een matrix: naar beneden afgerond en begrensd op 0..n-1 (NaN: 0)
+static inline uint32_t gridIndex(float x, uint32_t n) { return x >= (float)n ? n - 1 : (x >= 1.0f ? (uint32_t)x : 0u); }
 
 // gate en selector: de gekozen plek (naar beneden afgerond; buiten 0..7 of NaN: 8, dus geen enkele)
 static inline uint32_t choice(float c) { return (c >= 0.0f && c < 8.0f) ? (uint32_t)c : 8u; }
@@ -1177,10 +1202,50 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         ST(1) = c; ST(2) = hi;
         break;
       }
-      case DIREK_MIDI_BIND: {
+      case DIREK_SLIDERS: case DIREK_KNOBS: case DIREK_NUMS: case DIREK_TOGGLES: case DIREK_TRIGGERS: {
+        // Matrix: dst[0..2] = gekozen rij, kolom en waarde, dst[3 + k] = de stand van cel k (bij triggers: een teller van pulsen). Alleen de
+        // gekozen cel kost tijd. IMM: [welke ingangen een draad hebben (bit 0..2)][rijen][kolommen]. Toestand: ST(0) aanraking in de editor
+        // (volgnummer x 128 + cel + 1), ST(1) wat daarvan gezien is, ST(2) 0 = net gemaakt, -1 = tweede tick, 1 = niets, k + 2 = MIDI raakte
+        // cel k aan, ST(3) de vorige waarde op de ingang. De eerste twee ticks alleen onthouden, zodat er bij het laden niets verandert (een
+        // audio-ingang levert pas in de tweede tick zijn waarde).
+        const uint8_t* const g = IMM;
+        const uint32_t cols = g[2], cells = (uint32_t)g[1] * cols;
+        const bool made = ST(2) == 0.0f, fresh = ST(2) <= 0.0f, click = ST(0) != ST(1);
+        uint32_t t = cells;                                    // de aangeraakte cel; cells = geen
+        if (ST(2) > 1.0f) t = (uint32_t)ST(2) - 2;
+        if (click) t = ((uint32_t)ST(0) & 127u) - 1u;
+        if (t > cells) t = cells;
+        ST(1) = ST(0); ST(2) = made ? -1.0f : 1.0f;
+        uint32_t r = gridIndex((g[0] & 1) ? IN(0) : dst[0], g[1]), c = gridIndex((g[0] & 2) ? IN(1) : dst[1], cols);
+        if (t < cells) { if (!(g[0] & 1)) r = t / cols; if (!(g[0] & 2)) c = t % cols; }
+        const uint32_t k = r * cols + c;
+        float* const cell = dst + 3;
+        bool pulse = !made && t == k;                         // (alleen voor triggers)
+        if (op == DIREK_TRIGGERS && click && !made && t < cells) cell[t] += 1.0f;
+        if (g[0] & 4) {
+          const float x = IN(2);
+          if (op == DIREK_TRIGGERS) {
+            if (!fresh && x > 0.0f && !(ST(3) > 0.0f)) { pulse = true; cell[k] += 1.0f; }
+          } else if (!fresh && x != ST(3) && x == x) {
+            float y = x;
+            if (op == DIREK_TOGGLES) y = x > 0.0f ? 1.0f : 0.0f;
+            else if (IN(3) != IN(4)) {                         // min = max: geen grenzen
+              const float a = IN(3), b = IN(4), lo = a < b ? a : b, hi = a < b ? b : a;
+              y = x < lo ? lo : (x > hi ? hi : x);
+            }
+            cell[k] = y;
+          }
+          ST(3) = x;
+        }
+        v = (float)r;
+        dst[1] = (float)c;
+        dst[2] = op == DIREK_TRIGGERS ? b2f(pulse) : cell[k];
+        break;
+      }
+      case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: {
         // MIDI-learn op een bedieningsbox: bij een nieuwe MIDI-waarde de doelcel (IN(5)) bijwerken. De eigen cel onthoudt de
         // laatst geziene waarde + 1; 0 = net gemaakt: dan alleen onthouden, zodat de box niet verspringt bij het laden.
-        const int ch = chanOf(IN(0)), mode = (int)(IN(2) + 0.5f), src = mode & 7, act = mode >> 3;
+        const int ch = chanOf(IN(0)), mode = (int)(IN(2) + 0.5f), src = mode & 7, act = (mode >> 3) & 3;
         const Chan& c = chan_[ch];
         float x = 0.0f, full = 127.0f;
         if (src == 0) {
@@ -1210,7 +1275,9 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         if (act == 0) *t = IN(3) + x / full * (IN(4) - IN(3));        // schalen naar lo..hi
         else if (act == 3) *t = x;                                      // ruwe waarde (getalbox zonder grenzen)
         else if (x > 0.0f && last <= 1.0f)                              // indrukken (van 0 naar meer)
-          *t = act == 1 ? (*t != 0.0f ? 0.0f : 1.0f) : *t + 0.5f;       // toggle omzetten / klikteller van een trigger
+          *t = act == 1 ? (*t != 0.0f ? 0.0f : 1.0f) : *t + (op == DIREK_MIDI_BINDC ? 1.0f : 0.5f);   // toggle omzetten / klikteller van een trigger
+        else break;                                                     // loslaten
+        if (op == DIREK_MIDI_BINDC) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen
         break;
       }
       case DIREK_METER: { float a = fabsf(IN(0)), d = *dst * meterK_; v = a > d ? a : d; break; }   // piek met verval
@@ -1415,7 +1482,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
     }
     // de uitgangscel: in een eiland elke sample; in een blok zet runGen hem na de lus (behalve bij typen die hun eigen cel lezen)
-    if (!B || op == DIREK_METER || op == DIREK_MIDI_BIND || op == DIREK_ZB_WR) *dst = v;
+    if (!B || op == DIREK_METER || op == DIREK_MIDI_BIND || op == DIREK_MIDI_BINDC || op == DIREK_ZB_WR) *dst = v;
     if (B && DIREK_NOUT[op] > 1 && H->O)                    // de andere uitgangen in de tijdelijke buffer (uitgang k in ob + k * DIREK_BLOCK_MAX);
       for (uint8_t k = 1; k < DIREK_NOUT[op]; k++) H->O[k * DIREK_BLOCK_MAX + s] = dst[k];   // uitgang 0 schrijft runGen
     return v;
@@ -1433,7 +1500,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
 static inline bool pureOp(uint8_t op) {
   if (DIREK_NSTATE[op]) return false;
   switch (op) {
-    case DIREK_WRITE: case DIREK_DAC: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_TMP_GET: case DIREK_TMP_PUT:
+    case DIREK_WRITE: case DIREK_DAC: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
     case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_IF_HOLD: return false;
     default: return true;
   }
@@ -1673,6 +1740,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
       DIREK_CORE_OPS(DIREK_RUN)
 #undef DIREK_RUN
       case DIREK_IF_SKIP: if (*w[3].p == 0.0f) { w = (const DWord*)w[-2].v; continue; } break;   // if uit: naar het einde van de inhoud
+      case DIREK_IDLE_SKIP: if (!evRun_) { w = (const DWord*)w[-2].v; continue; } break;       // geen MIDI en niets van de editor
       default: runFast(op, w, n, in, out); break;        // alle typen buiten de kern (DaisySP)
     }
     w += (head >> 20) & kStepMask;
@@ -1745,7 +1813,7 @@ void Engine::decode(uint8_t slot) {
     if (op == DIREK_ZB_RD || op == DIREK_ZB_WR) d[-2].v = word(rd24(q + immAt(op)));
     if (op == DIREK_NOISE) d[-2].u = 0xC39EC3u + 2u * pc;
     if (skip && pc == skipTo) { skip[-2].v = d; skip = nullptr; }
-    if (op == DIREK_IF_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
+    if (op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
     if (extra || nst) d[-1].p = nst ? m_ + rd16(q + 4) : nullptr;
     if (prev < 0) dfirst_[slot] = h;
     else w[prev].u |= (uintptr_t)(h - prev) << 20;

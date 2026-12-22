@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (cells_dict, grid_cells, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (GRID_IN, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, convert_old_notes, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -15,40 +15,13 @@ from nodespec import (cells_dict, grid_cells, is_level, BUF_MAX, GraphError, IO,
 RATES = ("block", "sample")                         # waarden van het node-veld "rate" (met de hand geforceerd)
 
 
-def grid_sub(node, wired, used):
-    """Een matrix (bus.knob 3 4) als subpatch: de cellen (nummer k + 1, dezelfde dicts als node["cells"]: wie de stand van een cel
-    zet, zet hem in de box) en een bus.join naar de uitgang. wired: er is een draad op de ingang; bus.split verdeelt hem over de cellen."""
-    spec, cells, g = TYPES[node["type"]], grid_cells(node), Graph()
-    for k, c in enumerate(cells):
-        g.nodes[k + 1] = c
-    n = len(cells)
-    g._next_uid = n + 1
-    inl, sp, jo, out = (n + 1 + k for k in range(4))
-    if spec["inputs"]:
-        g.add_node("inlet", [0.0], uid=inl)
-        if wired:
-            g.add_node("bus.split", [1.0] * n, uid=sp)
-            g.connect(inl, sp, 0)
-            for k in range(n):
-                g.connect(sp, k + 1, 0, k)
-    if not spec.get("viewer") and used != set():
-        g.add_node("bus.join", [float(n)], uid=jo)
-        g.add_node("outlet", [0.0], uid=out)
-        for k in range(n):
-            g.connect(k + 1, jo, k)
-        g.connect(jo, out, 0)
-    return g
-
-
-def macro_sub(node, fid=0, used=None, wired=False):
+def macro_sub(node, fid=0, used=None):
     """De nodes waar een lookup- of bank-box uit bestaat, als subpatch (inlets/outlets op nummer). De waarden van lookup moeten al
     uitgerekend zijn (flatten); in walk_fids telt alleen het aantal nodes. used: de uitgangen met een draad (flatten); bij
     midi.note vallen de andere nodes weg (de nummers van de rest blijven gelijk), zodat een oude midi.pitch hetzelfde programma geeft. lookup gebruikt een eigen buffer (lookup.<fid>):
     een write per waarde (vaste plek en waarde: die draaien een keer per blok) en een read met clip."""
     spec = TYPES[node["type"]]
     g = Graph()
-    if spec.get("grid"):
-        return grid_sub(node, wired, used)
     if spec is LOOKUP_NODE:
         vals = [a if isinstance(a, (int, float)) else 0.0 for a in node["args"] if not isinstance(a, str)] or [0.0]
         name = f"lookup.{fid}"
@@ -510,6 +483,8 @@ class Graph:
         err = count_error(spec, args)
         if err:
             raise GraphError(err, uid)
+        if spec.get("grid") and len(raws) > GRID_IN:
+            raws[GRID_IN:] = [to_raw(v) for v in grid_limits(n, spec)]
         for j, d in enumerate(spec["nums"]):
             v = args[k + j] if k + j < len(args) else d["default"]
             if spec["name"] == "buffer" and (v != int(v) or not 1 <= v <= BUF_MAX):
@@ -577,6 +552,11 @@ class Graph:
 
 
 FLAT_BASE = 100000
+
+
+def cell_fid(f, k):
+    """Nummer van cel k van matrix f in de platte graph (een cel is geen eigen node; het nummer is er voor MIDI-learn en terugmelden)."""
+    return (f + 1) * FLAT_BASE + k + 1
 
 
 def lamp_fid(f):
@@ -728,9 +708,7 @@ def flatten(root: "Graph", prov=None):
                     if ctx.top is not None:
                         owner[f] = ctx.top
                     continue
-                if TYPES[n["type"]].get("grid"):
-                    grid_cells(n)                              # (de box zelf krijgt zijn cellen, niet de kopie met uitgerekende grenzen)
-                inner = macro_sub(dict(n, args=args), f, used, wired=any(l[1] == u for l in ctx.g.links))
+                inner = macro_sub(dict(n, args=args), f, used)
                 ctx.children[u] = Ctx(inner, f, ctx, u, top, ctx.env, rate=n.get("rate") or ctx.rate)
                 build(ctx.children[u])
             elif kind == "param":                              # een parameter: een constante met zijn waarde (met een draad)
@@ -742,6 +720,8 @@ def flatten(root: "Graph", prov=None):
                     owner[f] = ctx.top
             elif kind not in ("port", "comment"):              # commentaar gaat niet naar de MCU
                 f = fid(ctx, u)
+                if TYPES[n["type"]].get("grid"):
+                    grid_cells(n)                              # (de kopie deelt de cellen van de box zelf)
                 flat.nodes[f] = {k: (list(v) if k == "args" else v) for k, v in n.items()}
                 if ctx.cond is not None:
                     flat.nodes[f]["cond"] = ctx.cond
@@ -1000,6 +980,7 @@ class Compiled:
     ctrl: set = field(default_factory=set)        # de boxen in dat blokdeel (block-rate)
     owner: dict = field(default_factory=dict)     # box in een subpatch -> patcher-box op het hoogste niveau
     delay_wires: dict = field(default_factory=dict)   # id(graph) -> draden in die (sub)graph die bij een vertraagde draad horen
+    mcu_sets: set = field(default_factory=set)    # bediening waarvan de MCU de stand zelf kan zetten (MIDI-learn, een draad): die stand gaat terug naar de editor
     boxes_used: int = 0                           # bezette uitgangscellen (boxes) na dit programma
     cells_used: int = 0                           # bezette cellen in totaal
 

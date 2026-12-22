@@ -15,7 +15,7 @@ Bediening
   Ctrl+C / Ctrl+V   selectie kopieren en plakken op de muispositie (zonder muis: iets verschoven)
   scrollwiel        verticaal schuiven; Shift+scrollwiel horizontaal; Ctrl+scrollwiel zoomen (rond de muis)
                     de schuifbalken groeien mee met de boxes
-  een getal typen   maakt een constante (bijv. "0.5"); "slider 0 10" is een verticale schuif, "num" een getalbox, "bus.knob 3 4 0 10" een matrix van 3 x 4 knoppen
+  een getal typen   maakt een constante (bijv. "0.5"); "slider 0 10" is een verticale schuif, "num" een getalbox, "knobs 3 4 0 10" een matrix van 3 x 4 knoppen
   bedieningsboxen   "knob 0 1", "toggle", "trigger", "num" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
                     bedient toggle/trigger, slepen verplaatst ze; bij slider/knob/num sleep je de box aan de linker- of bovenrand of met Ctrl
   tekstveld         muis (cursor, selectie), Ctrl+A = alles selecteren; de box houdt zijn grootte
@@ -125,6 +125,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self._canvas_size = (2000, 1200)
         self._focus_in = 0
         self.note_err = False
+        self._shown_msg = None                                    # (tekst, kleur) van de meldingsregel
+        self._scene, self._drawn = None, None                     # sleutel van de patch in dit frame, en van alles wat er nu getekend staat
+        self._tip_hit = (None, None, None)                        # (muis, scene, wat eronder ligt)
         self._mouse, self._tip_key, self._tip_since, self._tip = (0, 0, False), None, 0.0, None
         self.help_open = False
         self._edit_theme = None
@@ -456,7 +459,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         aw, ah = self._area_size()
         w = max(aw, (ex + CANVAS_MARGIN) * self.zoom)
         h = max(ah, (ey + CANVAS_MARGIN) * self.zoom)
-        dpg.configure_item("canvas", width=int(w), height=int(h))
+        if (int(w), int(h)) != tuple(map(int, self._canvas_size)) or not self._drawn:
+            dpg.configure_item("canvas", width=int(w), height=int(h))
         self._canvas_size = (w, h)
         if self.pending_scroll is not None:                     # een paar frames na elkaar: DPG kapt af op de oude grootte
             sx, sy = self.pending_scroll                        # zolang het vergrote tekengebied nog niet meetelt
@@ -830,7 +834,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
         for step in (self.run_callbacks, self.auto_connect, self.maybe_reconnect, self.take_dropped, self.show_load_modal, self.check_sub_files,
                      self.handle_input, self.process_canvas_events, self.sync_edit_widget,
-                     self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw,
+                     self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw_changes,
                      self.update_log, self.cv.mark_good):
             self.guarded(step)
         self._was_editing = self.cv.edit is not None         # stond er aan het eind van dit frame een bewerking open?

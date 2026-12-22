@@ -511,19 +511,19 @@ x, y, w, h = cv.rect(sl)
 check("slider met een draad: niet te bedienen", cv.is_level(sl) and cv.hit(x + w / 2, y + h / 2)[0] == "box")
 check("... de draad blijft na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict())).is_level(1 * sl))
 
-# ---- matrix: bus.knob 3 4 0 10 ------------------------------------------------------------------------------
+# ---- matrix: knobs 3 4 0 10 ------------------------------------------------------------------------------
 cv = Canvas()
-bk = make(cv, "bus.knob 3 4 0 10", 100, 100)
-check("bus.knob 3 4: 12 cellen, een uitgang, geen ingang", len(cv.items(bk)) == 12 and cv.n_outlets(bk) == 1 and cv.pins(bk) == [])
+bk = make(cv, "knobs 3 4 0 10", 100, 100)
+check("knobs 3 4: 12 cellen; rij, kolom en waarde als in- en uitgang", len(cv.items(bk)) == 12 and cv.n_outlets(bk) == 3 and cv.pins(bk) == [0, 1, 2])
 x, y, w, h = cv.rect(bk)
 rs = [r for _, r in cv.items(bk)]
-check("bus.knob 3 4: 3 rijen, 4 kolommen, in de box", len({r[1] for r in rs}) == 3 and len({r[0] for r in rs}) == 4
+check("knobs 3 4: 3 rijen, 4 kolommen, in de box", len({r[1] for r in rs}) == 3 and len({r[0] for r in rs}) == 4
       and all(x < r[0] and r[0] + r[2] < x + w and y < r[1] and r[1] + r[3] < y + h for r in rs))
 c5 = (bk, 5); cx, cy, cw_, ch_ = cv.rect(c5)
 check("cel 6 staat op rij 2, kolom 2", (cx, cy) == rs[5][:2] == (rs[1][0], rs[4][1]))
 cv.pop_events(); cv.mouse_down(cx + 9, cy + 9); cv.mouse_move(cx + 9, cy + 9 - 75); cv.mouse_up(cx + 9, cy + 9 - 75)
 check("cel van een matrix: slepen verandert alleen die cel", [cv.widget_value((bk, k)) for k in range(12)] == [0] * 5 + [5] + [0] * 6
-      and ("param", c5) in cv.pop_events() and cv.sel == {bk} and cv.rect(bk)[:2] == (x, y))
+      and ("param", c5) in cv.pop_events() and cv.graph.nodes[bk]["touch"] % 128 == 6 and cv.sel == {bk} and cv.rect(bk)[:2] == (x, y))
 cv.mouse_down(cx + 9, cy + 9, ctrl=True); check("Ctrl op een cel: sleept de matrix", cv.drag["kind"] == "move"); cv.mouse_up(cx + 9, cy + 9)
 d_ = cv.graph.to_dict()
 check("de standen per cel worden bewaard", d_["nodes"][0]["cells"][5] == {"val": 5.0} and Graph.from_dict(d_).to_dict() == d_, d_)
@@ -534,27 +534,31 @@ cv.delete_selection()
 cv.mouse_down(x + w - 1, y + h / 2); cv.mouse_move(x + w + 41, y + h / 2); cv.mouse_up(x + w + 41, y + h / 2)
 check("matrix van knoppen schalen: cellen blijven vierkant", cv.rect(bk)[2] > w and cv.rect(bk)[3] > h and abs(cv.rect(c5)[2] - cv.rect(c5)[3]) < 1e-9, cv.rect(bk))
 cv.graph.nodes[bk]["cells"][0]["learn"] = {"kind": "cc", "ch": 0, "num": 1}
-cv.begin_edit(bk); cv.commit_edit("bus.slider 2 4 0 5")
-check("knob -> slider: standen en MIDI-learn blijven (binnen het bereik), nu met een ingang", len(cv.items(bk)) == 8 and cv.widget_value(c5) == 5
-      and cv.is_learned((bk, 0)) and cv.pins(bk) == [0], cv.items(bk))
-sb = make(cv, "adc 0", 10, 10); cv.graph.connect(sb, bk, 0)
-check("matrix met een draad: niet te bedienen", cv.is_level(c5) and cv.hit(*[v + 5 for v in cv.rect(c5)[:2]])[0] == "box")
-bt = make(cv, "bus.toggle 8", 500, 100)
-check("bus.toggle 8: een rij van 8", len({r[1] for _, r in cv.items(bt)}) == 1 and len(cv.items(bt)) == 8)
+cv.begin_edit(bk); cv.commit_edit("sliders 2 4 0 5")
+check("knob -> slider: standen en MIDI-learn blijven (binnen het bereik)", len(cv.items(bk)) == 8 and cv.widget_value(c5) == 5
+      and cv.is_learned((bk, 0)), cv.items(bk))
+sb = make(cv, "adc 0", 10, 10); [cv.graph.connect(sb, bk, k) for k in range(3)]
+check("matrix met draden: de cellen blijven te bedienen", cv.hit(*[v + 5 for v in cv.rect(c5)[:2]]) == ("slider", c5, 0))
+check("matrix: het laatst aangeraakte (touch) wordt niet bewaard", "touch" not in str(cv.graph.to_dict()))
+check("de gekozen cel uit rij en kolom", cv.chosen(bk, 1.0, 2.0) == 6 and cv.chosen(bk, 9.0, 0.0) == 4)
+kd = make(cv, "knob 0 10", 700, 300); cv.graph.connect(sb, kd, 0); x, y, w, h = cv.rect(kd)
+check("knob: ook een ingang; met een draad niet te bedienen", cv.pins(kd) == [0] and cv.is_level(kd) and cv.hit(x + w / 2, y + h / 2)[0] == "box")
+bt = make(cv, "toggles 8", 500, 100)
+check("toggles 8: een rij van 8", len({r[1] for _, r in cv.items(bt)}) == 1 and len(cv.items(bt)) == 8)
 tx, ty, *_ = cv.rect((bt, 2)); cv.mouse_down(tx + 5, ty + 5); cv.mouse_up(tx + 5, ty + 5)
-check("bus.toggle: indrukken zet die cel om", [cv.widget_value((bt, k)) for k in range(4)] == [0, 0, 1, 0])
-bn = make(cv, "bus.num 2 2", 500, 300); nx, ny, *_ = cv.rect((bn, 3)); cv.mouse_down(nx + 5, ny + 5); cv.mouse_up(nx + 5, ny + 5)
+check("toggles: indrukken zet die cel om", [cv.widget_value((bt, k)) for k in range(4)] == [0, 0, 1, 0])
+bn = make(cv, "nums 2 2", 500, 300); nx, ny, *_ = cv.rect((bn, 3)); cv.mouse_down(nx + 5, ny + 5); cv.mouse_up(nx + 5, ny + 5)
 [cv.type_num(ch) for ch in "42"]; cv.type_num_done()
-check("bus.num: klik een cel en typ een getal", cv.widget_value((bn, 3)) == 42 and cv.widget_value((bn, 0)) == 0)
-for bad in ("bus.knob 0 4", "bus.knob 9 9", "bus.knob 1.5 2", "bus.toggle 2 2 0 1"):
-    cv.new_box(900, 900); check(f"[{bad}]: melding", not cv.commit_edit(bad) and "bus." in cv.msg, cv.msg); cv.cancel_edit()
+check("nums: klik een cel en typ een getal", cv.widget_value((bn, 3)) == 42 and cv.widget_value((bn, 0)) == 0)
+for bad in ("knobs 0 4", "knobs 9 9", "knobs 1.5 2", "toggles 2 2 0 1"):
+    cv.new_box(900, 900); check(f"[{bad}]: melding", not cv.commit_edit(bad) and bad.split()[0] in cv.msg, cv.msg); cv.cancel_edit()
 try:
-    parse_box_text("+(bus.knob(3), 1)"); e_ = ""
+    parse_box_text("+(knobs(3), 1)"); e_ = ""
 except BoxTextError as x_:
     e_ = str(x_)
 check("een matrix in een expressie: melding", e_ != "", e_)
 cv = Canvas(); make(cv, "top 8", 10, 10); kx = make(cv, "knob 0 top", 100, 10); cv.graph.nodes[kx]["val"] = 9.0
-gx = make(cv, "bus.slider 2 2 0 top", 200, 10); cv.graph.nodes[gx]["cells"] = [{"val": 100.0}]
+gx = make(cv, "sliders 2 2 0 top", 200, 10); cv.graph.nodes[gx]["cells"] = [{"val": 100.0}]
 check("grenzen met een parameter: uitgerekend", cv.widget_limits(kx) == (0, 8) and cv.widget_value(kx) == 8 and cv.widget_value((gx, 0)) == 8)
 
 # ---- bediening van een subpatch in de hoofdpatch -------------------------------------------------------------
@@ -564,7 +568,7 @@ h0 = cv.rect(sp)[3]
 check("subpatch zonder bediening: een gewone box", cv.items(sp) == [] and h0 == BOX_H)
 cv.enter(sp)
 i1 = make(cv, "in 0", 20, 10); k1 = make(cv, "knob 0 10", 400, 300); s1 = make(cv, "slider", 900, 310); make(cv, "+ 3", 400, 200)
-in2 = make(cv, "sub diep", 400, 600); cv.enter(in2); t1 = make(cv, "toggle", 50, 50); g1 = make(cv, "bus.trigger 2 2", 50, 200); cv.leave()
+in2 = make(cv, "sub diep", 400, 600); cv.enter(in2); t1 = make(cv, "toggle", 50, 50); g1 = make(cv, "triggers 2 2", 50, 200); cv.leave()
 cv.leave()
 its = dict(cv.items(sp)); bx = cv.rect(sp)
 check("subpatch: alle bediening zichtbaar, ook uit een subpatch erin", {(sp, k1), (sp, s1), (sp, in2, t1), (sp, in2, g1)} <= set(its) and len(its) == 8, its)
@@ -581,7 +585,8 @@ sp2 = make(cv, "stem", 500, 100); cv.set_value((sp2, k1), 1.0)
 check("nog een box van dat subpatch: eigen standen", cv.widget_value((sp, k1)) == 5 and cv.widget_value((sp2, k1)) == 1)
 from compiler import flatten as flat_, walk_fids as walk_  # noqa: E402
 fl_ = flat_(cv.root)[0].nodes
-check("nummers van onderdelen: dezelfde als bij het compileren", all(cv.fid(p) in fl_ for p in its if not cv.is_grid(p))
+check("nummers van onderdelen: dezelfde als bij het compileren", all(cv.fid(p) in fl_ for p in its if not cv.is_cell(p))
+      and {cv.fid(p) for p in its} <= {f for f, _ in walk_(cv.root)}
       and fl_[cv.fid((sp, k1))]["val"] == 5 and {f for f, _ in walk_(cv.root)} >= set(fl_))
 cv.mouse_down(kx + 20, ky + 40, ctrl=True)
 check("Ctrl+klik op de bediening opent het subpatch", cv.path == [sp]); cv.leave()
@@ -626,7 +631,7 @@ cv.undo(); check("draaien is ongedaan te maken", cv.flipped(b_))
 cv = Canvas()
 kn = make(cv, "knob 0 10", 100, 100)
 x, y, w, h = cv.rect(kn)
-check("knob: eigen grootte, geen ingangen, wel een uitgang", h >= 50 and cv.n_inputs(kn) == 0 and cv.has_outlet(kn))
+check("knob: eigen grootte, een ingang en een uitgang", h >= 50 and cv.n_inputs(kn) == 1 and cv.has_outlet(kn))
 check("knob zonder stand begint op min", cv.widget_value(kn) == 0)
 cv.pop_events()
 cv.mouse_down(x + w / 2, y + h / 2)

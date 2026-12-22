@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sim7 import Harness7, ref_op7, ref_bufidx, f32, SR                         # noqa: E402
 import protocol as proto                                            # noqa: E402
-from compiler import Graph, GraphError, Device, LOOKUP, TYPES, build_mc_table, flatten, grid_cells  # noqa: E402
+from compiler import from_raw, IDLE_SKIP, Graph, GraphError, Device, LOOKUP, TYPES, build_mc_table, flatten, grid_cells  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -91,7 +91,7 @@ def rand_val(r):
 def test_nodes():
     h = Harness7()
     for spec in proto.SPEC["nodes"]:
-        if spec.get("dsp") or spec.get("internal") or spec["kind"] in ("const", "mc", "virtual") or spec["imm"] or spec.get("widget") or spec.get("viewer") or "pc" in spec["targets"] or spec["name"].startswith("midi.") or spec["name"] in ("noise", "samplerate", "blocksize", "uptime", "ticks2samps", "samps2ticks") or spec["strs"]:
+        if spec.get("dsp") or spec.get("internal") or spec["kind"] in ("const", "mc", "virtual") or spec["imm"] or spec.get("widget") or spec.get("viewer") or spec.get("grid") or "pc" in spec["targets"] or spec["name"].startswith("midi.") or spec["name"] in ("noise", "samplerate", "blocksize", "uptime", "ticks2samps", "samps2ticks") or spec["strs"]:
             continue
         cname, nin = spec["cname"], len(spec["inputs"])
         for seed in range(3):
@@ -1284,8 +1284,8 @@ def test_gui_widgets():
     h.close()
 
 
-def test_num_and_grids():
-    """num met en zonder draad, en de matrixboxen (bus.knob 3 4 0 10): de echte kern met de echte compiler."""
+def test_num():
+    """num met en zonder draad: de echte kern met de echte compiler."""
     g = Graph()
     ad = g.add_node("adc", [0], (0, 0)); n1 = g.add_node("num", [], (0, 50)); n2 = g.add_node("num", [0, 1], (100, 50))
     g.nodes[n1]["val"] = 9.0; g.nodes[n2]["val"] = 0.25
@@ -1305,51 +1305,258 @@ def test_num_and_grids():
     ok("num zonder draad op sample-rate", h.run(3)[1] == [0.75] * 3)
     h.close()
 
-    g = Graph()
-    bk = g.add_node("bus.knob", [2, 3, 0, 10], (0, 0)); g.nodes[bk]["cells"] = [{"val": float(k)} for k in range(5)]
-    sp = g.add_node("bus.split", [1] * 6, (0, 100)); g.connect(bk, sp, 0)
-    for k in range(6):
-        g.connect(sp, g.add_node("dac", [k], (60 * k, 200)), 0, k)
-    h, dev, c = setup(g)
-    out = h.run(2)
-    ok("bus.knob 2 3: rij voor rij een kanaal per cel", [out[k][0] for k in range(6)] == [0, 1, 2, 3, 4, 0], str([out[k][0] for k in range(6)]))
-    g.nodes[bk]["cells"] = [{}] * 5 + [{"val": 99.0, "learn": {"kind": "cc", "ch": 0, "num": 7}}]
-    h.send_all(dev.frames(dev.compile(g)))
-    ok("bus.knob: cel begrensd op max", [h.run(1)[k][0] for k in range(6)] == [0] * 5 + [10])
-    ok("bus.knob: MIDI-learn op een cel", len(dev._s.binds) == 1)
+
+
+def test_grids():
+    """De matrices (sliders, knobs, nums, toggles, triggers): rij, kolom en waarde kiezen, lezen en schrijven; adopt en recall."""
+    FB = 100000
+    def outs(h, n=1):
+        o = h.run(n)
+        return tuple(o[k][n - 1] for k in range(3))
+
+    def grid(name, args, wires=(), cells=None):
+        """Een matrix met zijn uitgangen op dac 0..2 en adc k op ingang k (wires)."""
+        g = Graph()
+        u = g.add_node(name, args, (0, 50))
+        if cells:
+            g.nodes[u]["cells"] = cells
+        for k in wires:
+            g.connect(g.add_node("adc", [k], (60 * k, 0)), u, k)
+        for k in range(3):
+            g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0, k)
+        return (g, u) + setup(g)
+
+    def touch(g, u, k, val=None, n=[0]):
+        n[0] += 1
+        g.nodes[u]["touch"] = n[0] * 128 + k + 1
+        if val is not None:
+            grid_cells(g.nodes[u])[k]["val"] = val
+
+    g, u, h, dev, c = grid("sliders", [2, 3, 0, 10], cells=[{"val": float(k)} for k in range(6)])
+    ok("sliders: een instructie, en in het blokdeel", len(c.program) - 14 - 8 * 3 <= 14 and u in c.ctrl, str(len(c.program)))
+    ok("sliders: begint bij rij 0, kolom 0", outs(h, 2) == (0, 0, 0))
+    touch(g, u, 5, 7.5); h.send_all(dev.frames(dev.compile(g)))
+    ok("sliders: aanraken kiest de cel", outs(h) == (1, 2, 7.5), str(outs(h)))
+    grid_cells(g.nodes[u])[5]["val"] = 99.0; h.send_all(dev.frames(dev.compile(g)))
+    ok("sliders: begrensd op max", outs(h) == (1, 2, 10))
     h.close()
 
-    g = Graph()                                          # met een draad: hij toont de bus en geeft hem door; meter: alleen tonen
-    ads = [g.add_node("adc", [k], (60 * k, 0)) for k in range(4)]
-    jn = g.add_node("bus.join", [4], (0, 50)); bs = g.add_node("bus.slider", [2, 2], (0, 100)); bm = g.add_node("bus.meter", [4], (200, 100))
-    sp = g.add_node("bus.split", [1] * 4, (0, 200))
-    for k, u in enumerate(ads):
-        g.connect(u, jn, k)
-        g.connect(sp, g.add_node("dac", [k], (60 * k, 300)), 0, k)
-    g.connect(jn, bs, 0); g.connect(jn, bm, 0); g.connect(bs, sp, 0)
-    h, dev, c = setup(g)
-    for k in range(4):
-        h.adc(k, [0.1 * (k + 1)] * 2)
-    out = h.run(2)
-    ok("bus.slider met draad: geeft de bus door", all(close(out[k][0], 0.1 * (k + 1)) for k in range(4)), str(out[:4]))
+    g, u, h, dev, c = grid("sliders", [2, 3], (0, 1), cells=[{"val": k / 10} for k in range(6)])
+    seen = []
+    for r, k in ((0, 0), (1, 0), (1.9, 2), (0, 1.5), (9, 9), (-3, 1)):
+        h.adc(0, [r] * 2); h.adc(1, [k] * 2); h.run(2)             # (een audio-ingang op een block-rate box: de laatste sample van de vorige tick)
+        h.adc(0, [r] * 2); h.adc(1, [k] * 2)
+        seen.append(outs(h, 2))
+    ok("sliders met rij en kolom: de waarde van die cel (afgerond, begrensd)",
+       all(close(a, b) for s, w in zip(seen, ((0, 0, 0), (1, 0, .3), (1, 2, .5), (0, 1, .1), (1, 2, .5), (0, 1, .1))) for a, b in zip(s, w)), str(seen))
+    touch(g, u, 4, 0.9); h.send_all(dev.frames(dev.compile(g)))
+    h.adc(0, [0.0] * 2); h.adc(1, [1.0] * 2); h.run(2); h.adc(0, [0.0] * 2); h.adc(1, [1.0] * 2)
+    ok("sliders met rij en kolom: aanraken verandert de keuze niet", all(close(a, b) for a, b in zip(outs(h, 2), (0, 1, .1))))
     cells = get_dump(h)["cells"]
-    ok("bus.slider met draad: elke cel toont zijn kanaal", all(close(cells[c.views[(bs + 1) * 100000 + k + 1]], 0.1 * (k + 1)) for k in range(4)))
-    ok("bus.meter: elke cel meet zijn kanaal", all(abs(cells[c.views[(bm + 1) * 100000 + k + 1]] - 0.1 * (k + 1)) < 1e-3 for k in range(4)))
+    ok("sliders: de keuze gaat terug naar de editor", (cells[c.views[u]], cells[c.views[u] + 1]) == (0.0, 1.0) and c.watch_n >= c.views[u] + 2)
     h.close()
 
-    g = Graph()                                          # in een subpatch, met een klik op een cel
-    p1 = g.add_node("patcher", ["x"], (0, 0)); sg = g.nodes[p1]["sub"]
-    bt = sg.add_node("bus.trigger", [2], (0, 0)); ol = sg.add_node("outlet", [0], (0, 100)); sg.connect(bt, ol, 0)
-    sp = g.add_node("bus.split", [1] * 2, (0, 100)); g.connect(p1, sp, 0)
-    for k in range(2):
-        g.connect(sp, g.add_node("dac", [k], (60 * k, 200)), 0, k)
-    h, dev, c = setup(g)
-    h.run(4)
-    grid_cells(sg.nodes[bt])[1]["hits"] = 3
-    h.send_all(dev.frames(dev.compile(g)))
-    out = h.run(4)
-    ok("bus.trigger in een subpatch: puls op alleen die cel", out[0] == [0.0] * 4 and out[1] == [1.0] * 4, str(out[:2]))
+    g, u, h, dev, c = grid("sliders", [1, 3, 0, 1], (2,), cells=[{"val": 0.5}] * 1 + [{"val": 0.25}, {"val": 0.75}])
+    h.adc(2, [0.9] * 2); h.run(2); h.adc(2, [0.9] * 2); h.run(2)
+    h.adc(2, [0.9] * 2)
+    ok("sliders met waarde: bij het laden verandert er niets", outs(h, 2) == (0, 0, 0.5), str(outs(h, 1)))
+    h.adc(2, [0.1] * 2); h.run(2); h.adc(2, [0.1] * 2)
+    ok("sliders met waarde: een verandering zet de gekozen cel", all(close(a, b) for a, b in zip(outs(h, 2), (0, 0, 0.1))))
+    touch(g, u, 1); h.send_all(dev.frames(dev.compile(g))); h.adc(2, [0.1] * 2)
+    ok("sliders met waarde: een andere cel kiezen schrijft niets", outs(h, 2) == (0, 1, 0.25))
+    h.adc(2, [5.0] * 2); h.run(2); h.adc(2, [5.0] * 2)
+    ok("sliders met waarde: begrensd", outs(h, 2) == (0, 1, 1.0))
+    cells = get_dump(h)["cells"]
+    ok("sliders met waarde: de standen gaan terug naar de editor",
+       all(close(cells[c.views[(u + 1) * FB + k + 1]], v) for k, v in enumerate((0.1, 1.0, 0.75))) and len(c.mcu_sets) == 3)
     h.close()
+
+    g, u, h, dev, c = grid("nums", [1, 2], (2,), cells=[{"val": -50.0}, {}])
+    h.run(2); h.adc(2, [123.0] * 2); h.run(2); h.adc(2, [123.0] * 2)
+    ok("nums zonder grenzen: niet begrensd", outs(h, 2) == (0, 0, 123.0))
+    h.close()
+
+    g, u, h, dev, c = grid("toggles", [2, 2], (2,), cells=[{}, {"val": 1.0}])
+    h.run(2); touch(g, u, 1); h.send_all(dev.frames(dev.compile(g)))
+    ok("toggles: stand van de gekozen cel", outs(h, 2) == (0, 1, 1.0))
+    h.adc(2, [0.0] * 2); h.run(2)
+    ok("toggles: geen verandering, dan blijft hij", outs(h, 2)[2] == 1.0)
+    h.adc(2, [3.0] * 2); h.run(2); h.adc(2, [0.0] * 2); h.run(2)
+    ok("toggles met waarde: aan en uit", outs(h, 2)[2] == 0.0)
+    h.close()
+
+    g, u, h, dev, c = grid("triggers", [2, 2], (2,))
+    h.run(2); ok("triggers: geen puls bij het laden", outs(h, 2) == (0, 0, 0))
+    touch(g, u, 3); h.send_all(dev.frames(dev.compile(g)))
+    a, b = outs(h, 2), outs(h, 2)
+    ok("triggers: een klik geeft een tick lang 1", a == (1, 1, 1) and b == (1, 1, 0), str((a, b)))
+    touch(g, u, 3); h.send_all(dev.frames(dev.compile(g)))
+    ok("triggers: dezelfde knop nog eens", outs(h, 2) == (1, 1, 1) and outs(h, 2) == (1, 1, 0))
+    h.adc(2, [1.0] * 2); h.run(2); h.adc(2, [1.0] * 2)
+    ok("triggers met waarde: een flank geeft een puls", outs(h, 2) == (1, 1, 1))
+    h.adc(2, [1.0] * 2); ok("triggers: hoog blijven geeft geen puls", outs(h, 2) == (1, 1, 0))
+    cells = get_dump(h)["cells"]
+    ok("triggers: de cel telt zijn pulsen (voor het oplichten)", cells[c.views[(u + 1) * FB + 4]] == 3.0, str(cells[:8]))
+    h.close()
+
+    # MIDI-learn per cel: de cel verandert en is dan gekozen; adopt (plat) en recall geven hetzelfde programma terug
+    from compiler import pack_patch, unpack_patch, PATCH_OFF
+    for name, args in (("knobs", [2, 2, 0, 127]), ("toggles", [2, 2]), ("triggers", [4]), ("nums", [2, 2]), ("nums", [2, 2, 5]), ("sliders", [2, 2])):
+        press = name in ("toggles", "triggers")
+        lr = [{"kind": "note", "ch": 0, "num": 60 + k} if press else {"kind": "cc", "ch": 0, "num": 20 + k} for k in range(4)]
+        g, u, h, dev, c = grid(name, args, cells=[{"learn": x} for x in lr])
+        h.run(2); h.run(2)
+        h.cmd("MIDI 144 63 100" if press else "MIDI 176 23 127")
+        got = outs(h, 2)
+        rc = (0, 3) if name == "triggers" else (1, 1)
+        want = {"knobs": 127, "nums": 127, "sliders": 1}.get(name, 1)
+        ok(f"{name} {args}: MIDI zet cel 4 en kiest hem", got[:2] == rc and (close(got[2], want) or name == "nums"), str(got))
+        ok(f"{name}: daarna {'geen puls meer' if name == 'triggers' else 'blijft hij staan'}", outs(h, 2)[2] == (0 if name == "triggers" else got[2]))
+        touch(g, u, 0); h.send_all(dev.frames(dev.compile(g)))
+        ok(f"{name}: daarna kiest de editor weer een andere", outs(h, 2)[:2] == (0, 0))
+        meta = bytearray(dev.meta_bytes)
+        pk = pack_patch(g, c, dev._s.bufs); meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
+        d = get_dump(h)
+        prog = bytes(d["prog"][:d["plen"]])
+        dev2, _ = connect(h)
+        g2 = dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        n2 = next(n for n in g2.nodes.values() if TYPES[n["type"]].get("grid"))
+        ok(f"adopt {name}: maat, grenzen en MIDI-learn terug", n2["args"][:2] == ([1, 4] if len(args) == 1 else args[:2]) and n2["args"][2:] in (args[2:], [0, 1])
+           and [x["learn"] for x in n2["cells"]] == lr, str(n2))
+        ok(f"adopt {name}: niets opnieuw te sturen", not dev2.frames(dev2.compile(g2)))
+        try:
+            g3 = dev2.recall(unpack_patch(bytes(meta)), prog, d["cells"])
+            ok(f"recall {name}: complete patch, niets te sturen", not dev2.frames(dev2.compile(g3)))
+            n3 = g3.nodes[u]
+            ok(f"recall {name}: standen van de MCU", press or n3["cells"][3]["val"] == from_raw(d["cells"][c.out_cell[u] + 6]), str(n3["cells"]))
+        except GraphError as e:
+            ok(f"recall {name}", False, str(e))
+        h.close()
+
+    g, u, h, dev, c = grid("knobs", [2, 2], (0, 1, 2), cells=[{"val": 0.5}])        # draden komen terug op de goede ingang
+    h.run(2)
+    d = get_dump(h); dev2, _ = connect(h)
+    g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+    ok("adopt knobs met draden: niets opnieuw te sturen", len(g2.links) == 6 and not dev2.frames(dev2.compile(g2)))
+    prog = bytearray(c.program)
+    at = next(o for o, x in c.offsets.items() if x == u)
+    n_ok = 0
+    for off, v in ((16, 8), (17, 0), (18, 0), (17, 65)):              # kapotte bytes: draden, rijen, kolommen
+        p2 = bytearray(prog); p2[at + off] = v
+        h.events.clear()
+        for o in range(0, len(p2), proto.PROG_CHUNK):
+            h.send(proto.msg_prog_write(o, bytes(p2[o:o + proto.PROG_CHUNK])))
+        h.send(proto.msg_prog_commit(len(p2), c.watch_n, c.ctrl_len))
+        n_ok += bool(h.errors())
+    ok("matrix met kapotte bytes: geweigerd", n_ok == 4, str(n_ok))
+    h.close()
+
+    # een oude patch: bus.knob e.d. worden een subpatch met losse bediening en een bus
+    from patchfile import decode
+    old = {"format": "direk", "version": 5, "nodes": [
+        {"id": 1, "type": "bus.knob", "args": [2, 3, 0, 10], "pos": [0, 0], "w": 120, "h": 90, "cells": [{"val": float(k)} for k in range(5)] + [{"learn": {"kind": "cc", "ch": 0, "num": 7}}]},
+        {"id": 2, "type": "bus.split", "args": [1] * 6, "pos": [0, 100]},
+        {"id": 3, "type": "bus.toggle", "args": [2], "pos": [200, 0]}, {"id": 4, "type": "adc", "args": [0], "pos": [200, 0]},
+        {"id": 5, "type": "bus.meter", "args": [1], "pos": [300, 0]}] + [{"id": 10 + k, "type": "dac", "args": [k], "pos": [60 * k, 200]} for k in range(6)],
+        "wires": [[1, 0, 2, 0], [4, 0, 3, 0], [4, 0, 5, 0]] + [[2, k, 10 + k, 0] for k in range(6)]}
+    g = Graph.from_dict(decode(old))
+    h, dev, c = setup(g)
+    out = h.run(2)
+    ok("oude bus.knob: rij voor rij een kanaal per cel", [out[k][1] for k in range(6)] == [0, 1, 2, 3, 4, 0], str([out[k][1] for k in range(6)]))
+    ok("oude bus.knob: MIDI-learn op de cel blijft", len(dev._s.binds) == 1)
+    ok("oude matrices: een subpatch per stuk", [TYPES[g.nodes[k]["type"]]["name"] for k in (1, 3, 5)] == ["patcher"] * 3)
+    h.close()
+
+
+def test_idle():
+    """idle.skip: bediening, MIDI-waarden en wat alleen daarvan afhangt draaien alleen na een gebeurtenis; de uitkomst blijft gelijk."""
+    IDLE = IDLE_SKIP["id"]
+    g = Graph()
+    kn = g.add_node("knob", [0, 10], (0, 0)); cc = g.add_node("midi.cc", [0, 7], (60, 0)); mu = g.add_node("*", [], (0, 50)); mt = g.add_node("mtof", [], (0, 80))
+    g.nodes[kn]["val"] = 2.0
+    g.connect(kn, mu, 0); g.connect(cc, mu, 1); g.connect(mu, mt, 0); g.connect(mt, g.add_node("dac", [0], (0, 120)), 0)
+    co = g.add_node("counter", [0, 1000], (100, 0)); g.nodes[co]["rate"] = "block"; g.connect(co, g.add_node("dac", [1], (100, 120)), 0)
+    h, dev, c = setup(g)
+    nidle = sum(1 for o in c.offsets if o < c.ctrl_len) - 2           # zonder idle.skip zelf en counter
+    ok("idle.skip vooraan, met de knob, de cc en het rekenwerk erachter", c.program[0] == IDLE and nidle == 4, str((c.program[0], nidle)))
+    h.run(4); h.run(4)
+    h.send(proto.msg_profile(True))
+    for _ in range(3):
+        h.run(4)
+    h.poll(1500); h.run(4); h.poll(1501)
+    hits = [x for pl in h.of("PROFILE") for x in proto.decode_profile(pl)["hits"]]
+    ok("zonder gebeurtenis: overgeslagen, de teller loopt door", hits[:6] == [3, 0, 0, 0, 0, 3], str(hits))
+    h.send(proto.msg_profile(False))
+    a = h.run(4)[1][0]
+    h.cmd("MIDI 176 7 127")
+    o = h.run(4)
+    ok("een CC: meteen verwerkt", close(o[0][3], 440 * 2 ** ((2 - 69) / 12)) and o[1][0] == a + 1, str(o[0]))
+    g.nodes[kn]["val"] = 3.0; h.send_all(dev.frames(dev.compile(g)))
+    ok("de knop in de editor: meteen verwerkt", close(h.run(4)[0][3], 440 * 2 ** ((3 - 69) / 12)))
+    h.close()
+
+    # willekeurige patches met bediening, MIDI en gewone boxen: met en zonder idle.skip precies hetzelfde, ook na opslaan en laden
+    r, bad, used = random.Random(5), [], 0
+    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("trigger", []), ("midi.cc", [0, 1]), ("midi.gate", [0]), ("midi.pitch", [0]),
+            ("midi.bend", [0]), ("sliders", [2, 2]), ("triggers", [3]), ("adc", [0]), ("blocksize", [])]
+    ops = ["+", "*", "?", "max", "mtof", "counter", "delta", "z", "toggle", "trigger", "num", "sah", "gate", "selector", "sliders", "toggles", "triggers", "knob"]
+    for gi in range(12):
+        g = Graph(); us = []
+        for k in range(6):
+            nm, args = r.choice(srcs)
+            us.append(g.add_node(nm, args, (60 * k, 0)))
+        for k in range(12):
+            nm = r.choice(ops)
+            u = g.add_node(nm, [], (60 * k, 50 + 30 * k))
+            for i in range(min(3, 1 if nm in ("knob", "num") else len(TYPES[g.nodes[u]["type"]]["inputs"]))):
+                if r.random() < 0.8:
+                    s_ = r.choice(us)
+                    g.connect(s_, u, i, r.randrange(3) if TYPES[g.nodes[s_]["type"]].get("grid") else 0)
+            us.append(u)
+        for k in range(8):
+            s_ = us[-1 - k]
+            g.connect(s_, g.add_node("dac", [k], (60 * k, 600)), 0, 2 if TYPES[g.nodes[s_]["type"]].get("grid") else 0)
+        for u in us:                                      # een bediening op een noot of CC
+            w = TYPES[g.nodes[u]["type"]].get("widget")
+            if w in ("knob", "slider", "toggle", "trigger") and r.random() < 0.5:
+                g.nodes[u]["learn"] = {"kind": "note", "ch": 0, "num": 60} if w in ("toggle", "trigger") else {"kind": "cc", "ch": 0, "num": 1}
+            if TYPES[g.nodes[u]["type"]].get("grid") == "slider":
+                g.nodes[u]["cells"] = [{}, {"learn": {"kind": "cc", "ch": 0, "num": 2}}]
+        ev = [r.choice([None, None, "cc", "cc2", "on", "off", "bend", "click", "val", "touch"]) for _ in range(40)]
+        nums = [r.random() for _ in ev]
+        res = []
+        for skip in (True, False):
+            for u in us:
+                for k in ("val", "hits", "touch"):
+                    g.nodes[u].pop(k, None)
+                for cell in g.nodes[u].get("cells", ()):
+                    cell.pop("val", None)
+            h = Harness7(); dev, _ = connect(h)
+            if not skip:
+                dev.supported = set(dev.supported) - {IDLE}
+            c = dev.compile(g); h.send_all(dev.frames(c))
+            used += c.program[:1] == bytes([IDLE])
+            out = []
+            for e, x in zip(ev, nums):
+                w = {u: TYPES[g.nodes[u]["type"]] for u in us}
+                if e in ("cc", "cc2"): h.cmd(f"MIDI 176 {1 + (e == 'cc2')} {int(x * 127)}")
+                elif e == "on": h.cmd("MIDI 144 60 100")
+                elif e == "off": h.cmd("MIDI 128 60 0")
+                elif e == "bend": h.cmd(f"MIDI 224 0 {int(x * 127)}")
+                elif e:
+                    for u in us:
+                        if e == "click" and w[u].get("widget") == "trigger": g.nodes[u]["hits"] = int(x * 1000)
+                        if e == "val" and w[u].get("widget") in ("knob", "slider"): g.nodes[u]["val"] = x
+                        if e == "touch" and w[u].get("grid"): g.nodes[u]["touch"] = int(x * 1000) * 128 + 1 + int(x * 3)
+                    h.send_all(dev.frames(dev.compile(g)))
+                h.adc(0, [x if e == "bend" else 0.0] * 4)
+                out.append([ch[:] for ch in h.run(4)[:8]])
+            res.append((out, h.errors()))
+            h.close()
+        if repr(res[0]) != repr(res[1]) or res[0][1]:
+            k = next((k for k in range(40) if repr(res[0][0][k]) != repr(res[1][0][k])), None)
+            bad.append((gi, k, res[0][1]))
+    ok(f"met en zonder idle.skip hetzelfde ({used} van 12 patches gebruiken hem)", not bad and used >= 6, str(bad))
 
 
 def test_press_inputs():
@@ -1408,10 +1615,6 @@ def test_press_inputs():
     g = Graph()                                          # blok-lus met een buffer ertussen en meer dan een blok samples
     ad = g.add_node("adc", [0], (0, 0)); tg = g.add_node("toggle", [], (0, 50)); mu = g.add_node("*", [2], (0, 100))
     g.connect(ad, tg, 0); g.connect(tg, mu, 0); g.connect(mu, g.add_node("dac", [0], (0, 200)), 0)
-    bt = g.add_node("bus.toggle", [2], (200, 50)); bs = g.add_node("bus.join", [2], (200, 0)); sp = g.add_node("bus.split", [1] * 2, (200, 100))
-    g.connect(ad, bs, 1); g.connect(bs, bt, 0); g.connect(bt, sp, 0)
-    for k in (0, 1):
-        g.connect(sp, g.add_node("dac", [1 + k], (200, 200)), 0, k)
     h, dev, c = setup(g)
     sig = [1.0 if k % 5 == 3 else 0.0 for k in range(40)]
     want, st = [], 0
@@ -1421,7 +1624,6 @@ def test_press_inputs():
     h.adc(0, sig)
     out = h.run(40)
     ok("toggle met draad in een blok: per sample", out[0] == [2.0 * w for w in want], str(out[0]))
-    ok("bus.toggle met draad: kanaal k zet cel k om", out[1] == [0.0] * 40 and out[2] == [float(w) for w in want], str(out[2]))
     h.close()
 
 
@@ -2091,7 +2293,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num_and_grids, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_idle, test_press_inputs, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001
