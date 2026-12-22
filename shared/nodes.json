@@ -1729,7 +1729,7 @@
     {
      "name": "in",
      "default": 0,
-     "doc": "elke stijgende flank (van 0 naar hoger dan 0) zet hem om, net als een klik"
+     "doc": "elke stijgende flank (van <= 0 naar > 0) zet hem om, net als een klik"
     }
    ],
    "doc": "schakelaar: een klik of een flank op de ingang zet hem aan (1) of uit (0); slepen verplaatst de box",
@@ -1749,7 +1749,7 @@
     {
      "name": "in",
      "default": 0,
-     "doc": "elke stijgende flank (van 0 naar hoger dan 0) geeft een puls, net als een klik"
+     "doc": "elke stijgende flank (van <= 0 naar > 0) geeft een puls, net als een klik"
     }
    ],
    "state": 3,

@@ -67,7 +67,7 @@ HELP_KEYS = [
     ("Esc", "selectie opheffen; zonder selectie: het subpatch sluiten (tijdens bewerken: de bewerking annuleren; tijdens MIDI-learn: stoppen)"),
     ("knob / getalbox", "verticaal slepen verandert de waarde (Shift = fijn). Bij een getalbox bepaalt het cijfer dat je vastpakt de stap: links groot, rechts klein, voorbij het laatste cijfer nog kleiner. De kop van de knob en de linkerrand van de getalbox (of Ctrl+slepen) slepen de box"),
     ("getalbox: getal typen", "kies de getalbox (klik) en typ cijfers, '.' of '-'; Enter zet de waarde (binnen de grenzen), Esc of een klik elders annuleert"),
-    ("toggle / trigger", "(altijd vierkant) klikken, of een stijgende flank op de ingang, zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
+    ("toggle / trigger", "(altijd vierkant) klikken, of een flank op de ingang (van <= 0 naar > 0), zet de toggle om of geeft een puls van een tick (een blok); slepen verplaatst de box"),
     ("slider", "slepen zet de waarde; aan de linker- of bovenrand (of met Ctrl) versleep je de box. Breder dan hoog is hij horizontaal (ook via rechtsklik). Met een draad op de ingang is hij een statusbalk"),
     ("T", "in- en uitgangen van de geselecteerde boxen draaien: ingangen links en uitgangen rechts, of weer boven en onder (ook via rechtsklik)"),
     ("matrix: bus.knob 3 4 0 10", "rijen, kolommen, min, max; ook bus.slider, bus.toggle, bus.trigger, bus.num en bus.meter. Een getal = een rij. De uitgang is een bus, rij voor rij; de rand of Ctrl+slepen versleept hem"),
