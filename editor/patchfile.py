@@ -18,7 +18,7 @@
   telt: een lus wordt gebroken op de laatst gemaakte draad.
 - Elk ding staat er een keer in. De inhoud van een subpatch staat bij zijn naam in "subs"; wat per subpatch-box eigen is (de
   standen en MIDI-learn van boxes erin) staat bij die box in "state", met als sleutel het pad van id's ("4" of "7/3"). De
-  inhoud van een expressiebox volgt uit zijn tekst. Een loop-box deelt niets: zijn inhoud staat in de box ("sub"). Wijkt een
+  inhoud van een expressiebox volgt uit zijn tekst. Een loop- of if-box deelt niets: zijn inhoud staat in de box ("sub"). Wijkt een
   subpatch of expressiebox af van wat hieruit zou komen, dan staat zijn inhoud ook in de box, zodat er nooit iets verdwijnt.
 
 Een subpatch-bestand (subpatchers/<naam>.direk) is een gewone patch zonder update_hz, dus los te openen. Dezelfde inhoud gaat
@@ -39,6 +39,7 @@ FORMAT = "direk"
 VERSION = 5                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst (tools/convert_patches.py zet ze om)
 EXT = ".direk"
 OLD_EXT = (".pd", ".json")
+HAS_SUB = ("sub", "loop", "if", "expr")            # soorten boxes met inhoud
 DELAYS = {"sample": "fixed_delays", "block": "block_delays"}
 
 
@@ -291,7 +292,8 @@ class _Decoder:
         if n.get("synced") is not None:
             _need(isinstance(n["synced"], str), f"{where}: \"synced\" klopt niet")
             out["synced"] = n["synced"]
-        if spec["kind"] in ("sub", "loop", "expr"):
+        if "sub" in n or spec["kind"] in HAS_SUB:
+            _need(spec["kind"] in HAS_SUB, f"{where}: deze box heeft geen inhoud")
             out["sub"] = self.body(n, spec["kind"], args, where)
         return out
 

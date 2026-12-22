@@ -195,6 +195,26 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   adopt en recall; validatie; blok == per sample; ring wissen; telt als box) en canvas-tests (B, undo, herverbinden, samennemen).
   Gemeten (bench, lus van 20 `*` terug naar `+`): met blokdraad 26401 cycli per blok van 48 (cpu 5,5 %), met een gewone vertraagde
   draad (eiland) 43647 (9,0 %): 1,65 keer zo snel. Bij bs4 is D = 4 en is het voordeel weg (56732 tegen 57837).
+- **If-box (protocol 27).** De inhoud van een `[if]` wordt overgeslagen als zijn voorwaarde 0 is. Gekozen boven een apart "berichten"-domein:
+  elke bestaande box is zo voorwaardelijk te gebruiken, met een extra begrip in plaats van een tweede set boxen.
+  - **Editor:** `flatten()` maakt van de box een *poort*: een gewone `&&` (voorwaarde, poort van de if eromheen) met het uid van de box
+    (`"gate"`), en geeft elke box erin `"cond"`: het nummer van die poort. Geneste ifs zijn dus een cel; de MCU kent geen nesting.
+    `buffer`, `samplerate` en `blocksize` draaien altijd (`IF_FREE`): anders was hun cel 0 tot de if een keer aan was.
+  - **De voorwaarde is block-rate** (de poort moet in het blokdeel staan, anders een fout bij de box): een beslissing per tick, zodat blokken
+    heel blijven. Een voorwaarde die in dezelfde tick van de eigen inhoud afhangt is een fout; via het sampledeel mag het (het blokdeel
+    leest daar de vorige tick), zo houdt een envelope zijn eigen if aan.
+  - **Compiler:** `order_ctrl` en `plan_blocks(cond)` zetten de boxen van een if bij elkaar, zonder de volgorde van verbonden boxen te
+    veranderen. `add_skips` zet voor elke reeks instructies met dezelfde poort een `if.skip` met de lengte. Een eiland dat helemaal in een if
+    zit wordt in een keer overgeslagen; in een gemengd eiland (een lus door de rand van de if) staan de skips in het eiland.
+    Zonder if-box verandert het programma niet.
+  - **Vasthouden:** een overgeslagen box laat zijn cel staan, dus wie een cel leest krijgt vanzelf de laatste waarde. Leest iets buiten de if
+    een tijdelijke buffer, dan volgt een `if.hold` die hem vult (ook audio houdt vast: keuze van de gebruiker, geen nul).
+  - **Kern:** `decode()` rekent het sprongdoel uit (`w[-2]`), dus uit kost een test en een sprong per reeks, hoeveel boxen er ook in zitten.
+    `validate()` eist dat een sprong op een instructie eindigt, binnen het blokdeel/sampledeel en (in een eiland) in het eiland blijft.
+    `if.skip` staat als eigen geval in de twee uitvoerlussen; de andere typen krijgen er geen test bij.
+  - **Overnemen van de MCU:** `adopt` kan een if niet uit het programma terugbouwen (`has_if`); alleen `recall` met de bewaarde patch.
+  - Tests: `test_if.py` (o.a. 80 willekeurige patches, blok == per sample, met aan- en uitzetten) en `test_if_box` in `test_daisysp.py`.
+    Cycli zijn nog niet op de Daisy gemeten.
 - **Een berekening per type, een blokkernel voor alle typen.** Elk type staat een keer in `step()` (de berekening van een sample).
   Een eiland roept het per sample aan met de cellen; in blokmodus doet `runGen<op>` het: die zet een keer per stuk alles klaar wat het
   hele stuk gelijk is (`Hoist`: ingangspointers en masker, uitgangscel, tijdelijke uitgangsbuffer, imm-bytes, en de toestand in een
@@ -252,6 +272,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Net zo de loop-box (`for i 0 8`, type `for`, id -2): `flatten()` rolt hem uit tot een kopie per waarde; kopie k van loop-box
   f krijgt basis `f * 1000 + k` (`LOOP_MUL`), een box erin dus `(f * 1000 + k + 1) * 100000 + uid`. Een argument dat van een
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).
+  De if-box (type `if`, id -9) staat er ook niet in; op de MCU bestaat hij als `&&`, `if.skip` en `if.hold` (zie sectie 4).
   En de expressiebox (meerdere nodes op een regel, `wrap(adc(0) + 5, change())`, type `expr`, id -3): het tekstargument is de
   expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per uitgang (`boxtext.expr_graph`, dezelfde tekst
   geeft dezelfde uid's). `flatten()` klapt hem open als een subpatch (zelfde nummering); hij deelt niets en je opent hem niet.
@@ -317,6 +338,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 
 ```sh
 python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-patch, opslaan, dump/adopt (g++ voor de PC)
+python3 test/test_if.py           # de if-box: overslaan, vasthouden, nesten, validatie, blok == per sample, canvas
 python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, geheugenbudget op de Seed (DaisySP + arm-none-eabi-g++)
 python3 test/test_patchstore.py   # de complete patch in de meta
 python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (poort weg) stopt de leesthread

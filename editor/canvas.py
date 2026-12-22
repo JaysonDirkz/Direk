@@ -103,7 +103,7 @@ class Canvas(CanvasMouse, CanvasEdit):
     def enter(self, uid):
         """Opent een subpatch."""
         n = self.graph.nodes.get(uid)
-        if n is None or TYPES[n["type"]]["kind"] not in ("sub", "loop"):
+        if n is None or TYPES[n["type"]]["kind"] not in ("sub", "loop", "if"):
             return False
         self.path.append(uid)
         self.sel, self.sel_links, self.edit, self.drag, self.msg = set(), set(), None, None, ""

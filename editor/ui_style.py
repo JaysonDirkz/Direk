@@ -55,6 +55,7 @@ HELP_KEYS = [
     ("Alt + slepen", "kopieren (Alt mag ook pas tijdens het slepen)"),
     ("Ctrl+C / Ctrl+V", "kopieren en plakken; de selectie staat als JSON op het klembord en is te plakken in een andere editor"),
     ("Ctrl+E", "de selectie samennemen in een subpatch (patcher) met in- en uitgangen; Ctrl+klik opent hem, dubbelklik bewerkt zijn naam, Esc (zonder selectie), Backspace of de knop gaat terug"),
+    ("Ctrl+Shift+E", "de selectie in een if-box zetten: rekent alleen als de eerste ingang niet 0 is"),
     ("Esc", "selectie opheffen; zonder selectie: het subpatch sluiten (tijdens bewerken: de bewerking annuleren; tijdens MIDI-learn: stoppen)"),
     ("knob / numbox", "verticaal slepen verandert de waarde (Shift = fijn); de kop van de knob en het driehoekje van de numbox slepen de box"),
     ("numbox: getal typen", "kies de numbox (klik) en typ cijfers, '.' of '-'; Enter zet de waarde (binnen de grenzen), Esc of een klik elders annuleert"),

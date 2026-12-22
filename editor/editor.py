@@ -184,6 +184,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     dpg.add_separator()
                     dpg.add_menu_item(label="New Box", shortcut="N", callback=lambda *_: self.new_box_at(None))
                     dpg.add_menu_item(label="Encapsulate", shortcut="Ctrl+E", callback=lambda *_: self.do_encapsulate())
+                    dpg.add_menu_item(label="Put in If", shortcut="Ctrl+Shift+E", callback=lambda *_: self.do_encapsulate(cond=True))
                     with dpg.menu(label="Align / Distribute"):
                         for _mode, label, key in ALIGN_MENU:
                             dpg.add_menu_item(label=label, shortcut=key, callback=lambda s, a, u: self.on_align(s, u),
@@ -320,7 +321,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                 if KEY_Y is not None and dpg.is_key_pressed(KEY_Y):
                     self.do_redo()
                 if KEY_E is not None and dpg.is_key_pressed(KEY_E):
-                    self.do_encapsulate()
+                    self.do_encapsulate(cond=shift)          # met Shift: in een if-box
                 if KEY_A is not None and dpg.is_key_pressed(KEY_A):
                     cv.select_all()
             elif KEY_N is not None and dpg.is_key_pressed(KEY_N) and not _any_down(KEYS_ALT):
@@ -759,8 +760,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         dpg.configure_item(self.status, color=color)
 
     # ---- ongedaan maken, uitlijnen, beeld --------------------------------------------------------
-    def do_encapsulate(self):
-        self.cv.encapsulate()
+    def do_encapsulate(self, cond=False):
+        self.cv.encapsulate(cond=cond)
 
     def do_leave(self):
         if self.cv.leave():

@@ -51,6 +51,9 @@ for t in ("clip(, 0, 1)", "if(, , 5)", "dsy.svf(, 440, 0.5)", 'midi.sysexout("ab
     again = box_from_text(text) if "(" in text else None
     check(f"schrijven en weer lezen: {t!r}", again is None or (again[0] is spec and again[1] == args), (text, again))
 
+check("if(c, a, b) in een expressie kiest (de if-box is iets anders)", box("if(, 1, 5)")[0] == "?"
+      and names(expr_graph("wrap(if(adc(0), 1, 2) + 1)")) == ["+", "?", "adc", "wrap"], box("if(, 1, 5)"))
+
 # ---- vaste schrijfwijze ------------------------------------------------------------------------------------------------
 for a, b in (("1+2*3", "1 + 2 * 3"), ("(1+2)*3", "(1 + 2) * 3"), ("a-(b-c)", "a - (b - c)"), ("a?b:c", "a ? b : c"), ("-a*b", "-a * b"),
              ("a<b&&c", "a < b && c"), ("f(,1)", "f(, 1)"), ("x.band", "x.band")):

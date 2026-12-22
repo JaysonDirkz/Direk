@@ -1078,7 +1078,7 @@ edu.toggle_help()
 check("F1 opent het hulpvenster", edu.help_open and fake.config["help_win"]["show"] is True)
 fake.pressed = {editor.KEY_F1}; edu.handle_input(); fake.pressed = set()
 check("F1 sluit hem weer", not edu.help_open)
-check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 4)   # + midi.note, lookup, bank, midi.sysexout
+check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 5)   # + if, midi.note, lookup, bank, midi.sysexout
 edu.pong = dict(PONG, supported={n["id"] for n in proto.SPEC["nodes"] if n["name"] != "adc"})
 check("hulp: nodes die deze MCU niet kent zijn gemarkeerd", any(off for _, _, off in edu.help_entries("adc")) and not any(off for hd, _, off in edu.help_entries("clip") if hd.startswith("clip")))
 edu.zoom = 1.0

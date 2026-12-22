@@ -267,6 +267,8 @@ def _parse_own(text, loopvars=()):
     if spec["name"] in OLD_NOTE:                     # midi.gate/pitch/vel: nu een uitgang van midi.note
         raise BoxTextError(f"{spec['name']} is nu midi.note ch, uitgang {OLD_NOTE[spec['name']] + 1} "
                            f"({MIDI_NOTE_OUTS[OLD_NOTE[spec['name']]]})")
+    if spec["kind"] == "if" and (len(tokens) > 2 or any(_number(t) is not None for t in tokens[1:])):
+        raise BoxTextError("if heeft alleen een naam (mag ook weg); de voorwaarde is zijn eerste ingang. Kiezen tussen twee waarden is ? a b")
     name, args = display_name(spec), []
     base = pd_imm_base(spec) if tokens[0].lower() == pd_name(spec).lower() else 0   # adc~ 1 = adc 0
     rest = tokens[1:]

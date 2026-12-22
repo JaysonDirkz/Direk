@@ -43,7 +43,7 @@ check("decimale komma en hoofdletters", parse_box_text("CONST 0,25")[1] == [0.25
 check("alias: number = num", parse_box_text("number")[0]["name"] == "num")
 check("symboolnamen en woordalias", parse_box_text("+ 3")[0]["name"] == "+" and parse_box_text("add")[0]["name"] == "+"
       and parse_box_text("<<")[0]["name"] == "<<" and parse_box_text("? 1 2")[1] == [1.0, 2.0]
-      and parse_box_text("if")[0]["name"] == "?" and parse_box_text("?:")[0]["name"] == "?" and "sel" not in NAMES and parse_box_text("&&")[0]["name"] == "&&")
+      and parse_box_text("if")[0]["name"] == "if" and parse_box_text("?:")[0]["name"] == "?" and "sel" not in NAMES and parse_box_text("&&")[0]["name"] == "&&")
 check("meerdere argumenten", parse_box_text("clip 0 0.5")[1] == [0.0, 0.5]
       and parse_box_text("map 0 1 -1 1")[1] == [0.0, 1.0, -1.0, 1.0])
 check("adc 2", parse_box_text("adc 2")[1] == [2.0])
@@ -1279,12 +1279,12 @@ before = graph_sig(cv.graph)
 cv.sel = {m1, m2}
 mi_ = [w for w, _ in cv.menu_items(*cv.rect(m1)[:2])]
 check("menu: twee boxes -> subpatch maken, verwijderen, uitlijnen (niet verdelen)",
-      mi_[:2] == ["encapsulate", "delete"] and "align:links" in mi_ and "align:midden verticaal" in mi_
+      mi_[:3] == ["encapsulate", "encapsulate_if", "delete"] and "align:links" in mi_ and "align:midden verticaal" in mi_
       and not any(w.startswith("align:verdeel") for w in mi_), mi_)
 check("menu: subpatch maken via het menu", cv.menu_do("encapsulate"))
 P = next(iter(cv.sel))
 check("menu: subpatch -> uitklappen, openen, naam, verwijderen",
-      [w for w, _ in cv.menu_items(cv.rect(P)[0] + 5, cv.rect(P)[1] + 10)] == ["explode", "enter", "rename", "delete"] + ["rate:block", "rate:sample"])
+      [w for w, _ in cv.menu_items(cv.rect(P)[0] + 5, cv.rect(P)[1] + 10)] == ["explode", "enter", "encapsulate_if", "rename", "delete"] + ["rate:block", "rate:sample"])
 check("uitklappen: zelfde werking als ervoor", graph_sig(cv.graph) == before)
 check("menu: uitklappen", cv.menu_do("explode"))
 check("uitklappen: de draden lopen weer rechtstreeks (ook de blokvertraging binnenin)", graph_sig(cv.graph) == before, graph_sig(cv.graph))
@@ -1296,7 +1296,7 @@ check("uitklappen: Ctrl+Z zet het subpatch terug", P in cv.graph.nodes and graph
 # rechtsklik op een box die niet geselecteerd is: die wordt de selectie; een gewone box: subpatch maken, naam, verwijderen
 x0, y0, _, _ = cv.rect(src)
 mi_ = [w for w, _ in cv.menu_items(x0 + 5, y0 + 10)]
-check("menu: gewone box", mi_[:3] == ["encapsulate", "rename", "delete"] and cv.sel == {src}, mi_)
+check("menu: gewone box", mi_[:4] == ["encapsulate", "encapsulate_if", "rename", "delete"] and cv.sel == {src}, mi_)
 check("menu: naam wijzigen opent het tekstveld", cv.menu_do("rename") and cv.edit is not None and cv.edit.uid == src)
 cv.cancel_edit() if hasattr(cv, "cancel_edit") else setattr(cv, "edit", None)
 check("menu: lege plek -> geen menu", cv.menu_items(2000, 2000) == [])

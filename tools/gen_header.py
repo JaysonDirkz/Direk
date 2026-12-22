@@ -75,8 +75,8 @@ def main():
     L.append("// DaisySP-nodes (alleen met -DDIREK_DAISYSP en core/EngineDaisySP.cpp): [op][dst][ob][ingangen...][adres u24][buffer-id?]")
     L.append(f"#define DIREK_DSP_FIRST {first}")
     L.append(f"#define DIREK_DSP_MAXIN {max([len(n['inputs']) for n in nodes if n.get('dsp')] or [1])}")
-    L.append("// alle nodetypes van de kern (geen DaisySP), voor de uitvoerlus: X(DIREK_ADD) X(DIREK_SUB) ...")
-    L.append("#define DIREK_CORE_OPS(X) " + " ".join(f"X(DIREK_{n['cname']})" for i, n in enumerate(nodes) if lay[i][0] and not dsp[i]))
+    L.append("// alle nodetypes van de kern (geen DaisySP, geen IF_SKIP: die springt en staat zelf in de uitvoerlus): X(DIREK_ADD) X(DIREK_SUB) ...")
+    L.append("#define DIREK_CORE_OPS(X) " + " ".join(f"X(DIREK_{n['cname']})" for i, n in enumerate(nodes) if lay[i][0] and not dsp[i] and n["cname"] != "IF_SKIP"))
     nb = (len(nodes) + 7) // 8
 
     def bitmap(sel):

@@ -278,5 +278,13 @@ with open(os.path.join(proj, "stuk.pd"), "w") as fb:
 ok, msg = convert_patches.convert(os.path.join(proj, "stuk.pd"))
 check("wat niet om te zetten is: gemeld, geen bestand", ok is False and "MISLUKT" in msg and not os.path.exists(os.path.join(proj, "stuk.direk")), msg)
 
+# een nieuw soort box met inhoud moet ook in het bestand kunnen (anders raakt zijn inhoud kwijt)
+g_ = Graph()
+for t_ in pf.LOOKUP.values():
+    if not t_.get("internal"):
+        g_.add_node(t_["name"])
+missing = {pf.LOOKUP[TYPES[n["type"]]["name"]]["kind"] for n in g_.nodes.values() if n.get("sub") is not None} - set(pf.HAS_SUB)
+check("elke box met inhoud kan in het bestand", not missing, missing)
+
 print("\n" + ("ALLES OK" if failed == 0 else f"{failed} TEST(S) GEFAALD"))
 sys.exit(1 if failed else 0)

@@ -4,7 +4,7 @@ import dearpygui.dearpygui as dpg
 
 import subfiles
 from canvas import display_name
-from compiler import BANK, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
+from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
 from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
@@ -105,7 +105,7 @@ class EditorHelp:
     def help_entries(self, query=""):
         q = (query or "").strip().lower()
         out = []
-        for spec in SPEC["nodes"] + [MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
+        for spec in SPEC["nodes"] + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
             if spec.get("internal") or spec["name"] in OLD_NOTE:
                 continue
             head = " ".join([display_name(spec)] + arg_names(spec))

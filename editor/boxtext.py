@@ -23,7 +23,7 @@ from nodespec import (BANK, BANK_MAX, EXPR, GraphError, LOOKUP, LOOKUP_NODE, OLD
 DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 KEYWORDS = {"sub", "for", "in", "return", "blk", "out", "if"}      # geen naam voor een waarde in een box
 PREFIXES = {"dsy", "midi", "mc"}                       # voorvoegsels van nodenamen: geen naam voor een variabele
-TEXT_ALIAS = {"mc.==": "mc.eq"}                        # nodenamen die geen geldige functienaam zijn
+TEXT_ALIAS = {"mc.==": "mc.eq", "?": "if"}             # nodenamen die geen geldige functienaam zijn; if(c, a, b) kiest (de if-box is iets anders)
 BINARY = {"||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "<": 8, ">": 8, "<=": 8, ">=": 8,
           "<<": 9, ">>": 9, "+": 10, "-": 10, "*": 11, "/": 11, "%": 11}
 UNARY = {"-": "neg", "!": "!", "~": "~"}               # tekst -> node
@@ -49,7 +49,7 @@ def text_name(spec):
     name = TEXT_ALIAS.get(spec["name"], spec["name"])
     if DOTTED.match(name):
         return name
-    for a in spec["aliases"]:                          # + -> add, ? -> if
+    for a in spec["aliases"]:                          # + -> add
         if DOTTED.match(a):
             return a
     raise ValueError(f"geen tekstnaam voor {spec['name']}")
@@ -745,7 +745,7 @@ def box_from_text(text, loopvars=()):
     return EXPR, [print_expr(e)]
 
 
-EXPR_NOT = ("sub", "port", "loop", "comment", "virtual", "expr")
+EXPR_NOT = ("sub", "port", "loop", "if", "comment", "virtual", "expr")
 
 
 def expr_ok(spec):

@@ -419,6 +419,55 @@ def _instrs(prog):
     return out
 
 
+def test_if_box(h):
+    """DaisySP in een if-box: uit = de uitgang houdt zijn laatste waarde en het object staat stil. De vergelijking: dezelfde patch
+    zonder if, die in die tijd gewoon niet draait."""
+    from sim7 import Harness7
+
+    def patch(cond):
+        g = Graph()
+        a = g.add_node("adc", [0])
+        s, x = g, a
+        if cond:
+            t = g.add_node("toggle"); g.nodes[t]["val"] = 1.0
+            f = g.add_node("if"); s = g.nodes[f]["sub"]
+            x = s.add_node("inlet", [1.0])
+            g.connect(t, f, 0); g.connect(a, f, 1)
+        osc, d1, fl = s.add_node("dsy.osc", [330.0]), s.add_node("dsy.delay", [20.0]), s.add_node("dsy.svf", [900.0])
+        s.connect(x, d1, 0); s.connect(osc, fl, 0)
+        dl = _echo(s, 30)                                # een lus door een delay: delay.rd en delay.wr
+        s.remove_node(next(u for u, n in s.nodes.items() if TYPES[n["type"]]["name"] == "dac"))
+        for ch, u in ((0, osc), (1, d1), (2, fl), (3, dl)):
+            if cond:
+                o = s.add_node("outlet", [float(ch)]); s.connect(u, o, 0)
+                g.connect(f, g.add_node("dac", [ch]), 0, ch)
+            else:
+                g.connect(u, g.add_node("dac", [ch]), 0)
+        return g, (t if cond else None)
+    h2 = Harness7(dsp=True)
+    g, t = patch(True)
+    dev, c = load(h, g)
+    load(h2, patch(False)[0])
+    last, good, held = None, True, True
+    for k, on in enumerate((1, 1, 0, 0, 1, 0, 1, 1)):
+        g.nodes[t]["val"] = float(on)
+        h.send_all(dev.frames(dev.compile(g)))
+        x = [((37 * i + 11 * k) % 64 - 32) / 32.0 for i in range(70)]
+        h.adc(0, x)
+        y = h.run(70)[:4]
+        if on:
+            h2.adc(0, x)
+            z = h2.run(70)[:4]
+            good = good and [list(q) for q in y] == [list(q) for q in z]
+            last = [q[-1] for q in z]
+        else:
+            held = held and all(list(q) == [v] * 70 for q, v in zip(y, last))
+    ok("if-box met osc, delay, svf en een echo-lus: aan = gelijk aan zonder if, na uit gaat alles verder waar het was", good)
+    ok("if-box met DaisySP: uit = de laatste waarde", held)
+    ok("if-box met DaisySP: geen fouten", not h.errors() and not h2.errors(), str((h.errors(), h2.errors())))
+    h2.close()
+
+
 def test_delay_loop(h):
     """Optie C: een delay in een lus breekt die lus zelf (precies D samples, geen extra sample) en rekent per blok, in stukken
     van hooguit D samples."""
@@ -809,7 +858,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_delay_loop, test_delay_random, test_block_wire):
+        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

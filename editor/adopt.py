@@ -3,7 +3,7 @@ import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
 from graph import Graph, flatten
-from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
@@ -62,6 +62,7 @@ class DeviceAdopt:
         self._need_reset = False
         self._sent = (a.prog, watch, ctrl)
         a.place()
+        a.g.has_if = a.has_if
         return a.g
 
     def recall(self, rec: dict, prog: bytes, cells: list) -> Graph:
@@ -153,6 +154,7 @@ class _Adoption:
 
     def __init__(self, dev, prog, cells, meta):
         self.dev, self.prog, self.cells, self.meta = dev, prog, cells, meta
+        self.has_if = False                           # er staan if-boxen in het programma: de graph van adopt mist die
 
     # ---- het programma lezen ---------------------------------------------------------
     def read_program(self):
@@ -182,6 +184,10 @@ class _Adoption:
             if spec is TMP_GET or spec is TMP_PUT:    # alleen vervoer tussen blokken en eilanden, geen box
                 if spec is TMP_PUT:
                     tmp_cell[obuf] = ins[0]
+                pc += il
+                continue
+            if spec is IF_SKIP or spec is IF_HOLD:    # een if-box: alleen terug te halen met de bewaarde patch (recall)
+                self.has_if = True
                 pc += il
                 continue
             if spec is ZB_RD or spec is ZB_WR:        # draad met blokvertraging: wordt weer een draad (met die markering)

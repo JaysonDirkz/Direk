@@ -157,13 +157,34 @@ def _tarjan(nodes, edges):
 MIDI_OUTS = {"midi.ccout", "midi.nrpnout", "midi.noteout", "midi.sysexoutbuf"}   # hun berichten moeten in de volgorde van de samples blijven
 
 
-def plan_blocks(sample, edges, together, pos, zset=frozenset()):
+def group_order(units, edges, pos, cond):
+    """Volgorde van `units` waarin elke draad uit `edges` (a voor b) klopt: steeds de kleinste pos die kan, maar liefst een unit met
+    dezelfde if (cond: unit -> poort) als de vorige, zodat een if zo min mogelijk stukken heeft. None bij een lus."""
+    indeg, succ = {u: 0 for u in units}, {u: [] for u in units}
+    for a, b in edges:
+        succ[a].append(b)
+        indeg[b] += 1
+    ready, out, cur = {u for u, k in indeg.items() if k == 0}, [], None
+    while ready:
+        u = min(ready, key=lambda u: (cond(u) != cur, pos(u)))
+        ready.discard(u)
+        cur = cond(u)
+        out.append(u)
+        for d in succ[u]:
+            indeg[d] -= 1
+            if indeg[d] == 0:
+                ready.add(d)
+    return out if len(out) == len(units) else None
+
+
+def plan_blocks(sample, edges, together, pos, zset=frozenset(), cond=None):
     """Verdeelt het sampledeel in blokken en eilanden. sample: uid's in de volgorde van de analyse; edges: (bron, doel) tussen
     die boxen (alle draden, ook vertraagde en die uit een z); together: groepen die samen per sample moeten (vertraagde draden,
     gebruikers van een buffer die per sample beschreven wordt, MIDI-uit); pos: uid -> plaats in de analyse; zset: de z-boxen.
     Een lus (sterk samenhangend) wordt een eiland; groepen die elkaar via een pad buiten de groep raken worden samengevoegd tot
     de samengetrokken graph geen lus meer heeft (een eiland moet in een keer kunnen draaien). Geeft [(eiland, [uid, ...])] in
-    uitvoervolgorde; binnen een eiland de volgorde van de analyse (dus dezelfde vertragingen als bij uitvoering per sample)."""
+    uitvoervolgorde; binnen een eiland de volgorde van de analyse (dus dezelfde vertragingen als bij uitvoering per sample).
+    cond: box -> poort van zijn if; dan komen de boxen van een if zoveel mogelijk bij elkaar."""
     parent = {u: u for u in sample}
 
     def find(u):
@@ -212,6 +233,10 @@ def plan_blocks(sample, edges, together, pos, zset=frozenset()):
     members = {}
     for u in sorted(sample, key=pos.get):
         members.setdefault(find(u), []).append(u)
+    if cond:
+        island = {find(u) for u in marked}
+        same = {r: conds.pop() if len(conds := {cond.get(u) for u in us}) == 1 else None for r, us in members.items()}
+        return [(r in island, members[r]) for r in group_order(list(members), cedges, lambda r: pos[members[r][0]], same.get)]
     indeg = {r: 0 for r in members}
     succ = {r: [] for r in members}
     for a, b in cedges:
@@ -228,6 +253,14 @@ def plan_blocks(sample, edges, together, pos, zset=frozenset()):
             if indeg[d] == 0:
                 heapq.heappush(heap, (pos[members[d][0]], d))
     return out
+
+
+def new_sub(spec):
+    """De inhoud van een nieuwe box met een subgraph: leeg, en bij een if de ingang voor de voorwaarde."""
+    g = Graph()
+    if spec["kind"] == "if":
+        g.add_node("inlet", ["aan", 0.0], (20, 10))
+    return g
 
 
 class Graph:
@@ -248,8 +281,8 @@ class Graph:
             uid = self._next_uid
         self._next_uid = max(self._next_uid, uid + 1)
         self.nodes[uid] = {"type": spec["id"], "args": list(args or []), "pos": tuple(pos)}
-        if spec["kind"] in ("sub", "loop", "expr"):
-            self.nodes[uid]["sub"] = Graph()
+        if spec["kind"] in ("sub", "loop", "expr", "if"):
+            self.nodes[uid]["sub"] = new_sub(spec)
         return uid
 
     def remove_node(self, uid: int):
@@ -311,7 +344,7 @@ class Graph:
         src, dst, _slot = link
         for u in (src, dst):
             sp = TYPES[self.nodes[u]["type"]]
-            if sp["kind"] in ("sub", "port", "virtual", "expr") or mc_role(sp) == "chan" or n_outs(sp) > 1:
+            if sp["kind"] in ("sub", "port", "virtual", "expr", "if") or mc_role(sp) == "chan" or n_outs(sp) > 1:
                 return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, mc of box met meer uitgangen)"
         return ""
 
@@ -514,8 +547,10 @@ def flatten(root: "Graph", prov=None):
     (patcher-nummer + 1) * 100000 + eigen nummer; boxes op het hoogste niveau houden hun nummer.
     Geeft (platte graph, {nummer van een box in een subpatch: nummer van de patcher-box op het hoogste niveau}).
     Een draad met een vaste vertraging blijft vertraagd, ook als hij via een inlet of outlet loopt.
-    prov (een dict): vult platte draad -> [(id(graph), draad), ...]: de draden in de (sub)graphs waar hij uit bestaat."""
-    if not any(TYPES[n["type"]]["kind"] in ("sub", "comment", "loop", "expr", "param", "macro") or any(is_expr(a) for a in n["args"])
+    prov (een dict): vult platte draad -> [(id(graph), draad), ...]: de draden in de (sub)graphs waar hij uit bestaat.
+    Een if-box wordt een poort met het nummer van de box: een && (voorwaarde, poort van de if eromheen) met "gate": True. Elke
+    box erin krijgt "cond": het nummer van die poort."""
+    if not any(TYPES[n["type"]]["kind"] in ("sub", "comment", "loop", "expr", "param", "macro", "if") or any(is_expr(a) for a in n["args"])
                for n in root.nodes.values()):
         if prov is not None:
             for l in root.links:
@@ -523,10 +558,11 @@ def flatten(root: "Graph", prov=None):
         return root, {}
 
     class Ctx:
-        def __init__(self, g, base, parent, puid, top, env=None, copies=None, rate=None):
+        def __init__(self, g, base, parent, puid, top, env=None, copies=None, rate=None, cond=None):
             self.g, self.base, self.parent, self.puid, self.top, self.children = g, base, parent, puid, top, {}
             self.rate = rate                               # geforceerde rate van de box eromheen: geldt voor alles erin zonder eigen rate
             self.env = env or {}                           # loopvariabelen
+            self.cond = cond if cond is not None else (parent.cond if parent is not None else None)   # de poort van de if eromheen
             self.copies = copies                           # in een loop: alle kopieen (deze is copies[k])
             self.k = len(copies) if copies is not None else 0
             self.direct = set()                            # midi.note met een uitgang: is zelf die ene node (zie build)
@@ -577,17 +613,28 @@ def flatten(root: "Graph", prov=None):
         for u, n in ctx.g.nodes.items():
             kind = TYPES[n["type"]]["kind"]
             top = ctx.top if ctx.top is not None else u
-            if kind in ("sub", "expr", "loop") and port_problem(n["sub"]):
+            if kind == "if" and not ports_of(n["sub"], "inlet"):
+                raise GraphError("if: [in 0] ontbreekt; dat is de voorwaarde", fid(ctx, u))
+            if kind in ("sub", "expr", "loop", "if") and port_problem(n["sub"]):
                 name = sub_name(n) if kind == "sub" else kind
                 raise GraphError(f"{name}: {port_problem(n['sub'])}", fid(ctx, u))
-            if kind in ("sub", "expr"):                        # een expressiebox klapt open als een subpatch
+            if kind == "if":                                   # de poort: && van de voorwaarde (ingang 0) en de poort eromheen
+                f = fid(ctx, u)
+                flat.nodes[f] = {"type": LOOKUP["&&"]["id"], "args": [1.0], "pos": n["pos"], "gate": True}
+                if ctx.cond is not None:
+                    flat.links.append((ctx.cond, f, 1))
+                    flat.nodes[f]["args"] = []
+                if ctx.top is not None:
+                    owner[f] = ctx.top
+            if kind in ("sub", "expr", "if"):                  # een expressiebox en een if klappen open als een subpatch
                 env = dict(ctx.env)
                 for k, v in (n.get("params") or {}).items():   # [echo time_ms=6]: geldt binnen deze subpatch
                     try:
                         env[k] = float(arg_value(v, ctx.env))
                     except GraphError as e:
                         raise GraphError(f"{sub_name(n)}: {k}: {e}", fid(ctx, u))
-                ctx.children[u] = Ctx(n["sub"], fid(ctx, u), ctx, u, top, env, rate=n.get("rate") or ctx.rate)
+                ctx.children[u] = Ctx(n["sub"], fid(ctx, u), ctx, u, top, env, rate=n.get("rate") or ctx.rate,
+                                      cond=fid(ctx, u) if kind == "if" else None)
                 try:
                     build(ctx.children[u])
                 except GraphError as e:                        # een ontbrekende waarde: zeg in welke subpatch
@@ -624,6 +671,8 @@ def flatten(root: "Graph", prov=None):
                 if TYPES[n["type"]] is MIDI_NOTE and len(used) <= 1:   # een uitgang (of geen: gate): die node, met het nummer van de box
                     name = ("midi.gate", "midi.pitch", "midi.vel")[next(iter(used), 0)]
                     flat.nodes[f] = dict({k: v for k, v in n.items() if k != "args"}, type=LOOKUP[name]["id"], args=list(args))
+                    if ctx.cond is not None:
+                        flat.nodes[f]["cond"] = ctx.cond
                     ctx.direct.add(u)                      # (een oude midi.pitch geeft zo precies hetzelfde programma)
                     if ctx.top is not None:
                         owner[f] = ctx.top
@@ -640,6 +689,8 @@ def flatten(root: "Graph", prov=None):
             elif kind not in ("port", "comment"):              # commentaar gaat niet naar de MCU
                 f = fid(ctx, u)
                 flat.nodes[f] = {k: (list(v) if k == "args" else v) for k, v in n.items()}
+                if ctx.cond is not None:
+                    flat.nodes[f]["cond"] = ctx.cond
                 if ctx.rate and not n.get("rate"):
                     flat.nodes[f]["rate"] = ctx.rate
                 if any(is_expr(a) for a in n["args"]):
@@ -656,7 +707,7 @@ def flatten(root: "Graph", prov=None):
         sp = TYPES[ctx.g.nodes[u]["type"]]
         if u in ctx.direct:
             return (fid(ctx, u), 0, [])
-        if sp["kind"] not in ("sub", "port", "loop", "expr", "macro"):
+        if sp["kind"] not in ("sub", "port", "loop", "expr", "macro", "if"):
             return (fid(ctx, u), out, [])
         if (id(ctx), u, out) in seen:
             return None
@@ -667,7 +718,7 @@ def flatten(root: "Graph", prov=None):
         if sp["name"] == "inlet" and ctx.parent is not None:
             k = ports_of(ctx.g, "inlet").index(u)
             return follow(ctx.parent, next((l for l in ctx.parent.g.links if l[1] == ctx.puid and l[2] == k), None), seen)
-        if sp["kind"] in ("sub", "expr", "macro"):
+        if sp["kind"] in ("sub", "expr", "macro", "if"):
             child, outs = ctx.children[u], ports_of(ctx.children[u].g, "outlet")
             if out >= len(outs):
                 return None
@@ -694,8 +745,9 @@ def flatten(root: "Graph", prov=None):
     def wire(ctx):
         for link in ctx.g.links:
             s, d, slot = link
-            if TYPES[ctx.g.nodes[d]["type"]]["kind"] in ("sub", "port", "loop", "expr", "macro") and d not in ctx.direct:
-                continue
+            kind = TYPES[ctx.g.nodes[d]["type"]]["kind"]
+            if kind in ("sub", "port", "loop", "expr", "macro", "if") and d not in ctx.direct and not (kind == "if" and slot == 0):
+                continue                                      # (ingang 0 van een if gaat ook naar zijn poort)
             src = resolve(ctx, s, ctx.g.outlet_of(link), set())
             if src is None:
                 continue
@@ -779,7 +831,7 @@ def walk_patchers(g, path=()):
         if TYPES[n["type"]]["kind"] == "sub":
             out.append((path + (u,), g, n))
             out += walk_patchers(n["sub"], path + (u,))
-        elif TYPES[n["type"]]["kind"] == "loop":           # een loop-box deelt niets, maar subpatches erin wel
+        elif TYPES[n["type"]]["kind"] in ("loop", "if"):   # een loop- of if-box deelt niets, maar subpatches erin wel
             out += walk_patchers(n["sub"], path + (u,))
     return out
 

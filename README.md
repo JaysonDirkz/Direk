@@ -157,6 +157,16 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   uitgangen vast op die van omringende boxes (binnen 6 px). Een doorzichtige roze lijn laat zien waarop.
 - **Klembord:** Ctrl+C zet de selectie als JSON-tekst op het systeemklembord; Ctrl+V plakt die weer, ook in een andere geopende editor. Je kunt ook de complete inhoud van een patchbestand (bijv. `patch.direk`) kopieren en met Ctrl+V plakken: de boxes komen dan bij wat er al staat, in de weergave waar je bent (Ctrl+Z maakt het ongedaan). MIDI-learn-koppelingen gaan mee.
 - **Subpatch (Ctrl+E):** de selectie wordt een subpatch-box met een naam (`sub1`, `sub2`, ...; de box toont alleen de naam, dubbelklik bewerkt hem). Elke draad die de selectie in- of uitgaat wordt een `[in n]` of `[out n]`.
+- **If-box (`[if]` of `[if naam]`):** een subpatch die alleen rekent als zijn eerste ingang niet 0 is. Typ `if`, of zet een selectie erin
+  met Ctrl+Shift+E (rechtsklik: *Put in If*); Ctrl+klik opent hem, *Remove If, Keep Contents* haalt de if weer weg.
+  - Uit kost de inhoud geen cpu (een test per stuk programma). De uitgangen houden hun laatste waarde, ook audio, en de toestand
+    (fase, teller, filter, delay) staat stil tot hij weer aan gaat. Een `dac` *in* een if zwijgt als hij uit is (hij schrijft dan niet);
+    een `trigger` erin gaat pas af als de if weer aan is, en `midi.in` erin mist de berichten van die tijd.
+  - De voorwaarde is block-rate: hij beslist een keer per tick (1 ms). Komt er een audio-draad op `[in 0]`, dan meldt de editor dat; zet de box
+    ervoor op block-rate (R). Niets aangesloten = uit.
+  - Audio die blijft staan is een gelijkspanning: wil je stilte zonder klik, laat dan eerst een envelope uitklinken. Dat kan vanzelf:
+    maak de voorwaarde `gate || env > 0`, met de envelope *in* de if en de `>` *erbuiten* op block-rate. De if gaat dan uit zodra
+    de envelope 0 is.
 - **Subpatch typen:** `[sub naam]` maakt een lege subpatch, `[naam code]` een met de code als losse boxen erin (de code zoals in
   een expressiebox, ook met meerdere regels: lege plekken en `in(n)` worden de ingangen, regels zonder `=` en `out(n) =` de
   uitgangen). `[naam]` van een bestaande subpatch is nog een box met dezelfde inhoud; `[naam code]` met een naam die al bestaat
@@ -227,7 +237,8 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Meerdere regels in een box:** Enter geeft een nieuwe regel, Tab maakt de box af (ook voor een keuze uit de lijst).
   Elke regel zonder `=` is de volgende uitgang (`wrap(, , 100)` en `change()` op twee regels: twee uitgangen);
   `out(1) = x` kiest de uitgang, `out(1)` rechts van `=` leest hem, en `var1 = ...` is een naam die alleen in de box bestaat.
-- Decimale komma mag (`0,5`). Namen zijn niet hoofdlettergevoelig; `add`, `mul`, `and`, `if` (voor `?`) enz. werken als alias.
+- Decimale komma mag (`0,5`). Namen zijn niet hoofdlettergevoelig; `add`, `mul`, `and` enz. werken als alias. Kiezen tussen twee waarden is
+  `? a b` (met haakjes ook `if(, a, b)`); `if` zonder haakjes is de if-box.
 
 ## Multikanaals nodes (mc.*)
 Een multikanaals draad is een rij cellen. De editor klapt mc-boxen bij het compileren uit naar gewone instructies, dus de firmware
@@ -275,7 +286,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, mc-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 26)
+## Protocol (versie 27)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -288,6 +299,13 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 27: **if-box.** Twee nieuwe interne nodetypes: `if.skip` (95, `[op][dst][ob][voorwaarde][n u16]`) en `if.hold` (96,
+`[op][dst][ob][voorwaarde]`); de DaisySP-nodes schuiven twee nummers op. Is de cel `voorwaarde` 0, dan springt `if.skip` over de volgende
+`n` bytes programma (hele instructies, binnen hetzelfde deel of eiland, zonder `if.skip` erin; `dst` is de voorwaarde zelf en verandert
+niet), en vult `if.hold` de tijdelijke buffer `ob` met de waarde van cel `dst`: de laatste waarde van de overgeslagen box. Klopt er iets
+niet: `ERROR(BAD_ADDR)`. Laden uit de Daisy brengt een if alleen terug met de complete patch uit de meta; zonder die patch weigert de
+editor te laden (plat zou alles altijd aan staan). Een opgeslagen beeld van versie 26 wordt bij het opstarten geweigerd.
 
 Versie 26: **block-rate forceren en ticks.** Twee nieuwe nodetypes, `ticks2samps` (93) en `samps2ticks` (94): een tick is een
 block-rate sample (nu een blok); de DaisySP-nodes schuiven twee nummers op. `ticks` heet nu `uptime` (samples sinds het opstarten,
