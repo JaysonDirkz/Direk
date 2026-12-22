@@ -4,8 +4,8 @@ import json
 import struct
 import zlib
 
-from graph import Compiled, FLAT_BASE, Graph, macro_sub, sub_name
-from nodespec import GraphError, LOOP_MUL, MAX_LOOP, SYSTEM_CONSTS, TYPES, arg_value
+from graph import Compiled, FLAT_BASE, cell_fid, Graph, macro_sub, sub_name
+from nodespec import grid_cells, GraphError, LOOP_MUL, MAX_LOOP, SYSTEM_CONSTS, TYPES, arg_value
 from patchfile import decode, encode
 
 
@@ -51,6 +51,9 @@ def walk_fids(g: Graph, base=None, env=None):
     for u, n in g.nodes.items():
         f = u if base is None else (base + 1) * FLAT_BASE + u
         yield f, n
+        if TYPES[n["type"]].get("grid"):                     # de cellen van een matrix (zie cell_fid)
+            for k, c in enumerate(grid_cells(n)):
+                yield cell_fid(f, k), c
         if TYPES[n["type"]]["kind"] == "macro":              # lookup/bank: de nodes waar hij uit bestaat (zelfde nummers als flatten)
             yield from walk_fids(macro_sub(n, f), f, env)
             continue

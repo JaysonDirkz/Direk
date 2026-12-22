@@ -2,8 +2,8 @@
 import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
-from graph import has_lamp, lamp_fid, Graph, flatten
-from nodespec import (BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from graph import cell_fid, has_lamp, lamp_fid, Graph, flatten
+from nodespec import (BINDC, GRID_IN, GRID_OUT, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
@@ -96,6 +96,9 @@ class DeviceAdopt:
                         s.dsp[f] = a.dsp[au]
                     if au in a.binds:
                         s.binds[f] = a.binds[au]
+                    for k in range(len(cl) - GRID_OUT if TYPES[n["type"]].get("grid") else 0):
+                        if cell_fid(au, k) in a.binds:
+                            s.binds[cell_fid(f, k)] = a.binds[cell_fid(au, k)]
                     used.add(au)
                     au2f[au] = f
                 else:                                       # een const-box (heeft geen instructie): niet aangesloten, of het programma
@@ -121,6 +124,9 @@ class DeviceAdopt:
                 raise GraphError("op de MCU staan boxes die niet in de opgeslagen patch zitten")
             s.bw = {(au2f[src], au2f[dst], slot): v for (src, dst, slot), v in a.bw.items()}   # blokdraden: zelfde cel en ring
             for f, n in walk_fids(g):                       # bedieningsboxen: de stand op de MCU telt
+                if TYPES[n["type"]].get("grid") in VALUE_WIDGETS and f in s.out:
+                    for k, cell in enumerate(grid_cells(n)):
+                        cell["val"] = from_raw(cells[s.out[f][0] + GRID_OUT + k])
                 if TYPES[n["type"]].get("widget") in VALUE_WIDGETS and f in s.out and not flat.nodes[f].get("follow"):
                     n["val"] = from_raw(cells[s.out[f][0]])
             self._s = s
@@ -187,6 +193,9 @@ class _Adoption:
                     tmp_cell[obuf] = ins[0]
                 pc += il
                 continue
+            if spec is IDLE_SKIP:                     # de compiler zet hem er vanzelf weer in
+                pc += il
+                continue
             if spec is IF_SKIP or spec is IF_HOLD:    # een if-box: alleen terug te halen met de bewaarde patch (recall)
                 self.has_if = True
                 pc += il
@@ -226,8 +235,8 @@ class _Adoption:
             raise GraphError("zb.rd zonder zb.wr (of omgekeerd) in het programma op de MCU")
         self.zb_src = {zb_rd[b]: (zb_wr[b], b) for b in zb_rd}   # cel van zb.rd -> (bronscel, adres van de ring)
         self.zb_links = {}                            # (bron, lezer, ingang) -> (cel van zb.rd, adres van de ring)
-        self.bind_ins = [i for i in instrs if i["spec"] is BIND]     # MIDI-learn: horen bij een bedieningsbox, zijn geen eigen box
-        self.instrs = [i for i in instrs if i["spec"] is not BIND]
+        self.bind_ins = [i for i in instrs if i["spec"] is BIND or i["spec"] is BINDC]     # MIDI-learn: horen bij een bedieningsbox, zijn geen eigen box
+        self.instrs = [i for i in instrs if i["spec"] is not BIND and i["spec"] is not BINDC]
 
     def merge_mc(self, table):
         """Multikanaals boxes uit de mc-tabel: de instructies van hun kanalen weer samenvoegen."""
@@ -258,7 +267,7 @@ class _Adoption:
         for k, ins in enumerate(self.instrs):
             ccells = ins.get("mc_cells", [ins["dst"]])
             if "mc_cells" not in ins and ins["spec"]["outs"]:
-                ccells = list(range(ins["dst"], ins["dst"] + n_outs(ins["spec"])))
+                ccells = list(range(ins["dst"], ins["dst"] + self.n_cells(ins)))
             if any(c in by_cell for c in ccells):
                 raise GraphError("twee nodes op de MCU delen een uitgangscel")
             uid = g.add_node(ins["spec"]["name"], [float(count_max(ins["spec"]))] if ins["spec"]["count"] else None)
@@ -279,6 +288,11 @@ class _Adoption:
         # in `meta` zijn alleen voor boxes; ontbreken ze helemaal, dan gaan we uit van een const-box.
         meta, out_cells = self.meta, self.dev.out_cells
         self.have_meta = len(meta) >= 2 * out_cells and any(meta[:2 * out_cells])
+
+    @staticmethod
+    def n_cells(ins):
+        """Zoveel uitgangscellen heeft instructie ins (een matrix: ook een per cel; [draden][rijen][kolommen] staat erachter)."""
+        return GRID_OUT + ins["raw"][1] * ins["raw"][2] if ins["spec"].get("grid") else n_outs(ins["spec"])
 
     def is_box(self, c):
         meta = self.meta
@@ -388,7 +402,14 @@ class _Adoption:
                 vals.append(cells[c])
         for l in links:
             g.connect(*l)
-        if not ins["spec"]["count"]:
+        if ins["spec"].get("grid"):
+            args = [float(v) for v in ins["raw"][1:3]] + [from_raw(v) for v in vals[GRID_IN:]]
+            if len(args) == 4 and args[2] == args[3]:             # geen grenzen
+                args = args[:2]
+            elif len(args) == 4 and args[3] >= NO_LIMIT * 0.99:
+                args = args[:3]
+            g.nodes[ins["uid"]]["args"] = args
+        elif not ins["spec"]["count"]:
             g.nodes[ins["uid"]]["args"] = self.box_args(ins, vals)
 
     @staticmethod
@@ -450,8 +471,13 @@ class _Adoption:
                 s.chs[uid] = list(ins_["mc_cells"])
                 s.free -= set(ins_["mc_cells"])
             elif ins_ is not None and ins_["spec"]["outs"]:
-                s.chs[uid] = list(range(c, c + n_outs(ins_["spec"])))
+                s.chs[uid] = list(range(c, c + self.n_cells(ins_)))
                 s.free -= set(s.chs[uid])
+            if TYPES[n["type"]].get("grid"):
+                for k, cell in enumerate(grid_cells(n)):
+                    if TYPES[cell["type"]]["widget"] in VALUE_WIDGETS:
+                        s.shadow[c + GRID_OUT + k] = cells[c + GRID_OUT + k]
+                        cell["val"] = from_raw(cells[c + GRID_OUT + k])
             if holds_value(n, TYPES[n["type"]]) and not is_level(self.g, uid):
                 s.shadow[c] = cells[c]
                 if TYPES[n["type"]].get("widget") in VALUE_WIDGETS:
@@ -481,29 +507,39 @@ class _Adoption:
     def take_binds(self, s):
         """MIDI-learn: de koppeling terug op de bedieningsbox (learn), met zijn cel."""
         g, cells = self.g, self.cells
-        src_kind = {v: k for k, v in BIND_SRC.items()}
-        src_kind[3] = "note"
         for ins in self.bind_ins:
             cl = ins["ins"]
             if ins["dst"] >= self.dev.out_cells or any(c >= self.dev.cells for c in cl):
                 raise GraphError("adres buiten het geheugen")
             t = cl[5]
             uid = self.by_cell.get(t)
+            if ins["spec"] is BINDC:                                  # een cel van een matrix
+                k = t - self.first_cell[uid] - GRID_OUT if uid is not None and TYPES[g.nodes[uid]["type"]].get("grid") else -1
+                if k < 0 or s.blocks[uid][0] + 2 != cl[6]:
+                    raise GraphError("MIDI-learn zonder matrix in het programma op de MCU")
+                self.take_bind(s, ins, grid_cells(g.nodes[uid])[k], cell_fid(uid, k))
+                continue
             if uid is None:                                           # trigger: het doel is zijn eerste toestandscel
                 uid = next((u for u, (b, _n) in s.blocks.items() if b == t), None)
             if uid is None or TYPES[g.nodes[uid]["type"]].get("widget") not in LEARN_WIDGETS:
                 raise GraphError("MIDI-learn zonder bedieningsbox in het programma op de MCU")
-            raw = [cells[c] for c in cl[:5]]
-            kind = src_kind.get(int(raw[2]) & 7)
-            if kind is None:
-                raise GraphError("onbekende MIDI-learn in het programma op de MCU")
-            g.nodes[uid]["learn"] = {"kind": kind, "ch": int(raw[0]), "num": int(raw[1])}
+            raw = self.take_bind(s, ins, g.nodes[uid], uid)
             if TYPES[g.nodes[uid]["type"]].get("widget") == "num" and int(raw[2]) >> 3 == 0:
                 g.nodes[uid]["args"] = [from_raw(raw[3]), from_raw(raw[4])]   # de grenzen staan alleen hier in het programma
-            s.binds[uid] = (ins["dst"], tuple(raw) + (t,))
-            s.free.discard(ins["dst"])
-            for c in cl[:5]:
-                self.consts[c] = cells[c]
+
+    def take_bind(self, s, ins, node, key):
+        """Een koppeling: learn op de box (of cel) node, en zijn cel onder nummer key in de indeling. Geeft de ruwe waarden."""
+        cl, cells = ins["ins"], self.cells
+        raw = [cells[c] for c in cl[:5]]
+        kind = {**{v: k for k, v in BIND_SRC.items()}, 3: "note"}.get(int(raw[2]) & 7)
+        if kind is None:
+            raise GraphError("onbekende MIDI-learn in het programma op de MCU")
+        node["learn"] = {"kind": kind, "ch": int(raw[0]), "num": int(raw[1])}
+        s.binds[key] = (ins["dst"], tuple(raw) + tuple(cl[5:]))
+        s.free.discard(ins["dst"])
+        for c in cl[:5]:
+            self.consts[c] = cells[c]
+        return raw
 
     def fold_lamps(self, s):
         """De meter die flatten aan een trigger met een draad zet is geen eigen box: weg uit de patch, met behoud van zijn cel."""

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Genereert NODES.md (overzicht van alle nodes) uit shared/nodes.json."""
-import re
 import sys
 from pathlib import Path
 
@@ -22,12 +21,14 @@ def main():
          "| naam | ook | ingangen (argument = standaard) | beschrijving |", "|---|---|---|---|"]
     def row(n):
         ins = []
-        for i in n["inputs"]:
+        for i in (x for x in n["inputs"] if not x.get("hidden")):
             ins.append(f"{i['name']}" + (f" = {fmt(i['default'])}" if i["arg"] else ""))
         if n["kind"] == "const":
             ins += [f"{a['name']} = {fmt(a['default'])}" for a in n["args"]]
         if n["imm"]:
             ins.append(f"{n['imm']['name']} = {fmt(n['imm']['default'])} (vast nummer)")
+        if n.get("grid"):
+            ins += [f"{a['name']} = {fmt(a['default'])} (vast)" for a in n["nums"]]
         if n["count"]:
             ins = [f"n = {fmt(n['nums'][0]['default'])}"] + ([i["name"] for i in n["inputs"]] if n["count"] == "out" else ["kies", "in1 t/m in n"])
         also = ", ".join(f"`{a}`" for a in n["aliases"])
@@ -39,7 +40,7 @@ def main():
         if n.get("dsp") and n["strs"]:
             ins.insert(0, " ".join(d["name"] for d in n["strs"]) + " (buffer)")
         return f"| `{n['name']}` | {also} | {', '.join(ins)} | {doc} |"
-    from compiler import BANK, GRIDS, IF, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT   # alleen in de editor (niet in nodes.json)
+    from compiler import BANK, IF, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT   # alleen in de editor (niet in nodes.json)
     for n in spec["nodes"]:
         if n["name"] in OLD_NOTE:                             # midi.gate/pitch/vel: nu de uitgangen van midi.note
             if n["name"] == "midi.gate":
@@ -53,9 +54,6 @@ def main():
                 L.append(row(SYSEX_TEXT).replace("| `midi.sysexout` |  |  |", "| `midi.sysexout` |  | \"tekst\", bytes en lege plekken (ingangen) door elkaar |"))
             if n["name"] == "bus.read":
                 L += [row(LOOKUP_NODE).replace("| idx |", "| idx, w0 w1 ... (waarden) |"), row(BANK).replace("| `bank` |  |  |", "| `bank` |  | naam, grootte = 8 (een ingang per plek) |")]
-                for n_ in GRIDS:
-                    what = "rijen, kolommen" + (", min, max" if n_["grid"] in ("slider", "knob", "num") else "")
-                    L.append(re.sub(r"^(\| `[^|]*\| [^|]*\|) [^|]*\|", lambda m: m[1] + f" {what}" + ("; in" if n_["inputs"] else "") + " |", row(n_)))
     L.append("")
     L.append("Alle waarden zijn float32; de graph draait per sample (samplerate, standaard 48 kHz), dus `z` is een sample vertraging en `phasor`/`lfo`/`sin` "
              "werken in Hz van het audiosignaal. Audio-ingangen `adc` en -uitgangen `dac` zijn -1..1. Waar = 1, onwaar = 0; elke waarde ongelijk aan 0 is waar. MIDI-kanalen zijn 0..15, "

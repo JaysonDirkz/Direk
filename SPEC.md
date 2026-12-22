@@ -77,12 +77,16 @@ specs
           bank declareert de buffer zelf (een aparte [buffer] met dezelfde naam is een fout).
     * GUI bedienings objecten:
         * slider: een balk die de box vult, verticaal of horizontaal; met een draad op zijn ingang is hij een statusbalk (toont de waarde, niet te bedienen)
-        * potmeter
+        * potmeter; met een draad op zijn ingang toont hij die waarde (niet te bedienen)
         * number box: een node voor invoer en weergave; met een draad op zijn ingang toont hij die waarde en is er niets in te vullen.
           Zoveel cijfers als er in de box passen, zonder nullen aan het eind; slepen telt in stappen van het cijfer dat je vastpakt
         * toggle switch die 0 of 1 geeft (vierkante drukknop); een flank op de ingang (van <= 0 naar > 0) werkt als een klik
         * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick; een flank op de ingang (van <= 0 naar > 0) werkt als een klik
-        * [bus] variant van elk GUI-object, met meteen de layout: [bus.knob 3 4 0 10] is een matrix van 3 x 4 knoppen met bereik 0 t/m 10
+        * alle GUI-boxen hebben een ingang
+        * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles] en [triggers]. In- en uitgangen: rij, kolom en waarde.
+          Een ingang zonder draad is niet 0 maar wordt niet geschreven: met rij en kolom kies je een cel en komt zijn waarde op de uitgang; zonder draad is
+          het de cel die je het laatst aanraakte. Een verandering op de ingang waarde zet de gekozen cel. (Vervangt de [bus]-varianten.)
+        * GUI- en MIDI-boxen werken alleen als er iets binnenkomt van MIDI of van de editor (scheelt cpu)
         * bediening in een subpatch is altijd zichtbaar en te bedienen in de patch erboven
     * GUI weergave objecten
         * number box
@@ -125,11 +129,10 @@ specs van de c++ core
     - midi IO
 
 specs van de node editor:
-* uiterlijk van een box: rechthoekig, in- en uitgangen zijn halve cirkels met de platte kant tegen de rand, zo groot als de zijkant dik is (niet aangesloten: lichter van
-  kleur) en een tekstbox heeft dikke zijkanten (bediening niet); de rechter zijkant is iets
-  lichter en is de greep om de box breder of smaller te maken. In een smallere box loopt de tekst over meer regels
-* per box kunnen de in- en uitgangen een kwartslag gedraaid worden: ingangen links, uitgangen rechts (nummer 1 boven); de dikke
-  zijkanten draaien mee, de tekst blijft horizontaal
+* uiterlijk van een box: afgeronde hoeken, een dunne rand; in- en uitgangen zijn kleine cirkels die net los van de rand zweven (niet aangesloten:
+  lichter van kleur). Aan de rechterrand maak je een box breder of smaller; in een smallere box loopt de tekst over meer regels
+* per box kunnen de in- en uitgangen een kwartslag gedraaid worden: ingangen links, uitgangen rechts (nummer 1 boven); de tekst blijft horizontaal
+* de editor blijft vlot, ook met honderd boxen: tekenen kost alleen iets als er iets verandert
 * inzoomen en uitzoomen houdt de tekst scherp
 * meer kanalen op een draad heet een bus: `bus.adc`, `bus.dac`, `bus.join`, `bus.split`, `bus.==`, `bus.read`
 * ingevulde parameter haalt inputpinnen weg.

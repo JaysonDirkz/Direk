@@ -3,7 +3,7 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
-from compiler import BANK, IF, GRIDS, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
+from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, MIDI_NOTE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
 from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
@@ -26,11 +26,13 @@ class EditorHelp:
             if spec.get("hidden_inputs") or slot >= len(spec["inputs"]):
                 return [f"ingang van {spec['name']}: {spec['level_in']}"] if spec.get("level_in") else [f"ingang {slot + 1} van {spec['name']}"]
             i = spec["inputs"][slot]
-            n_in = len(spec["inputs"])
+            n_in = sum(1 for x in spec["inputs"] if not x.get("hidden"))
             lines = [f"ingang {slot + 1}/{n_in}: {i['name']}" + (f" - {i['doc']}" if i.get("doc") else "")]
             src = [l for l in self.cv.graph.links if l[1] == uid and l[2] == slot]
             if src:
                 lines.append(f"komt van: {self.cv.text_of(src[0][0])}")
+            elif spec.get("grid"):
+                lines.append("niet verbonden: verandert niets")
             else:
                 lines.append(("niet verbonden; waarde uit het argument of standaard " if i["arg"] else "niet verbonden; standaard ") + f"{i['default']:g}")
             if i["arg"]:
@@ -54,7 +56,7 @@ class EditorHelp:
                 lines.append(f"nu: {v:.4g}")
             return lines
         lines = [" ".join([spec["name"]] + arg_names(spec)), spec["doc"]]
-        ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"]]
+        ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in spec["inputs"] if not i.get("hidden")]
         if ins and not spec.get("hidden_inputs"):
             lines.append("ingangen: " + ", ".join(ins))
         if spec.get("level_in"):
@@ -104,13 +106,16 @@ class EditorHelp:
         """Onthoudt waar de muis stil boven ligt; na TIP_DELAY seconden verschijnt de uitleg."""
         cv, now = self.cv, time.time()
         mx, my, hovered = getattr(self, "_mouse", (0, 0, False))
-        hit = None
-        if hovered and cv.drag is None and cv.edit is None and not self.sugg:
+        hit, was = None, self._tip_hit
+        if was[0] == (mx, my, hovered) and was[1] is self._scene and not self.sugg:       # muis en patch gelijk: hetzelfde ding eronder
+            hit = was[2]
+        elif hovered and cv.drag is None and cv.edit is None and not self.sugg:
             hit = cv.hit(mx, my)
             if hit and hit[0] == "box" and (p := cv.item_at(hit[1], mx, my)) is not None:   # ook wat niet te bedienen is (meter)
                 hit = ("box", p, 0)
             if hit and hit[0] == "link":
                 hit = None
+        self._tip_hit = ((mx, my, hovered), self._scene, hit)
         key = tuple(hit) if hit else None
         if key != self._tip_key:                                # ander ding onder de muis: de wachttijd begint opnieuw
             self._tip_key, self._tip_since = key, now
@@ -131,7 +136,7 @@ class EditorHelp:
     def help_entries(self, query=""):
         q = (query or "").strip().lower()
         out = []
-        for spec in SPEC["nodes"] + GRIDS + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
+        for spec in SPEC["nodes"] + [IF, MIDI_NOTE, LOOKUP_NODE, BANK, SYSEX_TEXT]:   # ook de nodes die alleen in de editor bestaan
             if spec.get("internal") or spec["name"] in OLD_NOTE:
                 continue
             head = " ".join([spec["name"]] + arg_names(spec))

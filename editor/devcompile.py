@@ -1,8 +1,8 @@
 """Een compilatie naar het MCU-programma, stap voor stap (Device._compile in device.py): controle, de pool, de celindeling,
 de volgorde, de blokplanning en de bytes van het programma."""
 from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
-from graph import Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
-from nodespec import (BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
+from nodespec import (BINDC, GRID_IN, GRID_OUT, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
 
@@ -12,6 +12,24 @@ def _outs(x):
     if x["b"][0] in (DELAY_WR["id"], ZB_WR["id"]):
         return []                                        # schrijft alleen y terug in de cel van de delay (delay.rd maakt hem)
     return [x["b"][1][1] + k for k in range(max(1, len(TYPES[x["b"][0]]["outs"])))]
+
+
+CONST = LOOKUP["const"]["id"]
+
+
+def idle_part(eg, an, ctrl_order, names, cond) -> list:
+    """De boxen van het blokdeel die alleen veranderen als er MIDI of iets van de editor binnenkomt: een type uit IDLE_OK, niet in een if, en
+    alle ingangen los, constant of van zo'n box (zonder vertraagde draad aan een van beide kanten). Ze komen vooraan, achter idle.skip."""
+    late = {u for l in an.broken for u in l[:2]}
+    ins = {}
+    for l in eg.links:
+        ins.setdefault(l[1], []).append(l)
+    idle = {}
+    for u in ctrl_order:
+        if names(u) in IDLE_OK and u not in late and cond.get(u) is None \
+                and all((l[0] in idle or eg.nodes[l[0]]["type"] == CONST) and l not in eg.block_delays for l in ins.get(u, ())):
+            idle[u] = True
+    return list(idle)
 
 
 def _inpos(x):
@@ -44,6 +62,7 @@ class Compilation:
         self.place_binds()
         self.order()
         self.order_ctrl()
+        self.split_idle()
         self.plan_segments()
         self.build_plan()
         self.place_consts()
@@ -68,7 +87,7 @@ class Compilation:
                 raise GraphError("een meter heeft geen uitgang", src)
         virtual = self.virtual = {u for u, sp in spec_of.items() if sp["kind"] == "virtual"}
         real = self.real = sorted(u for u in nodes if u not in virtual)
-        nch = self.nch = {u: (len(mc_channels(nodes[u], spec_of[u])) if mc_role(spec_of[u]) == "chan" else n_outs(spec_of[u]))
+        nch = self.nch = {u: (len(mc_channels(nodes[u], spec_of[u])) if mc_role(spec_of[u]) == "chan" else box_cells(nodes[u], spec_of[u]))
                           for u in real}
         if sum(nch.values()) + len(g.block_delays) > dev.out_cells:   # een draad met blokvertraging telt als een box (een uitgangscel)
             raise GraphError(f"te veel nodes: {sum(nch.values()) + len(g.block_delays)} (max {dev.out_cells})")
@@ -246,7 +265,17 @@ class Compilation:
         Een nieuwe of gewijzigde koppeling krijgt een nieuwe cel (0), zodat de box pas bij het volgende bericht meegaat."""
         s, nodes, spec_of, dev = self.s, self.nodes, self.spec_of, self.dev
         binds = {}
+        self.bind_box = {}                               # koppeling -> de box (bij een cel van een matrix: de matrix)
         for uid in self.real:
+            if spec_of[uid].get("grid"):                 # per cel; key: ..., de cel van de stand, en waar de matrix ziet welke cel het was
+                base, touch = s.out[uid][0] + GRID_OUT, s.blocks[uid][0] + 2
+                for k, c in enumerate(grid_cells(nodes[uid])):
+                    b = midi_bind(c, TYPES[c["type"]])
+                    if b is not None:
+                        f = cell_fid(uid, k)
+                        self.bind_box[f] = uid
+                        binds[f] = tuple(to_raw(x) for x in (b[0], b[1], b[2] + 32 * k, b[3], b[4])) + (base + k, touch)
+                continue
             b = midi_bind(nodes[uid], spec_of[uid])
             if b is None:
                 continue
@@ -254,6 +283,7 @@ class Compilation:
                 raise GraphError("de MCU-firmware kent MIDI-learn op bedieningsboxen niet (firmware bijwerken)", uid)
             target = s.blocks[uid][0] if spec_of[uid]["widget"] == "trigger" else s.out[uid][0]
             binds[uid] = tuple(to_raw(x) for x in b) + (target,)
+            self.bind_box[uid] = uid
         for uid in list(s.binds):
             if binds.get(uid) != s.binds[uid][1]:
                 s.pend.add(s.binds.pop(uid)[0])
@@ -359,7 +389,9 @@ class Compilation:
             ins_bytes[-1] = ("a", cells[0])
         if spec["imm"]:
             ins_bytes.append(imm)
-        if spec["immlen"]:
+        if spec.get("grid"):                             # welke ingangen een draad hebben: de andere veranderen niets
+            ins_bytes += [sum(1 << i for i in range(GRID_IN) if (uid, i) in by_dst), *grid_shape(n)]
+        elif spec["immlen"]:
             ins_bytes += self.bufbytes(uid)
         return [ins_bytes]
 
@@ -440,6 +472,16 @@ class Compilation:
             raise GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)",
                              min(self.gates))
         self.ctrl_order = order
+
+    def split_idle(self):
+        """Het stuk van het blokdeel dat alleen draait na MIDI of een wijziging in de editor (self.idle), vooraan in ctrl_order."""
+        dev = self.dev
+        self.idle, self.use_idle = [], False
+        if dev.supported is None or IDLE_SKIP["id"] in dev.supported:
+            idle = idle_part(self.eg, self.an, self.ctrl_order, lambda u: self.unit_spec(u)["name"], self.cond)
+            if len(idle) + len(self.s.binds) > 1:        # (overslaan kost zelf ook een instructie)
+                self.idle, self.use_idle = idle, True
+                self.ctrl_order = idle + [u for u in self.ctrl_order if u not in set(idle)]
 
     def cond_of(self, u):
         """De poort van box u in het sampledeel (ook van de delen van een gesplitste delay of een draad met blokvertraging: die
@@ -560,9 +602,14 @@ class Compilation:
         L = []
         for uid in sorted(s.binds, key=lambda u: s.binds[u][0]):   # eerst MIDI-learn (op celvolgorde: adopt geeft hetzelfde programma)
             cell, key = s.binds[uid]
-            L.append({"b": [BIND["id"], ("a", cell), OB] + [("c", r) for r in key[:5]] + [("a", key[5])], "uid": uid, "mode": "ctrl"})
-        for uid in self.ctrl_order:                      # een z in het blokdeel: met toestand, een tick vertraging
+            L.append({"b": [(BINDC if len(key) > 6 else BIND)["id"], ("a", cell), OB] + [("c", r) for r in key[:5]] + [("a", c) for c in key[5:]],
+                      "uid": self.bind_box[uid], "mode": "ctrl"})
+        for k, uid in enumerate(self.ctrl_order):        # een z in het blokdeel: met toestand, een tick vertraging
+            if k == len(self.idle):
+                self.skip_idle(L)
             L += [{"b": b, "uid": uid, "mode": "ctrl", "cond": self.cond.get(uid)} for b in self.emit(uid, spec_of[uid]["name"] == "z")]
+        if len(self.idle) == len(self.ctrl_order):
+            self.skip_idle(L)
         for k, (isl, us) in enumerate(segs):
             conds = {self.cond_of(u) for u in us}
             whole = isl and len(conds) == 1              # een eiland helemaal in een if: in een keer over te slaan
@@ -571,6 +618,12 @@ class Compilation:
                 box = (bw_of[uid][0][1] if bw_of[uid][1] == "rd" else bw_of[uid][0][0]) if uid in bw_of else (-uid if uid < 0 else uid)
                 L += [{"b": b, "uid": box, "mode": "isl" if isl else "blk", "seg": k, "cond": self.cond_of(uid), "whole": whole} for b in self.emit(uid, zs)]
         return L
+
+    def skip_idle(self, L):
+        """Zet idle.skip voor de instructies die er nu staan (MIDI-learn en self.idle)."""
+        n = sum(_enc_len(x["b"]) for x in L)
+        if self.use_idle:
+            L.insert(0, {"b": [IDLE_SKIP["id"], ("a", 0), OB, n & 255, n >> 8], "uid": L[0]["uid"], "mode": "ctrl"})
 
     @staticmethod
     def tmp_links(L):
@@ -723,7 +776,9 @@ class Compilation:
         s, writes = self.s, self.writes
         for uid in self.real:
             n, spec = self.nodes[uid], self.spec_of[uid]
-            if holds_value(n, spec):
+            if spec.get("grid"):
+                self.write_grid(uid, n, spec)
+            elif holds_value(n, spec):
                 cell = s.out[uid][0]
                 if spec["kind"] == "const" and len(n["args"]) > len(spec["args"]):
                     raise GraphError(f"'{spec['name']}' heeft maar {len(spec['args'])} argument(en)", uid)
@@ -744,6 +799,22 @@ class Compilation:
                         writes[c] = raw
                         s.shadow[c] = raw
 
+    def write_grid(self, uid, n, spec):
+        """Matrix: de stand van elke cel, en welke cel de editor het laatst aanraakte (node["touch"])."""
+        s = self.s
+        base = s.out[uid][0] + GRID_OUT
+        for c in range(s.out[uid][0], base):             # rij, kolom en waarde zijn van de MCU
+            s.shadow.pop(c, None)
+        vals = []
+        for k, c in enumerate(grid_cells(n)):            # (bij triggers een teller van de MCU)
+            if spec["grid"] in VALUE_WIDGETS:
+                vals.append((base + k, to_raw(const_value(c, TYPES[c["type"]]))))
+        if n.get("touch") is not None:
+            vals.append((s.blocks[uid][0], to_raw(float(n["touch"]))))
+        for cell, raw in vals:
+            if s.shadow.get(cell) != raw:
+                self.writes[cell] = s.shadow[cell] = raw
+
     def result(self) -> Compiled:
         """De bytes van het programma en wat de editor erbij moet weten."""
         s, real, spec_of = self.s, self.real, self.spec_of
@@ -759,12 +830,26 @@ class Compilation:
                     prog.append(x)
         out_cell = {u: s.out[u][0] for u in real}
         views = {u: out_cell[u] for u in real if spec_of[u].get("viewer") or self.nodes[u].get("follow")}   # meter, en num met een draad
+        mcu_sets = set()
         for u in s.binds:                                # MIDI-learn: de editor leest de stand terug die de MCU zet
-            if spec_of[u].get("widget") in VALUE_WIDGETS:
+            if self.bind_box[u] == u and spec_of[u].get("widget") in VALUE_WIDGETS:
                 views[u] = out_cell[u]
+                mcu_sets.add(u)
+        wired = {l[1:] for l in self.eg.links}
+        for u in real:                                   # matrix: de cellen die de MCU kan zetten, en als er een draad aan zit welke cel er gekozen is
+            if not spec_of[u].get("grid"):
+                continue
+            if any(u in l[:2] for l in self.eg.links):
+                views[u] = out_cell[u]
+            for k in range(self.nch[u] - GRID_OUT):
+                f = cell_fid(u, k)
+                if (u, 2) in wired or f in s.binds:
+                    views[f] = out_cell[u] + GRID_OUT + k
+                    mcu_sets.add(f)
         for u in real:                                   # een toggle met een draad zet de MCU ook zelf om
             if spec_of[u].get("widget") == "toggle" and any(l[1] == u for l in self.eg.links):
                 views[u] = out_cell[u]
-        watch_n = max(views.values()) + 1 if views else 0
+                mcu_sets.add(u)
+        watch_n = max(c + (2 if spec_of.get(u, {}).get("grid") else 1) for u, c in views.items()) if views else 0
         return Compiled(bytes(prog), self.seq, out_cell, watch_n, set(self.an.broken), sorted(self.writes.items()), self.fresh,
-                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl)
+                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl, mcu_sets=mcu_sets)

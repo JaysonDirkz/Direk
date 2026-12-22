@@ -19,7 +19,7 @@ BEND_R = 8         # zoveel hoogte heeft een afgeronde bocht nodig (canvas.WIRE_
 GREED = 1.6        # A*: gewicht van de schatting (1 = altijd het kortste pad, groter = sneller)
 
 
-PIN_R = 2          # van het beginpunt van een draad tot de rand van de box (canvas.IO_OUT)
+PIN_R = 4          # van het beginpunt van een draad tot de rand van de box (canvas_base.IO_OUT)
 
 
 def pin_rects(p, q, fp=False, fq=False):

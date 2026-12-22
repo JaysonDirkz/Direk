@@ -23,10 +23,7 @@ MAX_NODES = SPEC["limits"]["out_cells"]
 CHAR_W = 7        # breedte van een teken in het standaardlettertype van Dear PyGui (13 px)
 
 
-SIDE_W = 4                             # breedte van de dikke zijkanten van een tekstbox; de rechter (gedraaid: de onderste) is de greep
-
-
-TEXT_PAD = SIDE_W + 4
+TEXT_PAD = 5
 
 
 WRAP_PAD = 5                           # zo weinig ruimte mag er naast de tekst overblijven voor hij naar een volgende regel gaat
@@ -52,9 +49,9 @@ WIDGET_SIZE = {"slider": ((28, 110), (18, 18)), "knob": ((52, 70), (36, 50)), "t
                "trigger": ((24, 24), (16, 16)), "meter": ((18, 100), (10, 30))}
 
 
-# een matrix (bus.knob 3 4): standaard- en minimumgrootte van een cel, ruimte tussen de cellen en tot de rand
+# een matrix (knobs 3 4): standaard- en minimumgrootte van een cel, ruimte tussen de cellen en tot de rand
 CELL_SIZE = {"slider": ((22, 80), (10, 10)), "knob": ((34, 34), (18, 18)), "toggle": ((22, 22), (10, 10)), "trigger": ((22, 22), (10, 10)),
-             "num": ((54, 18), (30, 16)), "meter": ((12, 70), (6, 10))}
+             "num": ((54, 18), (30, 16))}
 
 
 CELL_GAP, CELL_PAD = 3, 6
@@ -128,31 +125,31 @@ def num_digit(v, unit, n) -> int:
     return i if first <= i < (end if e else n) else -1
 
 
-IO_W = SIDE_W     # breedte van een in-/uitgang: zo dik als de zijkant van een box
+IO_W = 9          # breedte die een in- of uitgang inneemt
 
 
 IO_H = 3
 
 
-IO_GAP = 7        # minimale ruimte tussen twee ingangen
+IO_GAP = 3        # minimale ruimte tussen twee ingangen
 
 
 HIT = 4           # extra raakzone in pixels (draden)
 
 
-IO_PAD_X = 8      # extra raakzone links/rechts van een in- of uitgang
+IO_PAD_X = 6      # extra raakzone links/rechts van een in- of uitgang
 
 
-IO_R = IO_W / 2   # straal van de halve cirkel van een in-/uitgang (de platte kant zit tegen de rand van de box)
+IO_R = 2.5        # straal van de cirkel van een in- of uitgang
 
 
-IO_OUT = 2        # zo ver buiten de rand begint een draad (binnen de halve cirkel)
+IO_OUT = 4        # zo ver buiten de rand van de box ligt het midden van die cirkel (er zit dus wat ruimte tussen); daar begint een draad (router.PIN_R)
 
 
-IO_PAD_Y = 15     # raakzone buiten de box bij in- en uitgangen (de halve cirkel en wat ruimte)
+IO_PAD_Y = 15     # raakzone buiten de box bij in- en uitgangen (de cirkel en wat ruimte)
 
 
-BOX_ROUND = 1     # afronding van de hoeken van een box
+BOX_ROUND = 4     # afronding van de hoeken van een box
 
 
 WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken ernaast kort zijn)
@@ -161,7 +158,7 @@ WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken e
 HOP_R = 5         # straal van het boogje waarmee een horizontaal stuk over een verticale draad springt
 
 
-RESIZE_ZONE = SIDE_W + 3   # raakzone van de greep rechts (en bij schuif/getalbox van de onderrand) om een box te schalen
+RESIZE_ZONE = 5   # raakzone van de rechterrand (gedraaid: de onderrand) om een tekstbox te schalen
 
 
 RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan volgt hij de tekst weer
@@ -246,6 +243,24 @@ def box_text(spec, args):
     if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek en tekst kan alleen in de tekstnotatie
         return box_to_text(spec, args)
     return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
+
+
+def memo(fn):
+    """Onthoudt de uitkomst van een methode over de indeling zolang de patch niet verandert (zie Canvas.freeze)."""
+    name = fn.__name__
+
+    @functools.wraps(fn)
+    def wrapper(self, *args):
+        c = self._frozen
+        if c is None:
+            return fn(self, *args)
+        key = (name,) + args
+        try:
+            return c[key]
+        except KeyError:
+            c[key] = out = fn(self, *args)
+            return out
+    return wrapper
 
 
 def pin_space(n):

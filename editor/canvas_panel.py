@@ -1,4 +1,4 @@
-"""Canvas-deel: bediening in een box: de cellen van een matrix (bus.knob 3 4) en de bedieningsboxen van een subpatch, die ook in de
+"""Canvas-deel: bediening in een box: de cellen van een matrix (knobs 3 4) en de bedieningsboxen van een subpatch, die ook in de
 box van dat subpatch te zien en te bedienen zijn.
 
 Zo'n onderdeel heeft een pad: (box, onderdeel, ...), met de nummers van de boxen in elkaar en als laatste bij een matrix het nummer
@@ -6,7 +6,7 @@ van de cel (vanaf 0). De functies van Canvas die over bediening gaan (widget, re
 from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_shape, is_expr, is_level
 from nodespec import GraphError
 from patchpack import with_params
-from canvas_base import CELL_GAP, CELL_PAD, CELL_SIZE, PANEL_GAP, PANEL_KINDS, SQUARE
+from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, PANEL_GAP, PANEL_KINDS, SQUARE, memo
 
 
 def squeeze(spans, gap=PANEL_GAP):
@@ -75,6 +75,7 @@ class CanvasPanel:
         """Pad vanaf de hoofdpatch van een box of onderdeel in de zichtbare graph."""
         return tuple(self.path) + (p if isinstance(p, tuple) else (p,))
 
+    @memo
     def fid(self, p):
         """Het nummer van een box (of onderdeel) van de zichtbare graph in de platte (gecompileerde) graph. In een loop: de eerste kopie."""
         full, base, g = self.full(p), None, self.root
@@ -88,6 +89,7 @@ class CanvasPanel:
             base = f * LOOP_MUL if TYPES[n["type"]]["kind"] == "loop" else f
             g = n["sub"]
 
+    @memo
     def env_of(self, p):
         """De parameters en loopvariabelen die bij box p gelden (naam -> getal); in een loop die van de eerste kopie."""
         env, g = dict(SYSTEM_CONSTS), self.root
@@ -150,6 +152,7 @@ class CanvasPanel:
         if h is not None:
             n["h"] = max(total(rows, mh), h)
 
+    @memo
     def panel(self, p):
         """De bediening in box p: ((breedte, hoogte), [(pad, (x, y, w, h))]) of None als er niets te tonen is. Bij een matrix zijn dat
         de cellen, bij een subpatch de bedieningsboxen erin (ook die van subpatches daar weer in), op hun plek ten opzichte van elkaar
@@ -181,6 +184,7 @@ class CanvasPanel:
         items = [(q, (x + r[0], y + r[1], r[2], r[3])) for x, y, (_, _, sub) in zip(xs, ys, parts) for q, r in sub]
         return ((max(x + s[0] for x, (_, s, _) in zip(xs, parts)), max(y + s[1] for y, (_, s, _) in zip(ys, parts))), items)
 
+    @memo
     def items(self, uid):
         """De onderdelen van box uid met hun plek op het canvas: [(pad, (x, y, w, h))]."""
         inner = self.panel(uid)
@@ -204,15 +208,27 @@ class CanvasPanel:
         """Het pad van het onderdeel van box uid onder de muis, of None."""
         return next((p for p, (x, y, w, h) in reversed(self.items(uid)) if x <= px <= x + w and y <= py <= y + h), None)
 
+    @memo
     def is_level(self, p):
-        """Een slider of getalbox met een draad op zijn ingang (bij een matrix: een draad op de matrix): hij toont die waarde en is
-        niet te bedienen."""
+        """Een slider, knob of getalbox met een draad op zijn ingang: hij toont die waarde en is niet te bedienen. (De cellen van een
+        matrix blijven altijd te bedienen: zijn ingangen veranderen er steeds maar een.)"""
         g, u = self._host(p)
-        if isinstance(g, dict):
-            up = p[:-1] if len(p) > 2 else p[0]
-            g, u = self._host(up)
-            return bool(self.kind_of(p).get("level_in")) and any(l[1] == u for l in g.links)
-        return is_level(g, u)
+        return not isinstance(g, dict) and is_level(g, u)
+
+    def grid_of(self, p):
+        """(pad van de matrix, nummer van de cel) van cel p."""
+        return (p[:-1] if len(p) > 2 else p[0]), p[-1]
+
+    def touch(self, p):
+        """Cel p is aangeraakt: zonder draad op rij of kolom kiest de matrix die cel (en bij triggers geeft hij een puls). De MCU ziet het aan
+        een nieuw getal: volgnummer x 128 + cel + 1."""
+        up, k = self.grid_of(p)
+        self.node(up)["touch"] = next(_HITS) % 100000 * 128 + k + 1
+
+    def chosen(self, p, row, col):
+        """De cel die de MCU op uitgang rij en kolom van matrix p meldt."""
+        rows, cols = grid_shape(self.node(p))
+        return max(0, min(rows - 1, int(row))) * cols + max(0, min(cols - 1, int(col)))
 
     # ---- MIDI-learn ----------------------------------------------------------------------------------
     def learn_items(self, uids, can):
