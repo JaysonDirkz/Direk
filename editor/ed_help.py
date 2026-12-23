@@ -3,6 +3,7 @@ import time
 import dearpygui.dearpygui as dpg
 
 import subfiles
+from nodespec import grid_words
 from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
 from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
@@ -57,6 +58,8 @@ class EditorHelp:
                 lines.append(f"nu: {v:.4g}")
             return lines
         lines = [" ".join([spec["name"]] + arg_names(spec)), spec["doc"]]
+        if spec.get("grid") and grid_words(n)[0]:
+            lines.append(f"naam: {grid_words(n)[0]} (voor read en write)")
         ins = [i["name"] + (f"={i['default']:g}" if i["arg"] else "") for i in inputs if not i.get("hidden")]
         if ins and not spec.get("hidden_inputs"):
             lines.append("ingangen: " + ", ".join(ins))

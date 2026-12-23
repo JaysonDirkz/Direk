@@ -1445,7 +1445,7 @@ def test_grids():
             grid_cells(g.nodes[u])[k]["val"] = val
 
     g, u, h, dev, c = grid("sliders", [2, 3, 0, 10], cells=[{"val": float(k)} for k in range(6)])
-    ok("sliders: een instructie, en in het blokdeel", len(c.program) - 14 - 8 * 3 <= 14 and u in c.ctrl, str(len(c.program)))
+    ok("sliders: een instructie, en in het blokdeel", len(c.program) - 14 - 8 * 3 <= 16 and u in c.ctrl, str(len(c.program)))
     ok("sliders: begint bij rij 0, kolom 0", outs(h, 2) == (0, 0, 0))
     touch(g, u, 5, 7.5); h.send_all(dev.frames(dev.compile(g)))
     ok("sliders: aanraken kiest de cel", outs(h) == (1, 2, 7.5), str(outs(h)))
@@ -1540,7 +1540,7 @@ def test_grids():
             g3 = dev2.recall(unpack_patch(bytes(meta)), prog, d["cells"])
             ok(f"recall {name}: complete patch, niets te sturen", not dev2.frames(dev2.compile(g3)))
             n3 = g3.nodes[u]
-            ok(f"recall {name}: standen van de MCU", press or n3["cells"][3]["val"] == from_raw(d["cells"][c.out_cell[u] + 6]), str(n3["cells"]))
+            ok(f"recall {name}: standen van de MCU", press or n3["cells"][3]["val"] == from_raw(d["cells"][c.out_cell[u] + 7]), str(n3["cells"]))
         except GraphError as e:
             ok(f"recall {name}", False, str(e))
         h.close()
@@ -1553,7 +1553,7 @@ def test_grids():
     prog = bytearray(c.program)
     at = next(o for o, x in c.offsets.items() if x == u)
     n_ok = 0
-    for off, v in ((16, 8), (17, 0), (18, 0), (17, 65)):              # kapotte bytes: draden, rijen, kolommen
+    for off, v in ((18, 16), (19, 0), (20, 0), (19, 65)):              # kapotte bytes: draden, rijen, kolommen
         p2 = bytearray(prog); p2[at + off] = v
         h.events.clear()
         for o in range(0, len(p2), proto.PROG_CHUNK):
@@ -1578,6 +1578,176 @@ def test_grids():
     ok("oude bus.knob: MIDI-learn op de cel blijft", len(dev._s.binds) == 1)
     ok("oude matrices: een subpatch per stuk", [TYPES[g.nodes[k]["type"]]["name"] for k in (1, 3, 5)] == ["patcher"] * 3)
     h.close()
+
+
+def test_grid_index():
+    """Matrices op nummer: index in en uit, row en col, en read en write op een matrix met een naam."""
+    from compiler import pack_patch, unpack_patch, PATCH_OFF
+    from nodespec import to_raw
+
+    def grid(name, args, vals, ins=(), outs=(0, 1, 2, 3), more=None):
+        """adc k op ingang ins[k], uitgang outs[k] op dac k; more(g) maakt er nog wat bij."""
+        g = Graph(); u = g.add_node(name, args, (0, 50))
+        g.nodes[u]["cells"] = [{"val": float(v)} for v in vals]
+        for k, i in enumerate(ins):
+            g.connect(g.add_node("adc", [k], (60 * k, 0)), u, i)
+        for k, o in enumerate(outs):
+            g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0, o)
+        if more:
+            more(g)
+        return (g, u) + setup(g)
+
+    def at(h, v=(), n=4, chans=4):
+        """De uitgangen nadat adc k een paar ticks op v[k] staat."""
+        for _ in range(3):
+            for k, x in enumerate(v):
+                h.adc(k, [float(x)] * n)
+            o = h.run(n)
+        return tuple(o[k][n - 1] for k in range(chans))
+
+    def takeover(h, dev, g, c, what):
+        meta = bytearray(dev.meta_bytes); pk = pack_patch(g, c, dev._s.bufs); meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
+        d = get_dump(h); prog = bytes(d["prog"][:d["plen"]])
+        dev2, _ = connect(h)
+        g2 = dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        if not any(n.get("rate") == "block" for n in g.nodes.values()):     # (die staat alleen in de bewaarde patch)
+            ok(f"adopt {what}: niets opnieuw te sturen", not dev2.frames(dev2.compile(g2)))
+        dev2, _ = connect(h)
+        dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        ok(f"recall {what}: niets opnieuw te sturen", not dev2.frames(dev2.compile(dev2.recall(unpack_patch(bytes(meta)), prog, d["cells"]))))
+        return g2
+
+    for order, places in (("row", [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1)]), ("col", [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)])):
+        g, u, h, dev, c = grid("knobs", [order, 3, 2, 0, 10], range(6), (3,))
+        got = [at(h, (k + 0.5,)) for k in range(6)]
+        ok(f"index in, {order}: kiest de cel, met rij en kolom erbij", got == [p + (k, k) for k, p in enumerate(places)], str(got))
+        ok(f"index in, {order}: begrensd", (at(h, (-3,))[3], at(h, (99,))[3]) == (0, 5))
+        g2 = takeover(h, dev, g, c, f"knobs {order}")
+        ok(f"adopt knobs {order}: de nummering terug", any(n["args"] == ([order] if order == "col" else []) + [3, 2, 0, 10] for n in g2.nodes.values()))
+        h.close()
+        g, u, h, dev, c = grid("knobs", [order, 3, 2, 0, 10], range(6), (0, 1))
+        got = [at(h, p) for p in places]
+        ok(f"row en col in, {order}: index uit geeft het nummer", got == [p + (k, k) for k, p in enumerate(places)], str(got))
+        h.close()
+        g, u, h, dev, c = grid("knobs", [order, 3, 2, 0, 10], range(6))
+        got = []
+        for k in range(6):
+            g.nodes[u]["touch"] = (k + 1) * 128 + k + 1; h.send_all(dev.frames(dev.compile(g))); got.append(at(h))
+        ok(f"aanraken, {order}: index uit geeft het nummer", got == [p + (k, k) for k, p in enumerate(places)], str(got))
+        h.close()
+
+    g, u, h, dev, c = grid("knobs", ["col", 2, 2, 0, 10], range(4), (3, 2))
+    at(h, (1, 0)); at(h, (1, 7)); at(h, (2, 7)); at(h, (2, 12))
+    ok("index en waarde in: zet de cel met dat nummer", [at(h, (k, 12))[2] for k in range(4)] == [0, 7, 10, 3])
+    h.close()
+
+    # read: meteen de standen, ook van cellen die nooit gekozen zijn; per blok en per sample
+    def reader(g, name="steps", *mode, src="adc", rate=None):
+        a = g.add_node(src, [0] if src == "adc" else [], (300, 0)); rd = g.add_node("read", [name] + list(mode), (300, 50))
+        if rate:
+            g.nodes[rd]["rate"] = rate
+        g.connect(a, rd, 0); g.connect(rd, g.add_node("dac", [4], (300, 100)), 0)
+        return rd
+    for rate in ("block", "sample"):
+        g, u, h, dev, c = grid("toggles", ["steps", "col", 4, 2, 10, 20, 35], [0, 1, 2, 0, 2, 1, 0, 2], (), more=lambda g: reader(g, rate=rate))
+        got = [at(h, (k,), chans=5)[4] for k in range(8)]
+        ok(f"read op toggles met standen ({rate}): de waarden, zonder de cellen aan te raken", got == [10, 20, 35, 10, 35, 20, 10, 35], str(got))
+        ok(f"read op een matrix ({rate}): geen buffer nodig", LOOKUP["buffer"]["id"] not in {c.program[o] for o in c.offsets} and not dev._s.bufs)
+        if rate == "sample":
+            h.adc(0, [0.0, 1.0, 2.0, 3.0]); ok("read op een matrix: elke sample een andere cel", h.run(4)[4] == [10, 20, 35, 10])
+            g2 = takeover(h, dev, g, c, "read op toggles")
+            m_ = next(n for n in g2.nodes.values() if n["type"] == LOOKUP["toggles"]["id"]); r_ = next(n for n in g2.nodes.values() if n["type"] == LOOKUP["read"]["id"])
+            ok("adopt: read hoort weer bij de matrix", isinstance(m_["args"][0], str) and m_["args"][0] == r_["args"][0] and m_["args"][1] == "col", str((m_["args"], r_["args"])))
+        h.close()
+    for mode, want in (("clip", [0, 3]), ("wrap", [3, 1]), ("fold", [1, 1]), ("zero", [0, 0])):
+        g, u, h, dev, c = grid("sliders", ["steps", 2, 2, 0, 10], range(4), (), more=lambda g: reader(g, "steps", mode))
+        got = [at(h, (x,), chans=5)[4] for x in (-1, 5)]
+        ok(f"read op een matrix, {mode}", got == want, str(got)); h.close()
+    g, u, h, dev, c = grid("toggles", ["steps", 1, 3], [1, 0, 1], (), more=reader)
+    ok("read op gewone toggles: 0 en 1", [at(h, (k,), chans=5)[4] for k in range(3)] == [1, 0, 1]); h.close()
+
+    def bus(g):
+        j = g.add_node("bus.join", [3], (300, 0)); b = g.add_node("bus.read", ["steps", 3], (300, 50)); sp = g.add_node("bus.split", [1, 1], (300, 80))
+        for k, v in enumerate((3, 0, 2)):
+            g.connect(g.add_node("const", [v], (300 + 40 * k, 0)), j, k)
+        g.connect(j, b, 0); g.connect(b, sp, 0)
+        for k in range(3):
+            g.connect(sp, g.add_node("dac", [4 + k], (300, 120)), 0, k)
+    g, u, h, dev, c = grid("nums", ["steps", 4], [5, 6, 7, 8], (), more=bus)
+    ok("bus.read op een matrix", at(h, chans=7)[4:] == (8, 5, 7), str(at(h, chans=7))); h.close()
+
+    # write: alleen bij een verandering, begrensd; de matrix en de editor zien het
+    def writer(g, rate=None):
+        w = g.add_node("write", ["steps"], (300, 50))
+        if rate:
+            g.nodes[w]["rate"] = rate
+        for k in range(2):
+            g.connect(g.add_node("adc", [k], (300 + 60 * k, 0)), w, k)
+        g.connect(w, g.add_node("dac", [4], (300, 100)), 0)
+        return w
+    for rate in ("block", "sample"):
+        g, u, h, dev, c = grid("knobs", ["steps", 2, 2, 0, 10], [1, 2, 3, 4], (), more=lambda g: writer(g, rate))
+        IDLE = IDLE_SKIP["id"]
+        ok(f"write op een matrix ({rate}): de matrix wordt niet overgeslagen", c.program[0] != IDLE)
+        base = c.out_cell[u] + 4
+        cells = lambda: [get_dump(h)["cells"][base + k] for k in range(4)]                  # noqa: E731
+        at(h, (0, 0)); ok(f"write ({rate}): bij het laden verandert er niets", cells() == [1, 2, 3, 4], str(cells()))
+        o = at(h, (0, 7), chans=5)
+        ok(f"write ({rate}): zet de cel, en de matrix geeft hem meteen", o == (0, 0, 7, 0, 4) and cells() == [7, 2, 3, 4], str((o, cells())))
+        at(h, (2, 7)); at(h, (3, 99)); ok(f"write ({rate}): een andere index schrijft ook, begrensd", cells() == [7, 2, 7, 10], str(cells()))
+        ok(f"write ({rate}): de editor leest de cellen terug", all(c.views.get((u + 1) * 100000 + k + 1) == base + k for k in range(4)) and len(c.mcu_sets) == 4 and c.watch_n >= base + 4)
+        for k, v in enumerate((7, 2, 7, 10)):
+            g.nodes[u]["cells"][k]["val"] = float(v); dev._s.shadow[base + k] = to_raw(float(v))     # (wat de editor overneemt)
+        g.nodes[u]["cells"][3]["val"] = 5.0; h.send_all(dev.frames(dev.compile(g))); at(h, (3, 99))
+        ok(f"write ({rate}): de knop blijft te bedienen zolang index en waarde gelijk blijven", cells() == [7, 2, 7, 5], str(cells()))
+        takeover(h, dev, g, dev.compile(g), f"write op knobs ({rate})")
+        h.close()
+    g, u, h, dev, c = grid("toggles", ["steps", 1, 4, 10, 20, 35], [0] * 4, (), more=writer)
+    base = c.out_cell[u] + 4
+    at(h, (0, 0))
+    for k, x in enumerate((21, 29, 14, 500)):
+        at(h, (k, x))
+    ok("write op toggles met standen: de dichtstbijzijnde", get_dump(h)["cells"][base:base + 4] == [1, 2, 0, 2], str(get_dump(h)["cells"][base:base + 4]))
+    p0 = bytearray(c.program); o_ = next(o for o in c.offsets if TYPES[p0[o]]["name"] == "grid.write")
+    n_ok, bad_ = 0, ((10, 255), (11, 255), (16, 4), (17, 0), (17, 65), (18, 65))                 # celadres, modus, cellen, standen
+    for off, v in bad_:
+        p2 = bytearray(p0); p2[o_ + off] = v
+        h.events.clear()
+        for o in range(0, len(p2), proto.PROG_CHUNK):
+            h.send(proto.msg_prog_write(o, bytes(p2[o:o + proto.PROG_CHUNK])))
+        h.send(proto.msg_prog_commit(len(p2), c.watch_n, c.ctrl_len)); n_ok += bool(h.errors())
+    ok("grid.write met kapotte bytes: geweigerd", n_ok == len(bad_) - 1 + bool(base % 256 + 255 >= 1024), str(n_ok))
+    h.close()
+
+    # wat niet kan, met de reden
+    def err(make):
+        g = Graph(); u = make(g)
+        try:
+            Device().compile(g)
+        except GraphError as e:
+            return str(e) if e.uid == u else f"(verkeerde box) {e}"
+        return ""
+
+    def both(g):
+        u = g.add_node("knobs", [2, 2]); a = g.add_node("adc", [0]); g.connect(a, u, 0); g.connect(a, u, 3); return u
+
+    def wired(slot, *args):
+        def f(g):
+            m = g.add_node("toggles", ["a", 2, 2] + list(args)); g.connect(g.add_node("adc", [0]), m, slot); return g.add_node("write", ["a"])
+        return f
+
+    def twice(a, b):
+        def f(g):
+            g.add_node(*a); return g.add_node(*b)
+        return f
+    for what, make, word in (("index en row samen", both, "niet met allebei"), ("write met een draad op waarde", wired(2), "draad op waarde"),
+                             ("write met een draad op stand", wired(4, 0, 1, 2), "draad op stand"),
+                             ("twee matrices met een naam", twice(("knobs", ["a", 2]), ("nums", ["a", 2])), "al van een andere matrix"),
+                             ("matrix en buffer met een naam", lambda g: (g.add_node("knobs", ["a", 2]), g.add_node("buffer", ["a", 8]))[0], "al van een andere buffer"),
+                             ("read op triggers", twice(("triggers", ["a", 2]), ("read", ["a"])), "geen stand"),
+                             ("read zonder matrix", lambda g: g.add_node("read", ["a"]), "bestaat niet")):
+        e = err(make); ok(f"{what}: melding", word in e and "verkeerde" not in e, e)
+    ok("write met een draad op index: mag", err(wired(3)) == "")
 
 
 def test_idle():
@@ -1622,10 +1792,11 @@ def test_idle():
         for k in range(12):
             nm = r.choice(ops)
             u = g.add_node(nm, r.choice(with_args.get(nm, [[]])), (60 * k, 50 + 30 * k))
-            for i in range(min(4 if nm == "toggles" else 3, 1 if nm in ("knob", "num") else n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]))):
-                if r.random() < 0.8:
+            is_grid, by_index = TYPES[g.nodes[u]["type"]].get("grid"), r.random() < 0.5
+            for i in range(min(5 if is_grid else 3, 1 if nm in ("knob", "num") else n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]))):
+                if r.random() < 0.8 and not (is_grid and i in ((0, 1) if by_index else (3,))):     # (index of row en col, niet allebei)
                     s_ = r.choice(us)
-                    g.connect(s_, u, i, r.randrange(3) if TYPES[g.nodes[s_]["type"]].get("grid") else 0)
+                    g.connect(s_, u, i, r.randrange(4) if TYPES[g.nodes[s_]["type"]].get("grid") else 0)
             us.append(u)
         for k in range(8):
             s_ = us[-1 - k]
@@ -1849,12 +2020,12 @@ def test_states():
     takeover(h, dev, g, c, "toggle met MIDI-learn")
     h.close()
 
-    # de matrix: dezelfde standen voor elke cel, een vierde ingang index
+    # de matrix: dezelfde standen voor elke cel, een vijfde ingang stand
     g = Graph(); u = g.add_node("toggles", [2, 2, 10, 20, 30], (0, 50))
     g.nodes[u]["cells"] = [{}, {"val": 2.0}, {"learn": {"kind": "note", "ch": 1, "num": 60}}, {"learn": {"kind": "cc", "ch": 1, "num": 7}}]
-    ok("toggles met 3 standen: vier ingangen", n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]) == 4)
+    ok("toggles met 3 standen: vijf ingangen", n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]) == 5)
     for k in range(4):
-        g.connect(g.add_node("adc", [k], (60 * k, 0)), u, k)
+        g.connect(g.add_node("adc", [k], (60 * k, 0)), u, (0, 1, 2, 4)[k])
     for k in range(3):
         g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0, k)
     h, dev, c = setup(g)
@@ -1867,7 +2038,7 @@ def test_states():
     seq = [at(0, 1, x)[2] for x in (1, 1, 0, 1, 0, 1)]
     ok("toggles: een flank op waarde geeft de volgende stand", seq == [10, 10, 10, 20, 20, 30], str(seq))
     seq = [at(0, 0, 1, i)[2] for i in (1, 2, 7, 0.5)]
-    ok("toggles: index kiest de stand", seq == [20, 30, 30, 10], str(seq))
+    ok("toggles: stand kiest de stand", seq == [20, 30, 30, 10], str(seq))
     ok("toggles: een andere cel kiezen schrijft niets", at(0, 1, 1, 0.5)[2] == 30 and at(1, 0, 1, 0.5)[2] == 10)
     h.cmd("MIDI 144 60 100"); a = at(1, 0, 1, 0.5)[2]; h.cmd("MIDI 176 7 127"); b = at(1, 1, 1, 0.5)[2]
     ok("toggles: noot en CC per cel", (a, b) == (20, 30), str((a, b)))
@@ -1876,9 +2047,9 @@ def test_states():
     n2, g3 = takeover(h, dev, g, c, "toggles met standen")
     ok("adopt toggles: maat, waarden en standen terug", n2["args"] == [2, 2, 10, 20, 30] and [x["val"] for x in n2["cells"]] == [0, 2, 1, 2], str(n2))
     # kapotte bytes
-    prog = bytearray(c.program); o_ = next(o for o, x in c.offsets.items() if x == u and prog[o] == LOOKUP["toggles"]["id"]) + 6 + 8
+    prog = bytearray(c.program); o_ = next(o for o, x in c.offsets.items() if x == u and prog[o] == LOOKUP["toggles"]["id"]) + 6 + 10
     n_ok = 0
-    for off, v in ((0, 16), (3, 1), (3, 65)):
+    for off, v in ((0, 32), (3, 1), (3, 65)):
         p2 = bytearray(prog); p2[o_ + off] = v
         h.events.clear()
         for o in range(0, len(p2), proto.PROG_CHUNK):
@@ -2573,7 +2744,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_idle, test_press_inputs, test_states, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

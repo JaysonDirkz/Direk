@@ -2,7 +2,7 @@
 de volgorde, de blokplanning en de bytes van het programma."""
 from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
 from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
-from nodespec import (BINDC, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
 
@@ -17,16 +17,17 @@ def _outs(x):
 CONST = LOOKUP["const"]["id"]
 
 
-def idle_part(eg, an, ctrl_order, names, cond) -> list:
+def idle_part(eg, an, ctrl_order, names, cond, never=()) -> list:
     """De boxen van het blokdeel die alleen veranderen als er MIDI of iets van de editor binnenkomt: een type uit IDLE_OK, niet in een if, en
-    alle ingangen los, constant of van zo'n box (zonder vertraagde draad aan een van beide kanten). Ze komen vooraan, achter idle.skip."""
+    alle ingangen los, constant of van zo'n box (zonder vertraagde draad aan een van beide kanten). Ze komen vooraan, achter idle.skip.
+    never: boxen die toch elke tick moeten draaien (een matrix waar een [write] in schrijft)."""
     late = {u for l in an.broken for u in l[:2]}
     ins = {}
     for l in eg.links:
         ins.setdefault(l[1], []).append(l)
     idle = {}
     for u in ctrl_order:
-        if names(u) in IDLE_OK and u not in late and cond.get(u) is None \
+        if names(u) in IDLE_OK and u not in late and u not in never and cond.get(u) is None \
                 and all((l[0] in idle or eg.nodes[l[0]]["type"] == CONST) and l not in eg.block_delays for l in ins.get(u, ())):
             idle[u] = True
     return list(idle)
@@ -57,6 +58,7 @@ class Compilation:
         self.check()
         self.place_pool()
         self.analyze()
+        self.find_grids()
         self.place_boxes()
         self.place_block_delays()
         self.place_binds()
@@ -175,6 +177,38 @@ class Compilation:
             if d == u:
                 out |= self.real_sources(src, seen)
         return out
+
+    def find_grids(self):
+        """Matrices met een naam (knobs steps 4 2) en de read- en writeboxen erop: grid_of (box -> matrix) en grid_written."""
+        nodes, spec_of, by_dst, dev = self.nodes, self.spec_of, self.by_dst, self.dev
+        named, self.grid_of, self.grid_written = {}, {}, set()
+        for u in self.real:
+            if not spec_of[u].get("grid"):
+                continue
+            if (u, 3) in by_dst and ((u, 0) in by_dst or (u, 1) in by_dst):
+                raise GraphError(f"{spec_of[u]['name']}: kies een cel met index, of met row en col, niet met allebei", u)
+            name = grid_words(nodes[u])[0]
+            if name is None:
+                continue
+            if name in named or name in self.bufid:
+                raise GraphError(f"de naam '{name}' is al van een andere {'matrix' if name in named else 'buffer'}", u)
+            named[name] = u
+        for u in self.real:
+            what = self.unit_spec(u)["name"]
+            m = named.get(split_args(nodes[u]["args"])[0][0]) if what in ("read", "write") else None
+            if m is None:
+                continue
+            kind = spec_of[m]["name"]
+            if spec_of[m]["grid"] == "trigger":
+                raise GraphError(f"{what}: triggers hebben geen stand om te lezen of te schrijven", u)
+            if dev.supported is not None and not {GRID_READ["id"], GRID_WRITE["id"]} <= dev.supported:
+                raise GraphError(f"de MCU-firmware kent {what} op een matrix niet (firmware bijwerken)", u)
+            if what == "write":
+                if (m, 2) in by_dst or (m, 4) in by_dst:
+                    raise GraphError(f"write: er zit een draad op {'waarde' if (m, 2) in by_dst else 'stand'} van '{kind} "
+                                     f"{grid_words(nodes[m])[0]}'; die schrijft al in de cellen", u)
+                self.grid_written.add(m)
+            self.grid_of[u] = m
 
     # ---- de celindeling -------------------------------------------------------------
     def take_cell(self, cell, write=True):
@@ -343,6 +377,32 @@ class Compilation:
 
     # programma als lijst instructies met symbolische constanten: eerst MIDI-learn en het blokdeel (een keer per blok), dan het
     # sampledeel in blokken (een box rekent een heel stuk achter elkaar, via tijdelijke buffers) en eilanden (lussen e.d., per sample)
+    def state_of(self, uid, n):
+        """De toestandscellen (eerste) van een box waarvan het type er zelf geen heeft (z per blok, write op een matrix)."""
+        s = self.s
+        if uid not in s.blocks:
+            st = self.dev._highest(s.free, n)
+            if st is None:
+                raise GraphError("geheugen voor toestand is vol", uid)
+            for k in range(n):
+                self.take_cell(st + k)
+            s.blocks[uid] = (st, n)
+        return s.blocks[uid][0]
+
+    def buf_ins(self, uid, base, cell, ins):
+        """read of write (het type `base`) van box uid met uitgang cell en ingangen ins: op een buffer, of op de cellen van een matrix."""
+        m = self.grid_of.get(uid)
+        if m is None:
+            return [base["id"], ("a", cell), OB] + ins + self.bufbytes(uid)
+        n, spec = self.nodes[m], self.spec_of[m]
+        first = ("a", self.s.out[m][0] + GRID_OUT)
+        tail = [buf_mode(self.spec_of[uid], split_args(self.nodes[uid]["args"])[0]), len(grid_cells(n)),
+                (len(states_of(n, spec)) or 1) if spec["grid"] == "toggle" else 0]
+        if base["name"] == "read":
+            return [GRID_READ["id"], ("a", cell), OB] + ins + [first] + tail
+        lims = [("c", 0), ("c", 0)] if spec["grid"] == "toggle" else [("c", r) for r in self.resolved[m][0][GRID_IN:GRID_IN + 2]]
+        return [GRID_WRITE["id"], ("a", cell), OB, ("a", self.state_of(uid, GRID_WRITE["state"]))] + ins + [first] + lims + tail
+
     def emit(self, uid, zs=False):
         """De instructie(s) van een box (een per kanaal bij een multikanaals box); zs: een z die buiten een lus per blok draait.
         -uid (negatief): het schrijfdeel van een gesplitste delay; bw_of: lees/schrijfdeel van een draad met blokvertraging."""
@@ -377,27 +437,25 @@ class Compilation:
                 ins = []
                 for i in range(len(base["inputs"])):
                     ins.append(("c", to_raw(args[k])) if param == i else _addr(ins_all[k]))
-                out.append([base["id"], ("a", cell), OB] + ins + ([int(args[k])] if param == "imm" else (self.bufbytes(uid) if param == "buf" else [])))
+                out.append(self.buf_ins(uid, base, cell, ins) if param == "buf" else
+                           [base["id"], ("a", cell), OB] + ins + ([int(args[k])] if param == "imm" else []))
             return out
         if zs:
-            if uid not in s.blocks:                      # een z krijgt pas toestand als hij per blok draait
-                st = self.dev._highest(s.free)
-                if st is None:
-                    raise GraphError("geheugen voor toestand is vol", uid)
-                self.take_cell(st)
-                s.blocks[uid] = (st, 1)
-            return [[ZS["id"], ("a", cells[0]), OB, ("a", s.blocks[uid][0]), _addr(inlist(uid, 0, 1, raws[0])[0]) if (uid, 0) in by_dst else ("c", raws[0])]]
+            st = self.state_of(uid, 1)                   # een z krijgt pas toestand als hij per blok draait
+            return [[ZS["id"], ("a", cells[0]), OB, ("a", st), _addr(inlist(uid, 0, 1, raws[0])[0]) if (uid, 0) in by_dst else ("c", raws[0])]]
         ins_bytes = [spec["id"], ("a", cells[0]), OB]
         if spec["state"]:
             ins_bytes.append(("a", s.blocks[uid][0]))
         for i, raw in enumerate(raws):
             ins_bytes.append(_addr(inlist(uid, i, 1, raw)[0]) if (uid, i) in by_dst else ("c", raw))
+        if spec["name"] in ("read", "write"):
+            return [self.buf_ins(uid, spec, cells[0], ins_bytes[3:])]
         if spec["name"] == "num" and holds_value(n, spec):   # getalbox zonder draad: hij leest zijn eigen cel (daar staat de stand)
             ins_bytes[-1] = ("a", cells[0])
         if spec["imm"]:
             ins_bytes.append(imm)
         if spec.get("grid"):                             # welke ingangen een draad hebben: de andere veranderen niets
-            ins_bytes += [sum(1 << i for i in range(n_inputs_of(n, spec)) if (uid, i) in by_dst), *grid_shape(n)]
+            ins_bytes += [sum(1 << i for i in range(n_inputs_of(n, spec)) if (uid, i) in by_dst) + (128 if grid_words(n)[1] == "col" else 0), *grid_shape(n)]
             if spec["states"]:
                 ins_bytes.append(len(states_of(n, spec)))
         elif spec["states"]:                             # toggle: hoeveel standen, en of index een draad heeft
@@ -472,7 +530,7 @@ class Compilation:
         last = {}
         for u in base:
             name = self.unit_spec(u)["name"]
-            strs = split_args(self.nodes[u]["args"])[0] if self.unit_spec(u)["strs"] else []
+            strs = split_args(self.nodes[u]["args"])[0] if self.unit_spec(u)["strs"] and not self.spec_of[u].get("grid") else []
             for key in ([("buf", strs[0])] if strs else []) + ([("midi",)] if name in MIDI_OUTS else []):
                 if key in last:
                     edges.add((last[key], u))
@@ -489,7 +547,7 @@ class Compilation:
         dev = self.dev
         self.idle, self.use_idle = [], False
         if dev.supported is None or IDLE_SKIP["id"] in dev.supported:
-            idle = idle_part(self.eg, self.an, self.ctrl_order, lambda u: self.unit_spec(u)["name"], self.cond)
+            idle = idle_part(self.eg, self.an, self.ctrl_order, lambda u: self.unit_spec(u)["name"], self.cond, self.grid_written)
             if len(idle) + len(self.s.binds) > 1:        # (overslaan kost zelf ook een instructie)
                 self.idle, self.use_idle = idle, True
                 self.ctrl_order = idle + [u for u in self.ctrl_order if u not in set(idle)]
@@ -817,7 +875,7 @@ class Compilation:
         """Matrix: de stand van elke cel, en welke cel de editor het laatst aanraakte (node["touch"])."""
         s = self.s
         base = s.out[uid][0] + GRID_OUT
-        for c in range(s.out[uid][0], base):             # rij, kolom en waarde zijn van de MCU
+        for c in range(s.out[uid][0], base):             # rij, kolom, waarde en index zijn van de MCU
             s.shadow.pop(c, None)
         vals = []
         for k, c in enumerate(grid_cells(n)):            # (bij triggers een teller van de MCU)
@@ -858,7 +916,7 @@ class Compilation:
                 views[u] = out_cell[u]
             for k in range(len(grid_cells(self.nodes[u]))):
                 f = cell_fid(u, k)
-                if (u, 2) in wired or (u, 3) in wired or f in s.binds:
+                if (u, 2) in wired or (u, 4) in wired or u in self.grid_written or f in s.binds:
                     views[f] = out_cell[u] + GRID_OUT + k
                     mcu_sets.add(f)
         for u in real:                                   # een toggle met een draad zet de MCU ook zelf om

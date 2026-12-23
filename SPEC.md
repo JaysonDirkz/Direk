@@ -85,10 +85,14 @@ specs
           ingang geeft de volgende stand (na de laatste de eerste), een verandering op de tweede ingang kiest de stand (index vanaf 0)
         * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick; een flank op de ingang (van <= 0 naar > 0) werkt als een klik
         * alle GUI-boxen hebben een ingang
-        * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles] en [triggers]. In- en uitgangen: rij, kolom en waarde.
+        * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles] en [triggers]. In- en uitgangen: row, col, waarde en index.
+          Cellen op nummer (index, vanaf 0): [knobs row 4 2] telt rij voor rij (standaard), [knobs col 4 2] kolom voor kolom omlaag. Met index in kies je
+          een cel (in plaats van met row en col); index uit is de gekozen cel.
+          Met een naam vooraan ([toggles steps col 4 2 0 1 2]) lezen en schrijven [read steps] en [write steps] de cellen op index, zonder aparte buffer.
+          write schrijft alleen als index of waarde verandert, en kan niet als er een draad op waarde of stand zit.
           Een ingang zonder draad is niet 0 maar wordt niet geschreven: met rij en kolom kies je een cel en komt zijn waarde op de uitgang; zonder draad is
           het de cel die je het laatst aanraakte. Een verandering op de ingang waarde zet de gekozen cel.
-          [toggles rijen kolommen waarde0 waarde1 ...]: dezelfde standen voor elke cel, vanaf drie met een vierde ingang index. (Vervangt de [bus]-varianten.)
+          [toggles rijen kolommen waarde0 waarde1 ...]: dezelfde standen voor elke cel, vanaf drie met een vijfde ingang stand. (Vervangt de [bus]-varianten.)
         * GUI- en MIDI-boxen werken alleen als er iets binnenkomt van MIDI of van de editor (scheelt cpu)
         * bediening in een subpatch is altijd zichtbaar en te bedienen in de patch erboven
     * GUI weergave objecten

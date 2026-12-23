@@ -1224,6 +1224,15 @@ check("num: de waarde", any(d[0] == "draw_text" and d[1][1] == "2.5" for d in cd
 pins_ = [d[2]["fill"] for d in cd if d[0] == "draw_circle"]
 check("aansluitingen: twee met een draad, de rest lichter", pins_.count(editor.WIRE) == 2 and len(pins_) > 4, pins_)
 
+gn_ = cw.graph.add_node("toggles", ["steps", "col", 4, 2, 0, 1, 2], (500, 200))
+fake.draws.clear(); edw.draw()
+check("matrix met een naam: de naam staat in de box", sum(1 for d in fake.draws if d[0] == "draw_text" and d[1][1] == "steps") == 1)
+check("matrix met een naam: ook voluit in de uitleg", any("naam: steps" in l for l in edw.tip_lines(("box", gn_, 0))))
+sp_ = cw.graph.add_node("patcher", ["seq"], (500, 500)); cw.graph.nodes[sp_]["sub"].add_node("knobs", ["cutoff", 2, 2], (0, 0))
+fake.draws.clear(); edw.draw()
+check("matrix in een subpatch: ook daar", sum(1 for d in fake.draws if d[0] == "draw_text" and d[1][1] in ("steps", "cutoff")) == 2)
+cw.graph.remove_node(gn_); cw.graph.remove_node(sp_)
+
 # alleen waarden veranderd: alleen die lagen opnieuw, met hetzelfde resultaat als alles opnieuw tekenen
 CLOCK[0] = float(int(CLOCK[0]) + 2); edw.dirty = False; cw.graph.nodes[tr]["flash"] = 0; mat = cw.graph.add_node("knobs", [2, 2], (10, 200))
 edw.dirty = True; edw.push_program(); edw.dirty = False

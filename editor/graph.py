@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (GRID_IN, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (GRID_IN, renumber_cells, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -880,7 +880,7 @@ def copy_def(src_sub, node):
                 continue
             for k in INSTANCE_KEYS:
                 if o.get(k) is not None:
-                    m[k] = o[k] if k != "cells" else [dict(c) for c in o[k]]
+                    m[k] = o[k] if k != "cells" else [dict(c) for c in renumber_cells(o[k], o, m)]
                 else:
                     m.pop(k, None)
             if m.get("sub") is not None and o.get("sub") is not None:

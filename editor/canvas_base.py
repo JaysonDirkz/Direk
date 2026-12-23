@@ -55,6 +55,8 @@ CELL_SIZE = {"slider": ((22, 80), (10, 10)), "knob": ((34, 34), (18, 18)), "togg
 
 
 CELL_GAP, CELL_PAD = 3, 6
+GRID_TITLE_H = 13                                    # strook met de naam boven de cellen van een matrix (knobs steps 4 2)
+GRID_TITLE_PX, GRID_TITLE_CHAR_W = 11, 5.7            # lettermaat daarvan, en de breedte van een teken
 
 
 PANEL_KINDS = ("sub", "if", "loop")               # boxen die de bediening uit hun inhoud laten zien

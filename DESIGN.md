@@ -291,10 +291,16 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   alleen die cel. Vanaf drie standen (`is_stepped`) is hij voor het canvas een slider (`Canvas.widget`, `stepped`). MIDI schrijft bij een regelaar een
   waarde van 0 t/m n in die cel; de MCU en de editor (`state_index`) ronden die naar beneden af, zodat elke stand een even groot deel krijgt.
   Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
-  `[op][dst][ob][toestand][rij][kolom][waarde][min][max][draden][rijen][kolommen]` (min en max niet bij toggles en triggers). De uitgangscellen zijn rij, kolom,
-  waarde en daarachter een cel per stand; `draden` zegt welke van rij, kolom en waarde (en index, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
+  `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles en triggers). De uitgangscellen zijn rij, kolom,
+  waarde, index en daarachter een cel per stand; `draden` zegt welke van rij, kolom, waarde en index (en stand, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
   toestandscel schrijft de editor: volgnummer x 128 + cel + 1 van de cel die je aanraakte; de derde schrijft `midi.bindc`. Zo is een veld van
-  64 cellen een instructie in plaats van tientallen boxes. (Tot versie 30 was een matrix een veld losse boxes met een bus: `bus.knob`
+  64 cellen een instructie in plaats van tientallen boxes.
+  **Nummering:** bit 7 van `draden` (het woord `col` in de box) telt de cellen kolom voor kolom omlaag in plaats van rij voor rij. De cellen liggen in het geheugen
+  (en in `node["cells"]`) in die volgorde, dus lezen op index is nooit omrekenen; alleen de box zelf rekent rij en kolom om (`grid_place`, `grid_index`). Wissel je de
+  nummering, dan zet `renumber_cells` de standen en MIDI-learn om, zodat elke cel op zijn plek blijft.
+  **`read` en `write` op een matrix** met een naam worden de interne nodes `grid.read` `[index][cellen]` en `grid.write` `[toestand][index][waarde][cellen][min][max]`, met
+  `[modus][aantal cellen][standen]` erachter; `cellen` is het adres van de eerste cel (geen draad: het bepaalt geen volgorde, net als bij een buffer). `grid.write` schrijft
+  alleen bij een verandering, anders is de cel niet meer te bedienen. Een matrix waar een `write` in schrijft valt buiten `idle.skip`, en zijn cellen staan in `views`. (Tot versie 30 was een matrix een veld losse boxes met een bus: `bus.knob`
   e.d. Kiezen op rij en kolom vroeg dan een `bus.read` erbij en alle cellen kostten elke tick rekentijd. `patchfile.py` zet zo'n oude box om in
   een subpatch met dezelfde bediening, `OLD_GRIDS`.) Een bus heeft hoogstens 64 kanalen (`MAXCH`), een matrix hoogstens 64 cellen.
   De standen en MIDI-learn per cel staan als `cells` bij de box, en horen net als `val` en `learn` bij de box en niet bij het bestand van

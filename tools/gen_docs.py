@@ -28,7 +28,7 @@ def main():
         if n["imm"]:
             ins.append(f"{n['imm']['name']} = {fmt(n['imm']['default'])} (vast nummer)")
         if n.get("grid"):
-            ins += [f"{a['name']} = {fmt(a['default'])} (vast)" for a in n["nums"]]
+            ins = [f"{d['name']} (woord, mag weg)" for d in n["strs"]] + ins + [f"{a['name']} = {fmt(a['default'])} (vast)" for a in n["nums"]]
         if n["count"]:
             ins = [f"n = {fmt(n['nums'][0]['default'])}"] + ([i["name"] for i in n["inputs"]] if n["count"] == "out" else ["kies", "in1 t/m in n"])
         also = ", ".join(f"`{a}`" for a in n["aliases"])

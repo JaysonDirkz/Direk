@@ -114,13 +114,51 @@ LOOKUP["bank"] = BANK
 
 
 # Een matrix (sliders 3 4 0 10): 3 rijen en 4 kolommen bediening in een box, een node op de MCU (spec["grid"]: het type van een cel). Zijn
-# uitgangscellen zijn rij, kolom, waarde en daarachter de stand van elke cel (GRID_OUT + k). De standen en MIDI-learn staan in node["cells"],
-# rij voor rij.
+# uitgangscellen zijn rij, kolom, waarde, index en daarachter de stand van elke cel (GRID_OUT + k). De standen en MIDI-learn staan in
+# node["cells"], in de volgorde van de nummering (index): rij voor rij, of met het woord col kolom voor kolom omlaag. Een woord ervoor is de
+# naam (knobs steps col 4 2): daarmee lezen en schrijven [read steps] en [write steps] de cellen.
 GRID_ROWS, GRID_COLS = 1, 4                        # zonder argumenten; een getal is een rij van zoveel
-GRID_OUT = 3                                       # zoveel uitgangscellen voor de cellen van de matrix
+GRID_OUT = 4                                       # zoveel uitgangscellen voor de cellen van de matrix
 
 
-GRID_IN = 3                                        # rij, kolom, waarde (min en max zijn alleen argumenten)
+GRID_IN = 4                                        # rij, kolom, waarde, index (min en max zijn alleen argumenten)
+
+
+GRID_ORDER = ("row", "col")                        # de nummering van de cellen: rij voor rij (standaard) of kolom voor kolom
+
+
+def grid_words(node) -> tuple:
+    """(naam of None, "row" of "col") van een matrix: de woorden vooraan, knobs steps col 4 2."""
+    strs = [a for a in node["args"] if isinstance(a, str)]
+    order = strs.pop() if strs and strs[-1] in GRID_ORDER else GRID_ORDER[0]
+    return (strs[0] if strs else None), order
+
+
+def grid_nums(node) -> list:
+    """De argumenten van een matrix zonder de woorden vooraan: rijen, kolommen en de grenzen of standen."""
+    return [a for a in node["args"] if not isinstance(a, str)]
+
+
+def grid_place(node, k) -> tuple:
+    """(rij, kolom) van cel k van een matrix."""
+    rows, cols = grid_shape(node)
+    return divmod(k, cols) if grid_words(node)[1] == "row" else divmod(k, rows)[::-1]
+
+
+def grid_index(node, row, col) -> int:
+    """Het nummer van de cel op (rij, kolom) van een matrix."""
+    rows, cols = grid_shape(node)
+    return row * cols + col if grid_words(node)[1] == "row" else col * rows + row
+
+
+def renumber_cells(cells, old, new) -> list:
+    """De cellen van matrix `old` in de nummering van `new`: elke cel houdt zijn stand en MIDI-learn op dezelfde plek in de box. Alleen als
+    de nummering verandert en de maat niet."""
+    if not cells or grid_words(old)[1] == grid_words(new)[1] or grid_shape(old) != grid_shape(new):
+        return cells
+    n = math.prod(grid_shape(new))
+    full = list(cells) + [{} for _ in range(n - len(cells))]
+    return [full[grid_index(old, *grid_place(new, k))] for k in range(n)]
 
 
 # Standen van een toggle: toggle 0 5 7, en voor elke cel van een matrix toggles 4 2 0 5 7. De stand (`val`) is dan het nummer vanaf 0; op de
@@ -131,11 +169,11 @@ STATE_OUT = 1
 
 def states_of(node, spec) -> list:
     """De waarden van de standen van een toggle of een matrix van toggles; [] is gewoon 0 en 1."""
-    return list(node["args"][2 if spec.get("grid") else 0:]) if spec["states"] else []
+    return (grid_nums(node)[2:] if spec.get("grid") else list(node["args"])) if spec["states"] else []
 
 
 def is_stepped(node, spec) -> bool:
-    """Drie of meer standen: een schuifregelaar in plaats van een drukknop, met een ingang index."""
+    """Drie of meer standen: een schuifregelaar in plaats van een drukknop, met een ingang die de stand kiest."""
     return len(states_of(node, spec)) > 2
 
 
@@ -159,19 +197,19 @@ NO_LIMIT = 3e38                                    # bovengrens van een matrix m
 
 def grid_shape(node) -> tuple:
     """(rijen, kolommen) van een matrix; een getal is een rij van zoveel."""
-    v = [int(a) for a in node["args"][:2] if isinstance(a, (int, float))]
+    v = [int(a) for a in grid_nums(node)[:2] if isinstance(a, (int, float))]
     rows, cols = (v[0], v[1]) if len(v) > 1 else (1, v[0]) if v else (GRID_ROWS, GRID_COLS)
     rows = max(1, min(MAXCH, rows))
     return rows, max(1, min(MAXCH // rows, cols))
 
 
 def grid_cells(node) -> list:
-    """De cellen van een matrix als gewone nodes, rij voor rij: node["cells"], bijgewerkt naar het type, aantal en bereik van nu."""
+    """De cellen van een matrix als gewone nodes, op nummer: node["cells"], bijgewerkt naar het type, aantal en bereik van nu."""
     rows, cols = grid_shape(node)
     cells = node.setdefault("cells", [])
     del cells[rows * cols:]
     cells += [{} for _ in range(rows * cols - len(cells))]
-    ty, lims = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:]
+    ty, lims = LOOKUP[TYPES[node["type"]]["grid"]]["id"], grid_nums(node)[2:]
     for c in cells:
         c["type"], c["args"], c["pos"] = ty, lims, node["pos"]
     return cells
@@ -183,7 +221,7 @@ def grid_cell(node, k) -> dict:
     if cells is None or len(cells) != rows * cols:
         return grid_cells(node)[k]
     c = cells[k]
-    c["type"], c["args"], c["pos"] = LOOKUP[TYPES[node["type"]]["grid"]]["id"], node["args"][2:], node["pos"]
+    c["type"], c["args"], c["pos"] = LOOKUP[TYPES[node["type"]]["grid"]]["id"], grid_nums(node)[2:], node["pos"]
     return c
 
 
@@ -311,6 +349,9 @@ BIND = next(n for n in SPEC["nodes"] if n["name"] == "midi.bind")
 
 
 BINDC = next(n for n in SPEC["nodes"] if n["name"] == "midi.bindc")   # MIDI-learn op een cel van een matrix
+
+
+GRID_READ, GRID_WRITE = (next(n for n in SPEC["nodes"] if n["name"] == k) for k in ("grid.read", "grid.write"))   # read en write op een matrix
 
 
 IDLE_SKIP = next(n for n in SPEC["nodes"] if n["name"] == "idle.skip")   # slaat bediening en MIDI over zolang er niets binnenkomt
@@ -613,6 +654,10 @@ def split_args(args):
 def strs_error(spec, strs):
     """Melding als de tekstargumenten van een box (buffer/read/write) niet kloppen, anders None."""
     defs = spec["strs"]
+    if spec.get("grid"):                             # [naam] [row|col]
+        if len(strs) > 2 or len(strs) == 2 and (strs[0] in GRID_ORDER or strs[1] not in GRID_ORDER):
+            return f"{spec['name']}: vooraan een naam en/of row of col, bijv. {spec['name']} steps col 4 2"
+        return None
     if not defs:
         return f"{spec['name']} heeft geen tekstargumenten" if strs else None
     if len(strs) > len(defs):
@@ -746,8 +791,7 @@ def port_problem(sub):
 def grid_error(spec, args):
     """Melding als de argumenten van een matrix (sliders 3 4 0 10) niet kunnen, anders None."""
     name = spec["name"]
-    if any(isinstance(a, str) for a in args):
-        return f"{name}: rijen en kolommen, bijv. {name} 3 4"
+    args = [a for a in args if not isinstance(a, str)]  # (de woorden vooraan: strs_error)
     if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in args[:2]):
         return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
     if spec["states"]:
@@ -763,7 +807,7 @@ def grid_error(spec, args):
 
 def grid_limits(node, spec):
     """(min, max) van een matrix voor de MCU; gelijk = geen grenzen."""
-    lims = widget_limits({"args": node["args"][2:4]}, LOOKUP[spec["grid"]])
+    lims = widget_limits({"args": grid_nums(node)[2:4]}, LOOKUP[spec["grid"]])
     return (0.0, 0.0) if lims is None else (float(lims[0]), min(NO_LIMIT, float(lims[1])))
 
 
@@ -799,7 +843,7 @@ def n_inputs_of(node, spec) -> int:
         return bank_size(node)
     if spec is SYSEX_TEXT:
         return sum(1 for a in node["args"] if a is None)
-    if spec["states"]:                               # toggle, toggles: index alleen bij drie of meer standen
+    if spec["states"]:                               # toggle, toggles: de keuze van de stand alleen bij drie of meer
         return len(spec["inputs"]) - (0 if is_stepped(node, spec) else 1)
     if spec.get("grid"):
         return GRID_IN

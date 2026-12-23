@@ -432,11 +432,17 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
       skipIsl = false;
       if (pc >= ctl || skipEnd > ctl) FAIL(DIREK_ERR_BAD_ADDR);
     }
-    if (gridOp(op)) {                                      // [draden][rijen][kolommen]: de cellen staan achter de drie uitgangen
+    if (gridOp(op)) {                                      // [draden][rijen][kolommen]: de cellen staan achter de vier uitgangen
       const uint8_t* g = p + pc + immAt(op);               // (toggles: ook [standen], met hun waarden achter de cellen)
       const unsigned cells = (unsigned)g[1] * g[2], ns = op == DIREK_TOGGLES ? g[3] : 0;
-      if (g[0] > (op == DIREK_TOGGLES ? 15 : 7) || cells < 1 || cells > 64 || ns == 1 || ns > kMaxStates) FAIL(DIREK_ERR_BAD_IMM);
-      if ((unsigned)rd16(p + pc + 1) + 3 + cells + ns > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
+      if ((g[0] & 0x7F) > (op == DIREK_TOGGLES ? 31 : 15) || cells < 1 || cells > 64 || ns == 1 || ns > kMaxStates) FAIL(DIREK_ERR_BAD_IMM);
+      if ((unsigned)rd16(p + pc + 1) + DIREK_NOUT[op] + cells + ns > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
+    }
+    if (op == DIREK_GRID_READ || op == DIREK_GRID_WRITE) {  // [modus][cellen][standen]; de cellen (en hun waarden) zijn uitgangscellen
+      const uint8_t* g = p + pc + immAt(op);
+      const unsigned at0 = rd16(p + pc + (op == DIREK_GRID_READ ? 6 : 10));
+      if (g[0] > 3 || g[1] < 1 || g[1] > 64 || g[2] > kMaxStates) FAIL(DIREK_ERR_BAD_IMM);
+      if (at0 + g[1] + (g[2] > 1 ? g[2] : 0u) > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);
     }
     if (op == DIREK_TOGGLE) {                              // [standen | 128 als index een draad heeft]: stand en waarden achter de uitgang
       const unsigned ns = p[pc + immAt(op)] & 127u;
@@ -1109,6 +1115,31 @@ static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask
 // Een rij of kolom van een matrix: naar beneden afgerond en begrensd op 0..n-1 (NaN: 0)
 static inline uint32_t gridIndex(float x, uint32_t n) { return x >= (float)n ? n - 1 : (x >= 1.0f ? (uint32_t)x : 0u); }
 
+// De plek in een buffer of matrix van n > 0 voor index x (read, write, grid.read, grid.write), naar beneden afgerond; mode is wat er
+// buiten 0..n-1 gebeurt: 0 clip, 1 wrap, 2 fold, 3 zero (geeft -1: nergens)
+static inline int64_t placeOf(float x, int64_t n, uint8_t mode) {
+  int64_t i = (int64_t)floorf(x);
+  if (i >= 0 && i < n) return i;
+  switch (mode) {
+    case 0: return i < 0 ? 0 : n - 1;
+    case 1: i %= n; return i < 0 ? i + n : i;
+    case 2: {
+      if (n == 1) return 0;
+      const int64_t per = 2 * (n - 1);
+      i %= per; if (i < 0) i += per;
+      return i > n - 1 ? per - i : i;
+    }
+    default: return -1;
+  }
+}
+
+// x binnen de grenzen a en b van een matrix (in elke volgorde); gelijk: geen grenzen
+static inline float bounded(float x, float a, float b) {
+  if (a == b) return x;
+  const float lo = a < b ? a : b, hi = a < b ? b : a;
+  return x < lo ? lo : (x > hi ? hi : x);
+}
+
 // gate en selector: de gekozen plek (naar beneden afgerond; buiten 0..7 of NaN: 8, dus geen enkele)
 static inline uint32_t choice(float c) { return (c >= 0.0f && c < 8.0f) ? (uint32_t)c : 8u; }
 
@@ -1252,14 +1283,15 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_SLIDERS: case DIREK_KNOBS: case DIREK_NUMS: case DIREK_TOGGLES: case DIREK_TRIGGERS: {
-        // Matrix: dst[0..2] = gekozen rij, kolom en waarde, dst[3 + k] = de stand van cel k (bij triggers: een teller van pulsen). Alleen de
-        // gekozen cel kost tijd. IMM: [welke ingangen een draad hebben (bit 0..2)][rijen][kolommen]. Toestand: ST(0) aanraking in de editor
+        // Matrix: dst[0..3] = gekozen rij, kolom, waarde en celnummer, dst[4 + k] = de stand van cel k (bij triggers: een teller van pulsen).
+        // Alleen de gekozen cel kost tijd. IMM: [welke ingangen een draad hebben: rij, kolom, waarde, index (bit 0..3); bit 7: de cellen
+        // zijn kolom voor kolom genummerd in plaats van rij voor rij][rijen][kolommen]. Toestand: ST(0) aanraking in de editor
         // (volgnummer x 128 + cel + 1), ST(1) wat daarvan gezien is, ST(2) 0 = net gemaakt, -1 = tweede tick, 1 = niets, k + 2 = MIDI raakte
         // cel k aan, ST(3) de vorige waarde op de ingang. De eerste twee ticks alleen onthouden, zodat er bij het laden niets verandert (een
         // audio-ingang levert pas in de tweede tick zijn waarde). Toggles met standen: IMM[3] = hoeveel, een cel is dan het nummer van zijn
-        // stand (vanaf 0) en de waarden staan achter de cellen; index is ingang 3 (bit 3), ST(4) de vorige waarde daarvan.
+        // stand (vanaf 0) en de waarden staan achter de cellen; stand is ingang 4 (bit 4), ST(4) de vorige waarde daarvan.
         const uint8_t* const g = IMM;
-        const uint32_t cols = g[2], cells = (uint32_t)g[1] * cols;
+        const uint32_t cols = g[2], cells = (uint32_t)g[1] * cols, run = (g[0] & 0x80) ? g[1] : cols;   // run: zoveel cellen op een rij (of kolom)
         const bool made = ST(2) == 0.0f, fresh = ST(2) <= 0.0f, click = ST(0) != ST(1);
         uint32_t t = cells;                                    // de aangeraakte cel; cells = geen
         if (ST(2) > 1.0f) t = (uint32_t)ST(2) - 2;
@@ -1267,9 +1299,14 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         if (t > cells) t = cells;
         ST(1) = ST(0); ST(2) = made ? -1.0f : 1.0f;
         uint32_t r = gridIndex((g[0] & 1) ? IN(0) : dst[0], g[1]), c = gridIndex((g[0] & 2) ? IN(1) : dst[1], cols);
-        if (t < cells) { if (!(g[0] & 1)) r = t / cols; if (!(g[0] & 2)) c = t % cols; }
-        const uint32_t k = r * cols + c;
-        float* const cell = dst + 3;
+        const uint32_t to = (g[0] & 8) ? gridIndex(IN(3), cells) : t;   // de cel die index of een aanraking kiest
+        if (to < cells) {
+          const uint32_t a = to / run, b = to % run;
+          if (!(g[0] & 1)) r = (g[0] & 0x80) ? b : a;
+          if (!(g[0] & 2)) c = (g[0] & 0x80) ? a : b;
+        }
+        const uint32_t k = (g[0] & 0x80) ? c * run + r : r * run + c;
+        float* const cell = dst + 4;
         bool pulse = !made && t == k;                         // (alleen voor triggers)
         if (op == DIREK_TRIGGERS && click && !made && t < cells) cell[t] += 1.0f;
         if (g[0] & 4) {
@@ -1285,19 +1322,17 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
                 if (x > 0.0f && !(ST(3) > 0.0f)) y = y + 1.0f < (float)g[3] ? y + 1.0f : 0.0f;
               }
             }
-            else if (IN(3) != IN(4)) {                         // min = max: geen grenzen
-              const float a = IN(3), b = IN(4), lo = a < b ? a : b, hi = a < b ? b : a;
-              y = x < lo ? lo : (x > hi ? hi : x);
-            }
+            else y = bounded(x, IN(4), IN(5));
             cell[k] = y;
           }
           ST(3) = x;
         }
         v = (float)r;
         dst[1] = (float)c;
+        dst[3] = (float)k;
         if (op == DIREK_TOGGLES && g[3]) {
-          if (g[0] & 8) {
-            const float x = IN(3);
+          if (g[0] & 16) {
+            const float x = IN(4);
             if (!fresh && x != ST(4) && x == x) cell[k] = x;
             ST(4) = x;
           }
@@ -1394,27 +1429,40 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_WRITE: case DIREK_READ: {
         const uint8_t* q = IMM;                            // [id][modus]
         const BufDef& b = curBuf_[q[0]];
-        int64_t i = (int64_t)floorf(IN(0));
-        bool inside = b.size != 0;
-        if (inside) {
-          const int64_t n = b.size;
-          if (i < 0 || i >= n) {
-            switch (q[1]) {
-              case 0: i = i < 0 ? 0 : n - 1; break;
-              case 1: i %= n; if (i < 0) i += n; break;
-              case 2: {
-                if (n == 1) { i = 0; break; }
-                int64_t per = 2 * (n - 1);
-                i %= per; if (i < 0) i += per;
-                if (i > n - 1) i = per - i;
-                break;
-              }
-              default: inside = false; break;
+        const int64_t i = b.size ? placeOf(IN(0), b.size, q[1]) : -1;
+        if (op == DIREK_READ) v = i >= 0 ? b.mem[i] : 0.0f;
+        else { if (i >= 0) b.mem[i] = IN(1); v = (float)b.size; }
+        break;
+      }
+      case DIREK_GRID_READ: {                                // read op een matrix. [modus][cellen][standen]: 0 = een regelaar, 1 = toggles
+        const uint8_t* const g = IMM;                        // van 0 en 1, n = toggles met n waarden achter de cellen (de cel is de stand)
+        const float* const cell = INP(1);
+        const int64_t i = placeOf(IN(0), g[1], g[0]);
+        v = i < 0 ? 0.0f : (g[2] > 1 ? cell[g[1] + gridIndex(cell[i], g[2])] : cell[i]);
+        break;
+      }
+      case DIREK_GRID_WRITE: {
+        // write op een matrix: alleen als index of waarde verandert, anders is die cel niet meer te bedienen. ST(0): 0 = net gemaakt,
+        // -1 = tweede keer (dan alleen onthouden, zoals de matrix zelf), 1 = gewoon; ST(1) en ST(2) de vorige plek en waarde
+        const uint8_t* const g = IMM;
+        const float x = IN(1);
+        const int64_t i = placeOf(IN(0), g[1], g[0]);
+        v = (float)g[1];
+        if (x != x) break;
+        if (ST(0) > 0.0f && i >= 0 && ((float)i != ST(1) || x != ST(2))) {
+          float* const cell = INP(2);
+          float y = x;
+          if (g[2]) {                                        // de dichtstbijzijnde stand
+            y = 0.0f;
+            float best = fabsf(x - (g[2] > 1 ? cell[g[1]] : 0.0f));
+            for (uint32_t k = 1; k < (g[2] > 1 ? g[2] : 2u); k++) {
+              const float d = fabsf(x - (g[2] > 1 ? cell[g[1] + k] : 1.0f));
+              if (d < best) { best = d; y = (float)k; }
             }
-          }
+          } else y = bounded(x, IN(3), IN(4));
+          cell[i] = y;
         }
-        if (op == DIREK_READ) v = inside ? b.mem[i] : 0.0f;
-        else { if (inside) b.mem[i] = IN(1); v = (float)b.size; }
+        ST(0) = ST(0) == 0.0f ? -1.0f : 1.0f; ST(1) = (float)i; ST(2) = x;
         break;
       }
       case DIREK_SAMPLERATE: v = sr_; break;

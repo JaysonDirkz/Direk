@@ -514,7 +514,7 @@ check("... de draad blijft na opslaan", Canvas(Graph.from_dict(cv.graph.to_dict(
 # ---- matrix: knobs 3 4 0 10 ------------------------------------------------------------------------------
 cv = Canvas()
 bk = make(cv, "knobs 3 4 0 10", 100, 100)
-check("knobs 3 4: 12 cellen; rij, kolom en waarde als in- en uitgang", len(cv.items(bk)) == 12 and cv.n_outlets(bk) == 3 and cv.pins(bk) == [0, 1, 2])
+check("knobs 3 4: 12 cellen; row, col, waarde en index als in- en uitgang", len(cv.items(bk)) == 12 and cv.n_outlets(bk) == 4 and cv.pins(bk) == [0, 1, 2, 3])
 x, y, w, h = cv.rect(bk)
 rs = [r for _, r in cv.items(bk)]
 check("knobs 3 4: 3 rijen, 4 kolommen, in de box", len({r[1] for r in rs}) == 3 and len({r[0] for r in rs}) == 4
@@ -543,6 +543,39 @@ check("matrix: het laatst aangeraakte (touch) wordt niet bewaard", "touch" not i
 check("de gekozen cel uit rij en kolom", cv.chosen(bk, 1.0, 2.0) == 6 and cv.chosen(bk, 9.0, 0.0) == 4)
 kd = make(cv, "knob 0 10", 700, 300); cv.graph.connect(sb, kd, 0); x, y, w, h = cv.rect(kd)
 check("knob: ook een ingang; met een draad niet te bedienen", cv.pins(kd) == [0] and cv.is_level(kd) and cv.hit(x + w / 2, y + h / 2)[0] == "box")
+# een naam en de nummering: row (rij voor rij) of col (kolom voor kolom omlaag)
+bo = make(cv, "knobs steps 3 2 0 10", 900, 500)
+for k in range(6):
+    cv.set_value((bo, k), float(k))
+cv.graph.nodes[bo]["cells"][1]["learn"] = {"kind": "cc", "ch": 1, "num": 9}
+def seen(u):
+    return {tuple(round(v) for v in cv.rect((u, k))[:2]): (cv.widget_value((u, k)), cv.is_learned((u, k))) for k in range(6)}
+old_ = seen(bo)
+check("matrix met een naam: gewoon rij voor rij", cv.text_of(bo) == "knobs steps 3 2 0 10" and cv.rect((bo, 1))[1] == cv.rect((bo, 0))[1] and len(old_) == 6)
+cv.begin_edit(bo); ok_ = cv.commit_edit("knobs steps col 3 2 0 10")
+check("matrix op col: cel 1 staat onder cel 0", ok_ and cv.rect((bo, 1))[0] == cv.rect((bo, 0))[0] and cv.rect((bo, 1))[1] > cv.rect((bo, 0))[1])
+check("matrix van row naar col: elke knop houdt zijn stand en MIDI-learn", seen(bo) == old_ and [cv.widget_value((bo, k)) for k in range(6)] == [0, 2, 4, 1, 3, 5], (old_, seen(bo)))
+check("matrix op col: de gekozen cel uit rij en kolom", cv.chosen(bo, 2.0, 0.0) == 2 and cv.chosen(bo, 0.0, 1.0) == 3)
+cv.begin_edit(bo); cv.commit_edit("knobs steps 3 2 0 10")
+check("en terug", seen(bo) == old_)
+cv.begin_edit(bo); cv.commit_edit("knobs 3 2 0 10")
+cv.graph.nodes[bo]["w"], cv.graph.nodes[bo]["h"] = cv.rect(bo)[2:]
+r0_, c0_ = cv.rect(bo), cv.rect((bo, 0))
+cv.begin_edit(bo); cv.commit_edit("knobs steps 3 2 0 10")
+r1_, c1_ = cv.rect(bo), cv.rect((bo, 0))
+check("naam boven de cellen: de box wordt hoger, de cellen houden hun maat", abs(r1_[3] - r0_[3] - 13) < 1e-6 and max(abs(a - b) for a, b in zip(c1_[2:], c0_[2:])) < 1e-6
+      and abs((c1_[1] - r1_[1]) - (c0_[1] - r0_[1]) - 13) < 1e-6, (r0_, r1_, c0_, c1_))
+check("de naam wordt getoond, een te lange ingekort", cv.grid_title(bo) == "steps" and cv.grid_title(make(cv, "toggles heellangenaam 2 1", 1300, 500)).endswith("\u2026"))
+cv.begin_edit(bo); cv.commit_edit("knobs 3 2 0 10")
+check("naam weg: weer de oude maat", max(abs(a - b) for a, b in zip(cv.rect(bo)[2:], r0_[2:])) < 1e-6 and cv.grid_title(bo) == "")
+for good in ("toggles col 4 2", "toggles steps 4 2 0 1 2", "sliders a row 3"):
+    check(f"{good}: mag", box_text(*parse_box_text(good)) == good)
+for bad in ("knobs row steps 2 2", "knobs a b 2 2", "knobs col row 2 2"):
+    try:
+        parse_box_text(bad); e_ = ""
+    except BoxTextError as e:
+        e_ = str(e)
+    check(f"{bad}: geweigerd met uitleg", "row of col" in e_ or "getal" in e_, e_)
 bt = make(cv, "toggles 8", 500, 100)
 check("toggles 8: een rij van 8", len({r[1] for _, r in cv.items(bt)}) == 1 and len(cv.items(bt)) == 8)
 tx, ty, *_ = cv.rect((bt, 2)); cv.mouse_down(tx + 5, ty + 5); cv.mouse_up(tx + 5, ty + 5)
@@ -691,7 +724,7 @@ cv.begin_edit(t2); cv.commit_edit("toggle 0 5")
 check("terug naar twee standen: weer een knop, de draad op index vervalt", cv.pins(t2) == [0] and cv.widget(t2) == "toggle"
       and [l[2] for l in cv.graph.links if l[1] == t2] == [0] and cv.shown_value(t2) == 5 and not cv.is_learned(t2))
 tm = make(cv, "toggles 2 3 10 20 30", 1400, 100); x, y, w, h = cv.rect((tm, 4))
-check("toggles met drie standen: schuiven, vier ingangen", cv.pins(tm) == [0, 1, 2, 3] and h > w and cv.widget((tm, 4)) == "slider")
+check("toggles met drie standen: schuiven, vijf ingangen", cv.pins(tm) == [0, 1, 2, 3, 4] and h > w and cv.widget((tm, 4)) == "slider")
 cv.mouse_down(x + w / 2, y + h / 2); cv.mouse_up(x + w / 2, y + h / 2)
 check("toggles met standen: een cel in het midden", [cv.shown_value((tm, k)) for k in range(6)] == [10, 10, 10, 10, 20, 10] and cv.node(tm)["touch"] % 128 == 5)
 cv.graph.remove_node(src_)

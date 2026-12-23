@@ -113,10 +113,14 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *values/s* in het menu **Device**).
 - De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger heeft geen stand.
 - **Matrix van bediening** (`sliders`, `knobs`, `nums`, `toggles`, `triggers`): de argumenten zijn rijen en kolommen, en bij de eerste drie dan min en max. `sliders 3 4 0 10` is een veld van 3 rijen en 4 kolommen schuiven van 0 t/m 10; met een enkel getal is het een rij (`toggles 8`). Hoogstens 64 cellen.
-  Er zijn drie in- en uitgangen: **rij**, **kolom** en **waarde** (rij en kolom tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
-  - rij en kolom met een draad: die cel is gekozen (naar beneden afgerond, buiten het veld de laatste). Zonder draad: de cel die je het laatst aanraakte, met de muis of via MIDI. Je kunt ook maar een van de twee aansluiten.
+  Er zijn vier in- en uitgangen: **row**, **col**, **waarde** en **index** (row, col en index tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
+  - index met een draad kiest de cel op nummer, in plaats van row en col (niet samen). De box zegt hoe er geteld wordt: `knobs row 4 2` rij voor rij (standaard),
+    `knobs col 4 2` kolom voor kolom omlaag. Verander je dat, dan houdt elke knop zijn stand.
+  - met een naam vooraan (`toggles steps col 4 2 0 1 2`) leest `read steps` de cellen op index, ook cellen die nooit gekozen zijn en meteen na het opstarten; een aparte
+    `buffer` is niet nodig. De naam staat boven de cellen in de box. `write steps` zet ze, alleen als index of waarde verandert. Dat kan niet als er een draad op waarde of stand van de matrix zit.
+  - row en col met een draad: die cel is gekozen (naar beneden afgerond, buiten het veld de laatste). Zonder draad: de cel die je het laatst aanraakte, met de muis of via MIDI. Je kunt ook maar een van de twee aansluiten.
   - waarde met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
-  - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vierde ingang **index** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
+  - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vijfde ingang **stand** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
 
   De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje, en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
   Oude patches met `bus.slider`, `bus.knob`, `bus.toggle`, `bus.trigger`, `bus.num` of `bus.meter` blijven werken: zo'n box wordt bij het laden een subpatch met losse bediening en een bus.
@@ -295,7 +299,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 33)
+## Protocol (versie 34)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -308,6 +312,12 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 34: **matrices op nummer.** De matrices hebben een uitgangscel `index` erbij (`dst+3`, de cellen beginnen op `dst+4`) en een ingang `index` na `waarde`
+(bit 3 van `draden`; `stand` van `toggles` is nu bit 4). Bit 7 van `draden`: de cellen zijn kolom voor kolom genummerd. Nieuw: `grid.read` (105)
+`[op][dst][ob][index][cellen][modus][n][standen]` en `grid.write` (106) `[op][dst][ob][toestand][index][waarde][cellen][min][max][modus][n][standen]`, voor `read` en
+`write` op een matrix met een naam. De DaisySP-nodes schuiven twee nummers op (vanaf 107). Een opgeslagen beeld van versie 33 wordt bij het opstarten geweigerd.
+Het bestandsformaat blijft versie 6; alleen een draad op de oude ingang `index` van `toggles` komt nu op `index` van de cel uit in plaats van op `stand`.
 
 Versie 33: **MIDI letterlijk, kanalen 1..16, clock in.** `midi.ccout`, `midi.nrpnout` en `midi.noteout` versturen als een van hun ingangen het
 bericht verandert (eerder alleen waarde, noot en gate). `midi.noteout` stuurt bij gate > 0 een note-on en anders een note-off, met noot, vel en

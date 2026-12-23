@@ -5,6 +5,7 @@ import dearpygui.dearpygui as dpg
 
 import subfiles
 from graph import lamp_fid
+from canvas_base import CELL_PAD, GRID_TITLE_PX
 from canvas import num_digit, num_text, BOX_ROUND, CHAR_W, IO_OUT, IO_R, KNOB_HEAD, LINE_H, TAG_CHAR_W, TEXT_PAD, wire_shape
 from ui_style import (FONT_PX, BAR_DARK, BAR_OFF, ERR_RED, IOBAR_H, KEYS_SHIFT, LOAD_WARN, OK_GREEN, PROF_WARN, SUGG_ROW_H, TOOL_GRAY,
     WARN_AMBER, WHITE, _any_down, format_midi, use_palette)
@@ -242,6 +243,8 @@ class EditorDraw:
             if widget:
                 self.add_live(self.draw_widget, uid, col, z, editing, (x, y, w, h))
             elif cv.is_grid(uid):
+                if cv.title_h(cv.node(uid)) and not editing:  # de naam (voor read en write) boven de cellen
+                    dpg.draw_text(P((x + CELL_PAD, y + 3)), cv.grid_title(uid), color=col, size=GRID_TITLE_PX * z, parent="canvas")
                 self.add_live(self.draw_items, uid, z, pulse)
             elif not editing:                                 # tijdens het bewerken staat het tekstveld erover
                 txt = cv.shown_text(uid)
@@ -401,6 +404,8 @@ class EditorDraw:
                                thickness=max(1.0, (2 if focus else 1) * z))
             if cv.widget(p):
                 self.draw_widget(p, TEXT, z, rect=(x, y, w, h))
+            elif cv.is_grid(p) and cv.title_h(cv.node(p)):     # een matrix in een subpatch: ook daar zijn naam
+                self.put("draw_text", ((x + CELL_PAD) * z, (y + 3) * z), cv.grid_title(p), color=TEXT, size=GRID_TITLE_PX * z)
 
     def draw_slider(self, uid, rect, col, z, editing):
         """Schuif: een balk die de box vult tot de stand, van onder naar boven (of van links naar rechts als de box breder is dan

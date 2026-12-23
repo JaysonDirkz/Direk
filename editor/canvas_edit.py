@@ -8,7 +8,7 @@ import re
 import subfiles
 from compiler import (Graph, LEARN_WIDGETS, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, new_sub, number_ports, ports_of,
     rename_name, sub_name, subst_expr, walk_patchers)
-from nodespec import can_force
+from nodespec import can_force, renumber_cells
 from boxtext import TextError, box_from_text, code_subpatch, expr_graph
 import canvas_base
 from canvas_base import (ALIGN_MENU, BOX_H, BoxTextError, EXPR_ID, Edit, GAP, _action, _midpoint, _overlap, _seg_in_rect,
@@ -772,6 +772,10 @@ class CanvasEdit:
     def _edit_change(self, ed, spec, args, sub):
         """commit_edit van een bestaande box: type, argumenten of inhoud wijzigen (met het event voor de editor)."""
         node = self.graph.nodes[ed.uid]
+        if spec.get("grid") and node.get("cells") and TYPES[node["type"]].get("grid"):   # row of col: elke cel blijft op zijn plek staan
+            node["cells"] = renumber_cells(node["cells"], node, {"args": args})
+        if spec.get("grid") and node.get("h") and TYPES[node["type"]].get("grid"):       # een naam erbij of weg: de cellen houden hun maat
+            node["h"] += self.title_h({"args": args}) - self.title_h(node)
         if node.get("sub") is not None and spec["kind"] == "sub" and sub_name(node) != next(
                 (a for a in args if isinstance(a, str)), None):
             self._renamed.append(tuple(self.path) + (ed.uid,))    # andere naam: zie _share

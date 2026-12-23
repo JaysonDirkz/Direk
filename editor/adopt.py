@@ -4,7 +4,7 @@ import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
 from graph import cell_fid, has_lamp, lamp_fid, Graph, flatten
-from nodespec import (BINDC, GRID_IN, GRID_OUT, STATE_OUT, states_of, grid_shape, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BINDC, GRID_READ, GRID_WRITE, GRID_IN, GRID_OUT, STATE_OUT, states_of, grid_shape, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
@@ -160,6 +160,7 @@ class _Adoption:
 
     def __init__(self, dev, prog, cells, meta):
         self.dev, self.prog, self.cells, self.meta = dev, prog, cells, meta
+        self.grid_refs = set()                        # eerste cel van de matrices waar een read of write op werkt
         self.has_if = False                           # er staan if-boxen in het programma: de graph van adopt mist die
 
     # ---- het programma lezen ---------------------------------------------------------
@@ -221,6 +222,13 @@ class _Adoption:
                     tmp_cell[obuf + k] = u(pc + 1) + k
             if spec is DELAY_RD:                      # leesdeel: de delay zelf (time); in en feedback komen van delay.wr
                 ins = [None, ins[0], None]
+            if spec is GRID_READ or spec is GRID_WRITE:   # read of write op een matrix: de naam is m<eerste cel van zijn standen>
+                k = 1 if spec is GRID_READ else 2
+                self.grid_refs.add(ins[k])
+                instrs.append({"spec": LOOKUP["read" if spec is GRID_READ else "write"], "dst": u(pc + 1), "st": u(pc + 4) if spec["state"] else None,
+                               "nst": spec["state"], "ins": ins[:k], "imm": None, "raw": [ins[k], prog[pc + ia]], "buf": "m", "limits": ins[k + 1:]})
+                pc += il
+                continue
             instrs.append({"spec": LOOKUP["z"] if spec is ZS else (LOOKUP["delay"] if spec is DELAY_RD else spec), "dst": u(pc + 1),
                            "st": u(pc + 4) if spec["state"] else None,
                            "nst": spec["state"], "ins": ins, "imm": prog[pc + ia] if spec["imm"] else None,
@@ -271,7 +279,7 @@ class _Adoption:
                 raise GraphError("twee nodes op de MCU delen een uitgangscel")
             args = [float(count_max(ins["spec"]))] if ins["spec"]["count"] else None
             if ins["spec"]["states"]:                     # (nu al: het aantal standen bepaalt de ingangen)
-                args = ([float(v) for v in ins["raw"][1:3]] if ins["spec"].get("grid") else []) + self.states(ins)
+                args = (self.grid_head(ins) if ins["spec"].get("grid") else []) + self.states(ins)
             uid = g.add_node(ins["spec"]["name"], args)
             ins["uid"] = uid
             for c in ccells:
@@ -290,6 +298,11 @@ class _Adoption:
         # in `meta` zijn alleen voor boxes; ontbreken ze helemaal, dan gaan we uit van een const-box.
         meta, out_cells = self.meta, self.dev.out_cells
         self.have_meta = len(meta) >= 2 * out_cells and any(meta[:2 * out_cells])
+
+    def grid_head(self, ins):
+        """De eerste argumenten van een matrix: een naam als een read of write hem gebruikt, col, en het aantal rijen en kolommen."""
+        first = ins["dst"] + GRID_OUT
+        return ([f"m{first}"] if first in self.grid_refs else []) + (["col"] if ins["raw"][0] & 128 else []) + [float(v) for v in ins["raw"][1:3]]
 
     @staticmethod
     def n_cells(ins):
@@ -416,17 +429,19 @@ class _Adoption:
             else:
                 consts[c] = cells[c]
                 vals.append(cells[c])
+        for c in ins.get("limits", ()):               # write op een matrix: zijn grenzen, de gedeelde constanten van die matrix
+            consts[c] = cells[c]
         for l in links:
             g.connect(*l)
         if ins["spec"]["states"]:                         # toggle, toggles: al gedaan in make_boxes
             pass
         elif ins["spec"].get("grid"):
-            args = [float(v) for v in ins["raw"][1:3]] + [from_raw(v) for v in vals[GRID_IN:]]
-            if len(args) == 4 and args[2] == args[3]:             # geen grenzen
-                args = args[:2]
-            elif len(args) == 4 and args[3] >= NO_LIMIT * 0.99:
-                args = args[:3]
-            g.nodes[ins["uid"]]["args"] = args
+            lims = [from_raw(v) for v in vals[GRID_IN:]]
+            if len(lims) == 2 and lims[0] == lims[1]:             # geen grenzen
+                lims = []
+            elif len(lims) == 2 and lims[1] >= NO_LIMIT * 0.99:
+                lims = lims[:1]
+            g.nodes[ins["uid"]]["args"] = self.grid_head(ins) + lims
         elif not ins["spec"]["count"]:
             g.nodes[ins["uid"]]["args"] = self.box_args(ins, vals)
 
@@ -452,7 +467,7 @@ class _Adoption:
             out = ([f"b{ins['raw'][3]}"] if spec["strs"] else []) + out
         elif spec["immlen"]:                         # buffers: de namen zijn niet op de MCU bewaard, b<id> neemt hun plaats in
             raw = ins["raw"]
-            out = [f"b{raw[0]}"]
+            out = [f"{ins.get('buf', 'b')}{raw[0]}"]
             if spec["name"] == "buffer":
                 out.append(float(int.from_bytes(bytes(raw[4:7]), "big")))
             elif len(raw) > 1 and raw[1]:

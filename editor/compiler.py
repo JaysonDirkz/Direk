@@ -22,7 +22,7 @@ from nodespec import (cells_dict, grid_cell, grid_cells, grid_shape, is_level, T
     slider_limits, widget_limits, is_dsp, CTRL_SOURCES, CTRL_PURE, base_name, control_rate, holds_value, BUF_MAX, NBUF, FAST_OBJ,
     MAXCH, mc_role, split_args, strs_error, buf_mode, mc_channels, macro_error, bank_size, port_nr, ports_of,
     number_ports, port_problem, n_inputs_of, filled_inputs, visible_inputs, clear_arg, drop_wired_args, n_outlets_of, n_outs,
-    mc_args_error, arg_slots, max_args, arg_names, count_error, count_max, box_cells, GRID_OUT, GRID_IN, IDLE_SKIP)
+    mc_args_error, arg_slots, max_args, arg_names, count_error, count_max, box_cells, GRID_OUT, GRID_IN, IDLE_SKIP, grid_place, grid_index, grid_words, renumber_cells)
 from devcommon import _State, _addr, OB, OB_NONE, OB_ISLAND, TMP_ADDR, NTMP, _enc_len, _size_txt
 from device import Device, build_mc_table
 from patchpack import PATCH_MAGIC, PATCH_OFF, VREF, patch_offset, walk_fids, with_params, pack_patch, unpack_patch

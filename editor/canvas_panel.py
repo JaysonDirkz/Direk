@@ -3,10 +3,10 @@ box van dat subpatch te zien en te bedienen zijn.
 
 Zo'n onderdeel heeft een pad: (box, onderdeel, ...), met de nummers van de boxen in elkaar en als laatste bij een matrix het nummer
 van de cel (vanaf 0). De functies van Canvas die over bediening gaan (widget, rect, set_value, ...) nemen een nummer of zo'n pad."""
-from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_shape, is_expr, is_level
+from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_index, grid_place, grid_shape, grid_words, is_expr, is_level
 from nodespec import GraphError, is_stepped
 from patchpack import with_params
-from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, PANEL_GAP, PANEL_KINDS, SQUARE, memo
+from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, GRID_TITLE_CHAR_W, GRID_TITLE_H, PANEL_GAP, PANEL_KINDS, SQUARE, memo
 
 
 def squeeze(spans, gap=PANEL_GAP):
@@ -126,36 +126,51 @@ class CanvasPanel:
         n, spec = self.node(p), self.kind_of(p)
         return "slider" if spec["states"] and is_stepped(n, spec) else spec["grid"]
 
+    @staticmethod
+    def title_h(node):
+        """Hoogte van de strook met de naam boven de cellen van een matrix (0 zonder naam)."""
+        return GRID_TITLE_H if grid_words(node)[0] else 0
+
+    def grid_title(self, p):
+        """De naam van matrix p, ingekort tot wat er in de box past ("" zonder naam)."""
+        name = grid_words(self.node(p))[0] or ""
+        n = max(1, int((self.grid_layout(p)[0][0] - 2 * CELL_PAD + 2) / GRID_TITLE_CHAR_W))
+        return name if len(name) <= n else name[:n - 1] + "\u2026" if n > 1 else name[:1]
+
     def grid_layout(self, p):
         """((breedte, hoogte), [de rechthoek van elke cel binnen de box]) van een matrix. Knoppen en schakelaars blijven vierkant."""
         n, kind = self.node(p), self.grid_kind(p)
         rows, cols = grid_shape(n)
+        top = self.title_h(n)
         (dw, dh), (mw, mh) = CELL_SIZE[kind]
 
         def cell(total, k, small, dflt):
             return max(small, (total - 2 * CELL_PAD - (k - 1) * CELL_GAP) / k) if total else dflt
-        cw, ch = cell(n.get("w"), cols, mw, dw), cell(n.get("h"), rows, mh, dh)
+        cw, ch = cell(n.get("w"), cols, mw, dw), cell(n["h"] - top if n.get("h") else None, rows, mh, dh)
         if kind in SQUARE or kind == "knob":
             cw = ch = min(cw, ch) if n.get("w") and n.get("h") else (cw if n.get("w") else ch)
-        size = (2 * CELL_PAD + cols * cw + (cols - 1) * CELL_GAP, 2 * CELL_PAD + rows * ch + (rows - 1) * CELL_GAP)
-        return size, [(CELL_PAD + c * (cw + CELL_GAP), CELL_PAD + r * (ch + CELL_GAP), cw, ch) for r in range(rows) for c in range(cols)]
+        size = (2 * CELL_PAD + cols * cw + (cols - 1) * CELL_GAP, top + 2 * CELL_PAD + rows * ch + (rows - 1) * CELL_GAP)
+        at = [grid_place(n, k) for k in range(rows * cols)]
+        return size, [(CELL_PAD + c * (cw + CELL_GAP), top + CELL_PAD + r * (ch + CELL_GAP), cw, ch) for r, c in at]
 
     def grid_resize(self, uid, w, h):
         """Maat van een matrix zetten; w of h None: die kant verandert niet (bij vierkante cellen volgt hij)."""
         n, kind = self.graph.nodes[uid], self.grid_kind(uid)
         rows, cols = grid_shape(n)
         (_, _), (mw, mh) = CELL_SIZE[kind]
+        top = self.title_h(n)
+        h = None if h is None else h - top
 
         def total(k, c):
             return 2 * CELL_PAD + k * c + (k - 1) * CELL_GAP
         if kind in SQUARE or kind == "knob":
             s = max([mw] + [(t - 2 * CELL_PAD - (k - 1) * CELL_GAP) / k for t, k in ((w, cols), (h, rows)) if t is not None])
-            n["w"], n["h"] = total(cols, s), total(rows, s)
+            n["w"], n["h"] = total(cols, s), top + total(rows, s)
             return
         if w is not None:
             n["w"] = max(total(cols, mw), w)
         if h is not None:
-            n["h"] = max(total(rows, mh), h)
+            n["h"] = top + max(total(rows, mh), h)
 
     @memo
     def panel(self, p):
@@ -233,7 +248,7 @@ class CanvasPanel:
     def chosen(self, p, row, col):
         """De cel die de MCU op uitgang rij en kolom van matrix p meldt."""
         rows, cols = grid_shape(self.node(p))
-        return max(0, min(rows - 1, int(row))) * cols + max(0, min(cols - 1, int(col)))
+        return grid_index(self.node(p), max(0, min(rows - 1, int(row))), max(0, min(cols - 1, int(col))))
 
     # ---- MIDI-learn ----------------------------------------------------------------------------------
     def learn_items(self, uids, can):
