@@ -83,11 +83,13 @@ Jij biedt MIDI aan en krijgt MIDI terug; de bibliotheek raakt geen hardware aan.
 
 | node | doet |
 |---|---|
-| `midi.cc ch cc` | laatste waarde van controller `cc` op kanaal `ch` (0..15), 0..1 |
-| `midi.note ch` | drie uitgangen: 1 zolang een noot ingedrukt is, nootnummer (0..127) van de laatste noot, aanslag 0..1 (laatste-noot-prioriteit: loslaten van de bovenste noot geeft de vorige terug). In de editor; op de MCU `midi.gate`, `midi.pitch`, `midi.vel` |
+| `midi.cc ch cc` | laatste waarde van controller `cc` op kanaal `ch` (1..16), 0..1 |
+| `midi.note ch` | het laatste notenbericht, letterlijk: gate (1 = note-on, 0 = note-off), nootnummer 0..127, vel 0..1; elk bericht een eigen tick |
+| `midi.keys gate pitch vel` | keyboard achter `midi.note`: gate zolang er een toets vast is, en noot en vel van de laatste (losgelaten: de vorige) |
 | `midi.bend ch` | pitch bend -1..1 |
-| `midi.ccout v ch cc` | stuurt een controller (v*127) zodra de waarde verandert |
-| `midi.noteout note gate ch vel` | gate stijgt: noot-aan; gate daalt of de noot verandert: noot-uit |
+| `midi.ccout v ch cc` | stuurt een controller (v*127) zodra de waarde, het kanaal of het nummer verandert |
+| `midi.noteout note gate ch vel` | gate > 0: note-on, anders note-off, met noot, vel en kanaal zoals ze binnenkomen; bij elke verandering |
+| `midi.clock div` | MIDI-clock in, vier uitgangen: een puls per `div` clocks (24 per kwartnoot), run, start en continue |
 | `midi.sysexoutbuf naam [flank\|steeds\|verandering]` | stuurt buffer `naam` als sysex (F0 ... F7, elk element een byte 0..127, tot de eerste negatieve waarde): bij de stijgende flank van gate, of steeds zolang gate > 0. Modus verandering: de eerste helft van de buffer is het bericht, de tweede helft de kopie van het laatst verstuurde; een keer per blok (laatste sample) versturen als een byte veranderde. Haal de berichten op met `sysexOut()`; een bericht wacht in de box tot het helemaal in de wachtrij past (1 kB) |
 | `midi.sysexout("abc", , 65, )` | sysex met vaste tekst/bytes en ingangen (elke lege plek), verstuurd als een byte verandert (een keer per blok vergeleken). In de editor: een eigen buffer met `midi.sysexoutbuf ... verandering`; de writes op een vaste plek kosten per blok maar een schrijfactie |
 | `midi.in` | ruwe MIDI-ingang met vier uitgangen: `status` (128..239), `d1`, `d2` en `nieuw` (1 in het sample waarin het bericht binnenkomt). Elk kanaalbericht krijgt een eigen sample, ook als er meer in een blok binnenkomen (ring van 63 berichten; wat er niet in past valt weg). Bijv. `midi.in` -> `== 176` op uitgang 1 voor CC's op kanaal 1 |
@@ -95,8 +97,8 @@ Jij biedt MIDI aan en krijgt MIDI terug; de bibliotheek raakt geen hardware aan.
 
 **Learn:** selecteer een midi-box in de editor, druk op **L** en beweeg een regelaar of speel een noot: de editor vult kanaal (en bij `midi.cc`/`midi.ccout` het cc-nummer) in en past de graph meteen aan.
 De box knippert zolang learn loopt (nog eens L of Esc stopt) en wordt daarna oranje met een label `<- CC 74, kanaal 3` ernaast.
-De bibliotheek vangt het eerstvolgende controller-/noot-/bend-bericht op uit wat jij met `midiIn` aanbiedt en meldt het als `LEARNED`. Voor `midi.nrpn`/`midi.nrpnout` wacht hij in plaats daarvan op een complete NRPN (CC 99/98, dan CC 6 of 38).
-`midiIn` neemt alleen kanaalberichten (0x80..0xEF) aan; het laatste bericht gaat met `ACTIVITY` mee naar de editor, die het bovenin toont,
+De bibliotheek vangt het eerstvolgende controller-/noot-/bend-bericht op uit wat jij met `midiIn` aanbiedt en meldt het als `LEARNED`. Voor `midi.nrpn`/`midi.nrpnout` wacht hij in plaats daarvan op een NRPN (CC 6, 38, 96 of 97 terwijl er met CC 99/98 een NRPN gekozen is).
+`midiIn` neemt kanaalberichten (0x80..0xEF), clock, start, stop, continue en song position aan; het laatste (behalve clock) bericht gaat met `ACTIVITY` mee naar de editor, die het bovenin toont,
 net als het laatste bericht dat de patch naar `midiOut()` stuurde.
 
 ## DaisySP-nodes

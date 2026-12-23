@@ -59,7 +59,7 @@ static inline int32_t toInt(float x) {           // het gehele deel (naar benede
   if (x > 1e9f) return 1000000000;
   return (int32_t)floorf(x);
 }
-static inline int chanOf(float x) { int c = (int)(x + 0.5f); return c < 0 ? 0 : (c > 15 ? 15 : (c & 15)); }
+static inline int chanOf(float x) { int c = (int)(x + 0.5f) - 1; return c < 0 ? 0 : (c > 15 ? 15 : c); }   // kanaal 1..16 -> 0..15 zoals in een MIDI-bericht
 static inline int ccOf(float x) { int c = (int)(x + 0.5f); return c < 0 ? 0 : (c > 127 ? 127 : c); }
 static inline int nrpnOf(float x) { int c = (int)(x + 0.5f); return c < 0 ? 0 : (c > 16383 ? 16383 : c); }
 static inline uint32_t nrpnKey(int ch, int num) { return 1u + (((uint32_t)ch << 14) | (uint32_t)num); }
@@ -863,23 +863,36 @@ void Engine::midiIn(uint8_t status, uint8_t d1, uint8_t d2) { midiMsg(status, d1
 void Engine::midiIn(const uint8_t* bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
     uint8_t b = bytes[i];
-    if (b >= 0xF8) continue;                              // realtime: negeren, mag midden in een bericht zitten
-    if (b >= 0xF0) { msysex_ = (b == 0xF0); mstatus_ = 0; mcount_ = 0; continue; }
+    if (b >= 0xF8) { midiMsg(b, 0, 0); continue; }        // realtime (clock, start, ...): mag midden in een bericht zitten
+    if (b >= 0xF0) { msysex_ = (b == 0xF0); mstatus_ = b == 0xF2 ? b : 0; mcount_ = 0; continue; }   // F2: song position, twee databytes
     if (b & 0x80) { mstatus_ = b; mcount_ = 0; msysex_ = false; continue; }
     if (msysex_ || !mstatus_) continue;
     mdata_[mcount_++] = b;
     uint8_t need = ((mstatus_ & 0xF0) == 0xC0 || (mstatus_ & 0xF0) == 0xD0) ? 1 : 2;
-    if (mcount_ >= need) { midiMsg(mstatus_, mdata_[0], need == 2 ? mdata_[1] : 0); mcount_ = 0; }   // running status: mstatus_ blijft
+    if (mcount_ >= need) {
+      midiMsg(mstatus_, mdata_[0], need == 2 ? mdata_[1] : 0); mcount_ = 0;
+      if (mstatus_ >= 0xF0) mstatus_ = 0;                 // running status (mstatus_ blijft) geldt alleen voor kanaalberichten
+    }
   }
 }
 
 void Engine::midiMsg(uint8_t status, uint8_t d1, uint8_t d2) {
-  if (status < 0x80 || status >= 0xF0) return;            // alleen kanaalberichten
+  if (status < 0x80) return;
+  if (status == 0xF8) { clkLast_ = clkPos_; clkPos_ = clkPos_ + 1; clkN_ = clkN_ + 1; return; }   // clock: niet in ACTIVITY (24 per kwartnoot)
+  if (status >= 0xF0 && status != 0xF2 && status != 0xFA && status != 0xFB && status != 0xFC) return;
   uint8_t kind = status & 0xF0, ch = status & 15;
   if (learnReq_) learnStart();
   midiInTot_ = midiInTot_ + 1;
   lastIn_[0] = status; lastIn_[1] = d1; lastIn_[2] = d2;
   lastSeq_ = (uint8_t)(lastSeq_ + 1);
+  if (status >= 0xF0) {                                    // start, stop, continue, song position (in zestienden): voor midi.clock
+    if (status == 0xF2) { clkCont_ = 6u * (((uint32_t)d2 << 7) | d1); return; }
+    if (status == 0xFA) { clkPos_ = 0; clkStarts_ = clkStarts_ + 1; }
+    else if (status == 0xFB) { if (!clkRun_) clkPos_ = clkCont_; clkConts_ = clkConts_ + 1; }
+    else if (clkRun_) clkCont_ = clkPos_;                  // stop: hier gaat continue verder
+    clkRun_ = status != 0xFC;
+    return;
+  }
   {                                                        // ruw, zoals ontvangen, voor midi.in; vol: dit bericht valt weg
     uint8_t w = mi_w_, nw = (uint8_t)((w + 1) & 63);
     if (nw != mi_r_) {
@@ -887,9 +900,13 @@ void Engine::midiMsg(uint8_t status, uint8_t d1, uint8_t d2) {
       mi_w_ = nw;
     }
   }
+  if (kind == 0x90 || kind == 0x80) {                      // letterlijk, voor midi.note; vol: dit bericht valt weg
+    const uint8_t w = mn_w_, nw = (uint8_t)((w + 1) & 31);
+    if (nw != mn_r_) { mn_[w][0] = status; mn_[w][1] = d1; mn_[w][2] = d2; mn_w_ = nw; }
+  }
   Chan& c = chan_[ch];
-  if (kind == 0x90 && d2 == 0) kind = 0x80;
-  const bool nrpnPart = kind == 0xB0 && (d1 == 99 || d1 == 98 || d1 == 101 || d1 == 100 || ((d1 == 6 || d1 == 38) && c.nrpnOn));
+  if (kind == 0x90 && d2 == 0) kind = 0x80;                // voor MIDI-learn telt vel 0 als loslaten
+  const bool nrpnPart = kind == 0xB0 && (d1 == 99 || d1 == 98 || d1 == 101 || d1 == 100 || (isData(d1) && nrpnOn(c)));
   if (learn_ && !learned_) learnMsg(kind, ch, d1, nrpnPart);
   if (kind == 0xB0) {
     c.cc[d1] = d2;
@@ -903,16 +920,8 @@ void Engine::midiMsg(uint8_t status, uint8_t d1, uint8_t d2) {
   } else if (kind == 0xC0) {
     c.prog = d1;
   } else if (kind == 0x90 || kind == 0x80) {
-    uint8_t k = 0;
-    for (uint8_t i = 0; i < c.depth; i++) if (c.stack[i] != d1) c.stack[k++] = c.stack[i];   // deze noot eruit
-    c.depth = k;
-    if (kind == 0x90) {
-      if (c.depth == 16) { for (uint8_t i = 1; i < 16; i++) c.stack[i - 1] = c.stack[i]; c.depth = 15; }
-      c.stack[c.depth++] = d1;
-      c.note = d1; c.vel = d2; c.nvel[d1] = d2;
-    } else if (c.depth) {
-      c.note = c.stack[c.depth - 1];                      // terug naar de vorige ingedrukte noot
-    }
+    const uint8_t bit = (uint8_t)(1u << (d1 & 7));       // voor MIDI-learn
+    if (kind == 0x90) { c.held[d1 >> 3] |= bit; c.nvel[d1] = d2; } else c.held[d1 >> 3] &= (uint8_t)~bit;
   }
   wake();                                                 // na de wijziging: de volgende tick draait wat van MIDI afhangt
 }
@@ -971,7 +980,7 @@ int Engine::nrpnFind(uint32_t key, bool insert) {
     if (k == key) return s;
     if (k == 0) {
       if (!insert) return -1;
-      nrpn_[s].val = 0;                                    // eerst de waarde, dan de sleutel: process() ziet nooit een half slot
+      nrpn_[s].val = 0; nrpn_[s].msb = 0; nrpn_[s].coarse = 0;   // eerst de waarde, dan de sleutel: process() ziet nooit een half slot
       nrpn_[s].key = key;
       return s;
     }
@@ -979,28 +988,32 @@ int Engine::nrpnFind(uint32_t key, bool insert) {
   return -1;                                               // vol
 }
 
-// CC 99/98 kiezen een NRPN, CC 101/100 een RPN (dan hoort CC 6/38 niet bij ons). CC 6 zet de MSB en wist de LSB
-// (zoals de MIDI-spec voorschrijft), CC 38 zet de LSB. De parameter komt uit c.cc[99] en c.cc[98], die midiMsg al bijhoudt.
+// NRPN volgens de MIDI-standaard: CC 99 en 98 kiezen de parameter (volgorde maakt niet uit) en die blijft per kanaal gekozen tot CC 101/100
+// (RPN) of het null-nummer (127, 127). CC 6 is het grove deel, CC 38 het fijne, CC 96/97 een stap omhoog/omlaag; andere berichten ertussen mogen.
+// Een verschil: de 14-bits waarde (val) wacht na CC 6 op CC 38, zodat hij nooit half bijgewerkt is. De 7-bits waarde (msb) volgt CC 6 meteen.
 void Engine::nrpnCC(uint8_t ch, uint8_t d1, uint8_t d2) {
   Chan& c = chan_[ch];
-  switch (d1) {
-    case 99: case 98: c.nrpnOn = true; break;
-    case 101: case 100: c.nrpnOn = false; break;
-    case 6: case 38: {
-      if (!c.nrpnOn) break;
-      if (learn_ && (learnNrpn_ || learnAny_) && !learned_) {   // NRPN-learn: de eerste waarde voor een gekozen NRPN
-        learnedMsg_[0] = 3; learnedMsg_[1] = ch; learnedMsg_[2] = c.cc[99]; learnedMsg_[3] = c.cc[98];
-        learnDone(4);
-      }
-      int s = nrpnFind(nrpnKey(ch, (c.cc[99] << 7) | c.cc[98]), true);
-      if (s < 0) break;
-      uint16_t v = nrpn_[s].val;
-      nrpn_[s].val = d1 == 6 ? (uint16_t)(d2 << 7) : (uint16_t)((v & 0x3F80) | d2);
-      if (d1 == 38) nrpn_[s].fine = 1;
-      break;
-    }
-    default: break;
+  if (d1 == 99) c.nrpnSel |= 1 | 4;
+  else if (d1 == 98) c.nrpnSel |= 2 | 4;
+  else if (d1 == 101 || d1 == 100) c.nrpnSel &= 3;
+  if (!isData(d1) || !nrpnOn(c)) return;
+  if (learn_ && !learned_ && (learnNrpn_ || (learnAny_ && d1 != 6))) {
+    learnedMsg_[0] = 3; learnedMsg_[1] = ch; learnedMsg_[2] = c.cc[99]; learnedMsg_[3] = c.cc[98];
+    learnDone(4);
   }
+  const int s = nrpnFind(nrpnKey(ch, (c.cc[99] << 7) | c.cc[98]), true);
+  if (s < 0) return;
+  NrpnSlot& p = nrpn_[s];
+  if (d1 == 6) { p.msb = d2; p.coarse = d2 | 0x80; return; }   // 0x80: nog geen CC 38 na deze CC 6
+  int val = ((p.coarse & 127) << 7) | d2;                  // CC 38
+  if (d1 != 38) {                                          // CC 96/97: een stap vanaf de laatste waarde (na CC 6 zonder 38: fijn deel 0)
+    const int step = d1 == 96 ? 1 : -1, m = p.msb + step;
+    val = (p.coarse & 0x80 ? (p.coarse & 127) << 7 : p.val) + step;
+    val = val < 0 ? 0 : (val > 16383 ? 16383 : val);
+    p.msb = (uint8_t)(m < 0 ? 0 : (m > 127 ? 127 : m));
+  }
+  p.val = (uint16_t)val;
+  p.coarse = (uint8_t)(val >> 7);
 }
 
 // ---- de graph, per sample -----------------------------------------------------------------------
@@ -1027,11 +1040,23 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
   for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
   if (blk_ != (uint32_t)n || evProg_ != a) { evProg_ = a; wake(); }   // ander programma of andere blokgrootte (blocksize)
   blk_ = (uint32_t)n;
+  const uint8_t nr = mn_r_;                              // midi.note: hooguit een notenbericht per tick, de rest wacht
+  noteNew_ = nr != mn_w_;
+  if (noteNew_) {
+    for (int i = 0; i < 3; i++) noteMsg_[i] = mn_[nr][i];
+    mn_r_ = (uint8_t)((nr + 1) & 31);
+    wake();
+  }
   evRun_ = events_ != 0;                                 // idle.skip: draaien de bediening en MIDI deze tick?
   if (evRun_) events_ = (uint8_t)(events_ - 1);
   const bool prof = profState_ != kProfOff;
   if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
   curBuf_ = bufs_[a];
+  {                                                      // midi.clock: wat er sinds de vorige tick binnenkwam
+    const uint8_t n8 = clkN_, st = clkStarts_, co = clkConts_;
+    clkTick_ = (uint8_t)(n8 - clkNSeen_); clkTickStart_ = st != clkStartsSeen_; clkTickCont_ = co != clkContsSeen_;
+    clkNSeen_ = n8; clkStartsSeen_ = st; clkContsSeen_ = co;
+  }
   if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + (uint32_t)n) & 0xFFFFFFu; curW_ = nullptr; return; }
   up0_ = uptime_;
   {                                                      // ruwe MIDI (midi.in, block-rate): hooguit een bericht per tick
@@ -1295,12 +1320,12 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         } else if (src == 2) {
           int sl = nrpnFind(nrpnKey(ch, nrpnOf(IN(1))), false);
           uint16_t val = sl < 0 ? 0 : nrpn_[sl].val;
-          if (sl >= 0 && nrpn_[sl].fine) { x = (float)val; full = 16383.0f; } else { x = (float)(val >> 7); }
+          x = (float)val; full = 16383.0f;
         } else if (src == 1) {
           x = (float)(c.bend + 8192); full = 16383.0f;
         } else if (src == 3) {
           const int nt = ccOf(IN(1));
-          for (uint8_t i = 0; i < c.depth; i++) if (c.stack[i] == nt) x = 1.0f;   // 1 zolang de noot ingedrukt is
+          x = b2f(c.held[nt >> 3] >> (nt & 7) & 1);       // 1 zolang de noot ingedrukt is
         } else if (src == 4) {
           x = c.nvel[ccOf(IN(1))];                     // velocity van de laatste aanslag van deze noot
         } else if (src == 5) {
@@ -1431,41 +1456,73 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_ADC: { const float* src = in ? in[IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
       case DIREK_DAC: { v = IN(0); float* o = out ? out[IMM[0]] : nullptr; if (o) o[s] = v; break; }
       case DIREK_MIDI_CC: v = chan_[chanOf(IN(0))].cc[ccOf(IN(1))] * (1.0f / 127.0f); break;
-      case DIREK_MIDI_PITCH: v = (float)chan_[chanOf(IN(0))].note; break;
-      case DIREK_MIDI_VEL: v = chan_[chanOf(IN(0))].vel * (1.0f / 127.0f); break;
-      case DIREK_MIDI_GATE: v = b2f(chan_[chanOf(IN(0))].depth > 0); break;
+      case DIREK_MIDI_NOTE:                                   // drie uitgangscellen: gate, pitch, vel: het notenbericht van deze tick, anders blijft alles staan
+        v = *dst;
+        if (noteNew_ && (noteMsg_[0] & 15) == chanOf(IN(0))) {
+          v = b2f((noteMsg_[0] & 0xF0) == 0x90); dst[1] = noteMsg_[1]; dst[2] = noteMsg_[2] * (1.0f / 127.0f);
+        }
+        break;
+      case DIREK_MIDI_KEYS: {                                 // ST(0): aantal ingedrukte toetsen, ST(1): laatste invoer + 1, ST(2..33): noot x 128 + vel, de laatste achteraan
+        const int note = ccOf(IN(1)), vel = ccOf(IN(2) * 127.0f), on = IN(0) > 0.0f && vel > 0;
+        const float in1 = (float)(((on << 14) | (note << 7) | vel) + 1);
+        int cnt = (int)ST(0);
+        if (ST(1) != in1) {
+          ST(1) = in1;
+          int k = 0;
+          for (int i = 0; i < cnt; i++) if (((int)ST(2 + i) >> 7) != note) { const float h = ST(2 + i); ST(2 + k) = h; k++; }   // deze toets eruit
+          if (on) {
+            if (k == 32) { for (int i = 1; i < 32; i++) { const float h = ST(2 + i); ST(1 + i) = h; } k = 31; }
+            ST(2 + k) = (float)((note << 7) | vel); k++;
+          }
+          ST(0) = (float)k; cnt = k;
+          if (cnt > 0) { const int top = (int)ST(1 + cnt); dst[1] = (float)(top >> 7); dst[2] = (float)(top & 127) * (1.0f / 127.0f); }
+        }
+        v = b2f(cnt > 0);
+        break;
+      }
       case DIREK_MIDI_BEND: v = chan_[chanOf(IN(0))].bend * (1.0f / 8192.0f); break;
       case DIREK_MIDI_IN:                                     // vier uitgangscellen: status, d1, d2, nieuw (validate controleert dst + 4)
         dst[1] = rawD1_[0]; dst[2] = rawD2_[0]; dst[3] = rawNew_[0];   // block-rate: het bericht van deze tick
         v = rawSt_[0];
         break;
+      case DIREK_MIDI_CLOCK: {                                // vier uitgangscellen: clock (gedeeld), run, start, continue
+        const float d = IN(0) + 0.5f;
+        const uint32_t div = d >= 1.0f ? (d < 65535.0f ? (uint32_t)d : 65535u) : 1u;
+        v = b2f(clkTick_ && clkLast_ % div < clkTick_);         // telt een van de clocks van deze tick als een veelvoud van div?
+        dst[1] = b2f(clkRun_); dst[2] = b2f(clkTickStart_); dst[3] = b2f(clkTickCont_);
+        break;
+      }
       case DIREK_MIDI_CCOUT: {
         v = IN(0);
         float x = v * 127.0f + 0.5f;
         int val = x < 0.0f ? 0 : (x > 127.0f ? 127 : (int)x);
-        if (ST(0) != (float)(val + 1)) {                  // alleen bij verandering (de cel onthoudt de laatst verstuurde waarde + 1)
-          ST(0) = (float)(val + 1);
-          pushMidiOut((uint8_t)(0xB0 | chanOf(IN(1))), (uint8_t)ccOf(IN(2)), (uint8_t)val);
+        const int ch = chanOf(IN(1)), cc = ccOf(IN(2));
+        const float msg = (float)(((ch << 14) | (cc << 7) | val) + 1);
+        if (ST(0) != msg) {                               // alleen als waarde, kanaal of nummer verandert (de cel onthoudt het laatste bericht + 1)
+          ST(0) = msg;
+          pushMidiOut((uint8_t)(0xB0 | ch), (uint8_t)cc, (uint8_t)val);
         }
         break;
       }
       case DIREK_MIDI_NRPN: {
         int sl = nrpnFind(nrpnKey(chanOf(IN(0)), nrpnOf(IN(1))), false);
         uint16_t val = sl < 0 ? 0 : nrpn_[sl].val;
-        v = IN(2) <= 7.5f ? (float)(val >> 7) * (1.0f / 127.0f) : (float)val * (1.0f / 16383.0f);
+        v = IN(2) <= 7.5f ? (sl < 0 ? 0.0f : nrpn_[sl].msb * (1.0f / 127.0f)) : (float)val * (1.0f / 16383.0f);
         break;
       }
       case DIREK_MIDI_NRPNOUT: {
         // vier CC's (99, 98, 6, 38; bij 7 bit zonder 38) en alleen als ze er allemaal in passen, met 16 plekken over
-        // voor ccout/noteout; anders volgende sample opnieuw (de cel onthoudt de laatst verstuurde waarde + 1)
+        // voor ccout/noteout; anders volgende sample opnieuw. Verstuurt als waarde, kanaal, nummer of
+        // bits verandert: ST(0) = de laatst verstuurde waarde + 1 (+ 16384 bij 7 bit), ST(1) = kanaal en nummer daarvan
         v = IN(0);
         const bool lo = IN(3) <= 7.5f;
         const int full = lo ? 127 : 16383;
         float x = v * (float)full + 0.5f;
         int val = x < 0.0f ? 0 : (x > (float)full ? full : (int)x);
-        if (ST(0) != (float)(val + 1) && midiOutFree() >= (lo ? 3 : 4) + 16) {
-          const uint8_t st = (uint8_t)(0xB0 | chanOf(IN(1)));
-          const int num = nrpnOf(IN(2));
+        const int ch = chanOf(IN(1)), num = nrpnOf(IN(2));
+        const float m0 = (float)(val + 1 + (lo ? 16384 : 0)), m1 = (float)((ch << 14) | num);
+        if ((ST(0) != m0 || ST(1) != m1) && midiOutFree() >= (lo ? 3 : 4) + 16) {
+          const uint8_t st = (uint8_t)(0xB0 | ch);
           pushMidiOut(st, 99, (uint8_t)(num >> 7));
           pushMidiOut(st, 98, (uint8_t)(num & 127));
           if (lo) {
@@ -1474,7 +1531,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
             pushMidiOut(st, 6, (uint8_t)(val >> 7));
             pushMidiOut(st, 38, (uint8_t)(val & 127));
           }
-          ST(0) = (float)(val + 1);
+          ST(0) = m0; ST(1) = m1;
         }
         break;
       }
@@ -1500,15 +1557,10 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_MIDI_NOTEOUT: {
         v = IN(1);
         bool gate = v > 0.0f;
-        int note = ccOf(IN(0)), snd = (int)ST(0);          // ST(0): klinkende noot + 1 (0 = geen); ST(1): kanaal van die noot
-        if (snd && (!gate || note != snd - 1)) { pushMidiOut((uint8_t)(0x80 | (int)ST(1)), (uint8_t)(snd - 1), 0); ST(0) = 0; snd = 0; }
-        if (gate && !snd) {
-          float x = IN(3) * 127.0f + 0.5f;
-          int vel = x < 1.0f ? 1 : (x > 127.0f ? 127 : (int)x);
-          int ch = chanOf(IN(2));
-          pushMidiOut((uint8_t)(0x90 | ch), (uint8_t)note, (uint8_t)vel);
-          ST(0) = (float)(note + 1); ST(1) = (float)ch;
-        }
+        // letterlijk: gate kiest note-on of note-off, de rest zoals het binnenkomt; ST(0): het laatste bericht + 1 (0 = nog niets verstuurd)
+        const int note = ccOf(IN(0)), ch = chanOf(IN(2)), vel = ccOf(IN(3) * 127.0f);
+        const float msg = (float)((((int)gate << 18) | (ch << 14) | (note << 7) | vel) + 1);
+        if (ST(0) != msg) { ST(0) = msg; pushMidiOut((uint8_t)((gate ? 0x90 : 0x80) | ch), (uint8_t)note, (uint8_t)vel); }
         break;
       }
       default:
@@ -1543,7 +1595,7 @@ static inline bool pureOp(uint8_t op) {
   if (DIREK_NSTATE[op]) return false;
   switch (op) {
     case DIREK_WRITE: case DIREK_DAC: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
-    case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_IF_HOLD: return false;
+    case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_MIDI_CLOCK: case DIREK_MIDI_NOTE: case DIREK_IF_HOLD: return false;
     default: return true;
   }
 }
@@ -1613,9 +1665,9 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   }
   h.D = D;
   // de toestand in een lokale kopie (zo houdt de compiler hem in een register in plaats van elke sample in het geheugen); na de lus terug
-  float st[5];                                           // (gen_header.py controleert dat geen type er meer heeft)
+  float st[34];                                          // (gen_header.py controleert dat geen type er meer heeft)
   float* const S = DIREK_NSTATE[OP] ? w[-1].p : nullptr;
-  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 5; k++) st[k] = S[k];
+  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 34; k++) st[k] = S[k];
   h.S = st;
   const bool extra = DIREK_ILEN[OP] > immAt(OP) || OP == DIREK_NOISE;
   if (extra) h.X = w[-2].u;
@@ -1634,7 +1686,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
     else for (uint32_t s = 0; s < n; s++) o[s] = v = step<true>(OP, w, s, in, out, &h);
   }
   else { v = 0.0f; for (uint32_t s = 0; s < n; s++) v = step<true>(OP, w, s, in, out, &h); }
-  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 5; k++) S[k] = st[k];
+  for (uint8_t k = 0; k < DIREK_NSTATE[OP] && k < 34; k++) S[k] = st[k];
   *D = v;
 }
 

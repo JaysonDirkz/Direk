@@ -26,7 +26,7 @@ from canvas_panel import CanvasPanel
 # herexport: wat naar de deelmodules verhuisde is ook hier te importeren
 from canvas_base import (num_digit, num_text, num_unit, MAX_NODES, CHAR_W, TEXT_PAD, LINE_H, MIN_W, IO_H, IO_R, IO_GAP, BOX_ROUND, WIRE_R, HOP_R,
     SNAP_D, SNAP_PIN, GRAB, SNAP, GAP, RESIZE_SNAP, WRAP_PAD, FREE_RADII, EXPR_ID, NAMES, BoxTextError,
-    EXPR_TOKEN, parse_box_text, MIDI_NOTE_OUTS, PORT_WORDS, _is_number, _parse_own, _number, legacy_only, suggestions,
+    EXPR_TOKEN, parse_box_text, PORT_WORDS, _is_number, _parse_own, _number, legacy_only, suggestions,
     _seg_in_rect, _overlap, free_offset, _midpoint, ALIGN_MENU, _action, snapshot_to_json, patch_to_snapshot,
     snapshot_from_json, Edit)
 
@@ -469,7 +469,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return nums[k] if k is not None and k < len(nums) else spec["inputs"][slot]["default"]
 
     def midi_binding(self, uid):
-        """(soort, kanaal 0..15 of None, nummer of None) van een midi-box: aan welk MIDI-bericht hij gekoppeld is (None bij een draad)."""
+        """(soort, kanaal 1..16 of None, nummer of None) van een midi-box: aan welk MIDI-bericht hij gekoppeld is (None bij een draad)."""
         spec = self.kind_of(uid)
         kind = MIDI_BIND.get(spec["name"])
         if kind is None or kind == "raw":
@@ -480,7 +480,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return (kind, None if ch is None else int(ch), None if num is None else int(num))
 
     def midi_label(self, uid):
-        """Leesbaar label voor naast een midi-box, bijv. '<- CC 74, kanaal 1' (MIDI-kanalen 1..16; het argument is 0..15)."""
+        """Leesbaar label voor naast een midi-box, bijv. '<- CC 74, kanaal 1'."""
         if self.widget(uid) in LEARN_WIDGETS:
             return self.widget_midi_label(uid)
         kind, ch, num = self.midi_binding(uid)
@@ -488,7 +488,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             return ""
         if kind == "raw":
             return "<- alle MIDI (ruw)"
-        chs = "kanaal via draad" if ch is None else f"kanaal {ch + 1}"
+        chs = "kanaal via draad" if ch is None else f"kanaal {ch}"
         what = {"cc": f"CC {'?' if num is None else num}", "nrpn": f"NRPN {'?' if num is None else num}",
                 "note": "noten", "bend": "pitch bend"}[kind]
         if kind in ("cc", "nrpn") and num is None:
@@ -507,7 +507,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         num = int(lr.get("num", 0))
         what = {"cc": f"CC{num}", "nrpn": f"NRPN{num}", "note": f"N{num}", "bend": "PB", "at": "AT", "pat": f"AT N{num}",
                 "prog": "PC"}[lr["kind"]]
-        return f"{what} k{int(lr.get('ch', 0)) + 1}"
+        return f"{what} k{int(lr.get('ch', 1))}"
 
     @memo
     def tag_rect(self, uid, rect=None):
@@ -533,7 +533,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         note = "noot" if self.kind_of(uid)["widget"] in ("toggle", "trigger") else "velocity noot"
         what = {"cc": f"CC {num}", "nrpn": f"NRPN {num}", "note": f"{note} {num}", "bend": "pitch bend",
                 "at": "aftertouch", "pat": f"aftertouch noot {num}", "prog": "program change"}[lr["kind"]]
-        return f"<- {what}, kanaal {int(lr.get('ch', 0)) + 1}"
+        return f"<- {what}, kanaal {int(lr.get('ch', 1))}"
 
     def is_learned(self, uid):
         """True als de box via MIDI-learn gekoppeld is en de argumenten nog bij dat bericht horen."""

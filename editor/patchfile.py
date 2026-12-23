@@ -1,6 +1,6 @@
 """Het bestandsformaat van Direk (.direk): JSON met een box en een draad per regel. Zonder GUI.
 
-    {"format": "direk", "version": 5, "update_hz": 10,
+    {"format": "direk", "version": 6, "update_hz": 10,
      "nodes": [
       {"id": 1, "type": "adc", "args": [0], "pos": [40, 20]},
       {"id": 2, "type": "patcher", "args": ["echo"], "pos": [40, 80], "params": {"fb": 0.5}, "state": {"4": {"val": 0.7}}},
@@ -36,7 +36,7 @@ from graph import INSTANCE_KEYS, RATES, sub_name
 from nodespec import LOOKUP, MAXCH
 
 FORMAT = "direk"
-VERSION = 5                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst (tools/convert_patches.py zet ze om)
+VERSION = 6                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst, 5 = MIDI-kanalen 0..15 (tools/convert_patches.py zet ze om)
 EXT = ".direk"
 OLD_EXT = (".pd", ".json")
 HAS_SUB = ("sub", "loop", "if", "expr")            # soorten boxes met inhoud
@@ -186,7 +186,11 @@ def _graph_text(g, pad):
 
 def dumps(data):
     """Graph.to_dict() (eventueel met update_hz) -> de tekst van het bestand."""
-    f = encode(data)
+    return file_text(encode(data))
+
+
+def file_text(f):
+    """De dict van een bestand -> zijn tekst."""
     head = ", ".join(f"{_line(k)}: {_line(f[k])}" for k in ("format", "version", "update_hz") if k in f)
     text = "{" + head + ",\n" + _graph_text(f, " ")
     if "subs" in f:
@@ -196,7 +200,11 @@ def dumps(data):
 
 def write(path, data):
     """Schrijft het bestand in een keer: gaat het halverwege mis (schijf vol, stroom weg), dan blijft het oude bestand heel."""
-    text = dumps(data)
+    write_text(path, dumps(data))
+
+
+def write_text(path, text):
+    """Zie write()."""
     path = os.path.realpath(path)                       # een link blijft een link
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
@@ -384,6 +392,7 @@ def decode(f):
     """De dict van een bestand -> een dict zoals Graph.from_dict hem leest (met update_hz als die erin staat)."""
     _need(isinstance(f, dict) and f.get("format") == FORMAT and _is_id(f.get("version")), "geen Direk-patch")
     _need(f["version"] <= VERSION, f"gemaakt met een nieuwere Direk (bestandsversie {f['version']}, deze editor kent {VERSION})")
+    _need(f["version"] != 5, "een patch van voor de MIDI-kanalen 1 t/m 16: zet hem om met tools/convert_patches.py")
     _need(f["version"] == VERSION, f"onbekende bestandsversie {f['version']}")
     subs = f.get("subs", {})
     _need(isinstance(subs, dict), "\"subs\" klopt niet")

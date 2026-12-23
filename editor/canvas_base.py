@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from compiler import (Graph, GraphError, LOOKUP, OLD_NOTE, SYSEX_TEXT, TYPES, arg_names, arg_slots, cells_dict, eval_expr, is_expr,
+from compiler import (Graph, GraphError, LOOKUP, SYSEX_TEXT, TYPES, arg_names, arg_slots, cells_dict, eval_expr, is_expr,
     macro_error, max_args, mc_args_error, mc_role, port_nr, count_error)
 from boxtext import TextError, box_from_text, box_to_text
 from patchfile import is_patch_text, loads
@@ -204,7 +204,7 @@ AUDIO_IO = {"adc", "dac", "bus.adc", "bus.dac"}
 
 
 # MIDI-boxes: wat er geleerd/gekoppeld kan worden. 'cc' = kanaal + controllernummer, 'note'/'bend' = alleen het kanaal
-MIDI_BIND = {"midi.cc": "cc", "midi.ccout": "cc", "midi.note": "note", "midi.pitch": "note", "midi.vel": "note", "midi.gate": "note",
+MIDI_BIND = {"midi.cc": "cc", "midi.ccout": "cc", "midi.note": "note",
              "midi.noteout": "note", "midi.bend": "bend", "midi.in": "raw",
              "midi.nrpn": "nrpn", "midi.nrpnout": "nrpn"}
 
@@ -323,9 +323,6 @@ def parse_box_text(text, loopvars=()):
     return spec, args
 
 
-MIDI_NOTE_OUTS = ("gate", "pitch", "vel")
-
-
 FREE_NOT = {"in", "out", "blk", "sub", "for", "return", "if", "param", "loop", "comment"}   # nooit een parameternaam
 
 
@@ -362,9 +359,6 @@ def _parse_own(text, loopvars=()):
         raise BoxTextError(f"onbekende node '{tokens[0]}'{hint}")
     if spec is SYSEX_TEXT:                           # tekst en lege plekken: alleen met haakjes
         raise BoxTextError('midi.sysexout: met haakjes, bijv. midi.sysexout("abc", , 65) (een lege plek is een ingang)')
-    if spec["name"] in OLD_NOTE:                     # midi.gate/pitch/vel: nu een uitgang van midi.note
-        raise BoxTextError(f"{spec['name']} is nu midi.note ch, uitgang {OLD_NOTE[spec['name']] + 1} "
-                           f"({MIDI_NOTE_OUTS[OLD_NOTE[spec['name']]]})")
     if spec["kind"] == "if" and (len(tokens) > 2 or any(_number(t) is not None for t in tokens[1:])):
         raise BoxTextError("if heeft alleen een naam (mag ook weg); de voorwaarde is zijn eerste ingang. Kiezen tussen twee waarden is ? a b")
     name, args = spec["name"], []
@@ -447,8 +441,7 @@ def suggestions(text, limit=8, subs=()):
            and (LOOKUP.get(s.lower()) is None or legacy_only(s))]
     if own:
         return (own + [x for x in suggestions(text, limit) if x[0] not in {o[0] for o in own}])[:limit]
-    shown = [k for k in NAMES if k not in {o.lower() for o in NAMES[k]["legacy"]} and NAMES[k]["kind"] != "expr"
-             and NAMES[k]["name"] not in OLD_NOTE]   # oude namen (ladder) niet tonen
+    shown = [k for k in NAMES if k not in {o.lower() for o in NAMES[k]["legacy"]} and NAMES[k]["kind"] != "expr"]   # oude namen (ladder) niet tonen
     keys = [k for k in shown if k.startswith(t)] or [k for k in shown if t in k] \
         or difflib.get_close_matches(t, shown, n=limit, cutoff=0.6)
     best = {}

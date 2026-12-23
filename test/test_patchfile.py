@@ -63,7 +63,7 @@ d = make(cv, "dac 1", 10, 200)
 g = cv.graph
 g.connect(a, e1, 0); g.connect(e1, x, 0); g.connect(k, x, 1); g.connect(x, d, 0); g.connect(x, e2, 0)
 g.nodes[e1]["sub"].nodes[kb]["val"] = 0.25
-g.nodes[e2]["sub"].nodes[kb].update(val=0.75, learn={"kind": "cc", "ch": 2, "num": 74})
+g.nodes[e2]["sub"].nodes[kb].update(val=0.75, learn={"kind": "cc", "ch": 3, "num": 74})
 g.nodes[k].update(val=0.1 + 0.2, w=61.5, h=70.0, pos=(200.3, 0.1))
 g.nodes[d]["rate"] = "sample"; g.nodes[d]["flip"] = True
 g.nodes[e1]["synced"] = "abc"
@@ -71,14 +71,14 @@ full = dict(g.to_dict(), update_hz=25)
 text = pf.dumps(full)
 f = json.loads(text)
 check("heen en terug: precies dezelfde patch (ook 0.1 + 0.2 en halve pixels)", same(full))
-check("vooraan staat wat het is", text.startswith('{"format": "direk", "version": 5, "update_hz": 25,\n'), text[:80])
+check("vooraan staat wat het is", text.startswith('{"format": "direk", "version": 6, "update_hz": 25,\n'), text[:80])
 lines = text.splitlines()
 check("een box en een draad per regel", sum('"id": ' in ln for ln in lines) == text.count('"id": ')
       and f"  [{x}, 0, {d}, 0]," in lines, text)
 check("de inhoud van echo staat er een keer in", list(f["subs"]) == ["echo"] and text.count('"sub"') == 0 and text.count("100") == 1, text)
 box = {n["id"]: n for n in f["nodes"]}
 check("... de standen per box", box[e1]["state"] == {str(kb): {"val": 0.25}}
-      and box[e2]["state"] == {str(kb): {"val": 0.75, "learn": {"kind": "cc", "ch": 2, "num": 74}}}, (box[e1], box[e2]))
+      and box[e2]["state"] == {str(kb): {"val": 0.75, "learn": {"kind": "cc", "ch": 3, "num": 74}}}, (box[e1], box[e2]))
 check("een expressiebox: alleen zijn tekst", box[x] == {"id": x, "type": "expr", "args": [g.nodes[x]["args"][0]], "pos": box[x]["pos"]}, box[x])
 check("hele getallen zonder .0, tekst leesbaar", box[a]["args"] == [1] and "één" in text)
 check("Direk-namen, los van de namen op het scherm", box[a]["type"] == "adc")
@@ -142,7 +142,7 @@ for _ in range(150):
             pass
     for l in g.links:
         rng.random() < 0.1 and g.fixed_delays.add(l)
-    g = Graph.from_dict(g.to_dict())                     # oude types (midi.gate) worden bij het laden al omgezet
+    g = Graph.from_dict(g.to_dict())
     g2 = Graph.from_dict(pf.loads(pf.dumps(g.to_dict())))
     bad += g2.to_dict() != g.to_dict() or program(g2) != program(g)
 check("150 willekeurige patches: zelfde patch en zelfde programma", bad == 0, bad)
@@ -156,11 +156,11 @@ def err(text):
     return None
 
 
-base = '{"format": "direk", "version": 5, "nodes": [%s], "wires": [%s]}'
+base = '{"format": "direk", "version": 6, "nodes": [%s], "wires": [%s]}'
 A, B = '{"id": 1, "type": "adc"}', '{"id": 2, "type": "dac"}'
 for text_, want in (("", "geen Direk-patch"), ("[]", "geen Direk-patch"), ("{}", "geen Direk-patch"),
                     ("#N canvas 0 50 450 300 12;", "convert_patches"), ('{"version": 2, "nodes": []}', "convert_patches"),
-                    ('{"format": "direk", "version": 6}', "nieuwere Direk"), ('{"format": "direk", "version": 5}', "ontbreekt"),
+                    ('{"format": "direk", "version": 7}', "nieuwere Direk"), ('{"format": "direk", "version": 5}', "convert_patches"), ('{"format": "direk", "version": 6}', "ontbreekt"),
                     (base % ('{"id": 1, "type": "bestaatniet"}', ""), "bestaat niet"), (base % (A + "," + A, ""), "hetzelfde id"),
                     (base % (A, "[1, 0, 9, 0]"), "die er niet is"), (base % (A + "," + B, '[1, 0, 2]'), "klopt niet"),
                     (base % (A + "," + B, '[1, 0, 2, 0, "later"]'), "klopt niet"),
@@ -242,7 +242,7 @@ by = {}
 for n in g.nodes.values():
     by.setdefault(TYPES[n["type"]]["name"], []).append(n)
 check("omzetten: snelheid, stand, learn, maat, rate", nd["update_hz"] == 25 and by["knob"][0]["val"] == 0.7 and by["knob"][0]["w"] == 60.0
-      and by["knob"][0]["learn"] == {"kind": "cc", "ch": 2, "num": 74} and by["toggle"][0]["val"] == 1.0
+      and by["knob"][0]["learn"] == {"kind": "cc", "ch": 3, "num": 74} and by["toggle"][0]["val"] == 1.0
       and [n.get("rate") for n in by["dac"]].count("sample") == 1)
 check("omzetten: kanalen tellen weer vanaf 0", sorted(n["args"][0] for n in by["dac"]) == [0.0, 1.0, 2.0, 3.0], by["dac"])
 check("omzetten: vertraagde draden", len(g.fixed_delays) == 1 and len(g.block_delays) == 1)
@@ -258,7 +258,8 @@ flat = [TYPES[n["type"]]["name"] for n in flatten(g)[0].nodes.values()]
 check("omzetten: compileert, de loop draait 3 keer", isinstance(program(g), bytes) and flat.count("adc") == 5, program(g))
 ok, msg = convert_patches.convert(old)
 check("omzetten: een bestaand .direk-bestand blijft staan (zonder --force)", ok is None and "bestaat al" in msg, msg)
-jd = g.to_dict()
+jd = json.loads(json.dumps(g.to_dict()))
+next(n for n in jd["nodes"] if n.get("learn"))["learn"]["ch"] = 2       # daar lopen de MIDI-kanalen van 0 t/m 15
 sub_d = by["patcher"][0]["sub"].to_dict()
 for name, data in (("oud2.json", dict(jd, update_hz=12)), (os.path.join("subpatchers", "echo.json"), {"subpatch": 1, "graph": sub_d}),
                    ("prefs.json", {"mode": "donker"}), ("oud.json", {"version": 2, "nodes": [], "links": []})):
@@ -284,6 +285,27 @@ with open(os.path.join(proj, "stuk.pd"), "w") as fb:
     fb.write("#N canvas 0 50 450 300 12;\n#X obj 10 20 bestaatniet;\n#X obj 1 1 direk/daisy version 4;\n")
 ok, msg = convert_patches.convert(os.path.join(proj, "stuk.pd"))
 check("wat niet om te zetten is: gemeld, geen bestand", ok is False and "MISLUKT" in msg and not os.path.exists(os.path.join(proj, "stuk.direk")), msg)
+
+# versie 5 -> 6: MIDI-kanalen 0..15 -> 1..16, op zijn plek
+v5 = os.path.join(tmp, "v5.direk")
+f5 = {"format": "direk", "version": 5, "update_hz": 20, "nodes": [
+      {"id": 1, "type": "midi.note", "args": [0], "pos": [0, 0]}, {"id": 2, "type": "midi.nrpn", "args": [15, 0], "pos": [0, 0], "learn": {"kind": "nrpn", "ch": 15, "num": 0}},
+      {"id": 3, "type": "midi.noteout", "args": [3, 0.5], "pos": [0, 0]}, {"id": 4, "type": "midi.cc", "pos": [0, 0]}, {"id": 5, "type": "adc", "args": [0], "pos": [0, 0]},
+      {"id": 6, "type": "expr", "args": ["midi.cc(2, 74) * 2"], "pos": [0, 0]}, {"id": 7, "type": "knobs", "args": [1, 2], "pos": [0, 0], "cells": [{}, {"learn": {"kind": "cc", "ch": 0, "num": 1}}]},
+      {"id": 8, "type": "patcher", "args": ["s"], "pos": [0, 0], "state": {"1": {"val": 0.5, "learn": {"kind": "cc", "ch": 4, "num": 2}}}},
+      {"id": 9, "type": "midi.sysexout", "args": ["a", 5], "pos": [0, 0]}], "wires": [[5, 0, 4, 0]],
+      "subs": {"s": {"nodes": [{"id": 1, "type": "knob", "pos": [0, 0]}, {"id": 2, "type": "midi.bend", "args": [1], "pos": [0, 0]}], "wires": []}}}
+Path5 = open(v5, "w", encoding="utf-8"); json.dump(f5, Path5); Path5.close()
+ok, msg = convert_patches.convert(v5)
+with open(v5, encoding="utf-8") as fb:
+    f6 = json.load(fb)
+n6 = {n["id"]: n for n in f6["nodes"]}
+check("versie 5: bijgewerkt, en gemeld dat een kanaal via een draad komt", ok and f6["version"] == 6 and "1 midi-box" in msg and "midi.keys" in msg, msg)
+check("versie 5: kanalen in de boxen + 1, de rest gelijk", (n6[1]["args"], n6[2]["args"], n6[3]["args"], "args" in n6[4], n6[5]["args"], n6[9]["args"])
+      == ([1], [16, 0], [4, 0.5], False, [0], ["a", 5]) and f6["subs"]["s"]["nodes"][1]["args"] == [2], f6)
+check("versie 5: expressie, learn, cellen en standen in een subpatch", n6[6]["args"] == ["midi.cc(3, 74) * 2"] and n6[2]["learn"]["ch"] == 16
+      and n6[7]["cells"][1]["learn"]["ch"] == 1 and n6[8]["state"]["1"]["learn"]["ch"] == 5, f6)
+check("versie 6: niet nog een keer", convert_patches.convert(v5)[0] is None and json.load(open(v5, encoding="utf-8")) == f6)
 
 # een nieuw soort box met inhoud moet ook in het bestand kunnen (anders raakt zijn inhoud kwijt)
 g_ = Graph()

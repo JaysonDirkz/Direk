@@ -870,7 +870,7 @@ import canvas_base as _canvas_mod                # daar leest de canvas MAX_NODE
 _D = proto.SPEC["limits"]
 _supp = {n["id"] for n in proto.SPEC["nodes"] if "pc" not in n["targets"]}
 PONG7 = dict(PONG, supported=_supp)
-edd = editor.Editor(); edd.build(); edd.link = FakeLink(); edd.cv.graph.add_node("midi.cc", [0, 1], (50, 50))
+edd = editor.Editor(); edd.build(); edd.link = FakeLink(); edd.cv.graph.add_node("midi.cc", [1, 1], (50, 50))
 edd.link.events.put(("pong", PONG7)); frame_ed = edd.poll_events; frame_ed()
 check("PONG: verbonden, limieten overgenomen", edd.pong is not None and edd.device.out_cells == _D["out_cells"] and edd.device.meta_bytes == _D["meta_bytes"])
 check("canvas-limiet volgt de Daisy", _canvas_mod.MAX_NODES == _D["out_cells"], _canvas_mod.MAX_NODES)
@@ -886,35 +886,35 @@ check("tijdens learn: box knippert, tekst in de werkbalk", edd.learning_here(uid
       and any(d[0] == "draw_text" and str(d[1][1]).startswith("MIDI-learn: wacht op een regelaar") for d in fake.draws), fake.values.get(edd.learn_text))
 check("voor learn: midi-box gewoon lila (niet geleerd)", edd.cv.io_kind(uid) == "midi")
 edd.link.events.put(("learned", 0, 2, 74)); edd.poll_events()
-check("LEARNED vult kanaal en cc in", edd.cv.graph.nodes[uid]["args"] == [2, 74], edd.cv.graph.nodes[uid]["args"])
+check("LEARNED vult kanaal en cc in", edd.cv.graph.nodes[uid]["args"] == [3, 74], edd.cv.graph.nodes[uid]["args"])
 check("na learn: box is 'geleerd' en learn is klaar", edd.cv.io_kind(uid) == "learned" and edd.learn is None and not edd.learning_here(uid))
 check("label: waaraan de box gekoppeld is (kanaal 1..16)", edd.cv.midi_label(uid) == "<- CC 74, kanaal 3", edd.cv.midi_label(uid))
 check("melding noemt de koppeling", "CC 74, kanaal 3" in edd.note, edd.note)
-check("learn wordt in het patchbestand bewaard", compiler.Graph.from_dict(edd.cv.root.to_dict()).nodes[uid].get("learn") == {"kind": "cc", "ch": 2, "num": 74})
+check("learn wordt in het patchbestand bewaard", compiler.Graph.from_dict(edd.cv.root.to_dict()).nodes[uid].get("learn") == {"kind": "cc", "ch": 3, "num": 74})
 edd.cv.undo()
-check("learn is ongedaan te maken (Ctrl+Z)", edd.cv.graph.nodes[uid]["args"] == [0, 1] and edd.cv.io_kind(uid) == "midi", edd.cv.graph.nodes[uid])
+check("learn is ongedaan te maken (Ctrl+Z)", edd.cv.graph.nodes[uid]["args"] == [1, 1] and edd.cv.io_kind(uid) == "midi", edd.cv.graph.nodes[uid])
 edd.cv.redo()
 edd.cv.sel = {uid}; edd.link.batches.clear(); edd.start_learn(); edd.link.events.put(("learned", 1, 3, 60)); edd.poll_events()
-check("een noot voor een cc-box wordt geweigerd, learn blijft wachten", edd.cv.graph.nodes[uid]["args"] == [2, 74] and "controller" in edd.note and edd.learn is not None, edd.note)
+check("een noot voor een cc-box wordt geweigerd, learn blijft wachten", edd.cv.graph.nodes[uid]["args"] == [3, 74] and "controller" in edd.note and edd.learn is not None, edd.note)
 check("en de Daisy krijgt opnieuw LEARN", sum(1 for b in edd.link.batches for f in b if proto.FrameParser().feed(f)[0][0] == proto.CMD["LEARN"]) == 2)
 fake.pressed = {KEY_ESC}; edd.handle_input(); fake.pressed = set()
 check("Esc stopt MIDI-learn (LEARN 0 naar de Daisy)", edd.learn is None and proto.FrameParser().feed(edd.link.batches[-1][0])[0][1] == b"\x00")
 edd.cv.sel = {uid}; edd.start_learn(); edd.start_learn()
 check("nog een keer L stopt MIDI-learn ook", edd.learn is None and "gestopt" in edd.note)
-gate = edd.cv.graph.add_node("midi.note", [0], (150, 50)); edd.cv.sel = {gate}; edd.start_learn()
+gate = edd.cv.graph.add_node("midi.note", [1], (150, 50)); edd.cv.sel = {gate}; edd.start_learn()
 edd.link.events.put(("learned", 1, 5, 60)); edd.poll_events()
-check("noot voor midi.note: kanaal 5", edd.cv.graph.nodes[gate]["args"] == [5], edd.cv.graph.nodes[gate]["args"])
+check("noot voor midi.note: kanaal 6", edd.cv.graph.nodes[gate]["args"] == [6], edd.cv.graph.nodes[gate]["args"])
 check("label midi.note", edd.cv.midi_label(gate) == "<- noten, kanaal 6" and edd.cv.is_learned(gate), edd.cv.midi_label(gate))
 edd.cv.set_args(gate, [7])
 check("andere argumenten: niet meer 'geleerd'", not edd.cv.is_learned(gate) and edd.cv.io_kind(gate) == "midi")
-nr = edd.cv.graph.add_node("midi.nrpn", [0, 0, 7], (150, 120)); edd.cv.sel = {nr}; edd.link.batches.clear(); edd.start_learn()
+nr = edd.cv.graph.add_node("midi.nrpn", [1, 0, 7], (150, 120)); edd.cv.sel = {nr}; edd.link.batches.clear(); edd.start_learn()
 check("L op midi.nrpn stuurt LEARN 2 (alleen NRPN)", proto.FrameParser().feed(edd.link.batches[-1][0])[0][1] == b"")
 edd.link.events.put(("learned", 0, 4, 99)); edd.poll_events()
 check("een losse CC voor een nrpn-box wordt geweigerd, learn blijft wachten",
-      edd.cv.graph.nodes[nr]["args"] == [0, 0, 7] and edd.learn is not None and "NRPN" in edd.note, edd.note)
+      edd.cv.graph.nodes[nr]["args"] == [1, 0, 7] and edd.learn is not None and "NRPN" in edd.note, edd.note)
 check("en de Daisy krijgt opnieuw LEARN 2", proto.FrameParser().feed(edd.link.batches[-1][0])[0][1] == b"")
 edd.link.events.put(("learned", 3, 4, 1000)); edd.poll_events()
-check("NRPN-learn vult kanaal en nummer in, 'bits' blijft", edd.cv.graph.nodes[nr]["args"] == [4, 1000, 7], edd.cv.graph.nodes[nr]["args"])
+check("NRPN-learn vult kanaal en nummer in, 'bits' blijft", edd.cv.graph.nodes[nr]["args"] == [5, 1000, 7], edd.cv.graph.nodes[nr]["args"])
 check("label en 'geleerd' midi.nrpn", edd.cv.midi_label(nr) == "<- NRPN 1000, kanaal 5" and edd.cv.is_learned(nr), edd.cv.midi_label(nr))
 check("LEARNED met soort 3 wordt als 14-bit nummer gelezen", proto.decode_learned(bytes([3, 4, 7, 104])) == (3, 4, 1000))
 adcb = edd.cv.graph.add_node("adc", [0], (300, 50))
@@ -1078,7 +1078,7 @@ edu.toggle_help()
 check("F1 opent het hulpvenster", edu.help_open and fake.config["help_win"]["show"] is True)
 fake.pressed = {editor.KEY_F1}; edu.handle_input(); fake.pressed = set()
 check("F1 sluit hem weer", not edu.help_open)
-check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal") and n["name"] not in compiler.OLD_NOTE) + 5)   # + if, midi.note, lookup, bank, midi.sysexout
+check("hulp: zoeken op woord", [h for h, _, _ in edu.help_entries("clip")][0].startswith("clip") and len(edu.help_entries("zzzzzz")) == 0 and len(edu.help_entries("")) == sum(1 for n in proto.SPEC["nodes"] if not n.get("internal")) + 4)   # + if, lookup, bank, midi.sysexout
 edu.pong = dict(PONG, supported={n["id"] for n in proto.SPEC["nodes"] if n["name"] != "adc"})
 check("hulp: nodes die deze MCU niet kent zijn gemarkeerd", any(off for _, _, off in edu.help_entries("adc")) and not any(off for hd, _, off in edu.help_entries("clip") if hd.startswith("clip")))
 edu.zoom = 1.0
@@ -1139,7 +1139,7 @@ edt = editor.Editor(); edt.build(); edt.link = None
 ct = edt.cv
 a1 = ct.graph.add_node("adc", [], (10, 10)); s1 = ct.graph.add_node("slider", [], (10, 60)); m1 = ct.graph.add_node("*", [], (10, 110))
 ct.graph.connect(a1, m1, 0); ct.graph.connect(s1, m1, 1); ct.graph.nodes[s1]["val"] = 0.25
-cc = ct.graph.add_node("midi.cc", [2, 74], (200, 10)); ct.graph.nodes[cc]["learn"] = {"kind": "cc", "ch": 2, "num": 74}
+cc = ct.graph.add_node("midi.cc", [3, 74], (200, 10)); ct.graph.nodes[cc]["learn"] = {"kind": "cc", "ch": 3, "num": 74}
 tmpd = tempfile.mkdtemp()
 edt.on_save_as("saveas_dlg", {"file_path_name": os.path.join(tmpd, "mijn.direk.direk")})
 saved = os.path.join(tmpd, "mijn", "mijn.direk")
@@ -1181,10 +1181,10 @@ edt3.frame()
 check("gesleepte oude .pd: melding dat hij omgezet moet worden", "convert_patches" in edt3.note and edt3.note_err
       and fake.values[edt3.file_name] == _name, edt3.note)
 for _nm, _txt, _want in (("oud.pd", "#N canvas 0 50 1000 700 12;\n", "convert_patches"), ("oud.json", '{"version": 2, "nodes": []}', "convert_patches"),
-                         ("kapot.direk", '{"format": "direk", "version": 5, "nodes": [{', "mislukt"),
+                         ("kapot.direk", '{"format": "direk", "version": 6, "nodes": [{', "mislukt"),
                          ("nieuw.direk", '{"format": "direk", "version": 99}', "nieuwere Direk"),
-                         ("raar.direk", '{"format": "direk", "version": 5, "nodes": [{"id": 1, "type": "bestaatniet"}], "wires": []}', "bestaat niet"),
-                         ("args.direk", '{"format": "direk", "version": 5, "nodes": [{"id": 1, "type": "clip", "args": [null, {"expr": "q("}, "x"]}], "wires": []}', "laden mislukt")):
+                         ("raar.direk", '{"format": "direk", "version": 6, "nodes": [{"id": 1, "type": "bestaatniet"}], "wires": []}', "bestaat niet"),
+                         ("args.direk", '{"format": "direk", "version": 6, "nodes": [{"id": 1, "type": "clip", "args": [null, {"expr": "q("}, "x"]}], "wires": []}', "laden mislukt")):
     with open(os.path.join(tmpd, _nm), "w") as _f:
         _f.write(_txt)
     fake.values[edt3.file_name] = os.path.join(tmpd, _nm)
@@ -1312,7 +1312,7 @@ edl.cv.sel = {kl}; edl.link.batches.clear(); edl.start_learn()
 check("L op een knob: LEARN 3", edl.learn is not None and proto.FrameParser().feed(edl.link.batches[-1][0])[0][1] == b"")
 check("knob wacht op allerlei berichten", "aftertouch" in edl.learn_wait_text(kl))
 edl.link.events.put(("learned", 0, 0, 74)); edl.poll_events()
-check("knob gekoppeld aan CC 74", edl.cv.graph.nodes[kl].get("learn") == {"kind": "cc", "ch": 0, "num": 74} and edl.cv.graph.nodes[kl]["args"] == [0, 10])
+check("knob gekoppeld aan CC 74", edl.cv.graph.nodes[kl].get("learn") == {"kind": "cc", "ch": 1, "num": 74} and edl.cv.graph.nodes[kl]["args"] == [0, 10])
 check("knob: oranje en label", edl.cv.io_kind(kl) == "learned" and edl.cv.midi_label(kl) == "<- CC 74, kanaal 1", edl.cv.midi_label(kl))
 edl.push_program()
 check("knob: midi.bind in het programma en de knob in views", __import__("compiler").BIND["id"] in edl.compiled.program[:12] and kl in edl.compiled.views)
@@ -1332,7 +1332,7 @@ check("Shift+L koppelt los", not edl.cv.graph.nodes[kl].get("learn") and not edl
 edl.cv.undo()
 check("loskoppelen in een stap ongedaan", edl.cv.graph.nodes[kl].get("learn") and edl.cv.graph.nodes[tl].get("learn"))
 from canvas import TAG_H, WIDGET_SIZE  # noqa: E402
-edl.cv.graph.nodes[kl]["learn"] = {"kind": "cc", "ch": 2, "num": 74}
+edl.cv.graph.nodes[kl]["learn"] = {"kind": "cc", "ch": 3, "num": 74}
 check("geleerde knob: kanaal en nummer in de box", edl.cv.learn_tag(kl) == "CC74 k3" and edl.cv.learn_tag(tl) == "N60 k3",
       (edl.cv.learn_tag(kl), edl.cv.learn_tag(tl)))
 check("geleerde knob: strook onderin, box zoveel hoger", edl.cv.rect(kl)[3] == WIDGET_SIZE["knob"][0][1] + TAG_H
@@ -1342,10 +1342,10 @@ fake.draws.clear(); edl.draw()
 txts = [str(d[1][1]) for d in fake.draws if d[0] == "draw_text"]
 check("geleerde boxen: label in de box, niets ernaast", "CC74 k3" in txts and "N60 k3" in txts and not any("<- " in t for t in txts), txts)
 nbl = edl.cv.graph.add_node("num", [], (300, 300)); w0 = edl.cv.rect(nbl)[2]
-edl.cv.graph.nodes[nbl]["learn"] = {"kind": "bend", "ch": 1}
+edl.cv.graph.nodes[nbl]["learn"] = {"kind": "bend", "ch": 2}
 check("geleerde num: label rechts in dezelfde regel", edl.cv.learn_tag(nbl) == "PB k2" and edl.cv.rect(nbl)[2] > w0 and edl.cv.tag_rect(nbl)[1][0] > edl.cv.rect(nbl)[0],
       edl.cv.rect(nbl))
-check("velocity-label op een knob", (edl.cv.graph.nodes[kl].update(learn={"kind": "note", "ch": 0, "num": 50}) or edl.cv.midi_label(kl)) == "<- velocity noot 50, kanaal 1")
+check("velocity-label op een knob", (edl.cv.graph.nodes[kl].update(learn={"kind": "note", "ch": 1, "num": 50}) or edl.cv.midi_label(kl)) == "<- velocity noot 50, kanaal 1")
 
 # een reeks: alles wat geselecteerd is, ook de cellen van een matrix, met een keer L
 eds = editor.Editor(); eds.build(); eds.link = FakeLink(); eds.link.events.put(("pong", PONG7)); eds.poll_events(); cs = eds.cv
@@ -1361,14 +1361,14 @@ def learned(*m):
     return len(eds.link.batches) > n                       # de MCU luistert weer
 
 
-check("reeks: na elk bericht het volgende", learned(0, 0, 20) and cs.graph.nodes[sc]["args"] == [0, 20] and eds.learning_here(sk), eds.note)
+check("reeks: na elk bericht het volgende", learned(0, 0, 20) and cs.graph.nodes[sc]["args"] == [1, 20] and eds.learning_here(sk), eds.note)
 check("reeks: dezelfde regelaar telt niet nog een keer", learned(0, 0, 20) and not cs.graph.nodes[sk].get("learn") and eds.learning_here(sk))
 fake.draws.clear(); eds.draw()
 learned(0, 0, 21)
 check("reeks: dan de toggle in het subpatch", cs.path == [] and eds.learning_here((ss, 3)) and "toggle" in eds.note, eds.note)
 fake.draws.clear(); eds.draw()
 learned(1, 0, 60)
-check("reeks: toggle van het subpatch gekoppeld", cs.node((ss, 3)).get("learn") == {"kind": "note", "ch": 0, "num": 60} and eds.learning_here((sm, 0)), eds.note)
+check("reeks: toggle van het subpatch gekoppeld", cs.node((ss, 3)).get("learn") == {"kind": "note", "ch": 1, "num": 60} and eds.learning_here((sm, 0)), eds.note)
 [learned(0, 0, 30 + k) for k in range(3)]
 check("reeks: cel voor cel", [cs.node((sm, k)).get("learn", {}).get("num") for k in range(4)] == [30, 31, 32, None] and "7 van 7" in eds.note, eds.note)
 learned(0, 0, 33)

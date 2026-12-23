@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / "editor"))
 
 from canvas import (BOX_H, IO_W, MAX_NODES, MIN_W, NAMES, Canvas, BoxTextError, box_text, box_width,  # noqa: E402
                     parse_box_text, _midpoint, _seg_in_rect, _overlap, GAP)
-from compiler import Graph, TYPES, arg_slots, max_args, n_inputs_of, sub_name  # noqa: E402
+from compiler import Graph, TYPES, arg_slots, mc_args_error, max_args, n_inputs_of, sub_name  # noqa: E402
 TYPES_BY_NAME = lambda n: TYPES[n["type"]]["name"]  # noqa: E731
 from protocol import SPEC  # noqa: E402
 
@@ -69,7 +69,7 @@ check("tekstnotatie: lege plek blijft leeg en wordt zo getoond", parse_box_text(
       and box_text(NAMES["?"], [None, 5.0]) == "if(, , 5)")
 check("tekstnotatie: geen namen van draden", "geen namen" in (perr("clip(x, 0, 1)") or ""))
 ok = True
-for n in [n for n in SPEC["nodes"] if not n.get("internal") and n["kind"] != "sub" and n["name"] not in ("midi.gate", "midi.pitch", "midi.vel")]:   # subpatch: hieronder; midi.gate/pitch/vel: nu midi.note
+for n in [n for n in SPEC["nodes"] if not n.get("internal") and n["kind"] != "sub"]:   # subpatch: hieronder
     mc = (n.get("mc") or {}).get("role")
     args = (["nm"] + [float(d["default"]) for d in n["nums"]]) if n["strs"] else [0.0] if mc and mc != "combine" else [float(a["default"]) for a in n["args"]] if (n["kind"] == "const" or mc) else (
         [float(n["inputs"][i]["default"]) for i in arg_slots(n)] + ([float(n["imm"]["default"])] if n["imm"] else []) + [float(d["default"]) for d in n["nums"]])
@@ -78,14 +78,14 @@ for n in [n for n in SPEC["nodes"] if not n.get("internal") and n["kind"] != "su
 check("tekst <-> argumenten rondreis voor alle nodetypes", ok)
 check("subpatch-box toont alleen de naam; [sub naam] maakt er een", box_text(NAMES["patcher"], ["nm"]) == "nm"
       and parse_box_text("sub nm") == (NAMES["patcher"], ["nm"]) and parse_box_text("sub 3")[0]["name"] == "-")
-check("elke naam en alias is typbaar", all(parse_box_text(k)[0] is v for k, v in NAMES.items() if v["kind"] != "expr" and v["name"] not in ("midi.gate", "midi.pitch", "midi.vel", "midi.sysexout")))
+check("elke naam en alias is typbaar", all(parse_box_text(k)[0] is v for k, v in NAMES.items() if v["kind"] != "expr" and v["name"] != "midi.sysexout"))
 check("midi.sysexout: tekst, lege plekken (ingangen) en bytes; zo ook getoond", parse_box_text('midi.sysexout("ab", , 65, )')[1] == ["ab", None, 65.0, None]
       and box_text(NAMES["midi.sysexout"], ["ab", None, 65.0, None]) == 'midi.sysexout("ab", , 65, )'
       and n_inputs_of({"args": ["ab", None, 65.0, None]}, NAMES["midi.sysexout"]) == 2)
 check("midi.sysexout: zonder haakjes, niet-ascii of een te grote byte geeft een melding", all(perr(t) for t in ("midi.sysexout", "midi.sysexout abc",
       'midi.sysexout("\u00e9", )', 'midi.sysexout("a", 200)', 'midi.sysexout("' + "x" * 255 + '")')))
 check("midi.sysexoutbuf: buffernaam en modus", parse_box_text("midi.sysexoutbuf seq steeds")[1] == ["seq", "steeds"] and perr("midi.sysexoutbuf seq soms"))
-check("midi.gate/pitch/vel typen geeft een melding met midi.note", all("midi.note" in (perr(k) or "") for k in ("midi.gate", "midi.pitch 0", "midi.vel")))
+check("midi.notein is midi.note; kanaal buiten 1..16 geeft een melding", parse_box_text("midi.notein 2") == parse_box_text("midi.note 2") and all(mc_args_error(*parse_box_text(k)) for k in ("midi.note 0", "midi.cc 17 1")) and not mc_args_error(*parse_box_text("midi.note 16")))
 
 # ---- geometrie en hit-testing -------------------------------------------------------
 cv = Canvas()
@@ -533,7 +533,7 @@ check("kopieren neemt de standen mee, los van elkaar", bk2 != bk and cv.widget_v
 cv.delete_selection()
 cv.mouse_down(x + w - 1, y + h / 2); cv.mouse_move(x + w + 41, y + h / 2); cv.mouse_up(x + w + 41, y + h / 2)
 check("matrix van knoppen schalen: cellen blijven vierkant", cv.rect(bk)[2] > w and cv.rect(bk)[3] > h and abs(cv.rect(c5)[2] - cv.rect(c5)[3]) < 1e-9, cv.rect(bk))
-cv.graph.nodes[bk]["cells"][0]["learn"] = {"kind": "cc", "ch": 0, "num": 1}
+cv.graph.nodes[bk]["cells"][0]["learn"] = {"kind": "cc", "ch": 1, "num": 1}
 cv.begin_edit(bk); cv.commit_edit("sliders 2 4 0 5")
 check("knob -> slider: standen en MIDI-learn blijven (binnen het bereik)", len(cv.items(bk)) == 8 and cv.widget_value(c5) == 5
       and cv.is_learned((bk, 0)), cv.items(bk))
@@ -683,9 +683,9 @@ cv.mouse_down(x + 40, y + h / 2); cv.mouse_up(x + 40, y + h / 2)
 check("toggle met standen: liggend van links naar rechts", cv.slider_horizontal(t2) and cv.shown_value(t2) == 5, cv.shown_value(t2))
 src_ = make(cv, "adc 0", 1200, 20); cv.graph.connect(src_, t2, 0); cv.graph.connect(src_, t2, 1)
 check("toggle met draden: blijft te bedienen", not cv.is_level(t2) and cv.hit(x + 60, y + h / 2)[0] == "slider")
-cv.graph.nodes[t2]["learn"] = {"kind": "note", "ch": 0, "num": 60}
+cv.graph.nodes[t2]["learn"] = {"kind": "note", "ch": 1, "num": 60}
 check("toggle met standen: label van een noot", cv.midi_label(t2) == "<- noot 60, kanaal 1", cv.midi_label(t2))
-cv.graph.nodes[t2]["learn"] = {"kind": "cc", "ch": 0, "num": 7}
+cv.graph.nodes[t2]["learn"] = {"kind": "cc", "ch": 1, "num": 7}
 check("toggle met standen: ook een CC", cv.is_learned(t2))
 cv.begin_edit(t2); cv.commit_edit("toggle 0 5")
 check("terug naar twee standen: weer een knop, de draad op index vervalt", cv.pins(t2) == [0] and cv.widget(t2) == "toggle"
@@ -746,7 +746,7 @@ check("numbox (oude naam) wordt num", make(cv, "numbox", 100, 400) and cv.kind_o
 check("num 0 1: tekst en grenzen", cv.text_of(nm2) == "num 0 1" and cv.widget_limits(nm2) == (0, 1))
 # de naam in de box is de naam uit nodes.json: zelfde naam als in een expressie en in het bestand, kanalen vanaf 0
 for sp_ in {id(s): s for s in NAMES.values()}.values():
-    if sp_["kind"] in ("op", "midi") and not sp_["strs"] and not sp_.get("viewer") and sp_["name"] not in ("const", "midi.gate", "midi.pitch", "midi.vel"):
+    if sp_["kind"] in ("op", "midi") and not sp_["strs"] and not sp_.get("viewer") and sp_["name"] != "const":
         t_ = box_text(sp_, [])
         if t_ != sp_["name"] or parse_box_text(t_)[0] is not sp_:
             check(f"naam in de box: {sp_['name']}", False, t_)
@@ -991,7 +991,7 @@ check("suggesties: typefout geeft toch een voorstel", any(x[0] == "slide" for x 
 check("suggesties: argumentnamen en uitleg", suggestions("map")[0][1] == "inlo inhi outlo outhi" and suggestions("map")[0][2])
 check("suggesties: maximaal 8", len(suggestions("c")) <= 8)
 check("suggesties: onzin geeft niets", suggestions("qqqq") == [])
-check("elke nodenaam geeft zichzelf als eerste suggestie", all(suggestions(n["name"])[0][0] == n["name"] for n in SPEC["nodes"] if not n.get("internal") and n["name"] not in ("midi.gate", "midi.pitch", "midi.vel")),
+check("elke nodenaam geeft zichzelf als eerste suggestie", all(suggestions(n["name"])[0][0] == n["name"] for n in SPEC["nodes"] if not n.get("internal")),
       [n["name"] for n in SPEC["nodes"] if not n.get("internal") and suggestions(n["name"])[0][0] != n["name"]])
 
 # ---- multikanaals boxes: dynamische ingangen, meerdere uitgangen ----------------------------------------------
@@ -1920,7 +1920,7 @@ cv = Canvas()
 ph = make(cv, "phasor 2", 10, 10)
 dc = make(cv, "dac 0", 10, 80)
 ad = make(cv, "adc 0", 200, 10)
-mcc = make(cv, "midi.cc 0 1", 300, 10)
+mcc = make(cv, "midi.cc 1 1", 300, 10)
 cv.sel = {ph}
 items = [w for w, _ in cv.menu_items(*cv.rect(ph)[:2])]
 check("rate: menu van een phasor biedt block en sample", "rate:block" in items and "rate:sample" in items and "rate:auto" not in items, items)

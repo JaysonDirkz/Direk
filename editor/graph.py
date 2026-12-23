@@ -6,8 +6,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (GRID_IN, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, MIDI_NOTE, SYSEX_MAX, SYSEX_TEXT,
-    SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, convert_old_notes, delay_late, drop_wired_args, is_expr,
+from nodespec import (GRID_IN, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
+    SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
 
@@ -15,10 +15,9 @@ from nodespec import (GRID_IN, cells_dict, grid_cells, grid_limits, is_level, BU
 RATES = ("block", "sample")                         # waarden van het node-veld "rate" (met de hand geforceerd)
 
 
-def macro_sub(node, fid=0, used=None):
+def macro_sub(node, fid=0):
     """De nodes waar een lookup- of bank-box uit bestaat, als subpatch (inlets/outlets op nummer). De waarden van lookup moeten al
-    uitgerekend zijn (flatten); in walk_fids telt alleen het aantal nodes. used: de uitgangen met een draad (flatten); bij
-    midi.note vallen de andere nodes weg (de nummers van de rest blijven gelijk), zodat een oude midi.pitch hetzelfde programma geeft. lookup gebruikt een eigen buffer (lookup.<fid>):
+    uitgerekend zijn (flatten); in walk_fids telt alleen het aantal nodes. lookup gebruikt een eigen buffer (lookup.<fid>):
     een write per waarde (vaste plek en waarde: die draaien een keer per blok) en een read met clip."""
     spec = TYPES[node["type"]]
     g = Graph()
@@ -56,16 +55,6 @@ def macro_sub(node, fid=0, used=None):
                 k += 1
             else:
                 g.connect(g.add_node("const", [v]), w, 1)
-    elif spec is MIDI_NOTE:                            # midi.gate, midi.pitch, midi.vel op hetzelfde kanaal
-        ch = next((a for a in node["args"] if a is not None), None)
-        inl = g.add_node("inlet", [0.0])
-        for k, name in enumerate(("midi.gate", "midi.pitch", "midi.vel")):
-            u = g.add_node(name, [ch] if ch is not None else [])
-            g.connect(u, g.add_node("outlet", [float(k)]), 0)
-            if ch is None:                             # kanaal via een draad (of de standaard 0)
-                g.connect(inl, u, 0)
-            if used is not None and k not in used:
-                g.remove_node(u)
     else:                                              # bank naam n: buffer naam n, ingang k schrijft op plek k
         name = next((a for a in node["args"] if isinstance(a, str)), "")
         n = bank_size(node)
@@ -547,7 +536,6 @@ class Graph:
         g.block_delays = {tuple(l) for l in data.get("block_delays", []) if tuple(l) in set(g.links)}
         drop_wired_args(g)
         number_ports(g, deep=False)                # oude patch: in- en uitgangen krijgen hun nummer (van links naar rechts)
-        convert_old_notes(g)                       # oude patch: midi.gate/pitch/vel -> midi.note
         return g
 
 
@@ -595,7 +583,6 @@ def flatten(root: "Graph", prov=None):
             self.cond = cond if cond is not None else (parent.cond if parent is not None else None)   # de poort van de if eromheen
             self.copies = copies                           # in een loop: alle kopieen (deze is copies[k])
             self.k = len(copies) if copies is not None else 0
-            self.direct = set()                            # midi.note met een uitgang: is zelf die ene node (zie build)
 
     def carried(g, u):
         """Een inlet van een loop met een outlet met dezelfde naam: de waarde komt uit de vorige kopie."""
@@ -698,17 +685,7 @@ def flatten(root: "Graph", prov=None):
                 err = macro_error(TYPES[n["type"]], args)
                 if err:
                     raise GraphError(err, f)
-                used = {ctx.g.outlet_of(l) for l in ctx.g.links if l[0] == u}
-                if TYPES[n["type"]] is MIDI_NOTE and len(used) <= 1:   # een uitgang (of geen: gate): die node, met het nummer van de box
-                    name = ("midi.gate", "midi.pitch", "midi.vel")[next(iter(used), 0)]
-                    flat.nodes[f] = dict({k: v for k, v in n.items() if k != "args"}, type=LOOKUP[name]["id"], args=list(args))
-                    if ctx.cond is not None:
-                        flat.nodes[f]["cond"] = ctx.cond
-                    ctx.direct.add(u)                      # (een oude midi.pitch geeft zo precies hetzelfde programma)
-                    if ctx.top is not None:
-                        owner[f] = ctx.top
-                    continue
-                inner = macro_sub(dict(n, args=args), f, used)
+                inner = macro_sub(dict(n, args=args), f)
                 ctx.children[u] = Ctx(inner, f, ctx, u, top, ctx.env, rate=n.get("rate") or ctx.rate)
                 build(ctx.children[u])
             elif kind == "param":                              # een parameter: een constante met zijn waarde (met een draad)
@@ -745,8 +722,6 @@ def flatten(root: "Graph", prov=None):
         """De echte box (en uitgang) die uiteindelijk de waarde levert, door inlets en patcher-uitgangen heen, en de draden
         waar dat langs ging: (box, uitgang, [(ctx, draad), ...])."""
         sp = TYPES[ctx.g.nodes[u]["type"]]
-        if u in ctx.direct:
-            return (fid(ctx, u), 0, [])
         if sp["kind"] not in ("sub", "port", "loop", "expr", "macro", "if"):
             return (fid(ctx, u), out, [])
         if (id(ctx), u, out) in seen:
@@ -786,7 +761,7 @@ def flatten(root: "Graph", prov=None):
         for link in ctx.g.links:
             s, d, slot = link
             kind = TYPES[ctx.g.nodes[d]["type"]]["kind"]
-            if kind in ("sub", "port", "loop", "expr", "macro", "if") and d not in ctx.direct and not (kind == "if" and slot == 0):
+            if kind in ("sub", "port", "loop", "expr", "macro", "if") and not (kind == "if" and slot == 0):
                 continue                                      # (ingang 0 van een if gaat ook naar zijn poort)
             src = resolve(ctx, s, ctx.g.outlet_of(link), set())
             if src is None:

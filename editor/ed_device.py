@@ -553,7 +553,7 @@ class EditorDevice:
         return sum(vals) if vals else None
 
     # ---- MIDI-learn ---------------------------------------------------------------------------
-    LEARN_NODES = {"midi.cc": "cc", "midi.ccout": "cc", "midi.note": "ch", "midi.pitch": "ch", "midi.vel": "ch", "midi.gate": "ch",
+    LEARN_NODES = {"midi.cc": "cc", "midi.ccout": "cc", "midi.note": "ch",
                    "midi.bend": "ch", "midi.noteout": "ch", "midi.nrpn": "nrpn", "midi.nrpnout": "nrpn"}
 
     LEARN_KINDS = ("controller (CC)", "noot", "pitch bend", "NRPN", "kanaal-aftertouch", "polyfone aftertouch",
@@ -703,6 +703,7 @@ class EditorDevice:
         lr = self.learn
         if lr is None:
             return
+        ch += 1                                                 # in een MIDI-bericht 0..15, in de boxes en de koppeling 1..16
         cv, here = self.cv, list(self.cv.path)
         full, inside = lr["todo"][0], len(lr["path"]) > len(here)
         try:                                                    # de box kan in een ander subpatch zitten dan wat je nu ziet

@@ -26,7 +26,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
   de code staat in `nodespec.py`, `graph.py`, `device.py`, `devcompile.py`, `adopt.py`, `devcommon.py` en `patchpack.py`
 - `editor/patchfile.py`: het bestandsformaat (`.direk`); `editor/subfiles.py`: subpatches als bestand in een project
 - `editor/boxtext.py`: de tekst in een box met meer dan een node (`wrap(adc(0) + 5, change())`)
-- `tools/convert_patches.py`: zet oude patches (`.pd`, `.json`) om naar `.direk`
+- `tools/convert_patches.py`: zet oude patches (`.pd`, `.json`, `.direk` versie 5) om naar de nieuwste `.direk`
 - `pd/`: een prototype van een Pd-external; ligt stil, zie [pd/README.md](pd/README.md)
 - `editor/protocol.py` (framing en berichten), `editor/link.py` (serieel)
 - `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)
@@ -216,7 +216,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Messages:** *Messages* in de menubalk opent een lijst met alle meldingen van deze sessie (nieuwste bovenaan, met tijd; fouten rood, waarschuwingen oranje). Zolang het venster dicht is telt het de nieuwe fouten, bijv. *Messages (2)*. *Wissen* maakt de lijst leeg.
 - **Ruimte op de MCU:** naast de IO-balk staat wat het programma gebruikt van wat er op de MCU past: `boxes 12/1024   programma 340/4096 B   cellen 60/2048`. Een draad kost geen box maar 2 bytes programma. Vanaf 90% van een limiet wordt de regel oranje.
 - **IO-balk bovenin** (onder de menubalk): peilmeters voor alle 10 audio-ingangen en -uitgangen, lampjes voor MIDI in/uit, samplerate, blokgrootte en cpu-belasting, en het laatst ontvangen en het laatst verzonden MIDI-bericht (leesbaar en ruw, bijv. `CC 74 = 127, kanaal 1  [B0 4A 7F]`; groen als het net binnenkwam of wegging).
-- **Kleuren van in- en uitgangen:** audio-IO (`adc`, `dac`, `bus.adc`, `bus.dac`) is groen, MIDI-boxes zijn lila en een via MIDI-learn gekoppelde box is oranje met een dikkere rand. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`; het kanaalargument is 0..15). Een via MIDI-learn
+- **Kleuren van in- en uitgangen:** audio-IO (`adc`, `dac`, `bus.adc`, `bus.dac`) is groen, MIDI-boxes zijn lila en een via MIDI-learn gekoppelde box is oranje met een dikkere rand. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`: kanaal 2, CC 74). Een via MIDI-learn
   gekoppelde bedieningsbox toont kanaal en nummer in de box zelf, in een strook onderin (bij een num rechts in de regel; een cel van een matrix wordt alleen oranje), bijv.
   `CC74 k3`, `N60 k1` (noot), `PB k2` (pitch bend), `AT k1` (aftertouch), `PC k1` (program change), `NRPN1000 k5`; k = kanaal 1..16
   zoals op apparaten. De box wordt daarvoor iets hoger (of breder) en schuift opzij als hij dan een andere box raakt. De uitleg bij
@@ -245,10 +245,19 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   > 0), elk element een byte tot de eerste negatieve waarde. midi.sysexout klapt open tot een eigen buffer met
   `midi.sysexoutbuf ... steeds`; de firmware haalt de berichten op met `sysexOut()` (zie `core/README.md`). Een bericht gaat
   nooit half: past het niet meer in de wachtrij (1 kB), dan wacht de box. Hoogstens 254 bytes tussen F0 en F7.
-- **midi.note:** `[midi.note 0]` heeft drie uitgangen: gate, pitch en vel van de laatst ingedrukte noot op kanaal 0. Hij
-  vervangt de losse `midi.gate`, `midi.pitch` en `midi.vel` (die typ je niet meer); een oude patch krijgt bij het laden
-  midi.note met de draad op de goede uitgang. Hij klapt open tot alleen de gebruikte van die drie, dus een omgezette oude patch
-  geeft precies hetzelfde programma.
+- **midi.clock:** `[midi.clock 6]` heeft vier uitgangen: clock (hier een puls per zes clock-berichten, dus zestienden; 24 = kwartnoten), run
+  (1 na start of continue, 0 na stop), start en continue (elk een puls). De clock telt vanaf start; continue gaat verder waar stop het liet, of
+  op de plek van song position. De pulsen duren een tick (1 ms) en komen ook als er na stop nog clock binnenkomt: vermenigvuldig met run als je dat niet wilt.
+- **midi.noteout:** letterlijk wat erin gaat: gate > 0 is een note-on, anders een note-off, met noot, vel en kanaal zoals ze binnenkomen. Hij stuurt bij
+  het laden en als een van de ingangen verandert, ook bij lage gate. Een vorige noot uitzetten doe je zelf in de patch.
+- **midi.note:** `[midi.note 1]` geeft het laatste notenbericht op kanaal 1 letterlijk: gate (1 = note-on, ook met vel 0; 0 = note-off), pitch en vel.
+  Elk bericht krijgt een eigen tick. Hij onthoudt geen ingedrukte noten.
+- **midi.keys:** `[midi.keys]` achter `midi.note` (gate, pitch en vel op gate, pitch en vel) maakt er een keyboard van: de laatst ingedrukte toets, en laat je
+  die los, dan de vorige met zijn eigen vel. Een note-on met vel 0 telt als loslaten.
+- **midi.nrpn:** volgens de MIDI-standaard. CC 99 en 98 kiezen de parameter en die blijft gekozen, tot een RPN (CC 101/100) of null (127, 127). CC 6 is het
+  grove deel, CC 38 het fijne, CC 96/97 een stap omhoog/omlaag; andere berichten ertussen mogen. Een verschil: met 14 bits wacht de box na CC 6 op
+  CC 38, anders schiet de waarde bij elke verandering heen en weer. Stuurt een zender geen CC 38: `[midi.nrpn 1 300 7]`. Een geleerde bediening
+  volgt de 14-bits waarde.
 - **lookup en bank:** `[lookup 4 5 8 3]` is een vaste tabel: ingang idx (naar beneden afgerond, buiten de tabel de eerste of
   laatste waarde), uitgang 1 de waarde, uitgang 2 het aantal waarden; de waarden mogen parameters en rekenen zijn. `[bank seq 8]`
   maakt buffer `seq` van 8 plekken met een ingang per plek (elke sample geschreven), uitgang = grootte; lees hem met `read seq`.
@@ -286,19 +295,28 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 32)
+## Protocol (versie 33)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
 MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, programma, alle cellen, meta, einde), `ERROR(code, detail)`, `STATS` (1 Hz),
 `CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`.
-`LEARN(2)` wacht alleen op een NRPN (CC 99/98 en dan CC 6/38); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
+`LEARN(2)` wacht alleen op een NRPN (CC 6, 38, 96 of 97 terwijl er een NRPN gekozen is); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
 `LEARN(3)` wacht op alles: CC (0), noot (1, pas bij het loslaten), bend (2), NRPN (3), kanaal-aftertouch (4), polyfone aftertouch (5, nummer = noot) en
 program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los.
 `ACTIVITY` (20 keer per seconde): piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 33: **MIDI letterlijk, kanalen 1..16, clock in.** `midi.ccout`, `midi.nrpnout` en `midi.noteout` versturen als een van hun ingangen het
+bericht verandert (eerder alleen waarde, noot en gate). `midi.noteout` stuurt bij gate > 0 een note-on en anders een note-off, met noot, vel en
+kanaal zoals ze binnenkomen. `midi.note` (50, drie uitgangscellen) vervangt `midi.pitch`, `midi.vel` en `midi.gate` en geeft het laatste
+notenbericht letterlijk; `midi.keys` (51, drie uitgangscellen, 34 toestandscellen) onthoudt de ingedrukte toetsen. NRPN in volgt de MIDI-standaard
+(ook CC 96/97), maar de 14-bits waarde wacht op CC 38. Het kanaal van elke midi-node (ook `midi.bind`) is 1..16; in `LEARNED` en in de ruwe berichten blijft het 0..15. Nieuw:
+`midi.clock` (104, vier uitgangscellen: clock gedeeld door `div`, run, start, continue). De nummers van de nodes na 51 veranderen. Een opgeslagen
+beeld van versie 32 wordt bij het opstarten geweigerd. Het bestandsformaat is nu versie 6: `tools/convert_patches.py` zet de kanalen in oudere
+patches om.
 
 Versie 32: **standen voor toggle en toggles.** `toggle` is nu `[op][dst][ob][toestand][in][index][n]` met twee toestandscellen. `n` is het aantal
 standen (0 = gewoon 0 en 1), + 128 als `index` een draad heeft. Met standen is `dst` de waarde, `dst+1` de gekozen stand (vanaf 0; die schrijft de editor)

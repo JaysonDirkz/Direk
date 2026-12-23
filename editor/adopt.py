@@ -5,7 +5,7 @@ import struct
 from devcommon import OB_NONE, TMP_ADDR, _State
 from graph import cell_fid, has_lamp, lamp_fid, Graph, flatten
 from nodespec import (BINDC, GRID_IN, GRID_OUT, STATE_OUT, states_of, grid_shape, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
-    VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, convert_old_notes, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
+    VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
 
@@ -47,11 +47,9 @@ class DeviceAdopt:
         (per uitgangscel x/16 en y/16), anders worden de boxes automatisch gerangschikt. Een mc-tabel in `meta` brengt
         de multikanaals boxes en hun draden terug; klopt die niet met het programma, dan worden het gewone boxes."""
         try:
-            g = self._adopt(plen, watch, prog, cells, meta, self._parse_mc_table(meta) if len(meta) > 2 * self.out_cells else None, ctrl)
+            return self._adopt(plen, watch, prog, cells, meta, self._parse_mc_table(meta) if len(meta) > 2 * self.out_cells else None, ctrl)
         except (GraphError, KeyError, IndexError, ValueError, TypeError):
-            g = self._adopt(plen, watch, prog, cells, meta, None, ctrl)
-        convert_old_notes(g, deep=True)                    # midi.gate/pitch/vel van de MCU: midi.note (zelfde programma)
-        return g
+            return self._adopt(plen, watch, prog, cells, meta, None, ctrl)
 
     def _adopt(self, plen, watch, prog, cells, meta, table, ctrl=0):
         a = _Adoption(self, bytes(prog[:plen]), cells, meta)

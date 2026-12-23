@@ -820,62 +820,63 @@ def test_audio():
 
 # ---- 4. MIDI ----------------------------------------------------------------------------------------------
 def test_midi_note():
-    """midi.note: een box met gate, pitch en vel (klapt open tot midi.gate/pitch/vel); oude losse boxes worden midi.note."""
-    import copy
-    from compiler import convert_old_notes
+    """midi.note geeft elk notenbericht letterlijk door; midi.keys erachter onthoudt de ingedrukte toetsen."""
     g = Graph()
-    mn = g.add_node("midi.note", [1.0])
+    mn = g.add_node("midi.note", [2.0]); mk = g.add_node("midi.keys"); m2 = g.add_node("midi.note")
     for k in range(3):
-        g.connect(mn, g.add_node("dac", [float(k)]), 0, k)
-    m2 = g.add_node("midi.note")                                # kanaal via een draad
-    g.connect(g.add_node("adc", [0]), m2, 0); g.connect(m2, g.add_node("dac", [3]), 0, 1)
+        g.connect(mn, g.add_node("dac", [float(k)]), 0, k); g.connect(mn, mk, k, k); g.connect(mk, g.add_node("dac", [3.0 + k]), 0, k)
+    g.connect(g.add_node("adc", [0]), m2, 0); g.connect(m2, g.add_node("dac", [6]), 0, 1)       # kanaal via een draad
     h, dev, c = setup(g)
-    h.adc(0, [2.0])
+    h.adc(0, [3.0] * 2)
 
-    def run():
-        o = h.run(1)
-        return o[0][0], o[1][0], o[2][0], o[3][0]
-    ok("midi.note: begin alles 0", run() == (0.0, 0.0, 0.0, 0.0))
-    h.cmd("MIDI 145 60 100")                                    # noot-aan op kanaal 1
-    gt, p, v, p2 = run()
-    ok("midi.note: gate 1, pitch 60, vel 100/127", gt == 1 and p == 60 and close(v, 100 / 127) and p2 == 0, str((gt, p, v, p2)))
-    h.cmd("MIDI 146 3 90")                                      # kanaal 2 via de draad
-    ok("midi.note: kanaal via een draad", run()[3] == 3)
-    h.cmd("MIDI 129 60 0")
-    gt, p, v, _ = run()
-    ok("midi.note: loslaten: gate 0, pitch blijft", gt == 0 and p == 60, str((gt, p)))
-    ok("midi.note: alleen de gebruikte uitgangen worden instructies", sorted(TYPES[n["type"]]["name"] for n in flatten(g)[0].nodes.values()
-       if TYPES[n["type"]]["name"].startswith("midi.")) == ["midi.gate", "midi.pitch", "midi.pitch", "midi.vel"])
-    # een noot-uit die nooit aankomt: de noot blijft ingedrukt en pitch gaat bij het loslaten van een andere noot terug naar die
-    # noot (zo gaf de Daisy pitch 0 toen main.cpp soms MIDI-bytes kwijtraakte)
-    h.cmd("MIDI 145 0 100"); h.cmd("MIDI 145 2 100"); h.cmd("MIDI 129 2 0")
-    ok("kern: ingedrukte noot 0 blijft staan als zijn noot-uit ontbreekt", run()[:2] == (1.0, 0.0))
-    h.cmd("MIDI 129 0 0")
+    def tick(raw=""):
+        """(gate, pitch, vel x 127) van midi.note en van midi.keys na een tick."""
+        if raw:
+            h.cmd("MIDIRAW " + raw)
+        o = [x[0] for x in h.run(2)]
+        return tuple(round(v * (127 if k % 3 == 2 else 1), 3) for k, v in enumerate(o[:6]))
+    note, keys = (lambda r: r[:3]), (lambda r: r[3:])
+    ok("midi.note: begin alles 0", tick() == (0,) * 6)
+    ok("note-on", tick("913c64") == (1, 60, 100) * 2 and tick() == (1, 60, 100) * 2)
+    ok("tweede noot erbij", tick("914032") == (1, 64, 50) * 2)
+    r = tick("814007")
+    ok("note-off letterlijk: gate 0, zijn noot en zijn vel", note(r) == (0, 64, 7), str(r))
+    ok("midi.keys: terug naar de vorige toets met zijn eigen vel", keys(r) == (1, 60, 100), str(r))
+    r = tick("913c00")
+    ok("note-on met vel 0 blijft een note-on; midi.keys: losgelaten, pitch en vel blijven staan", note(r) == (1, 60, 0) and keys(r) == (0, 60, 100), str(r))
+    ok("ander kanaal: niets", note(tick("903e40")) == (1, 60, 0) and note(tick("803e40")) == (1, 60, 0))
+    ok("kanaal via een draad", tick("924305") and h.out[6][0] == 67.0, str(h.out[6]))
+    tick("913c64"); h.cmd("MIDIRAW 813c00913c64")                     # uit en aan in een blok: elk een eigen tick
+    r = [tick()[0::3] for _ in range(3)]
+    ok("uit en aan in een blok: de gate gaat een tick omlaag", r == [(0, 0), (1, 1), (1, 1)], str(r))
+    h.cmd("MIDIRAW " + "".join(f"b1{x:02x}00" for x in range(40)) + "915032")
+    ok("noten wachten niet op andere berichten", note(tick()) == (1, 80, 50))
+    tick("813c00"); r = tick("815000")
+    ok("een toets midden uit de rij en dan alles los", keys(r) == (0, 80, 50), str(r))
+    for i in range(33):
+        r = tick(f"91{20 + i:02x}{i + 1:02x}")
+    ok("33 toetsen: de laatste telt", keys(r) == (1, 52, 33), str(r))
+    for i in range(32, 0, -1):
+        r = tick(f"81{20 + i:02x}00")
+    ok("33 toetsen: 32 onthouden, de oudste is vergeten", keys(r) == (0, 21, 2), str(r))
+    ok("midi.note is een instructie met drie uitgangen", len(c.chan[mn]) == 3 and not h.errors(), str(h.errors()))
+    d = get_dump(h)
+    dev3, _ = connect(h)
+    g3 = dev3.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(full_meta_flat(c, dev)), d.get("ctrl", 0))
+    ok("adopt: zelfde programma", dev3.compile(g3, dry=True).program == c.program
+       and sorted(TYPES[n["type"]]["name"] for n in g3.nodes.values() if TYPES[n["type"]]["name"].startswith("midi.")) == ["midi.keys", "midi.note", "midi.note"])
     h.close()
-    old = Graph()                                               # oude patch: losse boxes
-    pi = old.add_node("midi.pitch", [0.0]); ga = old.add_node("midi.gate", [0.0])
-    old.connect(pi, old.add_node("dac", [0]), 0); old.connect(ga, old.add_node("dac", [1]), 0)
-    new = Graph.from_dict(old.to_dict())
-    ok("oude midi.pitch/midi.gate -> midi.note, draad op uitgang pitch/gate",
-       [TYPES[n["type"]]["name"] for n in new.nodes.values()].count("midi.note") == 2 and sorted(new.outlets.values()) == [1], str(new.outlets))
-    ok("omgezet: zelfde programma", Device().compile(new, dry=True).program == Device().compile(old, dry=True).program)
-    h2, dev2, c2 = setup(old)
-    d = get_dump(h2)
-    dev3, _ = connect(h2)
-    g3 = dev3.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(full_meta_flat(c2, dev2)), d.get("ctrl", 0))
-    ok("adopt: midi.pitch/gate van de MCU komen terug als midi.note", sorted(TYPES[n["type"]]["name"] for n in g3.nodes.values()
-       if TYPES[n["type"]]["name"].startswith("midi.")) == ["midi.note", "midi.note"]
-       and dev3.compile(g3, dry=True).program == c2.program)
-    h2.close()
 
 
 def test_midi():
     g = Graph()
-    cc = g.add_node("midi.cc", [1, 74]); pitch = g.add_node("midi.pitch", [1]); vel = g.add_node("midi.vel", [1])
-    gate = g.add_node("midi.gate", [1]); bend = g.add_node("midi.bend", [1])
+    cc = g.add_node("midi.cc", [2, 74]); mn = g.add_node("midi.note", [2]); mk = g.add_node("midi.keys"); bend = g.add_node("midi.bend", [2])
+    for k in range(3):
+        g.connect(mn, mk, k, k)
     nbs = {n: g.add_node("num") for n in ("cc", "pitch", "vel", "gate", "bend")}
-    for n, u in (("cc", cc), ("pitch", pitch), ("vel", vel), ("gate", gate), ("bend", bend)):
-        g.connect(u, nbs[n], 0)
+    pitch, vel, gate = nbs["pitch"], nbs["vel"], nbs["gate"]
+    for n, u, o in (("cc", cc, 0), ("pitch", mk, 1), ("vel", mk, 2), ("gate", mk, 0), ("bend", bend, 0)):
+        g.connect(u, nbs[n], 0, o)
     h, dev, c = setup(g)
 
     def val(u):
@@ -906,7 +907,7 @@ def test_midi():
     # ruwe stroom met running status en realtime
     h.cmd("MIDIRAW b14a10f84b20")                               # CC74=16, realtime, running status CC75=32 -> hier: cc 0x4a=74 eerst
     ok("ruwe stroom: cc 74 = 16", close(val(cc), 16 / 127), str(val(cc)))
-    h.cmd("MIDIRAW 9143704300")                                # note on 0x43 vel 0x70, running status note 0x43 vel 0 = off
+    h.cmd("MIDIRAW 9143704300"); h.run(1)                                # note on 0x43 vel 0x70, running status note 0x43 vel 0 = off
     ok("running status: noot aan en weer uit", val(gate) == 0 and val(pitch) == 67, str((val(gate), val(pitch))))
     h.cmd("MIDIRAW f07f01f7b14a08")      # sysex wordt overgeslagen
     ok("sysex overgeslagen, daarna normaal", close(val(cc), 8 / 127), str(val(cc)))
@@ -915,11 +916,11 @@ def test_midi():
     # uitgaande MIDI
     g = Graph()
     src = g.add_node("adc", [0]); gt = g.add_node("adc", [1]); nt = g.add_node("adc", [2])
-    co = g.add_node("midi.ccout", [3, 20]); g.connect(src, co, 0)
-    no = g.add_node("midi.noteout", [2, 0.5]); g.connect(nt, no, 0); g.connect(gt, no, 1)
+    co = g.add_node("midi.ccout", [4, 20]); g.connect(src, co, 0)
+    no = g.add_node("midi.noteout", [3, 0.5]); g.connect(nt, no, 0); g.connect(gt, no, 1)
     h, dev, c = setup(g)
     h.adc(0, [0.0]); h.adc(1, [0.0]); h.adc(2, [60.0])
-    h.run(2); h.cmd("MOUT")
+    h.run(2); h.run(2); h.cmd("MOUT")
     ok("eerste ccout stuurt waarde 0", (0xB3, 20, 0) in h.midi_out, str(h.midi_out))
     h.midi_out.clear()
     h.run(5); h.cmd("MOUT")
@@ -928,16 +929,16 @@ def test_midi():
     ok("ccout 0.5 -> 64", h.midi_out == [(0xB3, 20, 64)], str(h.midi_out))
     h.events.clear(); h.cmd("POLL 200000")
     a = proto.decode_activity(h.of("ACTIVITY")[-1])
-    ok("ACTIVITY: laatst verzonden MIDI-bericht en volgnummer", a.get("last_out") == (0xB3, 20, 64) and a.get("last_out_seq") == 2, str(a))
+    ok("ACTIVITY: laatst verzonden MIDI-bericht en volgnummer", a.get("last_out") == (0xB3, 20, 64) and a.get("last_out_seq") == 4, str(a))
     h.midi_out.clear()
     h.adc(1, [1.0]); h.run(1); h.run(1); h.cmd("MOUT")
     ok("gate omhoog: note-on kanaal 2, nootnummer 60, vel 0.5 -> 64", h.midi_out == [(0x92, 60, 64)], str(h.midi_out))
     h.midi_out.clear()
     h.adc(2, [62.0]); h.run(1); h.run(1); h.cmd("MOUT")
-    ok("andere noot bij hoge gate: note-off 60 dan note-on 62", h.midi_out == [(0x82, 60, 0), (0x92, 62, 64)], str(h.midi_out))
+    ok("andere noot bij hoge gate: alleen note-on 62", h.midi_out == [(0x92, 62, 64)], str(h.midi_out))
     h.midi_out.clear()
     h.adc(1, [0.0]); h.run(1); h.run(1); h.cmd("MOUT")
-    ok("gate omlaag: note-off 62", h.midi_out == [(0x82, 62, 0)], str(h.midi_out))
+    ok("gate omlaag: note-off 62, met zijn vel", h.midi_out == [(0x82, 62, 64)], str(h.midi_out))
     h.midi_out.clear()
     for _ in range(80): h.run(1)
     for k in range(64):                                    # een bericht per tick
@@ -947,10 +948,102 @@ def test_midi():
     h.close()
 
 
+def test_midi_out_inputs():
+    """Elke ingang van midi.noteout, midi.ccout en midi.nrpnout verstuurt als hij het bericht verandert."""
+    def box(name, vals):
+        g = Graph(); u = g.add_node(name); ns = []
+        for k, v in enumerate(vals):
+            ns.append(g.add_node("num", [])); g.nodes[ns[-1]]["val"] = float(v); g.connect(ns[-1], u, k)
+        h, dev, _c = setup(g); h.run(4); h.cmd("MOUT")
+
+        def put(**kw):
+            """in0=..., in2=...: die ingangen veranderen (in dezelfde tick); geeft wat eruit komt."""
+            h.midi_out.clear()
+            for k, v in kw.items():
+                g.nodes[ns[int(k[2:])]]["val"] = float(v)
+            h.send_all(dev.frames(dev.compile(g))); h.run(8); h.cmd("MOUT")
+            return list(h.midi_out)
+        first = list(h.midi_out)
+        return h, first, put
+
+    h, first, put = box("midi.noteout", (60, 0, 1, 1))
+    ok("noteout: begin: gate laag is een note-off", first == [(0x80, 60, 127)], str(first))
+    ok("noteout: gate laag: elke ingang stuurt een note-off", (put(in0=61), put(in2=4), put(in3=0.5)) == ([(0x80, 61, 127)], [(0x83, 61, 127)], [(0x83, 61, 64)]))
+    ok("noteout: gate aan: note-on", put(in1=1) == [(0x93, 61, 64)])
+    ok("noteout: gate hoog: elke ingang stuurt een note-on", (put(in2=6), put(in3=1), put(in0=62)) == ([(0x95, 61, 64)], [(0x95, 61, 127)], [(0x95, 62, 127)]))
+    ok("noteout: alles tegelijk: een keer", put(in0=50, in2=1, in3=0.5) == [(0x90, 50, 64)])
+    ok("noteout: hetzelfde bericht: niets", put(in3=0.501) == [] and put(in1=2) == [])
+    ok("noteout: vel 0 blijft 0", put(in3=0) == [(0x90, 50, 0)])
+    ok("noteout: gate uit, met noot, vel en kanaal van dat moment", put(in1=0, in0=51, in2=16, in3=1) == [(0x8F, 51, 127)])
+    h.close()
+
+    h, first, put = box("midi.ccout", (0.5, 3, 20))
+    ok("ccout: begin", first == [(0xB2, 20, 64)], str(first))
+    ok("ccout: waarde, kanaal en nummer", (put(in0=1), put(in1=4), put(in2=21)) == ([(0xB2, 20, 127)], [(0xB3, 20, 127)], [(0xB3, 21, 127)]))
+    ok("ccout: hetzelfde bericht: niets", put(in0=0.999) == [] and put(in2=21.4) == [])
+    ok("ccout: hoogste kanaal en nummer", put(in1=16, in2=127) == [(0xBF, 127, 127)])
+    ok("ccout: kanaal begrensd op 1..16", put(in1=99) == [] and put(in1=-3) == [(0xB0, 127, 127)] and put(in1=0) == [] and put(in1=1) == [])
+    h.close()
+
+    h, first, put = box("midi.nrpnout", (1, 1, 300, 14))
+    ok("nrpnout: begin", first == [(0xB0, 99, 2), (0xB0, 98, 44), (0xB0, 6, 127), (0xB0, 38, 127)], str(first))
+    ok("nrpnout: kanaal", put(in1=16) == [(0xBF, 99, 2), (0xBF, 98, 44), (0xBF, 6, 127), (0xBF, 38, 127)])
+    ok("nrpnout: nummer", put(in2=16383) == [(0xBF, 99, 127), (0xBF, 98, 127), (0xBF, 6, 127), (0xBF, 38, 127)])
+    ok("nrpnout: bits", put(in3=7) == [(0xBF, 99, 127), (0xBF, 98, 127), (0xBF, 6, 127)])
+    ok("nrpnout: hetzelfde: niets", put(in2=16383.2) == [])
+    h.close()
+
+
+def test_midi_clock():
+    """midi.clock: clock met deler, run, start en continue; song position; ook midden in een ander bericht."""
+    g = Graph()
+    boxes = [g.add_node("midi.clock"), g.add_node("midi.clock", [6])]
+    for b, u in enumerate(boxes):
+        for k in range(4):
+            g.connect(u, g.add_node("dac", [4 * b + k]), 0, k)
+    cc = g.add_node("midi.cc", [1, 7]); g.connect(cc, g.add_node("dac", [8]), 0)
+    h, dev, c = setup(g)
+
+    def tick(raw=""):
+        if raw:
+            h.cmd("MIDIRAW " + raw)
+        o = h.run(2)
+        return tuple(int(o[k][0]) for k in range(8)) if all(x[0] == x[1] for x in o[:8]) else None
+
+    def clocks(n):
+        """n clocks, elk in een eigen tick: bij welke komt er een puls uit [midi.clock 6]? (en de tick erna is hij weer weg)"""
+        r = [(tick("f8"), tick()) for _ in range(n)]
+        ok("clock: elke clock een tick, daarna 0", all(a[0] == 1 and b[0] == 0 and b[4] == 0 for a, b in r), str(r))
+        return [k for k, (a, _) in enumerate(r) if a[4]]
+    ok("clock: begin alles 0", tick() == (0,) * 8)
+    ok("start: puls en run 1", tick("fa") == (0, 1, 1, 0) * 2 and tick() == (0, 1, 0, 0) * 2)
+    ok("deler 6: de eerste clock na start en dan elke zesde", clocks(14) == [0, 6, 12])
+    ok("stop: run 0, geen puls", tick("fc") == (0,) * 8)
+    clocks(3)                                                        # clock na stop: telt niet mee voor continue
+    ok("continue: puls en run 1", tick("fb") == (0, 1, 0, 1) * 2)
+    ok("continue telt verder waar stop was (14 -> 18)", clocks(6) == [4])
+    tick("fc"); tick("f20100"); tick("fb")                           # song position 1 zestiende = clock 6
+    ok("song position: continue begint op die plek", clocks(7) == [0, 6])
+    clocks(2); tick("fa")
+    ok("start midden in de maat: opnieuw tellen", clocks(7) == [0, 6])
+    ok("start en clock in dezelfde tick", tick("faf8") == (1, 1, 1, 0) * 2 and tick() == (0, 1, 0, 0) * 2)
+    ok("clock midden in een CC en in sysex", tick("b0f807f87f")[0] == 1 and close(h.out[8][0], 1.0) and tick("f001f802f7")[0] == 1)
+    tick("b00700"); tick("f20000"); tick("0740")                     # na song position geldt running status niet meer
+    ok("song position stopt running status", h.out[8][0] == 0.0, str(h.out[8]))
+    ok("active sensing en andere systeemberichten: niets", tick("fef6f10af9") == (0, 1, 0, 0) * 2)
+    h.events.clear(); h.cmd("MIDIRAW fcf8f8"); h.cmd("POLL 100000")
+    a = proto.decode_activity(h.of("ACTIVITY")[-1])
+    ok("ACTIVITY: stop wel, clock niet", a.get("last") == (0xFC, 0, 0), str(a))
+    tick("fa"); g.nodes[boxes[1]]["args"] = [0.0]; h.send_all(dev.frames(dev.compile(g))); tick()
+    ok("deler 0 telt als 1", clocks(3) == [0, 1, 2])
+    ok("geen fouten", not h.errors(), str(h.errors()))
+    h.close()
+
+
 def test_midi_nrpn():
     """midi.nrpn (14 en 7 bit, RPN zet NRPN uit, ander kanaal/parameter) en midi.nrpnout (groep van 4/3 CC's, alleen bij verandering)."""
     g = Graph()
-    hi = g.add_node("midi.nrpn", [1, 300]); lo = g.add_node("midi.nrpn", [1, 300, 7]); other = g.add_node("midi.nrpn", [1, 301])
+    hi = g.add_node("midi.nrpn", [2, 300]); lo = g.add_node("midi.nrpn", [2, 300, 7]); other = g.add_node("midi.nrpn", [2, 301])
     nbs = {u: g.add_node("num") for u in (hi, lo, other)}
     for u, nb in nbs.items():
         g.connect(u, nb, 0)
@@ -970,23 +1063,42 @@ def test_midi_nrpn():
     ok("nrpn 300 = 16383 -> 1 (14 bit) en 1 (7 bit)", close(val(hi), 1.0) and close(val(lo), 1.0), str((val(hi), val(lo))))
     nrpn(1, 300, 64, 1)
     ok("nrpn 64/1 -> 8193/16383, 7 bit 64/127", close(val(hi), 8193 / 16383) and close(val(lo), 64 / 127), str((val(hi), val(lo))))
-    h.cmd("MIDI 177 6 32")                                          # alleen MSB (data entry zonder nieuwe parameter): LSB wordt 0
-    ok("CC 6 alleen: zelfde parameter, LSB gewist", close(val(hi), (32 << 7) / 16383), str(val(hi)))
-    h.cmd("MIDI 177 38 5")
-    ok("CC 38 daarna: LSB 5", close(val(hi), ((32 << 7) | 5) / 16383), str(val(hi)))
+    def send(*msgs, ch=177):                                       # na elk bericht: (14 bits, 7 bits)
+        r = []
+        for cc, v in msgs:
+            h.cmd(f"MIDI {ch} {cc} {v}"); r.append((round(val(hi) * 16383), round(val(lo) * 127)))
+        return r
+
+    def same(what, got, want):
+        ok("nrpn: " + what, got == want, str(got))
+    same("14 bits wacht op CC 38, 7 bits volgt CC 6", send((99, 2), (98, 44), (6, 63), (38, 127)), [(8193, 64), (8193, 64), (8193, 63), (8191, 63)])
+    same("nummer blijft gekozen: alleen 6 en 38", send((6, 32), (38, 5)), [(8191, 32), (4101, 32)])
+    same("alleen 38: grof deel blijft", send((38, 9)), [(4105, 32)])
+    same("andere CC ertussen mag", send((6, 1), (7, 3), (38, 1)), [(4105, 1), (4105, 1), (129, 1)])
+    h.cmd("MIDI 145 60 1"); h.cmd("MIDI 176 99 5")
+    same("noot en ander kanaal ertussen mogen", send((38, 2)), [(130, 1)])
+    same("98 voor 99", send((98, 45), (99, 2), (98, 44), (99, 2), (6, 2), (38, 0))[-1:], [(256, 2)])
+    same("96 omhoog, 97 omlaag", send((96, 0), (96, 127), (97, 0)), [(257, 3), (258, 4), (257, 3)])
+    same("38 na 96/97: grof deel van de waarde", send((38, 3)), [(259, 3)])
+    same("96 na 6 zonder 38: fijn deel 0", send((6, 10), (96, 0)), [(259, 10), (1281, 11)])
+    same("97 over een grens", send((38, 0), (97, 0)), [(1280, 11), (1279, 10)])
+    same("96 en 97 stoppen op de grens", send((6, 127), (38, 127), (96, 0), (6, 0), (38, 0), (97, 0)),
+         [(1279, 127), (16383, 127), (16383, 127), (16383, 0), (0, 0), (0, 0)])
+    send((6, 1), (38, 1))
+    same("na RPN niets", send((101, 0), (100, 0), (6, 9), (38, 9), (96, 0)), [(129, 1)] * 5)
+    same("na RPN en weer 99/98: wel", send((99, 2), (98, 44), (38, 2))[-1:], [(130, 1)])
+    same("na null niets", send((99, 127), (98, 127), (6, 9), (38, 9), (96, 0)), [(130, 1)] * 5)
     ok("andere parameter onaangeroerd", val(other) == 0)
-    nrpn(0, 300, 1, 1)
-    ok("ander kanaal: geen effect", close(val(hi), ((32 << 7) | 5) / 16383))
-    h.cmd("MIDI 177 101 0"); h.cmd("MIDI 177 100 0"); h.cmd("MIDI 177 6 100")   # RPN 0 (bend range): niet voor NRPN
-    ok("na RPN-keuze telt CC 6 niet voor NRPN", close(val(hi), ((32 << 7) | 5) / 16383), str(val(hi)))
+    nrpn(0, 300, 1, 5)
+    same("ander kanaal: geen effect", send((7, 0)), [(130, 1)])
     h.cmd("MIDIRAW b1630262" + "2d" + "067f2600")                   # ruwe stroom met running status: NRPN 2*128+45=301 = 127<<7
     ok("ruwe stroom met running status: nrpn 301", close(val(other), (127 << 7) / 16383), str(val(other)))
     h.close()
 
     g = Graph()
     src = g.add_node("adc", [0])
-    o14 = g.add_node("midi.nrpnout", [2, 300]); g.connect(src, o14, 0)
-    o7 = g.add_node("midi.nrpnout", [3, 129, 7]); g.connect(src, o7, 0)
+    o14 = g.add_node("midi.nrpnout", [3, 300]); g.connect(src, o14, 0)
+    o7 = g.add_node("midi.nrpnout", [4, 129, 7]); g.connect(src, o7, 0)
     h, dev, c = setup(g)
     h.adc(0, [0.0]); h.run(2); h.cmd("MOUT")
     ok("eerste nrpnout stuurt de groep met waarde 0",
@@ -1161,7 +1273,7 @@ def sample_graph():
     dc = g.add_node("bus.dac", [0, 1, 2, 3], (32, 160)); g.connect(eq, dc, 0)
     sl = g.add_node("slider", [0, 10], (200, 16)); g.nodes[sl]["val"] = 3.25
     ph = g.add_node("phasor", [3.5], (200, 64))
-    mc = g.add_node("midi.cc", [2, 7], (200, 100))
+    mc = g.add_node("midi.cc", [3, 7], (200, 100))
     nb = g.add_node("num", [], (200, 140)); g.connect(ph, nb, 0)
     d9 = g.add_node("dac", [9], (200, 180)); g.connect(mc, d9, 0)
     return g
@@ -1180,7 +1292,7 @@ def test_save_dump():
     names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
     ok("adopt: bus.dac/bus.==/bus.split/bus.join/midi.cc komen terug", all(x in names for x in ("bus.dac", "bus.==", "bus.split", "bus.join", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
     byname = {TYPES[n["type"]]["name"]: n for n in g2.nodes.values()}
-    ok("adopt: argumenten (midi.cc 2 7, phasor 3.5, bus.dac 0 1 2 3)", byname["midi.cc"]["args"] == [2, 7] and byname["phasor"]["args"] == [3.5] and byname["bus.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
+    ok("adopt: argumenten (midi.cc 3 7, phasor 3.5, bus.dac 0 1 2 3)", byname["midi.cc"]["args"] == [3, 7] and byname["phasor"]["args"] == [3.5] and byname["bus.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
     ok("adopt: slider terug met stand", byname["slider"].get("val") == 3.25, str(byname["slider"]))
     c2 = dev2.compile(g2, dry=True)
     ok("opnieuw compileren: zelfde programma, niets te schrijven", c2.program == c.program and c2.writes == [], (c.program.hex(), c2.program.hex(), c2.writes))
@@ -1403,7 +1515,7 @@ def test_grids():
     from compiler import pack_patch, unpack_patch, PATCH_OFF
     for name, args in (("knobs", [2, 2, 0, 127]), ("toggles", [2, 2]), ("triggers", [4]), ("nums", [2, 2]), ("nums", [2, 2, 5]), ("sliders", [2, 2])):
         press = name in ("toggles", "triggers")
-        lr = [{"kind": "note", "ch": 0, "num": 60 + k} if press else {"kind": "cc", "ch": 0, "num": 20 + k} for k in range(4)]
+        lr = [{"kind": "note", "ch": 1, "num": 60 + k} if press else {"kind": "cc", "ch": 1, "num": 20 + k} for k in range(4)]
         g, u, h, dev, c = grid(name, args, cells=[{"learn": x} for x in lr])
         h.run(2); h.run(2)
         h.cmd("MIDI 144 63 100" if press else "MIDI 176 23 127")
@@ -1453,8 +1565,8 @@ def test_grids():
 
     # een oude patch: bus.knob e.d. worden een subpatch met losse bediening en een bus
     from patchfile import decode
-    old = {"format": "direk", "version": 5, "nodes": [
-        {"id": 1, "type": "bus.knob", "args": [2, 3, 0, 10], "pos": [0, 0], "w": 120, "h": 90, "cells": [{"val": float(k)} for k in range(5)] + [{"learn": {"kind": "cc", "ch": 0, "num": 7}}]},
+    old = {"format": "direk", "version": 6, "nodes": [
+        {"id": 1, "type": "bus.knob", "args": [2, 3, 0, 10], "pos": [0, 0], "w": 120, "h": 90, "cells": [{"val": float(k)} for k in range(5)] + [{"learn": {"kind": "cc", "ch": 1, "num": 7}}]},
         {"id": 2, "type": "bus.split", "args": [1] * 6, "pos": [0, 100]},
         {"id": 3, "type": "bus.toggle", "args": [2], "pos": [200, 0]}, {"id": 4, "type": "adc", "args": [0], "pos": [200, 0]},
         {"id": 5, "type": "bus.meter", "args": [1], "pos": [300, 0]}] + [{"id": 10 + k, "type": "dac", "args": [k], "pos": [60 * k, 200]} for k in range(6)],
@@ -1472,7 +1584,7 @@ def test_idle():
     """idle.skip: bediening, MIDI-waarden en wat alleen daarvan afhangt draaien alleen na een gebeurtenis; de uitkomst blijft gelijk."""
     IDLE = IDLE_SKIP["id"]
     g = Graph()
-    kn = g.add_node("knob", [0, 10], (0, 0)); cc = g.add_node("midi.cc", [0, 7], (60, 0)); mu = g.add_node("*", [], (0, 50)); mt = g.add_node("mtof", [], (0, 80))
+    kn = g.add_node("knob", [0, 10], (0, 0)); cc = g.add_node("midi.cc", [1, 7], (60, 0)); mu = g.add_node("*", [], (0, 50)); mt = g.add_node("mtof", [], (0, 80))
     g.nodes[kn]["val"] = 2.0
     g.connect(kn, mu, 0); g.connect(cc, mu, 1); g.connect(mu, mt, 0); g.connect(mt, g.add_node("dac", [0], (0, 120)), 0)
     co = g.add_node("counter", [0, 1000], (100, 0)); g.nodes[co]["rate"] = "block"; g.connect(co, g.add_node("dac", [1], (100, 120)), 0)
@@ -1497,8 +1609,8 @@ def test_idle():
 
     # willekeurige patches met bediening, MIDI en gewone boxen: met en zonder idle.skip precies hetzelfde, ook na opslaan en laden
     r, bad, used = random.Random(5), [], 0
-    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("toggle", [0, 5, 9]), ("toggles", [1, 3, 2, 4, 6]), ("trigger", []), ("midi.cc", [0, 1]), ("midi.gate", [0]), ("midi.pitch", [0]),
-            ("midi.bend", [0]), ("sliders", [2, 2]), ("triggers", [3]), ("adc", [0]), ("blocksize", [])]
+    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("toggle", [0, 5, 9]), ("toggles", [1, 3, 2, 4, 6]), ("trigger", []), ("midi.cc", [1, 1]), ("midi.note", [1]), ("midi.keys", []),
+            ("midi.bend", [1]), ("sliders", [2, 2]), ("triggers", [3]), ("adc", [0]), ("blocksize", [])]
     ops = ["+", "*", "?", "max", "mtof", "counter", "delta", "z", "toggle", "trigger", "num", "sah", "gate", "selector", "sliders", "toggles", "triggers", "knob"]
     with_args = {"toggle": [[], [3, 4], [1, 5, 2, 0.5]], "toggles": [[], [2, 2, 3, 4], [1, 3, 1, 2, 3]]}
     from compiler import n_inputs_of
@@ -1521,9 +1633,9 @@ def test_idle():
         for u in us:                                      # een bediening op een noot of CC
             w = TYPES[g.nodes[u]["type"]].get("widget")
             if w in ("knob", "slider", "toggle", "trigger") and r.random() < 0.5:
-                g.nodes[u]["learn"] = {"kind": "note", "ch": 0, "num": 60} if w in ("toggle", "trigger") else {"kind": "cc", "ch": 0, "num": 1}
+                g.nodes[u]["learn"] = {"kind": "note", "ch": 1, "num": 60} if w in ("toggle", "trigger") else {"kind": "cc", "ch": 1, "num": 1}
             if TYPES[g.nodes[u]["type"]].get("grid") == "slider":
-                g.nodes[u]["cells"] = [{}, {"learn": {"kind": "cc", "ch": 0, "num": 2}}]
+                g.nodes[u]["cells"] = [{}, {"learn": {"kind": "cc", "ch": 1, "num": 2}}]
         ev = [r.choice([None, None, "cc", "cc2", "on", "off", "bend", "click", "val", "touch"]) for _ in range(40)]
         nums = [r.random() for _ in ev]
         res = []
@@ -1719,7 +1831,7 @@ def test_states():
 
     # MIDI: een noot is de volgende stand, een regelaar verdeelt zijn bereik
     g = Graph()
-    for k, lr in enumerate(({"kind": "note", "ch": 0, "num": 60}, {"kind": "cc", "ch": 0, "num": 7}, {"kind": "nrpn", "ch": 0, "num": 1000})):
+    for k, lr in enumerate(({"kind": "note", "ch": 1, "num": 60}, {"kind": "cc", "ch": 1, "num": 7}, {"kind": "nrpn", "ch": 1, "num": 1000})):
         u = g.add_node("toggle", [10, 20, 30], (60 * k, 0)); g.nodes[u]["learn"] = lr
         g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0)
     h, dev, c = setup(g); last(h)
@@ -1739,7 +1851,7 @@ def test_states():
 
     # de matrix: dezelfde standen voor elke cel, een vierde ingang index
     g = Graph(); u = g.add_node("toggles", [2, 2, 10, 20, 30], (0, 50))
-    g.nodes[u]["cells"] = [{}, {"val": 2.0}, {"learn": {"kind": "note", "ch": 0, "num": 60}}, {"learn": {"kind": "cc", "ch": 0, "num": 7}}]
+    g.nodes[u]["cells"] = [{}, {"val": 2.0}, {"learn": {"kind": "note", "ch": 1, "num": 60}}, {"learn": {"kind": "cc", "ch": 1, "num": 7}}]
     ok("toggles met 3 standen: vier ingangen", n_inputs_of(g.nodes[u], TYPES[g.nodes[u]["type"]]) == 4)
     for k in range(4):
         g.connect(g.add_node("adc", [k], (60 * k, 0)), u, k)
@@ -1799,15 +1911,15 @@ def test_widget_learn():
     """MIDI-learn op bedieningsboxen (midi.bind): CC, noot, bend, velocity, aftertouch, program change en NRPN; LEARN 3."""
     from compiler import pack_patch, unpack_patch, PATCH_OFF
     g = Graph()
-    boxes = [("knob", [0, 10], 5.0, {"kind": "cc", "ch": 0, "num": 74}),
-             ("toggle", [], 0.0, {"kind": "note", "ch": 0, "num": 60}),
-             ("trigger", [], None, {"kind": "note", "ch": 0, "num": 61}),
-             ("num", [], 0.0, {"kind": "prog", "ch": 0, "num": 0}),
-             ("slider", [0, 1], 0.0, {"kind": "bend", "ch": 1, "num": 0}),
-             ("knob", [0, 127], 0.0, {"kind": "note", "ch": 2, "num": 50}),
-             ("num", [0, 1], 0.0, {"kind": "at", "ch": 3, "num": 0}),
-             ("knob", [0, 1], 0.0, {"kind": "pat", "ch": 3, "num": 40}),
-             ("slider", [0, 16383], 0.0, {"kind": "nrpn", "ch": 4, "num": 1000})]
+    boxes = [("knob", [0, 10], 5.0, {"kind": "cc", "ch": 1, "num": 74}),
+             ("toggle", [], 0.0, {"kind": "note", "ch": 1, "num": 60}),
+             ("trigger", [], None, {"kind": "note", "ch": 1, "num": 61}),
+             ("num", [], 0.0, {"kind": "prog", "ch": 1, "num": 0}),
+             ("slider", [0, 1], 0.0, {"kind": "bend", "ch": 2, "num": 0}),
+             ("knob", [0, 127], 0.0, {"kind": "note", "ch": 3, "num": 50}),
+             ("num", [0, 1], 0.0, {"kind": "at", "ch": 4, "num": 0}),
+             ("knob", [0, 1], 0.0, {"kind": "pat", "ch": 4, "num": 40}),
+             ("slider", [0, 16383], 0.0, {"kind": "nrpn", "ch": 5, "num": 1000})]
     us = []
     for k, (name, args, val, lr) in enumerate(boxes):
         u = g.add_node(name, args, (60 * k, 0))
@@ -1894,7 +2006,7 @@ def test_widget_learn():
     ok("LEARN 3: noot + polyfone aftertouch", learned("145 60 100", "161 60 30") == [(5, 1, 60)])
     ok("LEARN 3: noot + kanaal-aftertouch", learned("145 60 100", "209 30 0") == [(4, 1, 0)])
     ok("LEARN 3: program change", learned("194 7 0") == [(6, 2, 7)])
-    ok("LEARN 3: NRPN als NRPN", learned("180 99 7", "180 98 104", "180 6 64") == [(3, 4, 1000)])
+    ok("LEARN 3: NRPN als NRPN, na alle vier", learned("180 99 7", "180 98 104", "180 6 64") == [] and learned("180 38 0") == [(3, 4, 1000)] and learned("180 96 0") == [(3, 4, 1000)])
     ok("LEARN 3: bend", learned("227 0 64") == [(2, 3, 0)])
     ok("LEARN 3: CC", learned("178 7 9") == [(0, 2, 7)])
     h.events.clear(); h.send(proto.msg_learn(True)); h.cmd("MIDI 209 30 0"); h.cmd("MIDI 194 7 0"); h.cmd("POLL 6")
@@ -2034,8 +2146,8 @@ def test_host():
     """direk::Host (Host.h): MIDI in voor het blok en uit erna, de editorring, en de overbelastingsmodi met een nepklok."""
     g = Graph()
     g.connect(g.add_node("adc", [0], (0, 0)), g.add_node("dac", [0], (0, 40)), 0)
-    g.connect(g.add_node("midi.cc", [0, 1], (100, 0)), g.add_node("dac", [1], (100, 40)), 0)
-    g.connect(g.add_node("adc", [1], (200, 0)), g.add_node("midi.ccout", [2, 7], (200, 40)), 0)
+    g.connect(g.add_node("midi.cc", [1, 1], (100, 0)), g.add_node("dac", [1], (100, 40)), 0)
+    g.connect(g.add_node("adc", [1], (200, 0)), g.add_node("midi.ccout", [3, 7], (200, 40)), 0)
     h = Harness7()
     dev, _ = connect(h)
     c = dev.compile(g)
@@ -2296,7 +2408,7 @@ def test_block_rate():
     ct = g.add_node("counter", [0, 100], (500, 40)); g.connect(tr, ct, 0)               # telt 1 per klik
     g.connect(ct, g.add_node("dac", [5], (500, 80)), 0)
     k2 = g.add_node("knob", [0, 1], (600, 0)); g.nodes[k2]["val"] = 0.25
-    co = g.add_node("midi.ccout", [0, 7], (600, 40)); g.connect(k2, co, 0)            # MIDI uit: block-rate
+    co = g.add_node("midi.ccout", [1, 7], (600, 40)); g.connect(k2, co, 0)            # MIDI uit: block-rate
     h, dev, c = setup(g)
     ok("block-rate: counter, delta, z, trigger, ccout op block-rate ingangen", {cn, dl, zz, tr, ct, co} <= c.ctrl, str(c.ctrl))
     ok("sample-rate: slide en een counter op audio", not ({sl, ca} & c.ctrl), str(c.ctrl))
@@ -2347,7 +2459,7 @@ def test_rate_force():
     g.connect(t2s, g.add_node("dac", [4], (400, 80)), 0)
     s2t = g.add_node("samps2ticks", [], (500, 40)); g.connect(g.add_node("const", [96.0], (500, 0)), s2t, 0)
     g.connect(s2t, g.add_node("dac", [5], (500, 80)), 0)
-    mc = g.add_node("midi.cc", [0, 1], (600, 0)); g.nodes[mc]["rate"] = "sample"      # MIDI: niet te forceren, blijft block-rate
+    mc = g.add_node("midi.cc", [1, 1], (600, 0)); g.nodes[mc]["rate"] = "sample"      # MIDI: niet te forceren, blijft block-rate
     g.connect(mc, g.add_node("dac", [6], (600, 40)), 0)
     up = g.add_node("uptime", [], (700, 0))
     g.connect(up, g.add_node("dac", [7], (700, 40)), 0)
@@ -2461,7 +2573,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_idle, test_press_inputs, test_states, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_idle, test_press_inputs, test_states, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

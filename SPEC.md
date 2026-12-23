@@ -94,15 +94,16 @@ specs
     * GUI weergave objecten
         * number box
         * VU meter verticaal (gewoon een simpele balk zonder getallen)
-    * MIDI IO:
-        - gateout, pitchout, velout = [midi.note ch]: de laatst ingedrukte noot (laat je een noot los terwijl er nog een
-          ingedrukt is, dan gaat pitch terug naar die noot). Vervangt midi.gate, midi.pitch en midi.vel: een oude patch krijgt
-          bij het laden midi.note met de draad op de goede uitgang.
+    * MIDI IO (kanalen 1..16; de boxen vangen niets op, dat doet de patch):
+        - [midi.note ch]: gate, pitch en vel van het laatste notenbericht, letterlijk; onthoudt niets
+        - [midi.keys] achter midi.note: keyboard, onthoudt de ingedrukte toetsen en geeft de laatste (losgelaten: de vorige met zijn vel)
         - midi.cc
-        - midi.nrpn
+        - midi.nrpn: volgens de MIDI-standaard (ook CC 96/97); de 14-bits waarde wacht op CC 38
+        - [midi.clock div]: MIDI-clock in, met uitgangen clock (gedeeld), run, start en continue
         - midi.pitchbend
         - midi.sysex
-        - midi.noteout
+        - (alle: versturen als een van de ingangen het bericht verandert, ook kanaal, nummer en aanslag)
+        - midi.noteout (letterlijk: gate kiest note-on of note-off, elke verandering van een ingang stuurt)
         - midi.ccout
         - [midi.nrpnout ch 14b-nr 14b-val]
         - midi.sysexout: de box zet F0 ervoor en F7 erachter; versturen zodra een byte verandert (en bij het laden); de Daisy vergelijkt een keer per blok (1 ms), met de waarden van de laatste sample. Voorbeelden:

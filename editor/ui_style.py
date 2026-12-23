@@ -314,10 +314,15 @@ BAR_DARK, BAR_OFF = (60, 64, 72, 255), (90, 96, 106, 255)
 MIDI_KINDS = {0x80: "noot uit", 0x90: "noot aan", 0xA0: "aftertouch", 0xB0: "CC", 0xC0: "program", 0xD0: "kanaaldruk", 0xE0: "pitch bend"}
 
 
+MIDI_SYS = {0xF2: "song position", 0xFA: "start", 0xFB: "continue", 0xFC: "stop"}
+
+
 def format_midi(st, d1, d2):
     """Een MIDI-bericht leesbaar: 'CC 74 = 127, kanaal 1  [B0 4A 7F]' (kanalen 1..16 zoals op apparaten)."""
     if st == 0xF0:                                     # sysex (midi.sysexout): F0 en de eerste twee bytes
         return f"sysex  [F0 {d1:02X} {d2:02X} ...]"
+    if st in MIDI_SYS:                                 # start, stop en continue (de clock zelf toont de Daisy niet)
+        return MIDI_SYS[st] + (f" {(d2 << 7) | d1}  [F2 {d1:02X} {d2:02X}]" if st == 0xF2 else f"  [{st:02X}]")
     kind = st & 0xF0
     if kind == 0x90 and d2 == 0:
         kind = 0x80

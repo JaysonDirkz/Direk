@@ -67,7 +67,7 @@ def main():
     L.append("static const uint8_t DIREK_NIN[DIREK_NTYPES] = {" + ", ".join(str(x[2]) for x in lay) + "};")
     L.append("static const uint8_t DIREK_IMMLIM[DIREK_NTYPES] = {" + ", ".join(IO_LIMIT[n["imm"]["io"]] if (n["imm"] and on[i]) else "0" for i, n in enumerate(nodes)) + "};")
     L.append("// aantal uitgangscellen (dst, dst+1, ...): 1, of meer bij een node met meerdere uitgangen (midi.in)")
-    assert max(n["state"] for n in nodes) <= 5, "meer toestandscellen dan st[] in Engine::runGen"
+    assert max(n["state"] for n in nodes) <= 34, "meer toestandscellen dan st[] in Engine::runGen"
     L.append("static const uint8_t DIREK_NOUT[DIREK_NTYPES] = {" + ", ".join(str(max(1, len(n["outs"]))) for n in nodes) + "};")
     dsp = [bool(n.get("dsp")) for n in nodes]
     first = next((i for i, d in enumerate(dsp) if d), len(nodes))

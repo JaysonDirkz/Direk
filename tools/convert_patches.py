@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zet patches in een oud bestandsformaat om naar .direk (versie 5, zie editor/patchfile.py).
+"""Zet patches in een oud bestandsformaat om naar .direk (versie 6, zie editor/patchfile.py).
 
     py -3 tools/convert_patches.py <bestand of map> ... [--force]        (Windows; elders python3)
 
@@ -8,10 +8,15 @@ subpatchers/. Elke <naam>.pd krijgt een <naam>.direk ernaast; het oude bestand b
 nieuwe goed opent). Een bestaand .direk-bestand wordt niet overschreven (tenzij --force). Staan <naam>.pd en <naam>.json er
 allebei, dan telt de .pd (het nieuwste formaat). Andere bestanden worden overgeslagen.
 
-De editor leest alleen .direk; dit programma is de enige plek die de oude formaten nog kent."""
+Een .direk van versie 5 wordt op zijn plek bijgewerkt: de MIDI-kanalen lopen daar van 0 t/m 15 en nu van 1 t/m 16. Krijgt een
+midi-box zijn kanaal via een draad, dan meldt dit programma dat: daar tel je zelf 1 op. Het meldt ook een midi.note: die onthoudt
+geen ingedrukte noten meer, daar zet je zelf midi.keys achter.
+
+De editor leest alleen de nieuwste .direk; dit programma is de enige plek die de oude formaten nog kent."""
 import json
 import math
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "editor"))
@@ -459,8 +464,68 @@ def load_old(path):
     return data, "let op: het .json-formaat had voor sommige ingangen andere standaardwaarden, controleer boxes zonder argumenten"
 
 
+# ---- versie 5 -> 6: MIDI-kanalen 1..16 -------------------------------------------------------------------------------
+CHAN_BOX = r"midi\.(?:cc|note|bend|nrpn|ccout|noteout|nrpnout)"
+
+
+def channels_from_1(g):
+    """MIDI-kanalen van 0..15 naar 1..16 in een graph (een patch in het geheugen of in een bestand), ook in alles wat erin zit. Geeft het
+    aantal midi-boxen dat zijn kanaal via een draad krijgt (die blijven zoals ze zijn)."""
+    def own(d):
+        if isinstance(d.get("learn"), dict):
+            d["learn"]["ch"] = int(d["learn"].get("ch", 0)) + 1
+        for c in d.get("cells") or []:
+            own(c)
+
+    wired = 0
+    ends = {(w[2], w[3]) for w in g.get("wires", [])} | {(w[1], w[2]) for w in g.get("links", [])}
+    for n in g.get("nodes", []):
+        own(n)
+        for d in (n.get("state") or {}).values():
+            own(d)
+        spec, args = LOOKUP.get(str(n["type"]).lower()), n.get("args") or []
+        if spec is not None and re.fullmatch(CHAN_BOX, spec["name"]):
+            slot = next(i for i, inp in enumerate(spec["inputs"]) if inp["name"] == "ch")
+            wired += (n.get("id", n.get("uid")), slot) in ends
+            if args and isinstance(args[0], dict):
+                args[0] = {"expr": f"({args[0]['expr']})+1"}
+            elif args and args[0] is not None:
+                args[0] += 1
+        elif args and isinstance(args[0], str) and spec is not None and spec["kind"] == "expr":
+            args[0] = re.sub(rf"\b({CHAN_BOX}\(\s*)(\d+)", lambda m: m[1] + str(int(m[2]) + 1), args[0])
+        if isinstance(n.get("sub"), dict):
+            wired += channels_from_1(n["sub"])
+    return wired + sum(channels_from_1(b) for b in (g.get("subs") or {}).values())
+
+
+def notes_for(g):
+    """Zet de kanalen om en geeft de tekst over wat je zelf nog moet doen ('' = niets)."""
+    wired, keys = channels_from_1(g), '"type": "midi.note"' in json.dumps(g)
+    return "; ".join(([f"let op: {wired} midi-box(en) met het kanaal via een draad; tel daar zelf 1 bij op"] if wired else [])
+                     + (["let op: midi.note onthoudt geen ingedrukte noten meer; zet er midi.keys achter"] if keys else []))
+
+
+def update(path):
+    """Een .direk van versie 5 op zijn plek bijwerken. Geeft hetzelfde als convert()."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            f = json.load(fh)
+        if not isinstance(f, dict) or f.get("format") != patchfile.FORMAT or f.get("version") != 5:
+            return None, f"al goed of geen Direk-patch: {path}"
+        note = notes_for(f)
+        f["version"] = patchfile.VERSION
+        text = patchfile.file_text(f)
+        Graph.from_dict(patchfile.loads(text))                  # hij moet te openen zijn
+        patchfile.write_text(path, text)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, GraphError) as e:
+        return False, f"MISLUKT ({type(e).__name__}: {e}): {path}"
+    return True, f"bijgewerkt: {path}" + (f"  ({note})" if note else "")
+
+
 def convert(path, force=False):
     """Zet een bestand om. Geeft (gelukt, regel tekst over wat er gebeurde); gelukt is None als er niets te doen was."""
+    if path.lower().endswith(patchfile.EXT):
+        return update(path)
     out = os.path.splitext(path)[0] + patchfile.EXT
     if os.path.exists(out) and not force:
         return None, f"bestaat al (gebruik --force): {out}"
@@ -468,7 +533,9 @@ def convert(path, force=False):
         data, note = load_old(path)
         if data is None:
             return None, f"overgeslagen ({note}): {path}"
-        g = Graph.from_dict(tidy(data))
+        data = tidy(data)
+        note = "; ".join(x for x in (note, notes_for(data)) if x)
+        g = Graph.from_dict(data)
         new = g.to_dict()
         if isinstance(data.get("update_hz"), (int, float)):
             new["update_hz"] = int(data["update_hz"])
@@ -482,13 +549,13 @@ def convert(path, force=False):
 
 
 def files_in(folder):
-    """De oude patches in een map (ook in submappen); van <naam>.pd en <naam>.json alleen de .pd."""
+    """De patches in een map (ook in submappen); van <naam>.pd en <naam>.json alleen de .pd."""
     for d, dirs, names in os.walk(folder):
         dirs.sort()
         have = {n.lower() for n in names}
         for n in sorted(names):
             stem, ext = os.path.splitext(n.lower())
-            if ext == ".pd" or ext == ".json" and stem + ".pd" not in have:
+            if ext in (".pd", patchfile.EXT) or ext == ".json" and stem + ".pd" not in have:
                 yield os.path.join(d, n)
 
 

@@ -149,7 +149,7 @@ def sample():
     sg.connect(i_, m_, 0); sg.connect(sl, m_, 1); sg.connect(m_, q, 0); sg.connect(q, o_, 0)
     bf = g.add_node("buffer", ["lus", 4800], (200, 200)); wr = g.add_node("write", ["lus"], (200, 260))
     g.connect(a, wr, 1)
-    cc = g.add_node("midi.cc", [2, 74], (300, 80)); g.nodes[cc]["learn"] = {"kind": "cc", "ch": 2, "num": 74}
+    cc = g.add_node("midi.cc", [3, 74], (300, 80)); g.nodes[cc]["learn"] = {"kind": "cc", "ch": 3, "num": 74}
     d0 = g.add_node("dac", [0], (10, 300)); g.connect(a, p, 0); g.connect(p, d0, 0)
     return g, {"patcher": p, "const": k, "slider": (p, sl), "buffer": bf, "cc": cc}
 
@@ -185,7 +185,7 @@ check("recall: boxformaat in het subpatch", sub2.nodes[ids["slider"][1]].get("w"
 check("recall: sliderstand van de MCU", sub2.nodes[ids["slider"][1]].get("val") == 0.5, sub2.nodes[ids["slider"][1]].get("val"))
 check("recall: losse const-box komt terug (zat niet in het programma)", name_of(g2.nodes[ids["const"]]) == "const" and g2.nodes[ids["const"]]["args"] == [0.75])
 check("recall: buffernaam blijft 'lus' (plat zou b0 zijn)", g2.nodes[ids["buffer"]]["args"][0] == "lus" and any(n["args"][:1] == ["b0"] for n in flat.nodes.values() if name_of(n) == "buffer"))
-check("recall: MIDI-learn-markering", g2.nodes[ids["cc"]].get("learn") == {"kind": "cc", "ch": 2, "num": 74})
+check("recall: MIDI-learn-markering", g2.nodes[ids["cc"]].get("learn") == {"kind": "cc", "ch": 3, "num": 74})
 c2 = dev2.compile(g2, dry=True)
 check("recall: zelfde programma, niets te schrijven", c2.program == c.program and c2.writes == [], c2.writes)
 check("recall: zelfde toestandscellen (slide)", dev2._s.blocks == {f: b for f, b in dev._s.blocks.items()}, (dev2._s.blocks, dev._s.blocks))

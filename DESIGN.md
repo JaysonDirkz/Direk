@@ -70,7 +70,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   die rate: een puls duurt een tick, `counter`/`acc` tellen een keer per tick op, `delta`/`change` vergelijken met de vorige tick,
   `z` is een tick vertraging. Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
   - **Bronnen:** bedieningsboxen (`toggle` en `trigger` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
-  - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.in`: een bericht per
+  - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.clock`, en `midi.in`: een bericht per
     tick, meer berichten in een tick wachten in de ring van 64) en de MIDI-uit-boxen. Een MIDI-uit-box met een audio-ingang leest de
     laatste sample van de vorige tick (het blokdeel rekent voor het sampledeel): een tick (1 ms) later dan per sample.
   - **De rate volgt de ingangen** (zoals Max/Pd/Reaktor): een box waarvan alle ingangen block-rate zijn (via een gewone, niet
@@ -98,7 +98,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
 - **Bediening en MIDI alleen na een gebeurtenis (`idle.skip`):** vooraan in het blokdeel staan de MIDI-learn-koppelingen en alle boxen die alleen
-  veranderen door MIDI of door de editor: bediening, `midi.cc`, `midi.gate` e.d., en rekenwerk dat alleen daarvan en van constanten afhangt (`IDLE_OK`,
+  veranderen door MIDI of door de editor: bediening, `midi.cc`, `midi.note` e.d., en rekenwerk dat alleen daarvan en van constanten afhangt (`IDLE_OK`,
   `idle_part()`). `idle.skip` slaat dat stuk over zolang er geen MIDI, `MEM_WRITE`, programmawissel of andere blokgrootte was. Na zo'n gebeurtenis
   draait het twee ticks: de tweede zet de puls van een trigger weer op 0. Boxen die uit zichzelf doorlopen (`counter`, `z`, `delta`, `slide`), die aan
   een vertraagde draad zitten of in een if staan horen er niet bij. Het gemiddelde daalt, de piek in de tick na een gebeurtenis niet: reken voor het

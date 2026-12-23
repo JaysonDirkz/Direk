@@ -1,6 +1,6 @@
 """Nodetypes en hun argumenten, zonder Graph: TYPES en LOOKUP (uit nodes.json, plus de editor-eigen types zoals
-comment, for, lookup, bank en midi.note), expressies in argumenten, in-/uitgangen per box, MIDI-learn-instellingen
-en de grootte van macro's (lookup, bank, midi.note; als subpatch: macro_sub in graph.py). Geen GUI-afhankelijkheden."""
+comment, for, lookup en bank), expressies in argumenten, in-/uitgangen per box, MIDI-learn-instellingen
+en de grootte van macro's (lookup, bank; als subpatch: macro_sub in graph.py). Geen GUI-afhankelijkheden."""
 import ast
 import re
 import math
@@ -113,24 +113,6 @@ TYPES[BANK["id"]] = BANK
 LOOKUP["bank"] = BANK
 
 
-# midi.note: een box voor de laatst ingedrukte noot, met drie uitgangen. Klapt open tot midi.gate, midi.pitch en midi.vel
-# (die de MCU kent); die drie typ je niet meer: een oude patch krijgt bij het laden midi.note met de draad op de goede uitgang.
-MIDI_NOTE = dict(COMMENT, id=-7, cname="MIDI_NOTE", name="midi.note", aliases=[], kind="macro", strs=[], nums=[],
-                 inputs=[{"name": "ch", "default": 0, "arg": True, "doc": "MIDI-kanaal 0..15"}],
-                 outs=[{"name": "gate", "doc": "1 zolang er een noot ingedrukt is, anders 0"},
-                       {"name": "pitch", "doc": "nootnummer 0..127 van de laatst ingedrukte noot; blijft staan na loslaten (laat je een "
-                                                "noot los terwijl er nog een ingedrukt is, dan die noot)"},
-                       {"name": "vel", "doc": "aanslagsterkte 0..1 van de laatste noot-aan"}],
-                 doc="noten op MIDI-kanaal ch (0..15): gate, nootnummer en aanslagsterkte van de laatst ingedrukte noot",
-                 out="gate, pitch en vel")
-
-
-TYPES[MIDI_NOTE["id"]] = MIDI_NOTE
-
-
-LOOKUP["midi.note"] = MIDI_NOTE
-
-
 # Een matrix (sliders 3 4 0 10): 3 rijen en 4 kolommen bediening in een box, een node op de MCU (spec["grid"]: het type van een cel). Zijn
 # uitgangscellen zijn rij, kolom, waarde en daarachter de stand van elke cel (GRID_OUT + k). De standen en MIDI-learn staan in node["cells"],
 # rij voor rij.
@@ -210,9 +192,6 @@ def cells_dict(node) -> list:
     if not TYPES[node["type"]].get("grid"):
         return []
     return [{k: (dict(c[k]) if k == "learn" else c[k]) for k in ("val", "learn") if c.get(k) is not None} for c in grid_cells(node)]
-
-
-OLD_NOTE = {"midi.gate": 0, "midi.pitch": 1, "midi.vel": 2}   # oude losse boxes -> uitgang van midi.note
 
 
 # midi.sysexout("abc", , 65, ): sysex met vaste tekst/bytes en ingangen (elke lege plek is een ingang, als byte). Klapt open tot
@@ -444,7 +423,7 @@ def midi_bind(node, spec):
     stepped = widget == "toggle" and is_stepped(node, spec)
     if not stepped and kind not in LEARN_KINDS_OF.get(widget, tuple(BIND_SRC)):
         return None
-    ch, num = int(lr.get("ch", 0)) & 15, 0 if kind in NO_NUM else int(lr.get("num", 0))
+    ch, num = min(max(int(lr.get("ch", 1)), 1), 16), 0 if kind in NO_NUM else int(lr.get("num", 0))
     if stepped and kind != "note":                         # een regelaar: elke stand een even groot deel van zijn bereik
         return ch, num, BIND_SRC[kind], 0.0, float(len(node["args"]))
     if widget in ("toggle", "trigger"):
@@ -486,7 +465,7 @@ def is_dsp(spec) -> bool:
 # de ingangen: een box uit CTRL_PURE of CTRL_EVENT met alleen block-rate ingangen draait in het blokdeel (eerst, een keer per tick),
 # met de regels van die rate (zie DESIGN.md, Block-rate). De rest is sample-rate.
 CTRL_SOURCES = {"slider", "knob", "samplerate", "blocksize",
-                "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn"}
+                "midi.cc", "midi.note", "midi.keys", "midi.bend", "midi.nrpn"}
 
 # Boxen met toestand die op hun ingangen reageren: per tick tellen, vergelijken met de vorige tick, een tick vertragen (z).
 # De MIDI-uit-boxen sturen per tick (midi.sysexoutbuf alleen met een buffer die zelf block-rate beschreven wordt, zie
@@ -499,7 +478,7 @@ GRID_NAMES = {n["name"] for n in SPEC["nodes"] if n.get("grid")}
 
 # MIDI in en uit zijn per definitie block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste
 # sample) en niet te forceren naar sample-rate.
-MIDI_BLOCK = {"midi.in", "midi.cc", "midi.pitch", "midi.vel", "midi.gate", "midi.bend", "midi.nrpn",
+MIDI_BLOCK = {"midi.in", "midi.clock", "midi.cc", "midi.note", "midi.keys", "midi.bend", "midi.nrpn",
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
 
 # Typen die niet block-rate te forceren zijn: de audio zelf, delays in stukken, tijdelijke buffers en DaisySP (zie can_force).
@@ -659,6 +638,17 @@ def mc_channels(node, spec) -> list:
     return nums or [0]
 
 
+def channel_error(spec, args):
+    """Melding als het MIDI-kanaal in een midi-box geen heel getal van 1 t/m 16 is, anders None."""
+    slots = arg_slots(spec) if spec["name"].startswith("midi.") else []
+    if not slots or spec["inputs"][slots[0]]["name"] != "ch":
+        return None
+    v = next((a for a in args if not isinstance(a, str)), None)
+    if v is None or is_expr(v) or v == int(v) and 1 <= v <= 16:
+        return None
+    return f"{spec['name']}: kanaal 1 t/m 16"
+
+
 def macro_error(spec, args, partial=False):
     """Melding als de argumenten van een lookup- of bank-box niet kloppen, anders None. Een uitdrukking (parameter) mag bij de
     waarden van lookup; partial: de box wordt nog getypt (een ontbrekende naam meldt de compiler later)."""
@@ -685,13 +675,6 @@ def macro_error(spec, args, partial=False):
         if sum(len(s) for s in strs) + len(nums) > SYSEX_MAX:
             return f"midi.sysexout: hoogstens {SYSEX_MAX} bytes"
         return None
-    if spec is MIDI_NOTE:
-        if strs or len(nums) > 1:
-            return "midi.note: alleen het kanaal, bijv. midi.note 0"
-        v = nums[0] if nums else None
-        if v is not None and not is_expr(v) and (v != int(v) or not 0 <= v <= 15):
-            return "midi.note: kanaal 0 t/m 15"
-        return None
     if spec is BANK:
         if args and not isinstance(args[0], str):
             return "bank: eerst de naam, bijv. bank seq 8"
@@ -712,25 +695,6 @@ def bank_size(node) -> int:
     except (TypeError, ValueError):
         v = int(BANK["nums"][0]["default"])
     return max(1, min(BANK_MAX, v))
-
-
-def convert_old_notes(g, deep=False) -> int:
-    """Oude losse midi.gate/midi.pitch/midi.vel-boxes worden midi.note; hun draden komen op uitgang gate, pitch of vel.
-    deep: ook in subpatches (from_dict doet die zelf). Geeft het aantal omgezette boxes."""
-    k = sum(convert_old_notes(n["sub"], True) for n in g.nodes.values() if n.get("sub") is not None) if deep else 0
-    for u, n in g.nodes.items():
-        out = OLD_NOTE.get(TYPES[n["type"]]["name"])
-        if out is None:
-            continue
-        n["type"] = MIDI_NOTE["id"]
-        for l in g.links:
-            if l[0] == u:
-                if out:
-                    g.outlets[l] = out
-                else:
-                    g.outlets.pop(l, None)
-        k += 1
-    return k
 
 
 def port_nr(node):
@@ -896,7 +860,7 @@ def n_outlets_of(node, spec) -> int:
     if spec["count"] == "out":
         return box_count(node, spec)                 # gate: n uitgangen (de MCU schrijft ze altijd alle acht)
     if spec["outs"]:
-        return len(spec["outs"])                     # midi.in: status, d1, d2, nieuw
+        return len(spec["outs"])                     # midi.in: status, d1, d2, nieuw; midi.clock
     return 1
 
 
@@ -918,7 +882,7 @@ def mc_args_error(spec, args, partial=False):
     """Melding als de argumenten van een multikanaals box niet kloppen, anders None."""
     role = mc_role(spec)
     if role is None:
-        return None
+        return channel_error(spec, args)
     strs, args = split_args(args)
     if spec["strs"] and (strs or not partial):
         err = strs_error(spec, strs)

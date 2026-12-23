@@ -15,7 +15,7 @@ import math
 import re
 
 from graph import Graph, delay_late
-from nodespec import (MAXCH, BANK, BANK_MAX, EXPR, GraphError, LOOKUP, LOOKUP_NODE, OLD_NOTE, SYSEX_TEXT, TYPES, arg_slots, is_expr, macro_error,
+from nodespec import (MAXCH, BANK, BANK_MAX, EXPR, GraphError, LOOKUP, LOOKUP_NODE, SYSEX_TEXT, TYPES, arg_slots, is_expr, macro_error,
     mc_args_error, mc_role, n_outlets_of, port_nr, ports_of)
 
 
@@ -439,8 +439,6 @@ class _Builder:
         spec = FUNCS.get(fn)
         if spec is None:
             raise TextError(f"onbekende functie '{e.fn}'", e.line)
-        if spec["name"] in OLD_NOTE:                         # midi.gate/pitch/vel: nu een uitgang van midi.note
-            raise TextError(f"{spec['name']} is nu uitgang {OLD_NOTE[spec['name']] + 1} van midi.note", e.line)
         pairs = [(a, None if a is None else self.value(a)) for a in e.args]
         named = {k: (v, self.value(v)) for k, v in e.named.items()}
         return self.node_from(spec, pairs, named, e)

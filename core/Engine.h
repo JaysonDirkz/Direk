@@ -76,8 +76,8 @@ class Engine {
   void poll(uint32_t nowMs);                         // dump, opslaan, waarden en statistieken naar de PC
 
   // ---- MIDI: jij levert het, de graph geeft het terug ------------------------------
-  void midiIn(uint8_t status, uint8_t d1, uint8_t d2 = 0);   // een compleet kanaalbericht (0x80..0xEF)
-  void midiIn(const uint8_t* bytes, size_t len);             // ruwe stroom (UART): running status en realtime-bytes worden afgehandeld
+  void midiIn(uint8_t status, uint8_t d1, uint8_t d2 = 0);   // een compleet kanaalbericht (0x80..0xEF), clock/start/stop/continue (F8, FA..FC) of song position (F2)
+  void midiIn(const uint8_t* bytes, size_t len);             // ruwe stroom (UART), ook running status en realtime-bytes
   bool midiOut(uint8_t msg[3]);                              // true als er een bericht klaarstond (3 bytes: status, d1, d2)
   size_t sysexOut(uint8_t* buf, size_t cap);                 // een compleet sysex-bericht (F0 ... F7) of 0; cap >= kSysexMax is altijd genoeg
   static constexpr size_t kSysexMax = 256;                   // langste sysex-bericht, met F0 en F7 (midi.sysexoutbuf, midi.sysexout)
@@ -173,19 +173,20 @@ class Engine {
   struct Chan {
     uint8_t cc[128];
     int16_t bend;            // -8192..8191
-    uint8_t stack[16];       // ingedrukte noten, laatste bovenop
-    uint8_t depth;
-    uint8_t note, vel;
+    uint8_t held[16];        // bit per noot: ingedrukt (voor MIDI-learn)
     uint8_t nvel[128];       // velocity van de laatste note-on per noot (voor MIDI-learn)
     uint8_t pat[128];        // polyfone aftertouch per noot
     uint8_t press, prog;     // kanaal-aftertouch en het laatste program change
-    bool nrpnOn;             // CC 99/98 kwam na de laatste CC 101/100: CC 6/38 horen bij NRPN cc[99]*128 + cc[98]
+    uint8_t nrpnSel;         // bit 0/1: CC 99/98 ooit ontvangen, bit 2: een NRPN gekozen (en daarna geen RPN)
   };
 
   // NRPN-waarden: open adressering op sleutel 1 + (kanaal << 14 | parameter); 0 = leeg. Alleen de hoofdlus schrijft
   // (eerst de waarde, dan de sleutel), process() leest. Vol: nieuwe parameters worden genegeerd.
   static constexpr int kNrpnSlots = 256;
-  struct NrpnSlot { volatile uint32_t key; volatile uint16_t val; volatile uint8_t fine; };   // fine: er kwam ooit een CC 38 (14 bit)
+  // val: 14 bit (na CC 38, 96, 97); msb: 7 bit (na CC 6, 96, 97); coarse: grof deel voor de volgende CC 38, + 0x80 zolang die er nog niet is
+  struct NrpnSlot { volatile uint32_t key; volatile uint16_t val; volatile uint8_t msb, coarse; };
+  static bool isData(uint8_t cc) { return cc == 6 || cc == 38 || cc == 96 || cc == 97; }
+  static bool nrpnOn(const Chan& c) { return c.nrpnSel == 7 && !(c.cc[99] == 127 && c.cc[98] == 127); }   // 127, 127: null
   NrpnSlot nrpn_[kNrpnSlots];
 
   float* m_ = nullptr;                     // de cellen: het begin van het snelle deel van de pool
@@ -261,6 +262,17 @@ class Engine {
   volatile uint8_t mi_w_ = 0, mi_r_ = 0;
   float rawSt_[DIREK_BLOCK_MAX] = {}, rawD1_[DIREK_BLOCK_MAX] = {}, rawD2_[DIREK_BLOCK_MAX] = {}, rawNew_[DIREK_BLOCK_MAX] = {}; // [0]: het bericht van deze tick
   float rawLast_[3] = {};                  // het laatst gehaalde bericht (blijft staan tot er een nieuw is)
+  // midi.clock: de MIDI-kant telt en zet, process() kijkt een keer per tick wat er bij kwam
+  volatile uint32_t clkPos_ = 0, clkLast_ = 0, clkCont_ = 0;   // nummer van de volgende clock sinds start, van de laatste, en waar continue verdergaat
+  volatile uint8_t clkN_ = 0, clkStarts_ = 0, clkConts_ = 0, clkRun_ = 0;
+  uint8_t clkNSeen_ = 0, clkStartsSeen_ = 0, clkContsSeen_ = 0;
+  uint8_t clkTick_ = 0;                    // aantal clocks in deze tick
+  bool clkTickStart_ = false, clkTickCont_ = false;
+  // midi.note: alleen de notenberichten, letterlijk; process() haalt er een per tick uit
+  volatile uint8_t mn_[32][3];
+  volatile uint8_t mn_w_ = 0, mn_r_ = 0;
+  uint8_t noteMsg_[3] = {};                // het notenbericht van deze tick
+  bool noteNew_ = false;
   uint32_t up0_ = 0;                       // uptime_ bij de eerste sample van het stuk
   float tmp_[DIREK_TMP_BUFS][DIREK_BLOCK_MAX];    // tijdelijke buffers: een draad tussen boxes die per blok rekenen
   float junk_[DIREK_BLOCK_MAX];               // kernels met toestand zonder lezer in het blok schrijven hierheen (een lus, geen test)

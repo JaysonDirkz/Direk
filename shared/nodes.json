@@ -1,5 +1,5 @@
 {
- "protocol_version": 32,
+ "protocol_version": 33,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -1078,9 +1078,9 @@
    "inputs": [
     {
      "name": "ch",
-     "default": 0,
+     "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 0..15"
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "cc",
@@ -1089,51 +1089,80 @@
      "doc": "controllernummer 0..127"
     }
    ],
-   "doc": "MIDI controller cc op kanaal ch (0..15): laatste waarde, 0..1 (0 voor de eerste ontvangst)",
+   "doc": "MIDI controller cc op kanaal ch (1..16): laatste waarde, 0..1 (0 voor de eerste ontvangst)",
    "id": 49,
    "out": "controllerwaarde 0..1"
   },
   {
-   "cname": "MIDI_PITCH",
-   "name": "midi.pitch",
+   "cname": "MIDI_NOTE",
+   "name": "midi.note",
+   "aliases": [
+    "midi.notein"
+   ],
    "inputs": [
     {
      "name": "ch",
-     "default": 0,
-     "arg": true
+     "default": 1,
+     "arg": true,
+     "doc": "MIDI-kanaal 1..16"
     }
    ],
-   "doc": "MIDI-nootnummer (0..127) van de laatst ingedrukte noot op kanaal ch; blijft staan na loslaten",
+   "outs": [
+    {
+     "name": "gate",
+     "doc": "1 na een note-on (ook met vel 0), 0 na een note-off"
+    },
+    {
+     "name": "pitch",
+     "doc": "nootnummer 0..127 van het laatste bericht"
+    },
+    {
+     "name": "vel",
+     "doc": "vel 0..1 van het laatste bericht (ook van een note-off)"
+    }
+   ],
+   "doc": "note-on en note-off op kanaal ch, letterlijk: het laatste bericht, elk bericht in een eigen tick. Onthoudt geen ingedrukte noten; zet er midi.keys achter om op te spelen",
    "id": 50,
-   "out": "nootnummer 0..127"
+   "out": "1 na note-on, 0 na note-off"
   },
   {
-   "cname": "MIDI_VEL",
-   "name": "midi.vel",
+   "cname": "MIDI_KEYS",
+   "name": "midi.keys",
    "inputs": [
     {
-     "name": "ch",
+     "name": "gate",
      "default": 0,
-     "arg": true
+     "doc": "gate van midi.note"
+    },
+    {
+     "name": "pitch",
+     "default": 60,
+     "doc": "pitch van midi.note"
+    },
+    {
+     "name": "vel",
+     "default": 1,
+     "doc": "vel van midi.note (0 bij een hoge gate telt als loslaten)"
     }
    ],
-   "doc": "aanslagsterkte 0..1 van de laatste noot-aan op kanaal ch",
+   "outs": [
+    {
+     "name": "gate",
+     "doc": "1 zolang er een toets ingedrukt is"
+    },
+    {
+     "name": "pitch",
+     "doc": "de laatst ingedrukte toets die nog vast is; blijft staan als alles los is"
+    },
+    {
+     "name": "vel",
+     "doc": "vel van die toets"
+    }
+   ],
+   "doc": "keyboard: onthoudt welke toetsen ingedrukt zijn (hooguit 32) en geeft de laatste; laat je die los, dan de vorige met zijn eigen vel. Hoort achter midi.note",
    "id": 51,
-   "out": "aanslagsterkte 0..1"
-  },
-  {
-   "cname": "MIDI_GATE",
-   "name": "midi.gate",
-   "inputs": [
-    {
-     "name": "ch",
-     "default": 0,
-     "arg": true
-    }
-   ],
-   "doc": "1 zolang er een noot ingedrukt is op kanaal ch, anders 0",
-   "id": 52,
-   "out": "1 zolang een noot ingedrukt is"
+   "state": 34,
+   "out": "1 zolang er een toets ingedrukt is"
   },
   {
    "cname": "MIDI_BEND",
@@ -1141,12 +1170,12 @@
    "inputs": [
     {
      "name": "ch",
-     "default": 0,
+     "default": 1,
      "arg": true
     }
    ],
    "doc": "pitch bend op kanaal ch, -1..1",
-   "id": 53,
+   "id": 52,
    "out": "pitch bend -1..1"
   },
   {
@@ -1160,9 +1189,9 @@
     },
     {
      "name": "ch",
-     "default": 0,
+     "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 0..15"
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "cc",
@@ -1171,8 +1200,8 @@
      "doc": "controllernummer 0..127"
     }
    ],
-   "doc": "stuurt controller cc (waarde v*127, 0..1) op kanaal ch als de waarde verandert; geeft v door",
-   "id": 54,
+   "doc": "stuurt controller cc (waarde v*127, 0..1) op kanaal ch als de waarde, het kanaal of het nummer verandert; geeft v door",
+   "id": 53,
    "state": 1,
    "out": "v (en stuurt MIDI)"
   },
@@ -1188,24 +1217,24 @@
     {
      "name": "gate",
      "default": 0,
-     "doc": "stijgt: noot aan, daalt: noot uit"
+     "doc": "> 0: note-on, anders note-off"
     },
     {
      "name": "ch",
-     "default": 0,
+     "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 0..15"
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "vel",
      "default": 1,
      "arg": true,
-     "doc": "aanslagsterkte 0..1"
+     "doc": "vel 0..1, van de note-on en van de note-off"
     }
    ],
-   "doc": "gate stijgt: noot-aan (nootnummer, vel 0..1); gate daalt of noot verandert: noot-uit; geeft gate door",
-   "id": 55,
-   "state": 2,
+   "doc": "stuurt een noot, letterlijk: gate > 0 geeft een note-on, anders een note-off, met noot, vel en kanaal zoals ze binnenkomen. Verstuurt bij het laden en als een van de ingangen verandert. Geeft gate door",
+   "id": 54,
+   "state": 1,
    "out": "gate (en stuurt MIDI)"
   },
   {
@@ -1219,7 +1248,7 @@
     }
    ],
    "doc": "MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz)",
-   "id": 56,
+   "id": 55,
    "out": "frequentie in Hz"
   },
   {
@@ -1227,7 +1256,7 @@
    "name": "noise",
    "inputs": [],
    "doc": "ruisgenerator: een nieuwe willekeurige waarde -1..1 per sample",
-   "id": 57,
+   "id": 56,
    "state": 1,
    "out": "willekeurige waarde -1..1, nieuw bij elk sample"
   },
@@ -1247,7 +1276,7 @@
     }
    ],
    "doc": "sample and hold: zolang ctrl niet 0 is volgt de uitgang sig, bij ctrl 0 blijft de laatste waarde staan",
-   "id": 58,
+   "id": 57,
    "state": 1,
    "out": "de vastgehouden waarde van sig"
   },
@@ -1274,7 +1303,7 @@
     }
    ],
    "doc": "verschil met de vorige waarde van in; een negatief verschil telt als positief verschil dat om min..max (max exclusief) heen loopt",
-   "id": 59,
+   "id": 58,
    "state": 1,
    "out": "positief verschil met de vorige in (negatief verschil telt om min..max heen)"
   },
@@ -1301,7 +1330,7 @@
     }
    ],
    "doc": "verschil met de vorige waarde van in; een positief verschil telt als negatief verschil dat om min..max (max exclusief) heen loopt",
-   "id": 60,
+   "id": 59,
    "state": 1,
    "out": "negatief verschil met de vorige in (positief verschil telt om min..max heen)"
   },
@@ -1310,7 +1339,7 @@
    "name": "samplerate",
    "inputs": [],
    "doc": "systeemconstante: de samplerate in Hz",
-   "id": 61,
+   "id": 60,
    "out": "de samplerate in Hz"
   },
   {
@@ -1318,7 +1347,7 @@
    "name": "blocksize",
    "inputs": [],
    "doc": "systeemconstante: het aantal samples per audioblok",
-   "id": 62,
+   "id": 61,
    "out": "samples per audioblok"
   },
   {
@@ -1326,7 +1355,7 @@
    "name": "uptime",
    "inputs": [],
    "doc": "systeemconstante: samples sinds het opstarten (telt tot 16777215 en begint dan opnieuw, vanwege float-precisie)",
-   "id": 63,
+   "id": 62,
    "out": "samples sinds het opstarten"
   },
   {
@@ -1340,7 +1369,7 @@
     }
    ],
    "doc": "samples naar milliseconden",
-   "id": 64,
+   "id": 63,
    "out": "milliseconden"
   },
   {
@@ -1354,7 +1383,7 @@
     }
    ],
    "doc": "milliseconden naar samples",
-   "id": 65,
+   "id": 64,
    "out": "samples"
   },
   {
@@ -1368,7 +1397,7 @@
     }
    ],
    "doc": "periode in milliseconden naar frequentie in Hz (0 geeft 0)",
-   "id": 66,
+   "id": 65,
    "out": "frequentie in Hz"
   },
   {
@@ -1382,7 +1411,7 @@
     }
    ],
    "doc": "frequentie in Hz naar periode in milliseconden (0 geeft 0)",
-   "id": 67,
+   "id": 66,
    "out": "periode in milliseconden"
   },
   {
@@ -1396,7 +1425,7 @@
     }
    ],
    "doc": "periode in samples naar frequentie in Hz (0 geeft 0)",
-   "id": 68,
+   "id": 67,
    "out": "frequentie in Hz"
   },
   {
@@ -1410,13 +1439,13 @@
     }
    ],
    "doc": "frequentie in Hz naar periode in samples (0 geeft 0)",
-   "id": 69,
+   "id": 68,
    "out": "periode in samples"
   },
   {
    "cname": "BUFFER",
    "name": "buffer",
-   "id": 70,
+   "id": 69,
    "inputs": [],
    "strs": [
     {
@@ -1436,7 +1465,7 @@
   {
    "cname": "WRITE",
    "name": "write",
-   "id": 71,
+   "id": 70,
    "inputs": [
     {
      "name": "index",
@@ -1471,7 +1500,7 @@
   {
    "cname": "READ",
    "name": "read",
-   "id": 72,
+   "id": 71,
    "inputs": [
     {
      "name": "index",
@@ -1504,7 +1533,7 @@
    "legacy": [
     "mc.read"
    ],
-   "id": 73,
+   "id": 72,
    "kind": "mc",
    "mc": {
     "role": "chan",
@@ -1557,7 +1586,7 @@
     }
    ],
    "doc": "subpatch: een groep boxes met eigen ingangen ([in 0], [in 1], ...) en uitgangen ([out 0], ...). De box toont alleen de naam; [sub naam] maakt een lege, [naam code] een met de code als losse boxen, [naam] nog een box van een bestaande, [naam k=v ...] een met eigen waarden voor parameters (zoals [echo time_ms=6]). Ctrl+klik opent hem, Ctrl+E maakt er een van de selectie. De MCU ziet gewoon alle boxes erin",
-   "id": 74,
+   "id": 73,
    "targets": [
     "pc"
    ]
@@ -1575,7 +1604,7 @@
    "inputs": [],
    "doc": "ingang van het subpatch: [in 0], [in 1 naam]. Het nummer bepaalt de ingang van de subpatch-box (een gat of twee keer hetzelfde nummer is een fout; zonder nummer: het eerste vrije). Een naam is optioneel; in een loop-box geeft een ingang met dezelfde naam als een uitgang de waarde door aan de volgende kopie",
    "out": "wat aan deze ingang van het subpatch hangt",
-   "id": 75,
+   "id": 74,
    "targets": [
     "pc"
    ]
@@ -1598,7 +1627,7 @@
     }
    ],
    "doc": "uitgang van het subpatch: [out 0], [out 1 naam]. Het nummer bepaalt de uitgang van de subpatch-box",
-   "id": 76,
+   "id": 75,
    "targets": [
     "pc"
    ]
@@ -1629,9 +1658,9 @@
      "doc": "1 in het sample waarin een bericht binnenkomt, anders 0"
     }
    ],
-   "doc": "ruwe MIDI-ingang (block-rate): elk ontvangen kanaalbericht (alle soorten, alle kanalen) komt in een eigen tick binnen; meer berichten in een tick wachten op de volgende ticks (hooguit 64)",
+   "doc": "ruwe MIDI-ingang (block-rate): elk ontvangen kanaalbericht (alle soorten, alle kanalen) komt in een eigen tick binnen; meer berichten in een tick wachten op de volgende ticks (hooguit 64). MIDI-clock, start, stop en continue komen uit midi.clock",
    "out": "statusbyte van het laatste bericht",
-   "id": 77
+   "id": 76
   },
   {
    "cname": "MIDI_NRPN",
@@ -1639,9 +1668,9 @@
    "inputs": [
     {
      "name": "ch",
-     "default": 0,
+     "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 0..15"
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "num",
@@ -1656,8 +1685,8 @@
      "doc": "14: waarde uit CC 6 (MSB) + CC 38 (LSB); 7: alleen CC 6, voor zenders die geen CC 38 sturen"
     }
    ],
-   "doc": "NRPN-parameter num op kanaal ch: laatste waarde, 0..1 (0 voor de eerste ontvangst). Herkent CC 99/98 (parameter), CC 6/38 (waarde); CC 101/100 (RPN) zet NRPN uit. Onthoudt tot 256 verschillende parameters.",
-   "id": 78,
+   "doc": "NRPN-parameter num op kanaal ch: laatste waarde, 0..1 (0 voor de eerste ontvangst). CC 99 en 98 kiezen de parameter, die blijft gekozen; daarna is CC 6 het grove en CC 38 het fijne deel, en CC 96/97 een stap omhoog/omlaag. Met 14 bits verandert de waarde pas bij CC 38 (nooit half bijgewerkt); gebruik bits 7 voor een zender zonder CC 38: dan bij CC 6. Onthoudt tot 256 verschillende parameters.",
+   "id": 77,
    "out": "parameterwaarde 0..1"
   },
   {
@@ -1671,9 +1700,9 @@
     },
     {
      "name": "ch",
-     "default": 0,
+     "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 0..15"
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "num",
@@ -1688,13 +1717,13 @@
      "doc": "14: stuurt CC 99, 98, 6, 38 (waarde v*16383); 7: stuurt CC 99, 98, 6 (waarde v*127)"
     }
    ],
-   "doc": "stuurt NRPN num op kanaal ch als de waarde verandert (CC 99/98 parameter, CC 6/38 waarde); geeft v door. Bij een volle MIDI-uitgang wacht hij tot er ruimte is (de groep wordt nooit half verstuurd).",
-   "id": 79,
-   "state": 1,
+   "doc": "stuurt NRPN num op kanaal ch als een van de ingangen verandert (CC 99/98 parameter, CC 6/38 waarde); geeft v door. Bij een volle MIDI-uitgang wacht hij tot er ruimte is (de groep wordt nooit half verstuurd).",
+   "id": 78,
+   "state": 2,
    "out": "v (en stuurt MIDI)"
   },
   {
-   "id": 80,
+   "id": 79,
    "cname": "KNOB",
    "name": "knob",
    "aliases": [
@@ -1722,7 +1751,7 @@
    "level_in": "met een draad toont de knop de waarde van het signaal in zijn bereik en is hij niet te bedienen; de uitgang geeft die waarde door"
   },
   {
-   "id": 81,
+   "id": 80,
    "cname": "TOGGLE",
    "name": "toggle",
    "widget": "toggle",
@@ -1745,7 +1774,7 @@
    "state": 2
   },
   {
-   "id": 82,
+   "id": 81,
    "cname": "TRIGGER",
    "name": "trigger",
    "aliases": [
@@ -1765,7 +1794,7 @@
    "out": "1 gedurende een tick na een klik of flank, anders 0"
   },
   {
-   "id": 83,
+   "id": 82,
    "cname": "METER",
    "name": "meter",
    "aliases": [
@@ -1783,15 +1812,15 @@
    "doc": "VU-meter: verticale balk met de piek van het signaal (valt in ongeveer 0,3 s terug); geen uitgang"
   },
   {
-   "id": 84,
+   "id": 83,
    "cname": "MIDI_BIND",
    "name": "midi.bind",
    "internal": true,
    "inputs": [
     {
      "name": "ch",
-     "default": 0,
-     "doc": "MIDI-kanaal 0..15"
+     "default": 1,
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "num",
@@ -1823,7 +1852,7 @@
    "out": "de laatst geziene MIDI-waarde + 1 (0 = nog niets gezien)"
   },
   {
-   "id": 85,
+   "id": 84,
    "cname": "TMP_GET",
    "name": "tmp.get",
    "internal": true,
@@ -1838,7 +1867,7 @@
    "out": "sample s van de buffer"
   },
   {
-   "id": 86,
+   "id": 85,
    "cname": "TMP_PUT",
    "name": "tmp.put",
    "internal": true,
@@ -1853,7 +1882,7 @@
    "out": "in"
   },
   {
-   "id": 87,
+   "id": 86,
    "cname": "ZS",
    "name": "z.blk",
    "internal": true,
@@ -1869,7 +1898,7 @@
    "out": "de waarde van in van een sample eerder"
   },
   {
-   "id": 88,
+   "id": 87,
    "cname": "DELAY_WR",
    "name": "delay.wr",
    "internal": true,
@@ -1895,7 +1924,7 @@
    "out": "y"
   },
   {
-   "id": 89,
+   "id": 88,
    "cname": "ZB_RD",
    "name": "zb.rd",
    "internal": true,
@@ -1905,7 +1934,7 @@
    "immlen": 3
   },
   {
-   "id": 90,
+   "id": 89,
    "cname": "ZB_WR",
    "name": "zb.wr",
    "internal": true,
@@ -1946,7 +1975,7 @@
    ],
    "immlen": 2,
    "doc": "stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0..127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door.",
-   "id": 91,
+   "id": 90,
    "state": 2,
    "out": "gate (en stuurt MIDI)"
   },
@@ -1964,7 +1993,7 @@
     }
    ],
    "doc": "ticks (block-rate samples, een tick = een blok) naar samples",
-   "id": 92,
+   "id": 91,
    "out": "samples"
   },
   {
@@ -1978,11 +2007,11 @@
     }
    ],
    "doc": "samples naar ticks (block-rate samples, een tick = een blok)",
-   "id": 93,
+   "id": 92,
    "out": "ticks"
   },
   {
-   "id": 94,
+   "id": 93,
    "cname": "IF_SKIP",
    "name": "if.skip",
    "internal": true,
@@ -1998,7 +2027,7 @@
    "out": "de voorwaarde (onveranderd)"
   },
   {
-   "id": 95,
+   "id": 94,
    "cname": "IF_HOLD",
    "name": "if.hold",
    "internal": true,
@@ -2015,7 +2044,7 @@
   {
    "cname": "SELECTOR",
    "name": "selector",
-   "id": 96,
+   "id": 95,
    "inputs": [
     {
      "name": "kies",
@@ -2076,7 +2105,7 @@
   {
    "cname": "GATE",
    "name": "gate",
-   "id": 97,
+   "id": 96,
    "inputs": [
     {
      "name": "kies",
@@ -2140,7 +2169,7 @@
    "immlen": 2,
    "doc": "intern (vooraan in het blokdeel): slaat de volgende n bytes programma over (n als u16; hele instructies, geen if.skip erin) zolang er geen MIDI en niets van de editor binnenkwam. Daar staan de bediening, de MIDI-waarden en alles wat alleen daarvan afhangt: hun cellen blijven gelijk. Na een gebeurtenis draait dat stuk twee ticks (de tweede zet de puls van een trigger terug)",
    "out": "niets (dst wordt niet geschreven)",
-   "id": 98
+   "id": 97
   },
   {
    "cname": "MIDI_BINDC",
@@ -2149,8 +2178,8 @@
    "inputs": [
     {
      "name": "ch",
-     "default": 0,
-     "doc": "MIDI-kanaal 0..15"
+     "default": 1,
+     "doc": "MIDI-kanaal 1..16"
     },
     {
      "name": "num",
@@ -2185,7 +2214,7 @@
    ],
    "doc": "intern (MIDI-learn op een cel van een matrix, zoals sliders): als midi.bind, met 32 x het nummer van de cel bij mode opgeteld; meldt de matrix ook welke cel het was",
    "out": "de laatst geziene MIDI-waarde + 1 (0 = nog niets gezien)",
-   "id": 99
+   "id": 98
   },
   {
    "cname": "SLIDERS",
@@ -2255,7 +2284,7 @@
     }
    ],
    "doc": "schuiven in rijen en kolommen: sliders 3 4 0 10 geeft 3 rijen en 4 kolommen met bereik 0 tot 10 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
-   "id": 100
+   "id": 99
   },
   {
    "cname": "KNOBS",
@@ -2325,7 +2354,7 @@
     }
    ],
    "doc": "draaiknoppen in rijen en kolommen: knobs 2 4 0 10 geeft 2 rijen en 4 kolommen met bereik 0 tot 10 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
-   "id": 101
+   "id": 100
   },
   {
    "cname": "NUMS",
@@ -2397,7 +2426,7 @@
     }
    ],
    "doc": "getalboxen in rijen en kolommen: nums 2 4 geeft 2 rijen en 4 kolommen, nums 2 4 0 127 met bereik 0 tot 127 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
-   "id": 102
+   "id": 101
   },
   {
    "cname": "TOGGLES",
@@ -2453,7 +2482,7 @@
     }
    ],
    "doc": "schakelaars in rijen en kolommen: toggles 4 16 geeft 4 rijen en 16 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Getallen daarachter zijn de standen, voor elke cel dezelfde: toggles 4 2 10 20 30 (drie of meer: schuifregelaars, met een ingang index). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
-   "id": 103
+   "id": 102
   },
   {
    "cname": "TRIGGERS",
@@ -2503,7 +2532,40 @@
     }
    ],
    "doc": "drukknoppen in rijen en kolommen: triggers 4 4 geeft 4 rijen en 4 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met rij en kolom een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate",
-   "id": 104
+   "id": 103
+  },
+  {
+   "id": 104,
+   "cname": "MIDI_CLOCK",
+   "name": "midi.clock",
+   "inputs": [
+    {
+     "name": "div",
+     "default": 1,
+     "arg": true,
+     "doc": "een puls per zoveel clock-berichten (24 per kwartnoot): 1 = elke clock, 6 = zestienden, 12 = achtsten, 24 = kwartnoten, 96 = maten van 4/4"
+    }
+   ],
+   "outs": [
+    {
+     "name": "clock",
+     "doc": "een tick 1 bij elke div-de clock, geteld vanaf start (de eerste clock na start geeft een puls); loopt ook door als er na stop nog clock binnenkomt"
+    },
+    {
+     "name": "run",
+     "doc": "1 na start of continue, 0 na stop"
+    },
+    {
+     "name": "start",
+     "doc": "een tick 1 bij start (het tellen begint opnieuw)"
+    },
+    {
+     "name": "continue",
+     "doc": "een tick 1 bij continue (het tellen gaat verder waar stop het liet, of op de plek van song position)"
+    }
+   ],
+   "doc": "MIDI-clock in (block-rate): clock met deler, start, stop en continue; song position zet de plek waar continue verdergaat",
+   "out": "een tick 1 bij elke div-de clock"
   },
   {
    "id": 105,

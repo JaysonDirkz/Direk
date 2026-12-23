@@ -15,12 +15,12 @@ van de MCU), devcommon.py (wat die delen), patchpack.py (de patch in de meta-rui
 # herexport: wat naar de deelmodules verhuisde is ook hier te importeren
 from graph import (cell_fid, macro_sub, new_sub, Analysis, _tarjan, MIDI_OUTS, plan_blocks, Graph, FLAT_BASE, flatten, INSTANCE_KEYS, sub_name,
     rename_name, walk_patchers, def_key, copy_def, share_subpatches, Compiled)
-from nodespec import (cells_dict, grid_cell, grid_cells, grid_shape, is_level, TYPES, LOOKUP, COMMENT, LOOP, EXPR, PARAM, IF, IF_SKIP, IF_HOLD, LOOKUP_MAX, BANK_MAX, LOOKUP_NODE, BANK, MIDI_NOTE, OLD_NOTE,
+from nodespec import (cells_dict, grid_cell, grid_cells, grid_shape, is_level, TYPES, LOOKUP, COMMENT, LOOP, EXPR, PARAM, IF, IF_SKIP, IF_HOLD, LOOKUP_MAX, BANK_MAX, LOOKUP_NODE, BANK,
     SYSEX_MAX, SYSEX_TEXT, SYSTEM_CONSTS, MAX_LOOP, LOOP_MUL, is_expr, _BIN, eval_expr, subst_expr, arg_value, port_name, BIND,
     TMP_GET, TMP_PUT, ZS, DELAY_RD, DELAY_WR, DELAY_ID, ZB_RD, ZB_WR, ZB_WORDS, ZB_IDS, DELAY_LATE, delay_late, LIM, IO,
     GraphError, lookup, to_raw, from_raw, VALUE_WIDGETS, const_value, LEARN_WIDGETS, BIND_SRC, LEARN_KINDS_OF, NO_NUM, midi_bind,
     slider_limits, widget_limits, is_dsp, CTRL_SOURCES, CTRL_PURE, base_name, control_rate, holds_value, BUF_MAX, NBUF, FAST_OBJ,
-    MAXCH, mc_role, split_args, strs_error, buf_mode, mc_channels, macro_error, bank_size, convert_old_notes, port_nr, ports_of,
+    MAXCH, mc_role, split_args, strs_error, buf_mode, mc_channels, macro_error, bank_size, port_nr, ports_of,
     number_ports, port_problem, n_inputs_of, filled_inputs, visible_inputs, clear_arg, drop_wired_args, n_outlets_of, n_outs,
     mc_args_error, arg_slots, max_args, arg_names, count_error, count_max, box_cells, GRID_OUT, GRID_IN, IDLE_SKIP)
 from devcommon import _State, _addr, OB, OB_NONE, OB_ISLAND, TMP_ADDR, NTMP, _enc_len, _size_txt
