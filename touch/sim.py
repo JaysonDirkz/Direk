@@ -6,12 +6,14 @@
 Open http://localhost:8733. Met een echte Daisy: kies in de pagina zijn MIDI-poorten (Chrome of Edge). Alles luistert alleen op deze computer."""
 import argparse
 import json
+import os
 import queue
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,22 +30,24 @@ FILES = {"/": ("sim.html", "text/html"), "/panel.js": ("panel.js", "text/javascr
 
 
 def build_engine():
-    """Bouwt engine_sim.cpp in een tijdelijke map; geeft het programma, of None zonder C++-compiler."""
+    """Bouwt engine_sim.cpp in een tijdelijke map; geeft (programma, compiler), of None zonder C++-compiler."""
     cxx = shutil.which("g++") or shutil.which("clang++")
     if cxx is None:
         return None
     exe = Path(tempfile.mkdtemp(prefix="direk-sim-")) / "engine_sim"
     core = ROOT / "core"
-    subprocess.run([cxx, "-std=c++14", "-O1", "-pthread", "-I", str(core), "-o", str(exe), str(HERE / "engine_sim.cpp"), str(core / "Engine.cpp")],
-                   check=True)
-    return exe
+    r = subprocess.run([cxx, "-std=c++14", "-O1", "-I", str(core), "-o", str(exe), str(HERE / "engine_sim.cpp"), str(core / "Engine.cpp")],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if r.returncode:
+        raise SystemExit(f"de nagebootste Daisy bouwen met {cxx} mislukt:\n{r.stdout}")
+    return exe, cxx
 
 
 class Sim:
     def __init__(self):
         self.lock = threading.Lock()
         self.layout, self.rev, self.clients = None, 0, []
-        self.engine = None
+        self.engine, self.closing = None, False
 
     # ---- naar de browser ----
     def tell(self, event, data):
@@ -61,22 +65,40 @@ class Sim:
 
     # ---- de nagebootste Daisy ----
     def start_engine(self, root):
-        exe = build_engine()
-        if exe is None:
+        built = build_engine()
+        if built is None:
             raise SystemExit("geen g++ of clang++ gevonden: start zonder patch en gebruik een echte Daisy via MIDI")
+        exe, cxx = built
         dev = Device()
         frames = dev.frames(dev.compile(root))
-        self.engine = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
-        self.engine.stdout.readline()
+        env = dict(os.environ, PATH=os.path.dirname(cxx) + os.pathsep + os.environ.get("PATH", ""))   # Windows: de DLL's van de compiler
+        self.engine = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
         for f in frames:
             self.engine.stdin.write(f"F {f.hex()}\n")
-        self.engine.stdin.flush()
-        threading.Thread(target=self._from_engine, daemon=True).start()
+        threading.Thread(target=self._run_engine, daemon=True).start()
 
-    def _from_engine(self):
-        for line in self.engine.stdout:
-            if line.startswith("M "):
-                self.tell("midi", line[2:].strip())
+    def _run_engine(self):
+        """Laat de Daisy in echte tijd lopen: elke paar ms de blokken die sinds de vorige keer nodig waren."""
+        last = time.monotonic()
+        try:
+            while True:
+                time.sleep(0.004)
+                n = int((time.monotonic() - last) * 1000)
+                if n < 1:
+                    continue
+                last += n / 1000
+                with self.lock:
+                    self.engine.stdin.write(f"T {min(n, 200)}\n")   # stond de PC even stil: niet alles inhalen
+                    self.engine.stdin.flush()
+                for line in self.engine.stdout:
+                    if line.startswith("."):
+                        break
+                    self.tell("midi", line[2:].strip())
+                else:
+                    raise OSError("programma gestopt")
+        except (OSError, ValueError) as e:
+            if not self.closing:
+                print(f"de nagebootste Daisy is gestopt: {e}", flush=True)
 
     def midi_in(self, text):
         bytes.fromhex(text)                                 # (gooit ValueError op onzin)
@@ -86,8 +108,10 @@ class Sim:
                 self.engine.stdin.flush()
 
     def close(self):
+        self.closing = True
         if self.engine:
-            self.engine.stdin.close()
+            with self.lock:
+                self.engine.stdin.close()
             self.engine.wait(timeout=3)
 
 
