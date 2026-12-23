@@ -29,9 +29,34 @@ from compiler import Device, Graph, GraphError  # noqa: E402
 FILES = {"/": ("sim.html", "text/html"), "/panel.js": ("panel.js", "text/javascript")}
 
 
+NO_COMPILER = ("geen C++-compiler voor deze computer gevonden (die van de DaisyToolchain bouwt alleen voor de Daisy zelf).\n"
+               "Windows, in het UCRT64-venster van MSYS2:  pacman -S mingw-w64-ucrt-x86_64-gcc\n"
+               "Of start zonder patch, en gebruik een echte Daisy via MIDI.")
+
+
+def find_compiler():
+    """De eerste g++ of clang++ in het pad (of op de gewone plek van MSYS2) die voor deze computer bouwt, of None. De DaisyToolchain heeft een
+    g++ die voor de ARM van de Daisy bouwt: die slaan we over."""
+    dirs = os.environ.get("PATH", "").split(os.pathsep)
+    if sys.platform == "win32":
+        dirs += [rf"C:\msys64\{d}\bin" for d in ("ucrt64", "mingw64", "clang64")]
+    for d in filter(None, dirs):
+        for name in ("g++", "clang++"):
+            cxx = shutil.which(name, path=d)
+            if cxx is None:
+                continue
+            try:
+                target = subprocess.run([cxx, "-dumpmachine"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=20).stdout
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if target.strip() and "-none" not in target:     # arm-none-eabi: zonder besturingssysteem
+                return cxx
+    return None
+
+
 def build_engine():
     """Bouwt engine_sim.cpp in een tijdelijke map; geeft (programma, compiler), of None zonder C++-compiler."""
-    cxx = shutil.which("g++") or shutil.which("clang++")
+    cxx = find_compiler()
     if cxx is None:
         return None
     exe = Path(tempfile.mkdtemp(prefix="direk-sim-")) / "engine_sim"
@@ -67,7 +92,7 @@ class Sim:
     def start_engine(self, root):
         built = build_engine()
         if built is None:
-            raise SystemExit("geen g++ of clang++ gevonden: start zonder patch en gebruik een echte Daisy via MIDI")
+            raise SystemExit(NO_COMPILER)
         exe, cxx = built
         dev = Device()
         frames = dev.frames(dev.compile(root))

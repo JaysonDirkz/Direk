@@ -16,7 +16,8 @@ niet; `panel.js` is het voorbeeld ervoor en de simulator draait het in de browse
 python touch/sim.py touch/demo.direk
 ```
 Op Windows: `py -3 touch/sim.py touch/demo.direk`. Opent http://localhost:8733 met de layout van de patch. De patch draait op een nagebootste Daisy: de echte kern uit `core/`, met een MIDI-poort op
-de echte snelheid (hiervoor is `g++` of `clang++` nodig; die van de DaisyToolchain is goed). Een tweede tabblad is een tweede scherm op dezelfde Daisy.
+de echte snelheid (hiervoor is `g++` of `clang++` nodig; die van de
+DaisyToolchain bouwt alleen voor de Daisy zelf. Windows met MSYS2: `pacman -S mingw-w64-ucrt-x86_64-gcc`). Een tweede tabblad is een tweede scherm op dezelfde Daisy.
 
 Met een echte Daisy: start `python touch/sim.py`, stuur de layout vanuit de editor (poort *simulator*) en kies in de pagina de MIDI-poorten van je
 interface (Chrome of Edge).

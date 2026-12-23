@@ -1,5 +1,5 @@
 // De Daisy van de touchscreen-simulator: de echte Engine en Host (core/) op de PC. sim.py bouwt en start dit, en geeft de tijd aan.
-// Zonder threads: de g++ van de DaisyToolchain voor Windows kent die niet.
+// Zonder threads: niet elke g++ voor Windows kent die.
 // stdin:   F <hex>  bytes van de editor (het programma);  M <hex>  MIDI van het scherm;  T <n>  reken n blokken van 1 ms
 // stdout:  M <hex>  MIDI naar het scherm;  .  de blokken van T zijn klaar
 // De MIDI-poort is zo traag als een echte: 3125 bytes per seconde in elke richting.
