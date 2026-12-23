@@ -8,6 +8,7 @@ import os
 import queue
 import sys
 import tempfile
+import time
 import types
 from pathlib import Path
 
@@ -1758,6 +1759,42 @@ for name, pal in editor.PALETTES.items():
     check("palet compleet: " + name, set(pal) == set(editor.PALETTES["licht"])
           and set(pal["IO_FILL"]) == set(pal["IO_LINE"]) == set(editor.PALETTES["licht"]["IO_FILL"]))
 check("elke kleurmodus heeft een palet en een menu-item", [m for m, _ in editor.COLOR_MODES] == list(editor.PALETTES))
+
+
+# ---- het touchscreen (menu Device) ----
+import touch  # noqa: E402
+import ed_touch  # noqa: E402
+edt = editor.Editor()
+edt.build()
+ed_touch.save_prefs = lambda prefs: None
+edt.open_touch()
+fake.set_value(edt.touch_combo, ed_touch.SIM_LABEL)
+edt.touch_send()
+check("touchscreen zonder bediening: een melding, geen wijziging", "geen bediening" in edt.note and not edt.cv.undo_stack, edt.note)
+edt.cv.root.add_node("slider", [0, 10], (40, 40))
+edt.cv.mark_good()
+edt.open_touch()
+check("het venster toont de poorten, met de simulator", edt.touch_combo and ed_touch.SIM_LABEL in edt._touch_ports)
+sent = []
+ed_touch.touch.upload = lambda port, root, name: (sent.append((port, touch.layout(root, name)[0])), (123, ["let op dit"]))[1]
+fake.set_value(edt.touch_combo, ed_touch.SIM_LABEL)
+edt.touch_send()
+for _ in range(200):
+    edt.poll_touch()
+    if not edt.touch_busy:
+        break
+    time.sleep(0.01)
+check("de layout gaat naar de gekozen poort", len(sent) == 1 and sent[0][0] == ed_touch.SIM_PORT and len(sent[0][1]["pages"][0]["items"]) == 1, sent)
+check("... met een melding achteraf", "123 bytes" in edt.note and "let op dit" in edt.note, edt.note)
+check("... en de patch heeft nu adressen", edt.cv.root.nodes[1].get("fb") == touch.FIRST_NRPN)
+edt.do_undo()
+check("Ctrl+Z haalt de adressen weer weg", "fb" not in edt.cv.root.nodes[1] and "learn" not in edt.cv.root.nodes[1])
+with tempfile.TemporaryDirectory() as td:
+    edt.cur_path = os.path.join(td, "proef.direk")
+    edt.touch_export()
+    check("de layout als bestand naast de patch", json.load(open(os.path.join(td, "proef.touch.json"), encoding="utf-8"))["name"] == "proef")
+edt.touch_clear()
+check("koppeling uit de patch halen", "fb" not in edt.cv.root.nodes[1])
 
 print("\n" + ("ALLES OK" if failed == 0 else f"{failed} TEST(S) GEFAALD"))
 sys.exit(1 if failed else 0)

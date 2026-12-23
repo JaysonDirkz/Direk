@@ -3,10 +3,11 @@ in-/uitgangen, de analyse (volgorde, feedback, blokken), de Graph zelf, flatten(
 (het resultaat van een compilatie). Geen GUI-afhankelijkheden. Zie compiler.py voor het geheugenmodel van de MCU."""
 import heapq
 import json
+import math
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (GRID_IN, renumber_cells, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (GRID_IN, GRID_INDEX_OUT, GRID_VALUE_OUT, grid_nums, grid_shape, grid_words, states_of, widget_limits, renumber_cells, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -489,6 +490,7 @@ class Graph:
                            **{k: n[k] for k in ("w", "h") if n.get(k) is not None},
                            **({"flip": True} if n.get("flip") else {}),           # ingangen links, uitgangen rechts
                            **({"learn": dict(n["learn"])} if n.get("learn") else {}),
+                           **({"fb": n["fb"]} if n.get("fb") is not None else {}),   # NRPN van de terugmelding (touch.py)
                            **({"cells": cells_dict(n)} if any(cells_dict(n)) else {}),   # standen en MIDI-learn van een matrix
                            **({"params": dict(n["params"])} if n.get("params") else {}),   # [echo time_ms=6]
                            **({"synced": n["synced"]} if n.get("synced") else {}),  # versie die hij met zijn bestand deelt
@@ -518,6 +520,8 @@ class Graph:
                 g.nodes[uid]["flip"] = True
             if isinstance(n.get("learn"), dict):              # MIDI-learn: aan welk bericht de box gekoppeld is
                 g.nodes[uid]["learn"] = dict(n["learn"])
+            if isinstance(n.get("fb"), int):                  # terugmelding naar het touchscreen (zie touch.py)
+                g.nodes[uid]["fb"] = n["fb"]
             if isinstance(n.get("cells"), list) and TYPES[g.nodes[uid]["type"]].get("grid"):
                 g.nodes[uid]["cells"] = [{k: (dict(c[k]) if k == "learn" else float(c[k])) for k in ("val", "learn") if c.get(k) is not None}
                                          for c in n["cells"]]
@@ -569,7 +573,7 @@ def flatten(root: "Graph", prov=None):
     Een if-box wordt een poort met het nummer van de box: een && (voorwaarde, poort van de if eromheen) met "gate": True. Elke
     box erin krijgt "cond": het nummer van die poort."""
     if not any(TYPES[n["type"]]["kind"] in ("sub", "comment", "loop", "expr", "param", "macro", "if") or any(is_expr(a) for a in n["args"])
-               or is_level(root, u) or has_lamp(root, u) for u, n in root.nodes.items()):
+               or is_level(root, u) or has_lamp(root, u) or n.get("fb") is not None for u, n in root.nodes.items()):
         if prov is not None:
             for l in root.links:
                 prov[l] = [(id(root), l)]
@@ -592,7 +596,12 @@ def flatten(root: "Graph", prov=None):
     def fid(ctx, u):
         return u if ctx.base is None else (ctx.base + 1) * FLAT_BASE + u
 
+    def first_copy(ctx):
+        """Zit deze graph in geen enkele loop, of in de eerste kopie ervan? (De bediening in een loop heeft een stand voor alle kopieen.)"""
+        return ctx is None or (ctx.k == 0 and first_copy(ctx.parent))
+
     flat, owner = Graph(), {}
+    feedback = []                                          # (nummer, box, statusbalk) met een terugmelding (zie add_feedback)
     lamps = {}                                             # meter -> trigger met een draad (zie lamp_fid)
 
     def params(ctx):
@@ -709,6 +718,8 @@ def flatten(root: "Graph", prov=None):
                         flat.nodes[f]["args"] = [arg_value(a, ctx.env) for a in n["args"]]
                     except GraphError as e:
                         raise GraphError(str(e), f)
+                if n.get("fb") is not None and first_copy(ctx):
+                    feedback.append((f, dict(flat.nodes[f]), is_level(ctx.g, u)))
                 if has_lamp(ctx.g, u):
                     lamps[lamp_fid(f)] = f
                 if is_level(ctx.g, u):                         # een slider of num met een draad toont het signaal; de stand telt dan niet
@@ -790,11 +801,93 @@ def flatten(root: "Graph", prov=None):
             flat.nodes[m]["cond"] = flat.nodes[f]["cond"]
         flat.links.append((f, m, 0))
         owner[m] = owner.get(f, f)
+    if feedback:
+        add_feedback(flat, owner, feedback)
     return flat, owner
 
 
+# ---- terugmelding naar het touchscreen (touch.py) ----------------------------------------------------------------------------
+# Een bedieningsbox met "fb": N meldt zijn waarde als NRPN N (14 bit, 0..16383 over zijn bereik) op TOUCH_CH, met gewone nodes die
+# flatten erbij zet; de firmware hoeft er niets van te weten. Een matrix gebruikt N t/m N + cellen - 1: hij meldt de cel die het
+# laatst gekozen is, en op verzoek een cel op nummer.
+TOUCH_CH = 16
+TOUCH_SYNC = 118                       # CC: 127 en daarna 0 = stuur alles opnieuw (de nrpnout's gaan even naar 7 bit en terug)
+TOUCH_SCAN = 119                       # CC: het nummer van de cel die elke matrix nu meldt
+FB_FID = 90000                         # nummers van deze nodes: na die van de box (cellen en meters zitten op 1, 2, ...)
+FB_LEVEL_HZ = 25.0                     # zo vaak per seconde meldt een statusbalk zich, hoogstens ...
+FB_LEVELS_HZ = 150.0                   # ... en alle statusbalken samen (MIDI haalt zo'n 260 NRPN's per seconde)
+
+
+def fb_range(node, spec):
+    """(laag, hoog): de waarden die als NRPN 0 en 16383 over de lijn gaan. Een getal zonder bovengrens gaat ruw (0..16383, zoals MIDI-learn)."""
+    states = states_of(node, spec)
+    if spec["states"]:
+        return (min(states), max(states)) if states else (0.0, 1.0)
+    if spec.get("grid"):
+        node, spec = {"args": grid_nums(node)[2:4]}, LOOKUP[spec["grid"]]
+    lims = widget_limits(node, spec)
+    return (0.0, 16383.0) if lims is None or lims[1] == float("inf") else (float(lims[0]), float(lims[1]))
+
+
+def add_feedback(flat, owner, items):
+    """Zet voor elke (nummer, box, statusbalk) de terugmelding in de platte graph."""
+    host = min(f for f, _, _ in items)                     # de gedeelde nodes hangen aan de eerste box
+
+    def add(f, k, name, args, links=()):
+        m = (f + 1) * FLAT_BASE + FB_FID + k
+        flat.nodes[m] = {"type": LOOKUP[name]["id"], "args": args, "pos": flat.nodes[f]["pos"]}
+        owner[m] = owner.get(f, f)
+        for slot, src, out in links:
+            flat.links.append((src, m, slot))
+            if out:
+                flat.outlets[(src, m, slot)] = out
+        return m
+
+    def send(f, k, src, out, lims, num):
+        """Waarde (uitgang van src) -> 0..1 -> NRPN; num is een getal of (node, uitgang)."""
+        if lims[0] == lims[1]:
+            return
+        if lims[0] == 0.0 and lims[1] != 1.0:              # (korter dan map: het programma is hoogstens 4 kB)
+            src, out = add(f, k, "*", [1.0 / lims[1]], [(0, src, out)]), 0
+        elif lims != (0.0, 1.0):
+            src, out = add(f, k, "map", [lims[0], lims[1], 0.0, 1.0], [(0, src, out)]), 0
+        wired = isinstance(num, tuple)
+        add(f, k + 1, "midi.nrpnout", [float(TOUCH_CH), None if wired else float(num), None],
+            [(0, src, out), (3, bits, 0)] + ([(2, *num)] if wired else []))
+
+    cc = add(host, 20, "midi.cc", [float(TOUCH_CH), float(TOUCH_SYNC)])
+    bits = add(host, 21, "map", [0.0, 1.0, 14.0, 7.0], [(0, cc, 0)])
+    levels = sum(1 for _, _, level in items if level)
+    if levels:                                             # statusbalken: het signaal een paar keer per seconde overnemen
+        ph = add(host, 22, "phasor", [min(FB_LEVEL_HZ, FB_LEVELS_HZ / levels)])
+        tick = add(host, 23, "<", [0.03], [(0, ph, 0)])
+        flat.nodes[ph]["rate"] = flat.nodes[tick]["rate"] = "block"
+    if any(TYPES[n["type"]].get("grid") for _, n, _ in items):
+        cc2 = add(host, 24, "midi.cc", [float(TOUCH_CH), float(TOUCH_SCAN)])
+        scan = add(host, 25, "*", [127.0], [(0, cc2, 0)])
+    for f, n, level in items:
+        spec, num = TYPES[n["type"]], n["fb"]
+        lims = fb_range(n, spec)
+        if level:
+            hold = add(f, 0, "sah", [], [(0, tick, 0), (1, f, 0)])
+            flat.nodes[hold]["rate"] = "block"
+            send(f, 1, hold, 0, lims, num)
+        elif not spec.get("grid"):
+            send(f, 1, f, 0, lims, num)
+        elif spec["grid"] != "trigger":
+            if grid_words(n)[0] is None:                   # read vindt een matrix op naam
+                flat.nodes[f]["args"] = [f"touch {f}"] + flat.nodes[f]["args"]
+            name, last = grid_words(flat.nodes[f])[0], float(math.prod(grid_shape(n)) - 1)
+            at = add(f, 0, "+", [float(num)], [(0, f, GRID_INDEX_OUT)])
+            send(f, 1, f, GRID_VALUE_OUT, lims, (at, 0))
+            cell = add(f, 3, "min", [last], [(0, scan, 0)])
+            value = add(f, 4, "read", [name], [(0, cell, 0)])
+            at = add(f, 5, "+", [float(num)], [(0, cell, 0)])
+            send(f, 6, value, 0, lims, (at, 0))
+
+
 # ---- subpatches met dezelfde naam delen hun inhoud ---------------------------------------------------------------------------
-INSTANCE_KEYS = ("val", "learn", "cells")            # per subpatch-box eigen: stand en MIDI-learn van bedieningsboxen erin
+INSTANCE_KEYS = ("val", "learn", "cells", "fb")            # per subpatch-box eigen: stand en MIDI-learn van bedieningsboxen erin
 
 
 def sub_name(node):

@@ -27,6 +27,8 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `editor/patchfile.py`: het bestandsformaat (`.direk`); `editor/subfiles.py`: subpatches als bestand in een project
 - `editor/boxtext.py`: de tekst in een box met meer dan een node (`wrap(adc(0) + 5, change())`)
 - `tools/convert_patches.py`: zet oude patches (`.pd`, `.json`, `.direk` versie 5) om naar de nieuwste `.direk`
+- `editor/touch.py` en `editor/ed_touch.py`: de bediening van een patch naar een los touchscreen (menu *Device > Send to Touchscreen...*);
+  `touch/`: de simulator van dat scherm, zie [touch/README.md](touch/README.md)
 - `pd/`: een prototype van een Pd-external; ligt stil, zie [pd/README.md](pd/README.md)
 - `editor/protocol.py` (framing en berichten), `editor/link.py` (serieel)
 - `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)

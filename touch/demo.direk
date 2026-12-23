@@ -1,0 +1,28 @@
+{"format": "direk", "version": 6,
+ "nodes": [
+  {"id": 1, "type": "patcher", "args": ["touch.synth"], "pos": [40, 40], "state": {"2": {"val": 440}, "3": {"val": 0.5}, "5": {"val": 6}, "13": {"val": 64}}},
+  {"id": 2, "type": "patcher", "args": ["touch.stappen"], "pos": [40, 400]}],
+ "wires": [],
+ "subs": {
+  "touch.synth": {
+   "nodes": [
+    {"id": 1, "type": "comment", "args": ["toon"], "pos": [20, 10]},
+    {"id": 2, "type": "knob", "args": [20, 2000], "pos": [20, 40], "w": 60, "h": 74},
+    {"id": 3, "type": "knob", "args": [0, 1], "pos": [100, 40], "w": 60, "h": 74},
+    {"id": 4, "type": "comment", "args": ["volume"], "pos": [200, 10]},
+    {"id": 5, "type": "slider", "args": [0, 10], "pos": [200, 40], "w": 36, "h": 160},
+    {"id": 6, "type": "slider", "args": [-1, 1], "pos": [256, 40], "w": 36, "h": 160},
+    {"id": 7, "type": "toggle", "pos": [20, 150], "w": 50, "h": 50},
+    {"id": 8, "type": "trigger", "pos": [100, 150], "w": 50, "h": 50},
+    {"id": 9, "type": "toggle", "args": [1, 2, 4, 8], "pos": [20, 225], "w": 272, "h": 36},
+    {"id": 10, "type": "lfo", "args": [0.3], "pos": [400, 10]},
+    {"id": 11, "type": "comment", "args": ["lfo"], "pos": [320, 10]},
+    {"id": 12, "type": "slider", "args": [-1, 1], "pos": [320, 40], "w": 36, "h": 160},
+    {"id": 13, "type": "num", "args": [0, 127], "pos": [310, 225], "w": 60}],
+   "wires": [
+    [10, 0, 12, 0]]},
+  "touch.stappen": {
+   "nodes": [
+    {"id": 1, "type": "knobs", "args": ["hoogte", 2, 4, 0, 12], "pos": [20, 20], "w": 360, "h": 170},
+    {"id": 2, "type": "toggles", "args": ["aan", 2, 8], "pos": [20, 210], "w": 360, "h": 90}],
+   "wires": []}}}

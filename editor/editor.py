@@ -49,6 +49,7 @@ from protocol import SPEC
 from ed_device import EditorDevice
 from ed_draw import EditorDraw
 from ed_files import EditorFiles
+from ed_touch import EditorTouch
 from ed_help import EditorHelp
 from patchfile import EXT, is_patch_text
 from ui_style import (
@@ -61,7 +62,7 @@ from ui_style import (
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
-class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
+class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
     def __init__(self):
         self.cv = Canvas()
         self.link = None
@@ -152,6 +153,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                 dpg.bind_font(dpg.add_font(str(FONT), FONT_PX))
         self.build_help()
         self.build_log()
+        self.build_touch()
         with dpg.window(tag="sync_modal", modal=True, show=False, no_close=True, label="Verbonden met de MCU",
                         pos=[220, 180], width=480, autosize=False):
             self.sync_text = dpg.add_text("", wrap=450)
@@ -212,6 +214,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     dpg.add_menu_item(label="Store on Device Now", callback=lambda *_: self.save_now())
                     dpg.add_menu_item(label="Auto-Store on Device", check=True, default_value=True,
                                       callback=lambda s, v: self.set_autosave(bool(v)))
+                    dpg.add_menu_item(label="Send to Touchscreen...", callback=self.open_touch)
                     self.update_input = dpg.add_input_int(label="values/s", default_value=self.update_hz, width=70, step=0,
                                                           min_value=1, max_value=100, min_clamped=True, max_clamped=True,
                                                           callback=self.on_settings)
@@ -835,7 +838,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
         for step in (self.run_callbacks, self.auto_connect, self.maybe_reconnect, self.take_dropped, self.show_load_modal, self.check_sub_files,
                      self.handle_input, self.process_canvas_events, self.sync_edit_widget,
-                     self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw_changes,
+                     self.update_suggestions, self.poll_events, self.poll_touch, self.maybe_save, self.maybe_push, self.draw_changes,
                      self.update_log, self.cv.mark_good):
             self.guarded(step)
         self._was_editing = self.cv.edit is not None         # stond er aan het eind van dit frame een bewerking open?

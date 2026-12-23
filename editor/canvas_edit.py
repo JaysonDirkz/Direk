@@ -1039,6 +1039,12 @@ class CanvasEdit:
             if self.node(u).pop("learn", None) is not None:
                 self.events.append(("structure",))
 
+    @_action
+    def touch_links(self, fn):
+        """touch.assign of touch.clear op de hele patch, als een ongedaan-maakstap."""
+        fn(self.root)
+        self.events.append(("structure",))
+
     def cancel_edit(self):
         self.edit = None
 

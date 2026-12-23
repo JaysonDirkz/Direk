@@ -12,7 +12,8 @@
       "echo": {"nodes": [...], "wires": [...]}}}
 
 - Een box: "id", "type" (de Direk-naam uit nodes.json, dus los van hoe de editor hem toont), "args" (getal, tekst, null = lege
-  plek, {"expr": "i+2"}), "pos", en wat er verder is: "w" "h" (maat), "flip" (true: ingangen links, uitgangen rechts), "val" (stand), "learn" (MIDI-learn), "cells" (stand en MIDI-learn per cel van een matrix), "rate" (geforceerd),
+  plek, {"expr": "i+2"}), "pos", en wat er verder is: "w" "h" (maat), "flip" (true: ingangen links, uitgangen rechts), "val" (stand), "learn" (MIDI-learn), "fb" (NRPN van de
+  terugmelding naar het touchscreen, zie touch.py), "cells" (stand en MIDI-learn per cel van een matrix), "rate" (geforceerd),
   "params" (waarden van een subpatch-box), "synced" (zie subfiles.py). Het id blijft altijd hetzelfde.
 - Een draad: [bron, uitgang, doel, ingang], met erachter "sample" of "block" als hij een vaste vertraging heeft. De volgorde
   telt: een lus wordt gebroken op de laatst gemaakte draad.
@@ -132,7 +133,7 @@ class _Encoder:
         if n.get("args"):
             out["args"] = _nums(n["args"])
         out["pos"] = _nums(n.get("pos", (0, 0)))
-        out.update({k: _nums(n[k]) for k in ("w", "h", "flip", "val", "learn", "cells", "rate", "params", "synced") if n.get(k) is not None})
+        out.update({k: _nums(n[k]) for k in ("w", "h", "flip", "val", "learn", "fb", "cells", "rate", "params", "synced") if n.get(k) is not None})
         if n.get("sub") is None:
             return out
         kind = LOOKUP[n["type"].lower()]["kind"]
@@ -256,6 +257,9 @@ def _own(n, where):
         _need(isinstance(lr, dict) and isinstance(lr.get("kind"), str) and _is_id(lr.get("ch", 0)) and _is_id(lr.get("num", 0)),
               f"{where}: \"learn\" klopt niet")
         out["learn"] = dict(lr)
+    if n.get("fb") is not None:
+        _need(_is_id(n["fb"]) and 0 <= n["fb"] < 16384, f"{where}: \"fb\" klopt niet")
+        out["fb"] = n["fb"]
     if n.get("cells") is not None:                        # een matrix (knobs 3 4): hetzelfde per cel
         _need(isinstance(n["cells"], list) and len(n["cells"]) <= MAXCH and all(isinstance(c, dict) for c in n["cells"]),
               f"{where}: \"cells\" klopt niet")

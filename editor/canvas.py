@@ -501,8 +501,8 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         """Kort label in een geleerde bedieningsbox: kanaal en nummer, bijv. 'CC74 k3', 'N60 k1' (noot), 'PB k2'
         (pitch bend), 'AT k1' (aftertouch), 'PC k1' (program change); k = MIDI-kanaal 1..16. Leeg zonder koppeling."""
         n = self.node(uid)
-        if self.widget(uid) not in LEARN_WIDGETS or midi_bind(n, self.kind_of(uid)) is None:
-            return ""
+        if self.widget(uid) not in LEARN_WIDGETS or midi_bind(n, self.kind_of(uid)) is None or n["learn"].get("auto"):
+            return ""                                      # (auto: een adres voor het touchscreen, zie touch.py)
         lr = n["learn"]
         num = int(lr.get("num", 0))
         what = {"cc": f"CC{num}", "nrpn": f"NRPN{num}", "note": f"N{num}", "bend": "PB", "at": "AT", "pat": f"AT N{num}",
@@ -541,7 +541,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         if not lr:
             return False
         if self.widget(uid) in LEARN_WIDGETS:          # bedieningsbox: de koppeling staat los van de argumenten
-            return midi_bind(self.node(uid), self.kind_of(uid)) is not None
+            return midi_bind(self.node(uid), self.kind_of(uid)) is not None and not lr.get("auto")
         kind, ch, num = self.midi_binding(uid)
         return ch is not None and ch == lr.get("ch") and (kind not in ("cc", "nrpn") or num == lr.get("num"))
 

@@ -6,7 +6,7 @@ van de cel (vanaf 0). De functies van Canvas die over bediening gaan (widget, re
 from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_index, grid_place, grid_shape, grid_words, is_expr, is_level
 from nodespec import GraphError, is_stepped
 from patchpack import with_params
-from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, GRID_TITLE_CHAR_W, GRID_TITLE_H, PANEL_GAP, PANEL_KINDS, SQUARE, memo
+from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, GRID_TITLE_CHAR_W, GRID_TITLE_H, PANEL_GAP, PANEL_KINDS, SQUARE, box_height, box_width, memo
 
 
 def squeeze(spans, gap=PANEL_GAP):
@@ -182,12 +182,17 @@ class CanvasPanel:
         if spec.get("grid"):
             size, cells = self.grid_layout(p)
             return size, [(at + (k,), r) for k, r in enumerate(cells)]
-        if spec["kind"] not in PANEL_KINDS:
-            return None
+        return self.arrange(n["sub"], at) if spec["kind"] in PANEL_KINDS else None
+
+    def arrange(self, g, at, texts=False):
+        """Zoals panel(), voor alles in graph g (met pad `at`); texts: ook het commentaar van g zelf (voor het touchscreen)."""
         parts = []                                              # (plek in het subpatch, maat, onderdelen)
-        for u, m in sorted(n["sub"].nodes.items()):
+        for u, m in sorted(g.nodes.items()):
             s = TYPES[m["type"]]
-            if s.get("widget"):
+            if texts and s["kind"] == "comment":
+                size = box_width(self.text_of(at + (u,)), 0), box_height(self.text_of(at + (u,)))
+                parts.append((m["pos"], size, [(at + (u,), (0, 0) + size)]))
+            elif s.get("widget"):
                 w, h = self.size(at + (u,))
                 parts.append((m["pos"], (w, h), [(at + (u,), (0, 0, w, h))]))
             elif s.get("grid"):

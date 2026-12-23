@@ -373,6 +373,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Limieten** (`limits` in `nodes.json`): 2048 cellen waarvan 1024 boxcellen, programma 4096 bytes, meta 16384 bytes (posities en mc-tabel
   tot byte 4096, daarna de complete patch), 16 buffers.
 
+- **Touchscreen** (`editor/touch.py`, `touch/README.md`): de layout gaat van de PC naar het scherm, de waarden lopen via MIDI. De firmware weet er
+  niets van: `flatten` zet bij een box met `fb` gewone nodes (`*` of `map`, `midi.nrpnout`) die de stand terugmelden, zoals de meter aan een trigger. Geen nieuw
+  protocol dus, maar wel ~46 bytes programma per losse box; een matrix deelt een paar nodes voor al zijn cellen. Het veld `fb` is per subpatch-box
+  eigen (`INSTANCE_KEYS`). De bestandsversie blijft 6: een oudere editor slaat het veld over.
+
 ## 6. Tests (moeten allemaal slagen voor een commit)
 
 ```sh
@@ -386,6 +391,7 @@ python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug,
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI
+python3 test/test_touch.py        # het touchscreen: adressen, layout, terugmelding tegen de kern, versturen (g++)
 ```
 
 DaisySP staat in `$DAISYSP_DIR` of naast deze repository. Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem

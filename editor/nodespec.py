@@ -121,6 +121,9 @@ GRID_ROWS, GRID_COLS = 1, 4                        # zonder argumenten; een geta
 GRID_OUT = 4                                       # zoveel uitgangscellen voor de cellen van de matrix
 
 
+GRID_VALUE_OUT, GRID_INDEX_OUT = 2, 3              # de uitgangen met de waarde en het nummer van de gekozen cel
+
+
 GRID_IN = 4                                        # rij, kolom, waarde, index (min en max zijn alleen argumenten)
 
 
