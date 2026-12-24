@@ -15,7 +15,7 @@
   #below canvas { display: block; }
   /* De echte keuzelijsten liggen onzichtbaar op de getekende. */
   select { position: absolute; margin: 0; opacity: 0; font-size: 16px; cursor: pointer; }
-  option, optgroup { background: var(--off); color: var(--ink); }
+  option { background: var(--off); color: var(--ink); }
   #msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }    /* voor schermlezers; het canvas tekent hem */
   .tube canvas { border-radius: 10px; }
   /* Dezelfde tegels als in het beeld, met wat licht van het scherm erop. */
@@ -66,11 +66,8 @@ const panel = new Panel($("screen"), bytes => {
   else if (access && access.outputs.get(id)) for (const m of split(bytes)) access.outputs.get(id).send(m);
 });
 window.panel = panel;
-for (const [label, pixel] of [["Strakke lijnen", false], ["Beeldpunten", true]]) {      // twee families: gewone letters en pixelletters
-  const group = document.createElement("optgroup"); group.label = label;
-  for (const [id, l] of Object.entries(LOOKS)) if (!!l.pixel === pixel) group.append(new Option(l.name, id));
-  $("look").add(group);
-}
+for (const pixel of [false, true])                  // eerst de looks met gewone letters, dan die met pixelletters
+  for (const [id, l] of Object.entries(LOOKS)) if (!!l.pixel === pixel) $("look").add(new Option(l.name, id));
 try { $("look").value = localStorage.getItem("look") || "oled"; } catch (_) { /* geen opslag: begin met OLED */ }
 if (!$("look").value) $("look").value = "oled";
 // Het deel onder het scherm: getekend door dezelfde code als het scherm, dus met dezelfde letters, lijnen, gloed en beeldpunten.
