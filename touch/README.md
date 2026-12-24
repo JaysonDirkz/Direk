@@ -74,6 +74,14 @@ Regels voor het scherm (zie `panel.js`):
 Onder het scherm kies je bij **Look** hoe het scherm eruitziet: OLED (strak of met pixels), Vacuum Fluorescent Display, beeldbuis, lcd,
 plasma, leds of neon. De hele pagina krijgt die stijl en elk apparaat onthoudt zijn eigen keuze. De looks staan in `LOOKS` in `panel.js`.
 
+**Ledpaneel 32 x 24** is meer dan een look: een proef voor een paneel van printplaat (128 x 96 mm) met een led om de 4 mm en aanraakvlakjes ertussen, dat
+toch elke layout kan tonen. De layout en de MIDI blijven gelijk; alleen het tekenen en de plek van de vinger gaan op hele leds.
+- Te grof voor letters: een OLED'je van 128 x 32 erboven toont de naam en waarde van wat je aanraakt, en anders wat er op de pagina staat.
+- De naam is de tekst vlak boven een onderdeel, anders die links ervan. Delen er meer dezelfde tekst, dan krijgen ze een nummer, per rij geteld.
+- Knobs en nums zijn balken: ze springen naar je vinger, zoals een slider. De laatste led brandt naar verhouding.
+- Een getal om af te lezen zonder grenzen is een aantal leds. Links- en rechtsboven zitten de tabladen en *sync*.
+- De simulator meet de vinger nauwkeuriger dan zo'n paneel zou kunnen, en doet storing van de leds niet na.
+
 ## Layout
 JSON: `{"format": "direk-touch", "version": 1, "name", "w", "h", "tab", "ch", "sync", "scan", "cells", "pages": [{"name", "items": [...]}]}`.
 Elk onderdeel heeft `t` (`slider`, `knob`, `num`, `toggle`, `steps`, `trigger` of `text`) en een plek in pixels (`x`, `y`, `w`, `h`). Verder, waar het geldt:

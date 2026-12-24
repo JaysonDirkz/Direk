@@ -24,7 +24,13 @@ const LOOKS = {
   led: {name: "Rode leds", on: "#ff2a1c", off: "#0c0101", pixel: true, glow: 0.16, round: true},
   neon: {name: "Neon", on: "#ff1f8f", core: "#fff0f8", off: "#030205", dim: "#1b86b0", glow: 0.8, tube: true, wall: true,
     words: "#18d8ff", wordsCore: "#d8faff"},
+  matrix: {name: "Ledpaneel 32 x 24", on: "#ff2a1c", core: "#ffc2b4", off: "#0c0101", glow: 0.35, matrix: true, below: "led"},
 };
+// matrix: geen beeldscherm maar een printplaat met leds, zie leds(). below: de look van het deel onder het scherm.
+const COLS = 32, ROWS = 24, TABS = 3;   // leds; de bovenste 3 rijen zijn voor de tabladen (de derde blijft donker)
+const FAINT = 0.05;                     // zo fel brandt een led die alleen een plek aanwijst
+const STRIP = 1 / 8;                    // hoogte van de strook met het OLED'je boven de leds, als deel van de breedte
+const SHOW_MS = 1500;                   // zo lang blijft de waarde na het loslaten op het OLED'je
 // mesh: het fijne rooster van een VFD. scan: de beeldlijnen en donkere hoeken van een beeldbuis. shadow: een lcd werpt schaduw op de
 // achtergrond. round: ronde punten, zoals leds.
 // tube: neonbuizen in plaats van gevulde vlakken. wall: een tegelmuur erachter, die je alleen ziet waar het licht erop
@@ -41,6 +47,7 @@ const GLYPHS = [
   "7F0804047800447D40002040403D007F1028440000417F40007C047804787C080404783844444438FC1824241818242418FC7C080404084854545424",
   "04043F44243C4040207C1C2040201C3C4030403C44281028444C9090907C4464544C440008364100000077000000413608000201020402",
 ].join("");
+const column = (code, c) => { const at = 10 * ((code >= 32 && code < 127 ? code : 63) - 32) + 2 * c; return parseInt(GLYPHS.slice(at, at + 2), 16); };
 const SMALL = 20;                       // gewone letters van 20 zijn even hoog als pixelletters
 const FONT = "ui-monospace, Consolas, 'Roboto Mono', monospace";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -61,8 +68,21 @@ class Panel {
   }
   capture(e) { try { this.cv.setPointerCapture(e.pointerId); } catch (_) { /* de vinger is al weg */ } }
   at(e) {
-    const r = this.cv.getBoundingClientRect(), l = this.lay || {w: 800, h: 480};
-    return [(e.clientX - r.left) * l.w / r.width, (e.clientY - r.top) * l.h / r.height];
+    const r = this.cv.getBoundingClientRect(), l = this.lay || {w: 800, h: 480, tab: 44}, s = this.size(l);
+    const x = (e.clientX - r.left) * s.w / r.width, y = (e.clientY - r.top) * s.h / r.height;
+    return [x, this.look.matrix ? this.rowY((y - l.w * STRIP) * COLS / l.w, l) : y];
+  }
+  size(l = this.lay) { return this.look.matrix ? {w: l.w, h: l.w * (STRIP + ROWS / COLS)} : l; }      // van het hele beeld
+  rowY(row, l = this.lay) { return row < TABS ? row * l.tab / TABS : l.tab + (row - TABS) * (l.h - l.tab) / (ROWS - TABS); }
+  // De plek van een onderdeel in de layout. Op het ledpaneel op hele leds: c, r, cols en rows, waarvan de laatste kolom en rij donker
+  // blijven, zodat buren los van elkaar staan. lw en lh: het stuk dat licht geeft.
+  box(it) {
+    if (!this.look.matrix) return {x: it.x, y: it.y, w: it.w, h: it.h, lw: it.w, lh: it.h, vert: it.vert};
+    const l = this.lay, cw = l.w / COLS, rh = (l.h - l.tab) / (ROWS - TABS);
+    const cols = clamp(Math.round(it.w / cw), 2, COLS), rows = clamp(Math.round(it.h / rh), 2, ROWS - TABS);
+    const c = clamp(Math.round(it.x / cw), 0, COLS - cols), r = clamp(TABS + Math.round((it.y - l.tab) / rh), TABS, ROWS - rows);
+    const vert = it.t === "slider" || it.t === "steps" ? it.vert : rows > cols;
+    return {c, r, cols, rows, vert, x: c * cw, y: this.rowY(r), w: cols * cw, h: rows * rh, lw: (cols - 1) * cw, lh: (rows - 1) * rh};
   }
 
   // ---- layout ----
@@ -80,7 +100,8 @@ class Panel {
   resize() {
     let d = window.devicePixelRatio || 1;
     if (this.look.pixel) d = Math.max(4, Math.ceil(2 * d * this.cv.getBoundingClientRect().width / this.lay.w)) / 2;   // hele stappen per beeldpunt
-    this.cv.width = this.lay.w * d; this.cv.height = this.lay.h * d; this.g.setTransform(d, 0, 0, d, 0, 0);
+    const s = this.size();
+    this.cv.width = s.w * d; this.cv.height = s.h * d; this.g.setTransform(d, 0, 0, d, 0, 0);
   }
 
   // ---- MIDI naar de Daisy ----
@@ -224,27 +245,28 @@ class Panel {
     this.put(it, this.frac(it));
   }
   down(id, x, y) {
-    if (!this.lay) return;
+    if (!this.lay || y < 0) return;                          // boven 0: het OLED'je van het ledpaneel
     if (y < this.lay.tab) return this.tapTab(x);
     // het dichtstbijzijnde onderdeel onder of vlak naast de vinger
     let hit = null, best = 12;
     for (const it of this.items()) {
       if (!it.tx) continue;
-      const d = Math.hypot(Math.max(it.x - x, 0, x - it.x - it.w), Math.max(it.y - y, 0, y - it.y - it.h));
+      const b = this.box(it), d = Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), Math.max(b.y - y, 0, y - b.y - b.h));
       if (d < best) { best = d; hit = it; }
     }
     if (!hit) return;
-    hit.held++; this.touches.set(id, {it: hit, y, x0: hit.lo === undefined ? 0 : this.frac(hit)}); this.dirty = true;
+    hit.held++; this.touches.set(id, {it: hit, y, x0: hit.lo === undefined ? 0 : this.frac(hit)}); this.recent = hit; this.dirty = true;
     if (hit.t === "toggle") { hit.v = hit.v ? 0 : 1; this.note(hit, true); }
     else if (hit.t === "trigger") this.note(hit, true);
     else this.move(id, x, y);
   }
   move(id, x, y) {
-    const t = this.touches.get(id), it = t.it;
-    if (it.t === "slider") this.setFrac(it, it.vert ? 1 - (y - it.y) / it.h : (x - it.x) / it.w);
+    const t = this.touches.get(id), it = t.it, b = this.box(it);
+    // op het ledpaneel is een knob of num ook een balk
+    if (it.t === "slider" || this.look.matrix && (it.t === "knob" || it.t === "num")) this.setFrac(it, b.vert ? 1 - (y - b.y) / b.lh : (x - b.x) / b.lw);
     else if (it.t === "knob" || it.t === "num") this.setFrac(it, t.x0 + (t.y - y) / 220);
     else if (it.t === "steps") {
-      const n = it.states.length, k = clamp(Math.floor((it.vert ? 1 - (y - it.y) / it.h : (x - it.x) / it.w) * n), 0, n - 1);
+      const n = it.states.length, k = clamp(Math.floor((b.vert ? 1 - (y - b.y) / b.h : (x - b.x) / b.w) * n), 0, n - 1);
       if (it.tx[0] === "note") {                              // een noot kiest de volgende stand
         if (!t.done) { t.done = true; it.v = (it.v + 1) % n; this.note(it, true); this.dirty = true; }
       } else if (k !== it.v || !t.done) { t.done = true; it.v = k; this.put(it, (k + 0.5) / n); this.dirty = true; }
@@ -256,25 +278,26 @@ class Panel {
     this.touches.delete(id);
     const it = t.it;
     it.held--; it.until = performance.now() + HOLD_MS; this.dirty = true;
+    if (this.look.matrix) { const mark = this.shown = {}; this.later(SHOW_MS, () => { if (this.shown === mark && !this.touches.size) { this.recent = null; this.dirty = true; } }); }
     if (it.t === "toggle" || it.t === "trigger" || it.t === "steps" && it.tx[0] === "note") this.note(it, false);
     if (it.wait !== undefined && !it.waiting) { it.waiting = true; this.later(HOLD_MS + 1, () => this.settle(it)); }
   }
   tabs() {
-    const l = this.lay, w = Math.min(160, (l.w - 60) / l.pages.length);
+    const l = this.lay, w = this.look.matrix ? clamp(Math.floor((COLS - 3) / l.pages.length), 1, 6) * l.w / COLS : Math.min(160, (l.w - 60) / l.pages.length);
     return l.pages.map((p, k) => ({k, x: k * w, w, name: p.name}));
   }
   tapTab(x) {
     if (x > this.lay.w - 64) return this.sync();
     const t = this.tabs().find(q => x >= q.x && x < q.x + q.w);
-    if (t && t.k !== this.page) { for (const id of [...this.touches.keys()]) this.up(id); this.page = t.k; this.dirty = true; }
+    if (t && t.k !== this.page) { for (const id of [...this.touches.keys()]) this.up(id); this.page = t.k; this.recent = null; this.dirty = true; }
   }
 
   // ---- tekenen ----
-  setLook(id) { this.look = LOOKS[id] || LOOKS.oled; if (this.lay) this.resize(); this.dirty = true; }
+  setLook(id) { for (const t of [...this.touches.keys()]) this.up(t); this.recent = null; this.look = LOOKS[id] || LOOKS.oled; if (this.lay) this.resize(); this.dirty = true; }
   // Gloed: het beeld in stappen verkleinen en vergroot op de achtergrond leggen (zonder canvas-filter: dat kent niet elke telefoon). Het
   // scherpe beeld komt er daarna weer overheen, zodat donkere tekst op een verlicht vlak donker blijft.
   shrink() {
-    const l = this.lay;
+    const l = this.size();
     const levels = this.look.wall ? 6 : 4;                   // neon verlicht ook de muur eromheen: een bredere gloed
     if (!this.small || this.small.length !== levels) this.small = Array.from({length: levels}, () => document.createElement("canvas"));
     let from = this.cv;
@@ -284,7 +307,7 @@ class Panel {
     });
   }
   addGlow(alpha) {
-    const g = this.g, l = this.lay;
+    const g = this.g, l = this.size();
     g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = alpha; g.imageSmoothingEnabled = true;
     for (const c of this.small.slice(1)) { g.drawImage(c, 0, 0, l.w, l.h); g.globalAlpha *= 0.7; }
     g.restore();
@@ -345,9 +368,8 @@ class Panel {
     if (lit) { g.fillStyle = this.ink; this.fill(...lit); }
     const [x0, y0, x1, y1] = lit ? [this.snap(lit[0]), this.snap(lit[1]), this.snap(lit[0] + lit[2]), this.snap(lit[1] + lit[3])] : [0, 0, 0, 0];
     for (let n = 0; n < s.length; n++) {
-      const code = s.charCodeAt(n), at = 10 * ((code >= 32 && code < 127 ? code : 63) - 32);
       for (let c = 0; c < 5; c++) {
-        const bits = parseInt(GLYPHS.slice(at + 2 * c, at + 2 * c + 2), 16);
+        const bits = column(s.charCodeAt(n), c);
         for (let b = 0; b < 8; b++) if (bits >> b & 1) for (let sub = 0; sub < k; sub++) {      // per rij: de rand van lit kan door een letter lopen
           const px = left + n * step + 2 * k * c, py = top + 2 * k * b + 2 * sub;
           g.fillStyle = px >= x0 && px < x1 && py >= y0 && py < y1 ? this.paper : this.ink; g.fillRect(px, py, 2 * k, 2);
@@ -428,6 +450,7 @@ class Panel {
     const g = this.g, l = this.lay;
     if (!l) return;
     if (this.look.pixel) return this.pixels();
+    if (this.look.matrix) return this.leds();
     g.fillStyle = this.look.off; g.fillRect(0, 0, l.w, l.h);
     this.ink = this.look.on; this.paper = this.look.off; this.dim = this.look.dim; this.words = this.look.words || this.ink; this.paint();
     if (this.look.glow) this.bloom();
@@ -468,6 +491,96 @@ class Panel {
       g.fillStyle = hot && !this.look.tube ? this.paper : this.ink; g.beginPath(); g.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.22, 0, 7); g.fill();
     } else if (it.t === "num" && known) this.text(this.show(it), x + w / 2, y + h / 2, clamp(h * 0.6, 12, 40), "center", w - 8);
     this.frame(x, y, w, h, hot ? 4 : 2, it.level ? [2, 4] : []);      // stippels: alleen aflezen; dik: je hebt hem vast
+  }
+  // ---- ledpaneel ----
+  // Een printplaat met 32 x 24 leds om de 4 mm en aanraakvlakjes ertussen. Te grof voor letters: namen en waarden staan op een OLED'je van
+  // 128 x 32 erboven. Elke led heeft een helderheid van 0 t/m 1. Knobs en nums zijn balken.
+  leds() {
+    const g = this.g, l = this.lay, s = this.size(), step = l.w / COLS, top = l.w * STRIP;
+    const v = this.lit = new Float32Array(COLS * ROWS);
+    for (const t of this.tabs()) this.block(Math.round(t.x / step), 0, Math.max(1, Math.round(t.w / step) - 1), 2, t.k === this.page ? 1 : FAINT);
+    this.block(COLS - 2, 0, 2, 2, FAINT);                     // sync
+    for (const it of this.items()) if (it.t !== "text") this.ledItem(it);
+    g.fillStyle = this.look.off; g.fillRect(0, 0, s.w, s.h);
+    const dot = (k, r) => { g.beginPath(); g.arc((k % COLS + 0.5) * step, top + (Math.floor(k / COLS) + 0.5) * step, r * step, 0, 7); g.fill(); };
+    for (let k = 0; k < v.length; k++) {
+      g.fillStyle = "#210706"; dot(k, 0.3);
+      if (!v[k]) continue;
+      g.globalAlpha = Math.sqrt(v[k]); g.fillStyle = this.look.on; dot(k, 0.36);       // het oog ziet zwak licht feller dan het is
+      g.globalAlpha = v[k] * v[k]; g.fillStyle = this.look.core; dot(k, 0.17);
+      g.globalAlpha = 1;
+    }
+    this.shrink(); this.addGlow(this.look.glow);
+    this.oled();
+  }
+  block(c, r, cols, rows, v) {
+    for (let y = r; y < r + rows; y++) for (let x = c; x < c + cols; x++) this.lit[y * COLS + x] = Math.max(this.lit[y * COLS + x], v);
+  }
+  ledItem(it) {
+    const b = this.box(it), hot = it.held > 0, faint = hot ? 3 * FAINT : FAINT, cols = b.cols - 1, rows = b.rows - 1;
+    if (it.t === "toggle") return this.block(b.c, b.r, cols, rows, it.v ? 1 : faint);
+    if (it.t === "trigger") return this.block(b.c, b.r, cols, rows, hot ? 1 : FAINT);
+    const along = (k, v) => b.vert ? this.block(b.c, b.r + (it.t === "steps" ? b.rows : rows) - 1 - k, cols, 1, v) : this.block(b.c + k, b.r, 1, rows, v);
+    if (it.t === "steps") {                                   // een blokje per stand; de led ertussen gloeit nog net, zodat je ziet wat bij elkaar hoort
+      const n = it.states.length, size = b.vert ? b.rows : b.cols, gap = size >= 2 * n;
+      for (let k = 0; k < size; k++) {
+        const s = Math.floor(k * n / size), next = Math.floor((k + 1) * n / size), on = n > size ? Math.floor((it.v + 0.5) * size / n) === k : s === it.v;
+        if (!gap || next === s) along(k, on ? 1 : faint); else if (k < size - 1) along(k, FAINT / 4);
+      }
+      return;
+    }
+    if (it.level && it.int && it.hi - it.lo > cols * rows) {  // een getal om af te lezen, zonder zinnige grenzen: zoveel leds
+      for (let k = 0; k < cols * rows; k++) this.block(b.c + k % cols, b.r + Math.floor(k / cols), 1, 1, k < it.v ? 1 : FAINT);
+      return;
+    }
+    const size = b.vert ? rows : cols, f = it.v === undefined ? 0 : this.frac(it), zero = it.lo < 0 && it.hi > 0 ? -it.lo / (it.hi - it.lo) : 0;
+    const from = it.v === undefined ? 0 : Math.min(f, zero) * size, to = Math.max(f, it.v === undefined ? 0 : zero) * size;
+    for (let k = 0; k < size; k++) {                          // de led aan het eind brandt naar verhouding: zo zie je ook de standen ertussen
+      const part = clamp(Math.min(to, k + 1) - Math.max(from, k), 0, 1);
+      along(k, part > 0.02 ? Math.max(faint, part) : faint);
+    }
+  }
+  // De naam van een onderdeel: de tekst er vlak boven, anders die links ervan. Delen er meer dezelfde tekst, dan met een nummer, per rij geteld.
+  label(it) {
+    let text = null, best = Infinity;
+    for (const t of this.items()) {
+      if (t.t !== "text") continue;
+      const over = t.x < it.x + it.w && it.x < t.x + t.w && t.y < it.y, left = t.y < it.y + it.h && it.y < t.y + t.h && t.x < it.x;
+      const d = over ? Math.max(0, it.y - t.y - t.h) : left ? 1000 + it.x - t.x - t.w : Infinity;
+      if (d < best) { best = d; text = t; }
+    }
+    return text;
+  }
+  names() {
+    const out = new Map(), groups = new Map(), all = this.items().filter(i => i.t !== "text").sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const it of all) { const t = this.label(it); if (!groups.has(t)) groups.set(t, []); groups.get(t).push(it); }
+    for (const [t, its] of groups) its.forEach((it, k) => out.set(it, (t ? t.s : "") + (its.length > 1 || !t ? ` ${k + 1}` : "")));
+    return out;
+  }
+  // 21 tekens per regel. Tijdens het bedienen de naam en groot de waarde, anders de pagina met wat er af te lezen valt en de namen.
+  oled() {
+    const g = this.g, l = this.lay, p = l.w / 296, x0 = (l.w - 128 * p) / 2, y0 = (l.w * STRIP - 32 * p) / 2, it = this.recent;
+    g.fillStyle = "#000"; g.fillRect(x0 - 4 * p, y0 - 2 * p, 136 * p, 36 * p);
+    g.strokeStyle = "#4a1512"; g.lineWidth = 1; g.strokeRect(x0 - 4 * p, y0 - 2 * p, 136 * p, 36 * p);
+    g.fillStyle = "#e6f0ff";
+    const line = (s, x, y, k = 1) => {
+      s = s.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").slice(0, Math.floor((128 - x + k) / (6 * k)));
+      for (let n = 0; n < s.length; n++) for (let c = 0; c < 5; c++) {
+        const bits = column(s.charCodeAt(n), c);
+        for (let b = 0; b < 8; b++) if (bits >> b & 1) g.fillRect(x0 + (x + (6 * n + c) * k) * p, y0 + (y + b * k) * p, k * p * 0.92, k * p * 0.92);
+      }
+    };
+    const names = this.names(), value = i => i.v === undefined ? "-" : i.states ? String(i.states[i.v]) : i.t === "toggle" ? (i.v ? "aan" : "uit") : i.t === "trigger" ? "" : this.show(i);
+    if (it && names.has(it)) { line(names.get(it), 0, 0); return line(value(it), 0, 14, 2); }
+    line(l.pages[this.page].name, 0, 0);
+    const read = [], rest = new Set();
+    for (const [i, name] of names) if (i.level || !i.tx) read.push(`${name.trim()} ${value(i)}`); else { const t = this.label(i); if (t) rest.add(t.s); }
+    const lines = [""];
+    for (const word of [...read, ...rest]) {
+      const last = lines[lines.length - 1];
+      if (last && last.length + 2 + word.length > 21) lines.push(word); else lines[lines.length - 1] = last + (last && "  ") + word;
+    }
+    lines.slice(0, 3).forEach((s, k) => line(s, 0, 8 * k + 8));
   }
   knob(it, hot, known) {
     const g = this.g, {x, y, w, h} = it;
