@@ -1562,12 +1562,13 @@ key(editor.KEY_ESCAPE)
 ed.box_menu(5000, 5000)
 check("rechtsklik op een lege plek: geen menu", fake.config["box_menu"]["show"] is False)
 
-# kleurmodi (licht, donker, geel, groen): canvaskleuren wisselen en de keuze wordt onthouden
+# kleurmodi: canvaskleuren wisselen en de keuze wordt onthouden
 check("standaard licht, typcursor zwart", editor.BG == editor.PALETTES["licht"]["BG"] and editor.CURSOR == (0, 0, 0, 255))
 edk = editor.Editor(); edk.build(); edk.link = None
 edk.cv.new_box(40, 40); edk.cv.commit_edit("slider")
-check("menu: een item per kleurmodus", list(edk.mode_items) == ["licht", "donker", "geel", "groen"])
-for m_ in ("geel", "groen"):
+check("menu: een item per kleurmodus", list(edk.mode_items) == ["licht", "donker", "geel", "groen", "neon", "oled", "vfd", "crt_groen",
+      "crt_amber", "lcd", "lcd_blauw", "plasma", "leds", "neonbuis"])
+for m_ in [m for m in edk.mode_items if m not in ("licht", "donker")]:
     edk.set_mode(m_)
     fake.draws.clear(); edk.draw()
     bgs = [d[2].get("fill") for d in fake.draws if d[0] == "draw_rectangle" and d[2].get("parent") == "canvas"]

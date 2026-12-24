@@ -52,7 +52,7 @@ from ed_files import EditorFiles
 from ed_help import EditorHelp
 from patchfile import EXT, is_patch_text
 from ui_style import (
-    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
+    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DISPLAY_MODES, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
     ERROR_WORDS, ERR_RED, FONT, FONT_PX, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
     KEY_DELETE, KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER,
     KEY_R, KEY_RIGHT, KEY_T, KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS,
@@ -200,9 +200,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     dpg.add_menu_item(label="Fit All", shortcut="F", callback=lambda *_: self.fit_view())
                     dpg.add_menu_item(label="Back", shortcut="Esc", callback=lambda *_: self.do_leave())
                     dpg.add_separator()
-                    self.mode_items = {m: dpg.add_menu_item(label=lab, check=True, default_value=m == self.mode,
-                                                            callback=lambda s, a, u: self.set_mode(u), user_data=m)
-                                       for m, lab in COLOR_MODES}
+                    mode_item = lambda m, lab: dpg.add_menu_item(label=lab, check=True, default_value=m == self.mode,
+                                                                 callback=lambda s, a, u: self.set_mode(u), user_data=m)
+                    self.mode_items = {m: mode_item(m, lab) for m, lab in COLOR_MODES if (m, lab) not in DISPLAY_MODES}
+                    with dpg.menu(label="Displays"):
+                        self.mode_items.update({m: mode_item(m, lab) for m, lab in DISPLAY_MODES})
                     dpg.add_separator()
                     self.prof_chk = dpg.add_menu_item(label="CPU per Box", check=True, default_value=False,
                                                       callback=lambda s, v: self.set_profile(bool(v)))
@@ -575,7 +577,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         return EDIT_H + text.count("\n") * EDIT_LINE
 
     def set_mode(self, mode):
-        """Kleurmodus van het canvas (licht, donker, geel, groen); onthouden in de voorkeuren (PREFS_PATH)."""
+        """Kleurmodus van het canvas (een naam uit COLOR_MODES); onthouden in de voorkeuren (PREFS_PATH)."""
         self.mode = mode
         set_palette(mode)
         for m, item in getattr(self, "mode_items", {}).items():   # een vinkje, ook als de gekozen modus opnieuw is aangeklikt
