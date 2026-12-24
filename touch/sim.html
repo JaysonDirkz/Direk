@@ -3,29 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
 <title>Direk touchscreen (simulator)</title>
 <style>
-  body { margin: 0; background: #0b0d10; color: #c9d2dc; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 16px; box-sizing: border-box; }
-  canvas { width: min(800px, 100%); aspect-ratio: 800 / 480; background: #14171c; border-radius: 6px; outline: 1px solid #3b4654; user-select: none; }
-  #bar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; width: min(800px, 100%); }
-  select { background: #1d2229; color: inherit; border: 1px solid #3b4654; border-radius: 4px; padding: 5px; max-width: 220px; }
-  #info { margin-left: auto; font-variant-numeric: tabular-nums; }
-  #msg { width: min(800px, 100%); }
+  /* De kleuren komen uit de gekozen look (LOOKS in panel.js), zie look() hieronder. */
+  body { --off: #000; --ink: #fff; --line: #fff; margin: 0; min-height: 100vh; background: var(--off); display: flex; flex-direction: column;
+    align-items: center; gap: 14px; padding: 16px; box-sizing: border-box; }
+  canvas { background: var(--off); outline: 2px solid var(--line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #screen { width: min(800px, 100%); aspect-ratio: 800 / 480; }
+  #below { position: relative; }
+  #below canvas { display: block; }
+  /* De echte keuzelijsten liggen onzichtbaar op de getekende. */
+  select { position: absolute; margin: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+  option, optgroup { background: var(--off); color: var(--ink); }
+  #msg { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }    /* voor schermlezers; het canvas tekent hem */
+  .tube canvas { border-radius: 10px; }
+  /* Dezelfde tegels als in het beeld, met wat licht van het scherm erop. */
+  .wall { background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M0 .75H40M0 20.75H40M.75 0V20M20.75 20V40' stroke='%23000' stroke-opacity='.6' stroke-width='1.5'/%3E%3C/svg%3E") calc(50% + 20px) 16px,
+    radial-gradient(ellipse 760px 620px at 50% 260px, #1c0c22, var(--off)) no-repeat, var(--off); }
+  @media (max-width: 620px) { body { padding: 8px; } }
+  @media (max-width: 960px) and (max-height: 540px) {   /* telefoon, liggend: het scherm vult de hoogte, de rest staat eronder */
+    body { padding: 0; gap: 8px; }
+    #screen { width: min(100vw, 100vh * 5 / 3); width: min(100vw, 100dvh * 5 / 3); }
+    canvas { outline: none; }
+  }
 </style>
 </head>
 <body>
 <canvas id="screen" width="800" height="480"></canvas>
-<div id="bar">
-  <label>MIDI naar Daisy <select id="out"></select></label>
-  <label>MIDI van Daisy <select id="in"></select></label>
-  <span id="info"></span>
+<div id="below">
+  <canvas id="bar" aria-hidden="true"></canvas>
+  <select id="out" aria-label="MIDI naar Daisy"></select>
+  <select id="in" aria-label="MIDI van Daisy"></select>
+  <select id="look" aria-label="Look"></select>
 </div>
 <div id="msg" role="status">Wacht op een layout: kies in Direk Device &gt; Send to Touchscreen, poort socket://localhost:7433.</div>
 <script src="panel.js"></script>
 <script>
 "use strict";
-const $ = id => document.getElementById(id), msg = t => { $("msg").textContent = t; };
-let access = null, daisy = false, received = 0, rev = 0;
+const $ = id => document.getElementById(id), msg = t => { $("msg").textContent = t; below.place(); };
+let access = null, daisy = null, received = 0, rev = 0;
 const hex = b => b.map(v => v.toString(16).padStart(2, "0")).join("");
 let post = Promise.resolve();                       // op volgorde: elke POST wacht op de vorige
 let waiting = [];
@@ -48,17 +66,84 @@ const panel = new Panel($("screen"), bytes => {
   else if (access && access.outputs.get(id)) for (const m of split(bytes)) access.outputs.get(id).send(m);
 });
 window.panel = panel;
+for (const [label, pixel] of [["Strakke lijnen", false], ["Beeldpunten", true]]) {      // twee families: gewone letters en pixelletters
+  const group = document.createElement("optgroup"); group.label = label;
+  for (const [id, l] of Object.entries(LOOKS)) if (!!l.pixel === pixel) group.append(new Option(l.name, id));
+  $("look").add(group);
+}
+try { $("look").value = localStorage.getItem("look") || "oled"; } catch (_) { /* geen opslag: begin met OLED */ }
+if (!$("look").value) $("look").value = "oled";
+// Het deel onder het scherm: getekend door dezelfde code als het scherm, dus met dezelfde letters, lijnen, gloed en beeldpunten.
+class Below extends Panel {
+  constructor(canvas) { super(canvas, () => {}); canvas.style.touchAction = "auto"; this.info = ""; this.key = null; this.lines = []; this.rows = []; }
+  capture() {} down() {} move() {} up() {}
+  place() {                                         // even breed als het scherm; smal: het opschrift boven de lijst
+    const w = Math.round($("screen").getBoundingClientRect().width / 2) * 2, wide = w >= 620, chars = Math.floor((w - 24) / 12);
+    let y = 12;
+    this.rows = [["out", "MIDI naar Daisy"], ["in", "MIDI van Daisy"], ["look", "Look"]].map(([id, name]) => {
+      const row = {id, name, x: 12, y: y + 18, bx: wide ? 212 : 4, by: wide ? y : y + 30, bw: wide ? 372 : w - 8, bh: 36};
+      y = row.by + row.bh + (wide ? 8 : 4); return row;
+    });
+    this.lines = [this.info];
+    let line = "";
+    for (const word of $("msg").textContent.split(" ")) {
+      if (line && line.length + 1 + word.length > chars) { this.lines.push(line); line = word; } else line += (line && " ") + word;
+    }
+    this.lines.push(line); this.top = y + 16;
+    const h = y + 28 * this.lines.length + 8;
+    if (!this.lay || this.lay.w !== w || this.lay.h !== h) {
+      this.lay = {w, h, tab: 0, pages: [{name: "", items: []}]};
+      this.cv.style.width = w + "px"; this.cv.style.height = h + "px"; this.resize();
+      for (const q of this.rows) Object.assign($(q.id).style, {left: q.bx + "px", top: q.by + "px", width: q.bw + "px", height: q.bh + "px"});
+    }
+    this.dirty = true;
+  }
+  paint() {
+    const g = this.g;
+    for (const {id, name, x, y, bx, by, bw, bh} of this.rows) {
+      const o = $(id).selectedOptions[0], room = bw - 32, mid = by + bh / 2, ax = bx + bw - 14;
+      let s = o ? o.text : "";
+      if (s.length * 12 > room + 2) s = s.replace("Daisy via ", "");
+      this.text(name, x, y, SMALL, "left");
+      this.text(s, bx + 8, mid, SMALL, "left", room);
+      this.frame(bx, by, bw, bh, this.key === id ? 4 : 2);      // dik: gekozen met het toetsenbord
+      g.fillStyle = this.words;
+      if (!this.look.pixel) { g.beginPath(); g.moveTo(ax - 8, mid - 4); g.lineTo(ax + 8, mid - 4); g.lineTo(ax, mid + 4); g.fill(); }
+      else for (let k = 0; k < 4; k++) g.fillRect(this.snap(ax - 8 + 2 * k), this.snap(mid - 4) + 2 * k, 16 - 4 * k, 2);
+    }
+    this.lines.forEach((s, k) => this.text(s, 12, this.top + 28 * k, SMALL, "left", this.lay.w - 16));
+  }
+}
+const below = new Below($("bar"));
+for (const id of ["out", "in", "look"]) {
+  $(id).addEventListener("keydown", () => { below.key = id; below.dirty = true; });
+  for (const n of ["pointerdown", "blur"]) $(id).addEventListener(n, () => { below.key = null; below.dirty = true; });
+  $(id).addEventListener("change", () => below.place());
+}
+addEventListener("resize", () => below.place());
+function look(id) {                                 // het beeld en de pagina eromheen
+  const l = LOOKS[id], b = document.body;
+  panel.setLook(id); below.setLook(id); below.place();
+  b.className = ["tube", "wall"].filter(k => l[k]).join(" ");
+  b.style.setProperty("--off", l.off);
+  b.style.setProperty("--ink", l.wordsCore || l.core || l.on);
+  b.style.setProperty("--line", l.dim || l.on);
+  document.querySelector("meta[name=theme-color]").content = l.off;
+}
+look($("look").value);
+$("look").onchange = e => { look(e.target.value); try { localStorage.setItem("look", e.target.value); } catch (_) { /* alleen nu */ } };
 const got = bytes => { received += bytes.length; panel.receive(bytes); };
 
 function ports() {
   for (const [el, map] of [[$("out"), access && access.outputs], [$("in"), access && access.inputs]]) {
     const old = el.options.length ? el.value : null; el.replaceChildren();
-    if (daisy) el.add(new Option("nagebootste Daisy", "sim"));
+    if (daisy) el.add(new Option(daisy, "sim"));
     el.add(new Option("geen", ""));
     if (map) for (const p of map.values()) el.add(new Option(p.name, p.id));
     if (!access && navigator.requestMIDIAccess) el.add(new Option("MIDI-poorten zoeken...", "ask"));
     el.value = [...el.options].some(o => o.value === old) && old !== "ask" ? old : el.options[0].value;
   }
+  below.place();
 }
 async function choose(e) {
   if (e.target.value === "ask") {
@@ -74,7 +159,8 @@ $("out").onchange = $("in").onchange = choose;
 async function load() {
   const r = await (await fetch("/layout")).json();
   daisy = r.daisy; ports();
-  if (!r.layout || r.rev === rev) return;
+  if (!r.layout) return;
+  if (r.rev === rev) return panel.sync();            // opnieuw verbonden (telefoon was uit): standen kunnen gemist zijn
   rev = r.rev; panel.heard = false; panel.load(r.layout);
   msg(`Layout ${r.layout.name ? `"${r.layout.name}" ` : ""}geladen: ${r.layout.pages.map(p => p.name).join(", ")}.`);
 }
@@ -84,7 +170,7 @@ ev.addEventListener("midi", e => { if ($("in").value === "sim") got(e.data.match
 ev.onopen = load;
 ev.onerror = () => msg("Geen verbinding met de simulator: draait touch/sim.py nog?");
 let ps = 0, pr = 0;
-setInterval(() => { $("info").textContent = `MIDI uit ${panel.sent - ps} B/s, in ${received - pr} B/s`; ps = panel.sent; pr = received; }, 1000);
+setInterval(() => { below.info = `MIDI uit ${panel.sent - ps} B/s, in ${received - pr} B/s`; below.place(); ps = panel.sent; pr = received; }, 1000);
 </script>
 </body>
 </html>

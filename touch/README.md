@@ -22,6 +22,18 @@ DaisyToolchain bouwt alleen voor de Daisy zelf. Windows met MSYS2: `pacman -S mi
 Met een echte Daisy: start `python touch/sim.py`, stuur de layout vanuit de editor (poort *simulator*) en kies in de pagina de MIDI-poorten van je
 interface (Chrome of Edge).
 
+## Op een telefoon of tablet
+```sh
+py -3 touch/sim.py touch/demo.direk --lan
+```
+Open het adres dat achter `telefoon:` verschijnt op een telefoon in hetzelfde netwerk en houd hem liggend. Iedereen in dat netwerk kan het scherm dan
+bedienen; zonder `--lan` luistert de simulator alleen op de PC. Vraagt de firewall van Windows om toegang voor Python, sta die dan toe.
+
+Met een echte Daisy (Windows): zet er `--midi "naam van de poort"` bij. De PC geeft MIDI dan door tussen de telefoon en de Daisy, want een telefoon kan
+niet bij de MIDI-interface van de PC. De patch moet al met *Send to Touchscreen* op de Daisy staan: de simulator stuurt hem niet. Een verkeerde naam
+geeft een lijst van de poorten. Is de Daisy met zijn MIDI-in op een andere poort aangesloten dan met zijn MIDI-uit, geef die dan met `--midi-out`.
+Beweegt de statusbalk wel, maar springen je standen terug na *sync*, dan is dat waarschijnlijk zo.
+
 ## In de editor
 *Device > Send to Touchscreen...* geeft de bediening haar adressen, stuurt de patch naar de Daisy en de layout naar het scherm.
 - **Pagina's:** elke subpatch op het hoogste niveau met een naam die met `touch` begint; `touch.mixer` heet op het scherm *mixer*. Volgorde: van
@@ -58,6 +70,9 @@ Regels voor het scherm (zie `panel.js`):
 3. MIDI-learn op de Daisy reageert alleen op een waarde die anders is dan de vorige langs dezelfde weg. Kan hij gelijk zijn, stuur dan eerst de waarde ernaast.
 4. Vraag alles op (`sync`, daarna `scan` 127 en 0 t/m `cells` - 1) na het starten en na een nieuwe layout, en opnieuw zolang er niets terugkomt.
 5. Komt er na een toggle geen terugmelding, vraag dan alles op.
+
+Onder het scherm kies je bij **Look** hoe het scherm eruitziet: OLED (strak of met pixels), Vacuum Fluorescent Display, beeldbuis, lcd,
+plasma, leds of neon. De hele pagina krijgt die stijl en elk apparaat onthoudt zijn eigen keuze. De looks staan in `LOOKS` in `panel.js`.
 
 ## Layout
 JSON: `{"format": "direk-touch", "version": 1, "name", "w", "h", "tab", "ch", "sync", "scan", "cells", "pages": [{"name", "items": [...]}]}`.

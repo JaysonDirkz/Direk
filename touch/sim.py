@@ -3,12 +3,18 @@
     python touch/sim.py                       wacht op een layout uit de editor (Device > Send to Touchscreen, socket://localhost:7433)
     python touch/sim.py patch.direk           idem, en draait deze patch op een nagebootste Daisy (de echte kern uit core/)
 
-Open http://localhost:8733. Met een echte Daisy: kies in de pagina zijn MIDI-poorten (Chrome of Edge). Alles luistert alleen op deze computer."""
+    python touch/sim.py patch.direk --midi "naam van de poort" --lan
+                                              de patch draait op een echte Daisy aan die MIDI-poort van deze PC (Windows), en het scherm is
+                                              ook op een telefoon of tablet in hetzelfde netwerk te openen
+
+Open http://localhost:8733. Met een echte Daisy kun je ook in de pagina zijn MIDI-poorten kiezen (Chrome of Edge). Zonder --lan luistert alles
+alleen op deze computer."""
 import argparse
 import json
 import os
 import queue
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,11 +27,13 @@ from socketserver import StreamRequestHandler, ThreadingTCPServer
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(ROOT / "editor"))
+sys.path[:0] = [str(ROOT / "editor"), str(HERE)]
 import patchfile  # noqa: E402
 import touch  # noqa: E402
+import winmidi  # noqa: E402
 from compiler import Device, Graph, GraphError  # noqa: E402
 
+NOTE_S = 0.04                 # een noot duurt minstens zo lang: de Daisy kijkt een keer per blok en mist een kortere (ook NOTE_MS in panel.js)
 FILES = {"/": ("sim.html", "text/html"), "/panel.js": ("panel.js", "text/javascript")}
 
 
@@ -72,7 +80,8 @@ class Sim:
     def __init__(self):
         self.lock = threading.Lock()
         self.layout, self.rev, self.clients = None, 0, []
-        self.engine, self.closing = None, False
+        self.engine, self.port, self.closing = None, None, False
+        self.out_lock, self.on_at = threading.Lock(), {}     # een POST gaat heel naar de Daisy, ook met twee schermen
 
     # ---- naar de browser ----
     def tell(self, event, data):
@@ -125,15 +134,60 @@ class Sim:
             if not self.closing:
                 print(f"de nagebootste Daisy is gestopt: {e}", flush=True)
 
+    # ---- een echte Daisy, aan een MIDI-poort van deze computer ----
+    def start_midi(self, name, out=None):
+        self.port = winmidi.Port(name, out)
+        threading.Thread(target=self._run_midi, daemon=True).start()
+
+    def _run_midi(self):
+        q = self.port.received
+        while not self.closing:
+            data = q.get()
+            time.sleep(0.004)                               # wat vlak na elkaar komt in een keer naar de browser
+            while not q.empty():
+                data += q.get()
+            self.tell("midi", data.hex())
+
+    def daisy(self):
+        """Hoe de Daisy achter deze simulator in de pagina heet, of None."""
+        return "nagebootste Daisy" if self.engine else f"Daisy via {self.port.name}" if self.port else None
+
     def midi_in(self, text):
-        bytes.fromhex(text)                                 # (gooit ValueError op onzin)
+        """MIDI van een scherm. Via wifi kunnen noot aan en uit tegelijk aankomen: dan wacht de uit, anders mist de Daisy de tik."""
+        data, now, out = bytes.fromhex(text), time.monotonic(), b""   # (fromhex gooit ValueError op onzin)
+        with self.out_lock:
+            for m in winmidi.split(data):
+                kind, key = m[0] & 0xF0, (m[0] & 15, m[1])
+                if kind == 0x90 and m[2]:
+                    self.on_at[key] = now
+                elif kind in (0x80, 0x90):
+                    wait = self.on_at.get(key, 0) + NOTE_S - now
+                    if wait > 0:
+                        threading.Timer(wait, self._late, (m,)).start()
+                        continue
+                out += m
+            if out:
+                self._send(out)
+
+    def _late(self, data):
+        try:
+            with self.out_lock:
+                self._send(data)
+        except (OSError, ValueError):
+            pass                                            # intussen gestopt
+
+    def _send(self, data):
+        if self.port:
+            self.port.send(data)
         if self.engine:
             with self.lock:
-                self.engine.stdin.write(f"M {text}\n")
+                self.engine.stdin.write(f"M {data.hex()}\n")
                 self.engine.stdin.flush()
 
     def close(self):
         self.closing = True
+        if self.port:
+            self.port.close()
         if self.engine:
             with self.lock:
                 self.engine.stdin.close()
@@ -160,7 +214,7 @@ def web_handler(sim):
                 name, kind = FILES[self.path]
                 return self.reply((HERE / name).read_bytes(), kind)
             if self.path == "/layout":
-                return self.reply(json.dumps({"rev": sim.rev, "layout": sim.layout, "daisy": sim.engine is not None}).encode())
+                return self.reply(json.dumps({"rev": sim.rev, "layout": sim.layout, "daisy": sim.daisy()}).encode())
             if self.path == "/events":
                 return self.events()
             self.reply(b"{}", code=404)
@@ -227,16 +281,32 @@ class Http(ThreadingHTTPServer):
     daemon_threads = True
 
 
-def serve(patch=None, web=8733, port=7433):
-    """Start alles; geeft (sim, webserver, uploadserver). De servers draaien in eigen threads."""
+def lan_address():
+    """Het adres van deze computer in het lokale netwerk, of None. Er wordt niets verstuurd: connect() kiest bij UDP alleen de route."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+            ip = s.getsockname()[0]
+        except OSError:
+            return None
+    return None if ip.startswith(("127.", "0.")) else ip
+
+
+def serve(patch=None, web=8733, port=7433, midi=None, lan=None, midi_out=None):
+    """Start alles; geeft (sim, webserver, uploadserver). De servers draaien in eigen threads. midi: poort van een echte Daisy (dan geen
+    nagebootste), midi_out: de poort naar de Daisy als dat een andere is; lan: ook op dit adres naar de webpagina luisteren (de upload blijft altijd op deze computer)."""
     sim = Sim()
     if patch:
         root = Graph.from_dict(patchfile.read(patch))
         touch.assign(root)
         sim.set_layout(touch.layout(root, Path(patch).stem)[0])
-        sim.start_engine(root)
+        if not midi:
+            sim.start_engine(root)
     servers = Http(("127.0.0.1", web), web_handler(sim)), Tcp(("127.0.0.1", port), upload_handler(sim))
-    for s in servers:
+    extra = (Http((lan, servers[0].server_address[1]), web_handler(sim)),) if lan else ()
+    if midi:
+        sim.start_midi(midi, midi_out)
+    for s in servers + extra:
         threading.Thread(target=s.serve_forever, daemon=True).start()
     return (sim,) + servers
 
@@ -246,14 +316,22 @@ def main():
     ap.add_argument("patch", nargs="?", help="een .direk-bestand om op een nagebootste Daisy te draaien")
     ap.add_argument("--web", type=int, default=8733, help="poort van de webpagina")
     ap.add_argument("--port", type=int, default=7433, help="poort waar de editor de layout naartoe stuurt")
+    ap.add_argument("--midi", metavar="POORT", help="een echte Daisy aan deze MIDI-poort van de PC (Windows), in plaats van de nagebootste")
+    ap.add_argument("--midi-out", metavar="POORT", help="de poort naar de Daisy toe, als dat een andere is dan --midi")
+    ap.add_argument("--lan", action="store_true", help="de webpagina ook in het lokale netwerk aanbieden, voor een telefoon of tablet")
     ap.add_argument("--no-browser", action="store_true", help="de browser niet openen")
     a = ap.parse_args()
+    lan = lan_address() if a.lan else None
+    if a.lan and lan is None:
+        raise SystemExit("starten mislukt: deze computer heeft geen adres in een lokaal netwerk")
     try:
-        sim, web, _ = serve(a.patch, a.web, a.port)
-    except (OSError, patchfile.PatchFileError, GraphError, touch.TouchError) as e:
+        sim, web, _ = serve(a.patch, a.web, a.port, a.midi, lan, a.midi_out)
+    except (winmidi.MidiError, OSError, patchfile.PatchFileError, GraphError, touch.TouchError) as e:
         raise SystemExit(f"starten mislukt: {e}")
     url = f"http://localhost:{web.server_address[1]}"
     print(f"scherm:  {url}\nupload:  socket://localhost:{a.port}  (Ctrl+C stopt)", flush=True)
+    if lan:
+        print(f"telefoon: http://{lan}:{web.server_address[1]}  (iedereen in dit netwerk kan het scherm nu bedienen)", flush=True)
     if not a.no_browser:
         webbrowser.open(url)
     try:
