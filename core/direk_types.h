@@ -2,16 +2,16 @@
 #pragma once
 #include <stdint.h>
 
-#define DIREK_PROTOCOL_VERSION 36
+#define DIREK_PROTOCOL_VERSION 37
 #define DIREK_DEFAULT_SAMPLE_RATE 48000
 #define DIREK_REPORT_HZ 1000
-#define DIREK_MAX_CELLS 2048
-#define DIREK_OUT_CELLS 1024
-#define DIREK_MAX_PROG 8192
-#define DIREK_META_BYTES 16384
+#define DIREK_MAX_CELLS 4096
+#define DIREK_OUT_CELLS 2048
+#define DIREK_MAX_PROG 16384
+#define DIREK_META_BYTES 24576
 // standaardgrootte van de geheugenpool (bytes): snel deel (intern RAM, begint met de cellen) en groot deel (SDRAM, met DIREK_POOL_SDRAM)
-#define DIREK_POOL_FAST_DEFAULT 49152u
-#define DIREK_POOL_BIG_DEFAULT 62865128u
+#define DIREK_POOL_FAST_DEFAULT 57344u
+#define DIREK_POOL_BIG_DEFAULT 62832104u
 #define DIREK_NBUF 16
 // blokuitvoering: tijdelijke buffers (ingangsadres DIREK_TMP_ADDR + id, uitgang in de ob-byte) van DIREK_BLOCK_MAX samples;
 // process() rekent in stukken van hooguit DIREK_BLOCK_MAX samples

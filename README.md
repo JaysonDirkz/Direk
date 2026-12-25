@@ -217,11 +217,11 @@ een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slep
 - **Subpatch uitklappen:** de boxes uit het subpatch komen terug als losse boxes op de plek van de patcher-box (het omgekeerde
   van Ctrl+E). Draden via een `inlet` of `outlet` worden rechtstreekse draden, een blokvertraging blijft alleen op draden die al
   binnen het subpatch liepen (net als bij het compileren, dus de patch klinkt hetzelfde). Ctrl+Z zet het subpatch terug.
-- **Subpatches bewaren in en terughalen uit de Daisy:** bij elke opslag zet de editor de complete patch (subpatches met namen, boxformaten, MIDI-learn, buffernamen en de bestandsnaam) gecomprimeerd in de meta-ruimte van de Daisy (16 kB, vanaf byte 4096).
+- **Subpatches bewaren in en terughalen uit de Daisy:** bij elke opslag zet de editor de complete patch (subpatches met namen, boxformaten, MIDI-learn, buffernamen en de bestandsnaam) gecomprimeerd in de meta-ruimte van de Daisy (24 kB, vanaf byte 8192).
   Laad je de graph uit de Daisy (bij verbinden), dan komt die patch terug in plaats van een platte graph, zonder iets opnieuw te sturen: de toestand op de Daisy blijft. De editor controleert eerst of de bewaarde patch precies het programma geeft dat draait; zo niet (bijv. gewijzigd en nog niet bewaard),
   dan komt de platte graph terug en staat de reden in de melding. Opslaan stuurt alleen de stukken meta die veranderd zijn.
 - **Messages:** *Messages* in de menubalk opent een lijst met alle meldingen van deze sessie (nieuwste bovenaan, met tijd; fouten rood, waarschuwingen oranje). Zolang het venster dicht is telt het de nieuwe fouten, bijv. *Messages (2)*. *Wissen* maakt de lijst leeg.
-- **Ruimte op de MCU:** naast de IO-balk staat wat het programma gebruikt van wat er op de MCU past: `boxes 12/1024   programma 340/8192 B   cellen 60/2048`. Een draad kost geen box maar 2 bytes programma. Vanaf 90% van een limiet wordt de regel oranje.
+- **Ruimte op de MCU:** naast de IO-balk staat wat het programma gebruikt van wat er op de MCU past: `boxes 12/2048   programma 340/16384 B   cellen 60/4096`. Een draad kost geen box maar 2 bytes programma. Vanaf 90% van een limiet wordt de regel oranje.
 - **IO-balk bovenin** (onder de menubalk): peilmeters voor alle 10 audio-ingangen en -uitgangen, lampjes voor MIDI in/uit, samplerate, blokgrootte en cpu-belasting, en het laatst ontvangen en het laatst verzonden MIDI-bericht (leesbaar en ruw, bijv. `CC 74 = 127, kanaal 1  [B0 4A 7F]`; groen als het net binnenkwam of wegging).
 - **Kleuren van in- en uitgangen:** alle in- en uitgangen, audio (`adc`, `dac`, `bus.adc`, `bus.dac`) en MIDI, hebben dezelfde stijl: groen, of bij de beeldschermen donkere tekst op een verlicht vlak. Bediening die via MIDI-learn gekoppeld is, is oranje (beeldschermen: alleen het label, of een stipje in een cel van een matrix). **Rand:** dik = sample-rate, gewoon = block-rate. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`: kanaal 2, CC 74). Een via MIDI-learn
   gekoppelde bedieningsbox toont kanaal en nummer in de box zelf, in een strook onderin (bij een num rechts in de regel; een cel van een matrix wordt alleen oranje), bijv.
@@ -312,9 +312,13 @@ MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte v
 `LEARN(3)` wacht op alles: CC (0), noot (1, pas bij het loslaten), bend (2), NRPN (3), kanaal-aftertouch (4), polyfone aftertouch (5, nummer = noot) en
 program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los.
 `ACTIVITY` (20 keer per seconde): piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
-De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
+De meta-ruimte is 24 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 37: **twee keer zoveel ruimte.** 4096 cellen waarvan 2048 boxcellen (was 2048/1024), programma 16384 bytes (was 8192) en meta 24576 bytes, met de complete
+patch vanaf byte 8192. Een programma dat voorbereid te groot is (heel veel boxes zonder ingangen, zoals `adc`) geeft `TOO_BIG`. De berichten en het bestandsformaat
+veranderen niet. Een opgeslagen beeld van versie 36 wordt bij het opstarten geweigerd, en de vakken van `FlashStore` zijn nu 60 kB.
 
 Versie 36: **momentary en momentaries.** `momentary` (82) is `[op][dst][ob][toestand][in]` met een toestandscel; de editor en `midi.bind` (bron 3, actie 3: ruw)
 schrijven 1 of 0 in zijn uitgangscel. `momentaries` (105) heeft de vorm van `triggers`; de vierde toestandscel is de cel (+ 1) die de ingang `waarde` ingedrukt houdt.

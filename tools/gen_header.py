@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "editor"))
+from patchpack import PATCH_OFF  # noqa: E402
 from protocol import load_spec  # noqa: E402
 
 def instr_layout(n):
@@ -28,7 +29,7 @@ def main():
     assert lim["pool_fast_bytes"] % 8 == 0 and lim["pool_fast_bytes"] >= 4 * lim["cells"] and lim["pool_big_bytes"] % 8 == 0
     assert (lim["pool_fast_bytes"] + lim["pool_big_bytes"]) // 4 < 1 << 24, "pooladressen zijn 24 bit (woorden van 4 bytes)"
     assert 0 < lim["tmp_bufs"] < 0x7F and lim["cells"] <= 0xFF00 and lim["block_max"] >= 1, "ob-byte en tijdelijke-bufferadressen (0xFF00 + id)"
-    assert lim["meta_bytes"] >= 2 * lim["out_cells"] + 2048 and lim["prog_bytes"] <= 65535 and lim["meta_bytes"] <= 65535   # u16 offsets in het protocol
+    assert lim["meta_bytes"] >= PATCH_OFF >= 2 * lim["out_cells"] + 2048 and lim["prog_bytes"] % 16 == 0 and lim["prog_bytes"] <= 65535 and lim["meta_bytes"] <= 65535   # u16 offsets in het protocol
     L = [
         "// GENERATED door tools/gen_header.py uit shared/nodes.json - niet met de hand bewerken",
         "#pragma once",

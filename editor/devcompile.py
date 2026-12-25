@@ -2,7 +2,7 @@
 de volgorde, de blokplanning en de bytes van het programma."""
 import copy
 
-from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
+from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len, prep_cap, prep_words
 from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
 from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
@@ -688,6 +688,9 @@ class Compilation:
             ctrl_len = pos
         if pos > self.dev.prog_bytes:
             raise GraphError(f"programma te groot: {pos} bytes (max {self.dev.prog_bytes})")
+        words, cap = sum(prep_words(TYPES[x["b"][0]]) for x in plan), prep_cap(self.dev.prog_bytes)
+        if words > cap:                                    # zeldzaam: heel veel boxes met weinig ingangen (adc, read, ...)
+            raise GraphError(f"programma te groot: voorbereid {4 * words} bytes op de MCU (max {4 * cap})")
         self.plan, self.offsets, self.ctrl_len = plan, offsets, ctrl_len
 
     def layout(self, segs):

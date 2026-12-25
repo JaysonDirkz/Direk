@@ -22,6 +22,9 @@
 namespace direk {
 
 // grootste opslagbeeld (ca. 29 kB: programma, cellen, meta met de complete patch van de editor); meestal veel kleiner, zie serialize()
+// Woorden voor het voorbereide programma (decode()), per programma: 11/16 per byte bytecode. Gewone patches gebruiken er 0,59 a 0,64; een paar
+// types zonder ingangen meer (adc: 1). validate() weigert wat niet past (TOO_BIG); de editor rekent het zelf na (prep_cap in devcommon.py).
+constexpr size_t kDecWords = DIREK_MAX_PROG / 16 * 11;
 constexpr size_t kBlobMax = 16 + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
 constexpr int kAudioIn = DIREK_NADC;     // 10
 constexpr int kAudioOut = DIREK_NDAC;    // 10
@@ -193,9 +196,9 @@ class Engine {
   uint8_t prog_[2][DIREK_MAX_PROG];
   uint16_t plen_[2] = {};
   uint16_t clen_[2] = {};                  // de eerste clen_ bytes: het blokdeel (een keer per blok, zie process()); de rest per sample
-  // Drie grote tabellen staan buiten het object (Engine.cpp), zodat ze in een ander geheugen kunnen: dec_ en profAcc_ in het DTCM
+  // Drie grote tabellen staan buiten het object (Engine.cpp), zodat ze in een ander geheugen kunnen: dec_ in het DTCM
   // (DIREK_DTCM), meta_ in de SDRAM (DIREK_POOL_SDRAM). Er is dus een Engine per firmware, net als bij de standaardpool.
-  DWord* dec_[2];                          // voorbereid programma (DIREK_MAX_PROG woorden): celadressen als pointers (zie decode())
+  DWord* dec_[2];                          // voorbereid programma (kDecWords woorden): celadressen als pointers (zie decode())
   uint16_t dlen_[2] = {};
   uint16_t dctl_[2] = {};                  // kop van de eerste instructie na het blokdeel (of dlen_)
   uint16_t dfirst_[2] = {};                // kop van de eerste instructie (er kan toestand/extra voor staan)
@@ -207,13 +210,13 @@ class Engine {
   uint8_t ndlim_[2] = {};
   // profiler: steekproeven per instructie over een meetvenster (ongeveer 1 s). profileSample() (timer-interrupt) telt zolang
   // profState_ = kProfRun; de hoofdlus vraagt kProfFreeze, profileSample() bevestigt met kProfFrozen, dan leest en wist alleen de hoofdlus.
-  static constexpr int kMaxInstr = DIREK_MAX_PROG / 3 + 1;   // de kortste instructie is 3 bytes
+  static constexpr int kMaxInstr = DIREK_MAX_PROG / 4 + 1;   // de kortste instructie is 4 bytes
   enum : uint8_t { kProfOff, kProfRun, kProfFreeze, kProfFrozen };
-  uint32_t* profAcc_;                      // kMaxInstr tellers
-  // De kop van de instructie die nu draait (bits 8..19 = haar nummer); nullptr = buiten process(), &restW_ = in process() maar
-  // tussen de instructies (nummer 0xFFF). Een pointer opslaan is goedkoper dan een teller bijhouden: dat telt per instructie.
+  uint16_t* profAcc_;                      // kMaxInstr tellers (blijven op 0xFFFF staan)
+  // De kop van de instructie die nu draait (bits 8..21 = haar nummer); nullptr = buiten process(), &restW_ = in process() maar
+  // tussen de instructies (nummer 0x3FFF). Een pointer opslaan is goedkoper dan een teller bijhouden: dat telt per instructie.
   const DWord* volatile curW_ = nullptr;
-  DWord restW_ = {(uintptr_t)0xFFFu << 8};
+  DWord restW_ = {(uintptr_t)0x3FFFu << 8};
   volatile uint32_t profTotal_ = 0, profRest_ = 0; // alle steekproeven in het venster / die in process() buiten de instructies
   volatile uint8_t profState_ = kProfOff;
   bool profDirty_ = false;                 // het programma wisselde in dit venster: niet sturen

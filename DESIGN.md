@@ -43,14 +43,18 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - **groot** (SDRAM met `-DDIREK_POOL_SDRAM`, `DIREK_POOL_BIG_BYTES`): grote objecten en buffers. Standaard de hele SDRAM min 4 MB voor de gebruiker
     (`DIREK_SDRAM_RESERVE`) min het opslagbeeld en de meta.
 - **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
-  en de tellers van de profiler staan met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
+  staat met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
   de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
   zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
   (`add500` 130456 -> 136418 cycli per blok; oorzaak niet uitgezocht). `add1000` kost 53 % cpu: het programma raakt eerder vol dan de cpu.
+  Protocol 37 (programma 16 kB): `dec_` heeft `kDecWords` = 11/16 woord per byte bytecode in plaats van 1 (patches gebruiken er 0,59 a 0,64), en de
+  profilertellers zijn `u16` in het gewone SRAM. `validate()` telt de woorden na (`TOO_BIG`), de compiler ook (`prep_cap`). Gelinkt (`examples/seed_basic`):
+  SRAM 419132, DTCM 91672 bytes, dus 39 kB voor de stack; zonder `-DDIREK_DTCM` past het niet meer in het SRAM. Gemeten: even snel als met 8 kB
+  (`add1000` 253902 -> 253006, sequencer 66526 -> 66488 cycli per blok, zelfde uitvoer); `add2000` kost 101 % cpu, dus nu is de cpu de grens.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
-  - het voorbereide programma en de profiler ≤ 80 kB DTCM;
+  - het voorbereide programma ≤ 90 kB DTCM;
   - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB.
 - **Vrijgeven:** geheugen dat bij een compilatie vrijkomt wordt pas bij de **volgende** compilatie weer uitgedeeld: het oude programma
   draait door tot de wissel, en de MCU start nieuwe objecten en wist nieuwe buffers vóór de wissel. De MCU weigert (`BAD_ADDR`) een
@@ -126,8 +130,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   herstart overleeft. Zie `projects/seed_mch_node/main.cpp` (`AudioCallback`) voor de vier modi.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
-  elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. Elke byte
-  bytecode wordt hooguit een woord, dus `dec_` past altijd. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per
+  elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
+  telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per
   instructie per sample, voor en na deze indeling: `+` 27,5 -> 20,5; `phasor` 68 -> 58; DaisySP `ladder` 729 -> 690; patch.json 31 -> 27.
   Een grote `switch` tegenover computed goto scheelde in een prototype niets (13,2 tegen 12,9): wat per sample overblijft is de
   pointer per ingang (ook voor een constante) en de sprong. Blokuitvoering (een box rekent een heel blok) kwam in hetzelfde prototype op
@@ -138,7 +142,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   uitgang gaat naar de cel en, als de kop bit 30 heeft, naar de buffer `ob`. Een reeks instructies met eilandbit (bit 31) draait samen
   sample voor sample (`runIsland`, `step<false>`), zodat een draad terug in een lus de vorige sample leest, net als vroeger; een
   eiland leest alleen cellen. Ruwe MIDI (`midi.in`) wordt per stuk vooraf per sample uitgepakt (`rawSt_`...), zodat beide manieren
-  hetzelfde zien. De kop is `op | nummer << 8 (12 bits) | stap << 20 (10 bits) | ob << 30 | eiland << 31`; het nummer is voor
+  hetzelfde zien. De kop is `op | nummer << 8 (14 bits) | stap << 22 (8 bits) | ob << 30 | eiland << 31`; het nummer is voor
   de profiler, die alleen een pointer naar de draaiende kop krijgt (`curW_`), geen teller per instructie. `noise` krijgt zijn
   pc-afhankelijke optelling in het extra-woord.
   Stap 1: de compiler zet nog alles in een eiland (zelfde gedrag als ervoor). Gemeten (bench, cycli per instructie per sample):
@@ -362,7 +366,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     `content_hash` van een subpatch is de md5 van zijn bestandstekst zonder standen;
   - `patchfile.write` schrijft naast het bestand en wisselt dan om: een mislukte opslag laat het oude bestand heel. Lezen controleert de
     vorm en geeft een `PatchFileError` met de box erbij, geen halve patch. Een bestand van een nieuwere versie wordt geweigerd.
-  - De patch op de MCU (`patchpack`, in de meta vanaf byte 4096) is dezelfde inhoud: `NGP3` + lengte + zlib(JSON `{"patch", "cells",
+  - De patch op de MCU (`patchpack`, in de meta vanaf byte 8192) is dezelfde inhoud: `NGP3` + lengte + zlib(JSON `{"patch", "cells",
     "bufs", "file"}`). De firmware ziet de meta als ondoorzichtige bytes, dus geen protocolwijziging. Een patch die nog als NGP2 (Pd-tekst)
     op de MCU staat komt terug als platte graph; opnieuw opslaan vanuit het bestand zet hem goed.
   - Waarom geen Pd-tekst meer (versie 3 en 4, 2026-12-21): die moest ook in Pd te openen zijn. Dat kostte `@`-attributen, boxen in draden,
@@ -393,8 +397,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een
   andere versie wordt bij het opstarten geweigerd.
-- **Limieten** (`limits` in `nodes.json`): 2048 cellen waarvan 1024 boxcellen, programma 8192 bytes, meta 16384 bytes (posities en mc-tabel
-  tot byte 4096, daarna de complete patch), 16 buffers.
+- **Limieten** (`limits` in `nodes.json`): 4096 cellen waarvan 2048 boxcellen, programma 16384 bytes, meta 24576 bytes (posities en mc-tabel
+  tot byte 8192, daarna de complete patch), 16 buffers.
 
 ## 6. Tests (moeten allemaal slagen voor een commit)
 

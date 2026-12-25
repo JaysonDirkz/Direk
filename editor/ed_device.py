@@ -364,7 +364,7 @@ class EditorDevice:
         old, C = self._meta_sent, proto.META_CHUNK
         if old is not None and len(old) != len(meta):
             old = None
-        # alleen de stukken die veranderd zijn (de meta is 16 kB); weet de editor niet wat er staat, dan alles
+        # alleen de stukken die veranderd zijn (de meta is 24 kB); weet de editor niet wat er staat, dan alles
         frames = [proto.msg_meta_write(o, meta[o:o + C]) for o in range(0, len(meta), C) if old is None or old[o:o + C] != meta[o:o + C]]
         frames.append(proto.msg_save())
         try:

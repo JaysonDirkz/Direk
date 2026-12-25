@@ -861,7 +861,7 @@ def test_memory_budget():
     sz = int(asm.split("ng_sz:")[1].split()[1])
     print(f"(Cortex-M7, met DIREK_POOL_SDRAM: {sec.get('.bss', 0)} B pool + {sz} B Engine intern RAM, {sec.get('.sdram_bss', 0)} B SDRAM)")
     ok("Seed: snel deel van de pool + Engine < 128 kB intern RAM", sec.get(".bss", 0) + sz < 128 * 1024, str((sec, sz)))
-    ok("Seed: voorbereid programma en profiler <= 80 kB DTCM (de rest is voor de stack en je eigen data)", 0 < sec.get(".dtcmram_bss", 0) <= 80 * 1024, str(sec))
+    ok("Seed: voorbereid programma <= 90 kB DTCM (de rest is voor de stack en je eigen data)", 0 < sec.get(".dtcmram_bss", 0) <= 90 * 1024, str(sec))
     ok("Seed: het grote deel vult de SDRAM tot op 4 MB na", 64 * 2**20 - 4 * 2**20 - 64 <= sec.get(".sdram_bss", 0) <= 64 * 2**20 - 4 * 2**20, str(sec))
 
 

@@ -38,5 +38,16 @@ def _enc_len(ins) -> int:
     return sum(2 if isinstance(x, tuple) else 1 for x in ins)
 
 
+def prep_words(spec) -> int:
+    """Woorden van 4 bytes die een instructie van dit type in het voorbereide programma van de MCU kost (Engine::decode)."""
+    extra = bool(spec["imm"] or spec["immlen"]) or spec["cname"] == "NOISE"
+    return 3 + len(spec["inputs"]) + (2 if extra else 1 if spec["state"] else 0)
+
+
+def prep_cap(prog_bytes: int) -> int:
+    """Hoeveel woorden de MCU daarvoor heeft (kDecWords in Engine.h): 11/16 woord per byte programma. Patches gebruiken er 0,59 a 0,64."""
+    return prog_bytes // 16 * 11
+
+
 def _size_txt(b: int) -> str:
     return f"{b / 1048576:.1f} MB" if b >= 1048576 else (f"{b / 1024:.1f} kB" if b >= 1024 else f"{b} B")

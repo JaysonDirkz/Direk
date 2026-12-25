@@ -90,7 +90,7 @@ static inline uint32_t zbAhead(float x) { return x >= 0.0f ? (x <= (float)kZbRin
 
 // het soort object: delay en delay.rd (een delay in een lus) zijn hetzelfde object, dus een delay die in of uit een lus gaat houdt zijn inhoud
 static inline uint8_t objType(uint8_t op) { return op == DIREK_DSP_DELAY_RD ? (uint8_t)DIREK_DSP_DELAY : op; }
-static_assert(DIREK_MAX_PROG / 3 + 1 < 0xFFF, "de kop van een voorbereide instructie heeft 12 bits voor haar nummer (0xFFF = geen)");
+static_assert(DIREK_MAX_PROG / 4 + 1 < 0x3FFF, "de kop van een voorbereide instructie heeft 14 bits voor haar nummer (0x3FFF = geen)");
 
 // ---- de geheugenpool ------------------------------------------------------------------------------------------------
 // Snel deel (intern RAM): de cellen en kleine objecten. Groot deel: met -DDIREK_POOL_SDRAM in de Daisy SDRAM (zelfde sectie als
@@ -124,17 +124,17 @@ uint8_t* Engine::blobBuffer() { return g_blob; }
 alignas(8) static uint8_t g_meta[DIREK_META_BYTES] DIREK_POOL_ATTR;     // alleen in de hoofdlus gebruikt
 alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG_BYTES) : 8] DIREK_POOL_ATTR;
 
-// Het voorbereide programma en de tellers van de profiler: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
+// Het voorbereide programma: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
 // libDaisy), zonder wachttijd en buiten het SRAM. Die sectie wordt bij het opstarten niet gewist: dat hoeft niet, want dec_ wordt
-// alleen gelezen tot dlen_ (0 tot de eerste decode()) en de profiler wist zijn tellers als hij aangaat.
+// alleen gelezen tot dlen_ (0 tot de eerste decode()). De tellers van de profiler staan in het gewone geheugen.
 #if defined(DIREK_DTCM) && !defined(DIREK_FAST_ATTR)
 #define DIREK_FAST_ATTR __attribute__((section(".dtcmram_bss")))
 #endif
 #ifndef DIREK_FAST_ATTR
 #define DIREK_FAST_ATTR
 #endif
-static Engine::DWord g_dec[2][DIREK_MAX_PROG] DIREK_FAST_ATTR;
-static uint32_t g_profAcc[DIREK_MAX_PROG / 3 + 1] DIREK_FAST_ATTR;
+static Engine::DWord g_dec[2][kDecWords] DIREK_FAST_ATTR;
+static uint16_t g_profAcc[DIREK_MAX_PROG / 4 + 1];
 
 // De velden hebben hun beginwaarde in Engine.h; hier de pool en de grote tabellen.
 Engine::Engine() {
@@ -427,6 +427,7 @@ static constexpr unsigned kMaxStates = 64;                 // standen van een to
 // ctl: het blokdeel (bytes); daar geen tijdelijke buffers en geen eiland (het draait een keer, op sample 0)
 bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const {
 #define FAIL(c) do { *code = (c); return false; } while (0)
+  size_t words = 0;                                      // van het voorbereide programma (zelfde telling als decode())
   size_t pc = 0, skipEnd = 0;                            // skipEnd: het einde van wat de laatste if.skip overslaat
   bool skipIsl = false;
   while (pc < len) {
@@ -435,6 +436,8 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     if (op >= DIREK_NTYPES) FAIL(DIREK_ERR_BAD_OP);
     uint8_t il = DIREK_ILEN[op];
     if (il == 0 || pc + il > len || !supported(op)) FAIL(DIREK_ERR_BAD_OP);
+    words += 3u + DIREK_NIN[op] + (il > immAt(op) || op == DIREK_NOISE ? 2u : (DIREK_NSTATE[op] ? 1u : 0u));
+    if (words > kDecWords) FAIL(DIREK_ERR_TOO_BIG);
     if ((unsigned)rd16(p + pc + 1) + DIREK_NOUT[op] > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);   // alle uitgangscellen (midi.in: 4)
     const uint8_t ob = p[pc + 3], obuf = ob & DIREK_OB_NONE;    // [op][dst][ob]: bit 7 eiland, bit 0..6 uitgangsbuffer
     if (obuf != DIREK_OB_NONE && obuf + DIREK_NOUT[op] > DIREK_TMP_BUFS) FAIL(DIREK_ERR_BAD_ADDR);
@@ -733,8 +736,8 @@ void Engine::profileSample() {
   profTotal_ = profTotal_ + 1;
   const DWord* const c = curW_;
   if (!c) return;                                        // buiten process()
-  const uint32_t i = ((uint32_t)c->u >> 8) & 0xFFFu;     // het nummer staat in de kop
-  if (i < (uint32_t)kMaxInstr) profAcc_[i]++;
+  const uint32_t i = ((uint32_t)c->u >> 8) & 0x3FFFu;    // het nummer staat in de kop
+  if (i < (uint32_t)kMaxInstr) { if (profAcc_[i] != 0xFFFFu) profAcc_[i]++; }
   else profRest_ = profRest_ + 1;
 }
 
@@ -1130,9 +1133,9 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
 // Het voorbereide programma (zie decode()): per instructie [extra?][toestand?][kop][dst][ob][ingangen...]; w wijst naar de kop.
 // Alles staat zo op een vaste afstand van de kop, voor elk type: geen tabel nodig om een ingang, toestand of extra te vinden.
 // Een ingang is een cel of een tijdelijke buffer (bit 0 van de pointer: dan telt sample s mee); ob is de tijdelijke uitgangsbuffer
-// (of nullptr). De kop: op | nummer van de instructie << 8 (12 bits, voor de profiler) | stap naar de volgende kop << 20 (10 bits) | heeft ob (bit 30) | eiland (bit 31).
+// (of nullptr). De kop: op | nummer van de instructie << 8 (14 bits, voor de profiler) | stap naar de volgende kop << 22 (8 bits) | heeft ob (bit 30) | eiland (bit 31).
 // Het ob-bit in de kop spaart per instructie een load en vergelijking (de kop staat al in een register).
-static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0x3FFu;
+static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0xFFu;
 
 // Een rij of kolom van een matrix: naar beneden afgerond en begrensd op 0..n-1 (NaN: 0)
 static inline uint32_t gridIndex(float x, uint32_t n) { return x >= (float)n ? n - 1 : (x >= 1.0f ? (uint32_t)x : 0u); }
@@ -1924,7 +1927,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
     const uint32_t head = (uint32_t)w[0].u;
     if (head & kIsland) {                                // eiland: eerst het einde zoeken (een keer per stuk), dan per sample
       const DWord* e = w;
-      while (e < end && (e[0].u & kIsland)) e += (e[0].u >> 20) & kStepMask;
+      while (e < end && (e[0].u & kIsland)) e += (e[0].u >> 22) & kStepMask;
       for (uint32_t s = 0; s < n; s++) runIsland(w, e, in, out, s);
       w = e;
       continue;
@@ -1942,7 +1945,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
       case DIREK_IDLE_SKIP: if (!evRun_) { w = (const DWord*)w[-2].v; continue; } break;       // geen MIDI en niets van de editor
       default: runFast(op, w, n, in, out); break;        // alle typen buiten de kern (DaisySP)
     }
-    w += (head >> 20) & kStepMask;
+    w += (head >> 22) & kStepMask;
   }
   curW_ = &restW_;
 }
@@ -1966,15 +1969,15 @@ void Engine::runIsland(const DWord* w, const DWord* const end, const float* cons
       case DIREK_IF_SKIP: if (*w[3].p == 0.0f) { w = (const DWord*)w[-2].v; continue; } break;
       default: step<false>(op, w, s, in, out); break;
     }
-    w += (head >> 20) & kStepMask;
+    w += (head >> 22) & kStepMask;
   }
 }
 
 // Zet de (gevalideerde) bytecode van programma `slot` om naar DWords, zodat process() geen adressen meer hoeft uit te rekenen:
-// [extra?][toestand?][kop: op | nummer << 8 | stap << 20 | ob << 30 | eiland << 31][dst][ob][ingang...]. Met extra staat er altijd een
+// [extra?][toestand?][kop: op | nummer << 8 | stap << 22 | ob << 30 | eiland << 31][dst][ob][ingang...]. Met extra staat er altijd een
 // toestandsplek (eventueel leeg), zodat extra steeds op w[-2] en toestand op w[-1] staat. Een celadres wordt een float*, de bytes na de
 // celadressen een pointer erheen (imm, buffer-id), en een DaisySP-object een pointer naar het object in de pool.
-// Elke instructie heeft minstens een celadres (2 bytes) plus de opcode, dus nooit meer DWords dan bytes: DIREK_MAX_PROG is genoeg.
+// validate() heeft al nageteld dat het in kDecWords past.
 void Engine::decode(uint8_t slot) {
   const uint8_t* p = prog_[slot];
   DWord* w = dec_[slot];
@@ -2000,7 +2003,7 @@ void Engine::decode(uint8_t slot) {
     const uint8_t op = q[0];
     const uint8_t nst = DIREK_NSTATE[op], nin = DIREK_NIN[op];
     const bool extra = DIREK_ILEN[op] > immAt(op) || op == DIREK_NOISE;     // noise: de optelling van zijn LCG (hangt van pc af)
-    const uint16_t h = (uint16_t)(n + (extra ? 2 : (nst ? 1 : 0)));   // de kop; past altijd: elke byte bytecode wordt hooguit een woord
+    const uint16_t h = (uint16_t)(n + (extra ? 2 : (nst ? 1 : 0)));   // de kop; past altijd (validate())
     const uint8_t ob = q[3], obuf = ob & DIREK_OB_NONE;
     DWord* d = w + h;
     if (extra) {
@@ -2015,7 +2018,7 @@ void Engine::decode(uint8_t slot) {
     if (op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
     if (extra || nst) d[-1].p = nst ? m_ + rd16(q + 4) : nullptr;
     if (prev < 0) dfirst_[slot] = h;
-    else w[prev].u |= (uintptr_t)(h - prev) << 20;
+    else w[prev].u |= (uintptr_t)(h - prev) << 22;
     if (pc == clen_[slot]) { dctl_[slot] = h; nctl_[slot] = ni; }
     d[0].u = (uintptr_t)op | ((uintptr_t)ni << 8) | ((ob & DIREK_OB_ISLAND) ? kIsland : 0u) | (obuf == DIREK_OB_NONE ? 0u : kHasOb);
     d[1].p = m_ + rd16(q + 1);
@@ -2047,7 +2050,7 @@ void Engine::decode(uint8_t slot) {
   }
   if (skip) skip[-2].v = w + n;                          // springt naar het einde van het programma
   ndlim_[slot] = nlim;
-  if (prev >= 0) w[prev].u |= (uintptr_t)(n - prev) << 20;
+  if (prev >= 0) w[prev].u |= (uintptr_t)(n - prev) << 22;
   if (clen_[slot] >= plen_[slot]) { dctl_[slot] = n; nctl_[slot] = ni; }
   dlen_[slot] = n;
   ninstr_[slot] = ni;

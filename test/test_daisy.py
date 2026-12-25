@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sim7 import Harness7, ref_op7, ref_bufidx, f32, SR                         # noqa: E402
 import protocol as proto                                            # noqa: E402
+from devcommon import prep_cap                                      # noqa: E402
 from compiler import from_raw, IDLE_SKIP, Graph, GraphError, Device, LOOKUP, TYPES, build_mc_table, flatten, grid_cells  # noqa: E402
 
 PASS = FAIL = 0
@@ -1218,6 +1219,26 @@ def test_patching():
     h.events.clear()
     h.send(proto.msg_prog_commit(proto.SPEC["limits"]["prog_bytes"] + 1, 0))
     ok("te groot: TOO_BIG", any(e[0] == "TOO_BIG" for e in h.errors()), str(h.errors()))
+    # past in de bytes, maar niet in het voorbereide programma: adc kost 5 woorden voor 5 bytes. Precies vol mag wel.
+    cap = prep_cap(proto.SPEC["limits"]["prog_bytes"])
+    adc = bytes([LOOKUP["adc"]["id"], 0, 0, 0x7F, 0])
+    for n, want in ((cap // 5, False), (cap // 5 + 1, True)):
+        h.events.clear()
+        prog = adc * n
+        for off in range(0, len(prog), proto.PROG_CHUNK):
+            h.send(proto.msg_prog_write(off, prog[off:off + proto.PROG_CHUNK]))
+        h.send(proto.msg_prog_commit(len(prog), 0))
+        ok(f"voorbereid programma, {n} x adc: {'TOO_BIG' if want else 'past'}", any(e[0] == "TOO_BIG" for e in h.errors()) == want, str(h.errors()))
+    h.run(2)
+    g = Graph()
+    g.add_node("buffer", ["t", 64])
+    for _ in range(1900):
+        g.add_node("read", ["t"])
+    try:
+        Device().compile(g); err = ""
+    except GraphError as e:
+        err = str(e)
+    ok("de editor weigert zo'n programma zelf", "voorbereid" in err, err)
     h.close()
 
 
