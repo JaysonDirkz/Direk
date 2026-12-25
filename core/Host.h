@@ -77,7 +77,7 @@ class Host {
   //      op volle snelheid past; is ook dat te laat (> ~200%), dan zoals 0
   // Daarnaast heeft de hoofdlus in elke modus recht op 1/kMainShare van de tijd. Vlak onder 100% is geen blok (of maar een enkel blok)
   // te laat, maar blijft er ook niets over. Wat hij tekortkomt telt op; is dat een heel blok, dan wordt er precies een
-  // overgeslagen (modus 3 gaat dan eerst naar halve snelheid).
+  // overgeslagen. Ook in modus 3: die gaat pas naar halve snelheid als een blok echt te laat is.
   // Overslaan na te late blokken duurt tot de hoofdlus een hele ronde heeft gedraaid (loop()); anders krijgt hij alleen het restje tot de volgende
   // interrupt, en dat is vaak bijna niets. Zo blijft de editor in alle modi werken en herstelt alles als je een box weghaalt.
   void audio(const float* const* in, float* const* out, size_t n) {
@@ -179,10 +179,7 @@ class Host {
       skipping_ = false; late_ = false; lateRun_ = 0;
     }
     if (mode != 3) half_ = false;
-    if (owed_ >= 16 * blockUs) {                                     // de hoofdlus komt een heel blok tekort
-      if (mode != 3 || half_) { skip(out, n, mode, blockUs); return; }
-      half_ = true; owed_ = 0;
-    }
+    if (owed_ >= 16 * blockUs) { skip(out, n, mode, blockUs); return; }   // de hoofdlus komt een heel blok tekort
     const uint32_t t0 = ticks_();
     if (half_) {
       const size_t h = (n + 1) / 2;

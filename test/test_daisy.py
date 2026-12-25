@@ -2567,7 +2567,9 @@ def test_host():
     ok("hoofdlus houdt tijd, modus 1: stilte in dat blok", 4 <= sum(o == [0.0] * 8 for o in sk) <= 10 and all(o in (ramp, [0.0] * 8) for o in sk))
     mode(3); h.cmd("HIRQ 0")
     sk = [hrun(8, 165)[0][0] for _ in range(200)]
-    ok("hoofdlus houdt tijd, modus 3: halve snelheid", half in sk and M not in sk[:sk.index(half) + 1], str(sk[-1]))
+    ok("hoofdlus houdt tijd, modus 3: af en toe een blok overslaan, op volle snelheid", 2 <= sum(o == M for o in sk) <= 5 and all(o in (ramp, M) for o in sk), str(sum(o == M for o in sk)))
+    hrun(8, 170)
+    ok("modus 3: pas na een te laat blok halve snelheid", hrun(8, 165)[0][0] == half)
     mode(0); h.cmd("HLOOP 7")
     h.cmd("HCLOCK 0")
     outs = [hrun(8, 5000)[0][0] for _ in range(6)]
