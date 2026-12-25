@@ -174,7 +174,7 @@ class Engine {
     uint8_t cc[128];
     int16_t bend;            // -8192..8191
     uint8_t held[16];        // bit per noot: ingedrukt (voor MIDI-learn)
-    uint8_t nvel[128];       // velocity van de laatste note-on per noot (voor MIDI-learn)
+    uint8_t nvel[128];       // velocity per noot, 0 na het loslaten; bit 7 wisselt bij elk bericht (voor MIDI-learn)
     uint8_t pat[128];        // polyfone aftertouch per noot
     uint8_t press, prog;     // kanaal-aftertouch en het laatste program change
     uint8_t nrpnSel;         // bit 0/1: CC 99/98 ooit ontvangen, bit 2: een NRPN gekozen (en daarna geen RPN)

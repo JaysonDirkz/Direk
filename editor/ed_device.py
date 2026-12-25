@@ -7,7 +7,7 @@ import dearpygui.dearpygui as dpg
 
 import canvas_base
 import protocol as proto
-from nodespec import state_index, states_of
+from nodespec import NOTE_WIDGETS, state_index, states_of
 from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_table, flatten, macro_sub, pack_patch,
     patch_offset, to_raw, unpack_patch, walk_fids)
 from link import SerialLink, list_port_labels
@@ -568,12 +568,12 @@ class EditorDevice:
     LEARN_KEYS = ("cc", "note", "bend", "nrpn", "at", "pat", "prog")   # soort uit LEARNED -> 'kind' in node['learn']
 
     def learn_mode(self, uid):
-        """Waar een box op wacht bij MIDI-learn: 'cc', 'nrpn', 'ch' (midi-boxen), 'gate' (toggle/trigger: een noot),
+        """Waar een box op wacht bij MIDI-learn: 'cc', 'nrpn', 'ch' (midi-boxen), 'gate' (toggle/trigger/momentary: een noot),
         'value' (slider/knob/num: CC, NRPN, bend, velocity, aftertouch of program change) of None."""
         w = self.cv.widget(uid)
         if w and self.cv.is_level(uid):                             # een slider of num met een draad is niet te bedienen
             return None
-        if w in ("toggle", "trigger"):
+        if w in NOTE_WIDGETS:
             return "gate"
         if w in LEARN_WIDGETS:
             return "value"
@@ -592,7 +592,7 @@ class EditorDevice:
         todo = cv.learn_items([u for u in cv.sel if u in cv.graph.nodes], lambda p: self.learn_mode(p) is not None) if only is None else [only]
         if not todo:
             return self.set_msg("MIDI-learn: selecteer eerst een of meer midi-boxen (midi.cc, midi.note, ...) of bedieningsboxen "
-                                "(slider, knob, num, toggle, trigger, of een matrix zoals knobs 3 4) en druk op L")
+                                "(slider, knob, num, toggle, trigger, momentary, of een matrix zoals knobs 3 4) en druk op L")
         if not self.link or self.pong is None:
             return self.set_msg("MIDI-learn werkt alleen met een verbonden MCU")
         self.learn = {"todo": [cv.full(p) for p in todo], "n": len(todo), "used": set(), "t": time.time()}

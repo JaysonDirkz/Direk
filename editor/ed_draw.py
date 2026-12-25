@@ -534,6 +534,14 @@ class EditorDraw:
         for tri in ((A, B, C), (A, C, F), (C, D, E), (C, E, F)):
             self.put("draw_triangle", *tri, color=(0, 0, 0, 0), fill=c)   # zonder lijn: die steekt uit bij de punten
 
+    def draw_momentary(self, uid, rect, col, z, editing):
+        """Drukknop: een ronde knop, gekleurd zolang hij ingedrukt is."""
+        x, y, w, h = rect
+        s = min(w, h)
+        on = self.cv.widget_value(uid)
+        self.put("draw_circle", ((x + w / 2) * z, (y + h / 2) * z), (s / 2 - max(2.0, s / 6)) * z, color=SEL if on else blend(WIRE, BOX_FILL, 0.4),
+                 fill=SEL if on else blend(WIRE, BOX_FILL, 0.8), thickness=max(1.0, z))
+
     def draw_num(self, uid, rect, col, z, editing):
         """Getalbox: het getal dat je instelt, of met een draad de waarde die binnenkomt (iets lichter: niet in te vullen)."""
         x, y, w, h = rect

@@ -221,7 +221,7 @@ class CanvasPanel:
         p = self.item_at(uid, px, py)
         if p is None or self.is_level(p):
             return None
-        what = {"slider": "slider", "knob": "value", "num": "value", "toggle": "press", "trigger": "press"}.get(self.widget(p))
+        what = {"slider": "slider", "knob": "value", "num": "value", "toggle": "press", "trigger": "press", "momentary": "press"}.get(self.widget(p))
         return what and (what, p, 0)
 
     def item_at(self, uid, px, py):

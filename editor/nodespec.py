@@ -225,11 +225,17 @@ def grid_cell(node, k) -> dict:
     return c
 
 
+def kept_val(node, spec):
+    """De stand van een bedieningsbox om te bewaren of te kopieren, of None: een ingedrukte momentary is weer los als je hem laadt."""
+    return None if spec.get("widget") == "momentary" else node.get("val")
+
+
 def cells_dict(node) -> list:
     """De standen en MIDI-learn van de cellen van een matrix, om op te slaan ([] bij een andere box)."""
     if not TYPES[node["type"]].get("grid"):
         return []
-    return [{k: (dict(c[k]) if k == "learn" else c[k]) for k in ("val", "learn") if c.get(k) is not None} for c in grid_cells(node)]
+    return [{k: v for k, v in (("val", kept_val(c, TYPES[c["type"]])), ("learn", dict(c["learn"]) if c.get("learn") is not None else None))
+             if v is not None} for c in grid_cells(node)]
 
 
 # midi.sysexout("abc", , 65, ): sysex met vaste tekst/bytes en ingangen (elke lege plek is een ingang, als byte). Klapt open tot
@@ -421,7 +427,7 @@ def from_raw(raw) -> float:
     return float(raw)
 
 
-VALUE_WIDGETS = ("slider", "knob", "toggle", "num")      # bedieningsboxen met een stand (`val`) in hun eigen cel
+VALUE_WIDGETS = ("slider", "knob", "toggle", "num", "momentary")      # bedieningsboxen met een stand (`val`) in hun eigen cel
 
 
 def const_value(node, spec) -> float:
@@ -430,6 +436,8 @@ def const_value(node, spec) -> float:
     widget = spec.get("widget")
     if widget == "toggle":                                 # het nummer van de stand
         return float(state_index(node.get("val") or 0.0, len(args))) if args else 1.0 if node.get("val") else 0.0
+    if widget == "momentary":
+        return 1.0 if node.get("val") else 0.0
     if widget in VALUE_WIDGETS:
         lims = widget_limits(node, spec)
         v = node.get("val")
@@ -440,15 +448,16 @@ def const_value(node, spec) -> float:
     return args[0] if args else spec["args"][0]["default"]
 
 
-# MIDI-learn op bedieningsboxen: de soort uit `learn` -> bron van midi.bind. Een noot is bij toggle/trigger 'ingedrukt'
+# MIDI-learn op bedieningsboxen: de soort uit `learn` -> bron van midi.bind. Een noot is bij toggle/trigger/momentary 'ingedrukt'
 # (bron 3), bij slider/knob/num de velocity van die noot (bron 4).
-LEARN_WIDGETS = ("slider", "knob", "num", "toggle", "trigger")
+LEARN_WIDGETS = ("slider", "knob", "num", "toggle", "trigger", "momentary")
+NOTE_WIDGETS = ("toggle", "trigger", "momentary")  # knoppen: die leren een noot
 
 
 BIND_SRC = {"cc": 0, "bend": 1, "nrpn": 2, "note": 4, "at": 5, "pat": 6, "prog": 7}
 
 
-LEARN_KINDS_OF = {"toggle": ("note",), "trigger": ("note",)}            # de rest: alles uit BIND_SRC
+LEARN_KINDS_OF = {w: ("note",) for w in NOTE_WIDGETS}                    # de rest: alles uit BIND_SRC
 
 
 NO_NUM = ("bend", "at", "prog")                    # berichten zonder nummer
@@ -469,6 +478,8 @@ def midi_bind(node, spec):
         return ch, num, BIND_SRC[kind], 0.0, float(len(node["args"]))
     if widget in ("toggle", "trigger"):
         return ch, num, 3 + 8 * (1 if widget == "toggle" else 2), 0.0, float(len(node["args"]) if stepped else 2) if widget == "toggle" else 1.0
+    if widget == "momentary":                              # ruw: 1 zolang de noot ingedrukt is, dan 0
+        return ch, num, 3 + 8 * 3, 0.0, 1.0
     lims = widget_limits(node, spec)
     if lims is None or lims[1] == float("inf"):
         return ch, num, BIND_SRC[kind] + 8 * 3, 0.0, 1.0
@@ -511,7 +522,7 @@ CTRL_SOURCES = {"slider", "knob", "samplerate", "blocksize",
 # Boxen met toestand die op hun ingangen reageren: per tick tellen, vergelijken met de vorige tick, een tick vertragen (z).
 # De MIDI-uit-boxen sturen per tick (midi.sysexoutbuf alleen met een buffer die zelf block-rate beschreven wordt, zie
 # control_rate). slide, phasor, lfo, noise en DaisySP lopen op samples: die blijven sample-rate.
-CTRL_EVENT = {"toggle", "trigger", "counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
+CTRL_EVENT = {"toggle", "trigger", "momentary", "counter", "acc", "sah", "latch", "delta", "change", "posdelta", "negdelta", "z",
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
 
 # Matrices: altijd block-rate (een audio-ingang levert zijn laatste sample).
@@ -547,7 +558,7 @@ CTRL_PURE = {"+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", 
 
 # Wat alleen verandert door MIDI of de editor (idle.skip): een bron, of een box die niets anders doet dan op zijn ingangen reageren en een
 # tick later weer stil staat (de puls van een trigger). Tellers, z, delta e.d. lopen door en horen er niet bij.
-IDLE_OK = CTRL_SOURCES | CTRL_PURE | {"toggle", "trigger"} | GRID_NAMES
+IDLE_OK = CTRL_SOURCES | CTRL_PURE | {"toggle", "trigger", "momentary"} | GRID_NAMES
 
 
 def base_name(spec):

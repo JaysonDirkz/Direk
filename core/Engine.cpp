@@ -404,8 +404,8 @@ static bool hasReader(const uint8_t* p, size_t len, uint8_t rdOp, uint32_t a) {
   return false;
 }
 
-// een matrix (sliders, knobs, nums, toggles, triggers)
-static constexpr bool gridOp(uint8_t op) { return op >= DIREK_SLIDERS && op <= DIREK_TRIGGERS; }
+// een matrix (sliders, knobs, nums, toggles, triggers, momentaries)
+static constexpr bool gridOp(uint8_t op) { return op >= DIREK_SLIDERS && op <= DIREK_MOMENTARIES; }
 static constexpr unsigned kMaxStates = 64;                 // standen van een toggle (toggle 0 5 7)
 
 // ctl: het blokdeel (bytes); daar geen tijdelijke buffers en geen eiland (het draait een keer, op sample 0)
@@ -932,7 +932,8 @@ void Engine::midiMsg(uint8_t status, uint8_t d1, uint8_t d2) {
     c.prog = d1;
   } else if (kind == 0x90 || kind == 0x80) {
     const uint8_t bit = (uint8_t)(1u << (d1 & 7));       // voor MIDI-learn
-    if (kind == 0x90) { c.held[d1 >> 3] |= bit; c.nvel[d1] = d2; } else c.held[d1 >> 3] &= (uint8_t)~bit;
+    if (kind == 0x90) c.held[d1 >> 3] |= bit; else c.held[d1 >> 3] &= (uint8_t)~bit;
+    c.nvel[d1] = (uint8_t)((kind == 0x90 ? d2 : 0) | (~c.nvel[d1] & 0x80));
   }
   wake();                                                 // na de wijziging: de volgende tick draait wat van MIDI afhangt
 }
@@ -1287,7 +1288,14 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         ST(1) = c; ST(2) = hi;
         break;
       }
-      case DIREK_SLIDERS: case DIREK_KNOBS: case DIREK_NUMS: case DIREK_TOGGLES: case DIREK_TRIGGERS: {
+      case DIREK_MOMENTARY: {                                // de pc en midi.bind schrijven 1 (ingedrukt) of 0 (los) in de eigen cel; een wisseling
+        const float hi = IN(0) > 0.0f ? 2.0f : 1.0f;         // op de ingang doet hetzelfde. ST(0) zoals bij toggle; net gemaakt of geladen: los
+        if (hi != ST(0)) *dst = hi - 1.0f;
+        ST(0) = hi;
+        v = *dst;
+        break;
+      }
+      case DIREK_SLIDERS: case DIREK_KNOBS: case DIREK_NUMS: case DIREK_TOGGLES: case DIREK_TRIGGERS: case DIREK_MOMENTARIES: {
         // Matrix: dst[0..3] = gekozen rij, kolom, waarde en celnummer, dst[4 + k] = de stand van cel k (bij triggers: een teller van pulsen).
         // Alleen de gekozen cel kost tijd. IMM: [welke ingangen een draad hebben: rij, kolom, waarde, index (bit 0..3); bit 7: de cellen
         // zijn kolom voor kolom genummerd in plaats van rij voor rij][rijen][kolommen]. Toestand: ST(0) aanraking in de editor
@@ -1295,6 +1303,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         // cel k aan, ST(3) de vorige waarde op de ingang. De eerste twee ticks alleen onthouden, zodat er bij het laden niets verandert (een
         // audio-ingang levert pas in de tweede tick zijn waarde). Toggles met standen: IMM[3] = hoeveel, een cel is dan het nummer van zijn
         // stand (vanaf 0) en de waarden staan achter de cellen; stand is ingang 4 (bit 4), ST(4) de vorige waarde daarvan.
+        // Momentaries: ST(3) is het nummer + 1 van de cel die de ingang waarde ingedrukt houdt, 0 = geen.
         const uint8_t* const g = IMM;
         const uint32_t cols = g[2], cells = (uint32_t)g[1] * cols, run = (g[0] & 0x80) ? g[1] : cols;   // run: zoveel cellen op een rij (of kolom)
         const bool made = ST(2) == 0.0f, fresh = ST(2) <= 0.0f, click = ST(0) != ST(1);
@@ -1314,7 +1323,15 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         float* const cell = dst + 4;
         bool pulse = !made && t == k;                         // (alleen voor triggers)
         if (op == DIREK_TRIGGERS && click && !made && t < cells) cell[t] += 1.0f;
-        if (g[0] & 4) {
+        if (op == DIREK_MOMENTARIES) {
+          if (made) for (uint32_t i = 0; i < cells; i++) cell[i] = 0.0f;   // ingedrukt bewaard: na het laden weer los
+          const uint32_t was = (uint32_t)ST(3), now = (g[0] & 4) && IN(2) > 0.0f ? k + 1 : 0;
+          if (now != was) {
+            if (was && was <= cells) cell[was - 1] = 0.0f;
+            if (now) cell[now - 1] = 1.0f;
+            ST(3) = (float)now;
+          }
+        } else if (g[0] & 4) {
           const float x = IN(2);
           if (op == DIREK_TRIGGERS) {
             if (!fresh && x > 0.0f && !(ST(3) > 0.0f)) { pulse = true; cell[k] += 1.0f; }
@@ -1367,7 +1384,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
           const int nt = ccOf(IN(1));
           x = b2f(c.held[nt >> 3] >> (nt & 7) & 1);       // 1 zolang de noot ingedrukt is
         } else if (src == 4) {
-          x = c.nvel[ccOf(IN(1))];                     // velocity van de laatste aanslag van deze noot
+          x = c.nvel[ccOf(IN(1))];                     // velocity van deze noot (0 = los), + 128 om en om: elke aanslag is nieuw, ook een even harde
         } else if (src == 5) {
           x = c.press;
         } else if (src == 6) {
@@ -1378,13 +1395,14 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         const float last = *dst;
         v = x + 1.0f;
         if (last == 0.0f || last == v) break;
+        if (src == 4 && x > 127.0f) x -= 128.0f;                         // de velocity zonder het wisselbit
         float* const t = INP(5);
         if (act == 0) *t = IN(3) + x / full * (IN(4) - IN(3));        // schalen naar lo..hi
         else if (act == 3) *t = x;                                      // ruwe waarde (getalbox zonder grenzen)
         else if (x > 0.0f && last <= 1.0f)                              // indrukken (van 0 naar meer)
           *t = act == 1 ? (*t + 1.0f < IN(4) ? *t + 1.0f : 0.0f) : *t + (op == DIREK_MIDI_BINDC ? 1.0f : 0.5f);   // toggle: de volgende van IN(4) standen / klikteller van een trigger
         else break;                                                     // loslaten
-        if (op == DIREK_MIDI_BINDC) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen
+        if (op == DIREK_MIDI_BINDC && !((src == 3 || src == 4) && x == 0.0f)) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen (loslaten van een noot kiest niets)
         break;
       }
       case DIREK_METER: { float a = fabsf(IN(0)), d = *dst * meterK_; v = a > d ? a : d; break; }   // piek met verval

@@ -36,7 +36,7 @@ class CanvasMouse:
                 return self._item_down(kind, a, px, py, shift)
             kind, a = "box", a[0]                   # Ctrl of Shift: de box zelf (openen, verslepen, bij de selectie)
         self.focus = None
-        if ctrl and kind in ("slider", "value"):    # Ctrl: de bediening zelf verslepen in plaats van bedienen
+        if ctrl and kind in ("slider", "value", "press") or shift and kind == "press":    # Ctrl: de bediening zelf verslepen in plaats van bedienen (Shift op een momentary: kiezen)
             kind, ctrl = "box", False
         if kind == "link":
             self.sel = set()
@@ -60,6 +60,9 @@ class CanvasMouse:
             self.sel = {a}
             self.drag = {"kind": "slider", "uid": a}
             self.set_slider_at(a, px, py)
+        elif kind == "press":           # momentary: ingedrukt zolang je de muisknop vasthoudt
+            self.sel = {a}
+            self.press(a)
         elif kind == "value" and not double:   # knob/getalbox: verticaal slepen verandert de stand
             self.sel = {a}
             self.start_value(a, px, py, shift)
@@ -86,7 +89,7 @@ class CanvasMouse:
         """Muisknop op een onderdeel van een box: meteen bedienen; de box wordt de selectie."""
         self.sel, self.focus = {p[0]}, p
         if kind == "press":                         # toggle, trigger: reageert op het indrukken (hier valt niets te verslepen)
-            self.click_widget(p)
+            self.press(p) if self.widget(p) == "momentary" else self.click_widget(p)
         elif kind == "slider":
             self.drag = {"kind": "slider", "uid": p}
             self.set_slider_at(p, px, py)
@@ -425,6 +428,10 @@ class CanvasMouse:
                     self._connect(d["src"], h[1], h, px, py, d.get("outlet", 0))
         elif d and d["kind"] == "slider":
             self.set_slider_at(d["uid"], px, py)
+        elif d and d["kind"] == "press":
+            self.drag = d
+            self.let_go()
+            self.drag = None
         elif d and d["kind"] == "move" and not d.get("moved") and d.get("click") is not None \
                 and self.widget(d["click"]) in ("toggle", "trigger") and d["click"] in self.graph.nodes:
             self.click_widget(d["click"])             # klikken zonder slepen bedient de toggle of trigger

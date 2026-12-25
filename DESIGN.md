@@ -69,7 +69,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   (`control_rate()` in de compiler, `clen_`/`dctl_` in de kern). Een box in het blokdeel rekent een keer per tick, met de regels van
   die rate: een puls duurt een tick, `counter`/`acc` tellen een keer per tick op, `delta`/`change` vergelijken met de vorige tick,
   `z` is een tick vertraging. Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
-  - **Bronnen:** bedieningsboxen (`toggle` en `trigger` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
+  - **Bronnen:** bedieningsboxen (`toggle`, `trigger` en `momentary` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
   - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.clock`, en `midi.in`: een bericht per
     tick, meer berichten in een tick wachten in de ring van 64) en de MIDI-uit-boxen. Een MIDI-uit-box met een audio-ingang leest de
     laatste sample van de vorige tick (het blokdeel rekent voor het sampledeel): een tick (1 ms) later dan per sample.
@@ -295,12 +295,16 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Een toggle of trigger met een draad blijft wel te bedienen: een flank op de ingang werkt als een klik. De MCU zet de stand van zo'n
   toggle, dus hij staat in `views` en de editor neemt hem over (zoals bij MIDI-learn). Een puls van een trigger is te kort om terug te melden:
   `flatten()` zet er een `meter` aan (`lamp_fid`), waaraan de editor ziet dat hij afging; `adopt()` laat die meter weer weg.
+  Een **momentary** heeft wel een stand in zijn eigen cel, zoals een toggle, maar die telt alleen zolang je drukt: de editor schrijft 1 bij indrukken en 0 bij
+  loslaten, `midi.bind` volgt de noot (bron 3, actie 3), en de node schrijft alleen bij een wisseling op zijn ingang. Zo is er een plek waar alles samenkomt en
+  hoeft de MCU niets bij te houden. `kept_val` laat de stand weg uit bestand en kopie, en een net geladen node zet zijn cel op 0 (toestand 0), zodat
+  een knop die bij SAVE ingedrukt was niet blijft hangen. `momentaries` doet hetzelfde per cel.
   Een toggle met standen (`toggle 0 5 7`, `states` in `nodes.json`) is dezelfde node: achter zijn uitgang staan een cel met het nummer van de stand
   (`STATE_OUT`; `val` in de editor, en waar `midi.bind` in schrijft) en een cel per waarde. Zo kost het geen extra instructie, en een andere waarde stuurt
   alleen die cel. Vanaf drie standen (`is_stepped`) is hij voor het canvas een slider (`Canvas.widget`, `stepped`). MIDI schrijft bij een regelaar een
   waarde van 0 t/m n in die cel; de MCU en de editor (`state_index`) ronden die naar beneden af, zodat elke stand een even groot deel krijgt.
-  Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
-  `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles en triggers). De uitgangscellen zijn rij, kolom,
+  Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`, `momentaries`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
+  `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles, triggers en momentaries). De uitgangscellen zijn rij, kolom,
   waarde, index en daarachter een cel per stand; `draden` zegt welke van rij, kolom, waarde en index (en stand, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
   toestandscel schrijft de editor: volgnummer x 128 + cel + 1 van de cel die je aanraakte; de derde schrijft `midi.bindc`. Zo is een veld van
   64 cellen een instructie in plaats van tientallen boxes.
@@ -371,7 +375,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   in `editor/boxtext.py`. `pd/` blijft zoals het was en wordt niet meegegenereerd.
 - **Interne nodes** (`"internal": true`, nu alleen `midi.bind`) maakt de compiler zelf; ze zijn niet te typen en staan niet in de hulp of `NODES.md`.
   `midi.bind` (MIDI-learn op een bedieningsbox) staat vooraan in het programma en schrijft via een ingang-pointer in de cel van de box;
-  zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. De MCU houdt daarvoor per kanaal
+  zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. Bij velocity (0 na noot uit) wisselt een bit per bericht
+  (`nvel`, bit 7), anders deed een pad dat altijd even hard slaat niets. De MCU houdt daarvoor per kanaal
   velocity en polyfone aftertouch per noot, kanaal-aftertouch en program change bij (≈ 4 kB).
 - **Instructie:** `[op][dst u16][toestand u16?][ingangen u16...][imm u8?][ruwe bytes]`; DaisySP: ruwe bytes `[adres u24][buffer-id?]`;
   `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `DIREK_ILEN` (≤ 255).

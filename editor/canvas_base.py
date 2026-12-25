@@ -46,11 +46,12 @@ KNOB_HEAD = 16                                    # knob: hoogte van de kop (waa
 
 # standaard- en minimumgrootte van de bedieningsboxen (breedte, hoogte); een box die hier niet staat is een gewone tekstbox
 WIDGET_SIZE = {"slider": ((28, 110), (18, 18)), "knob": ((52, 70), (36, 50)), "toggle": ((24, 24), (16, 16)),
-               "trigger": ((24, 24), (16, 16)), "meter": ((18, 100), (10, 30))}
+               "trigger": ((24, 24), (16, 16)), "momentary": ((24, 24), (16, 16)), "meter": ((18, 100), (10, 30))}
 
 
 # een matrix (knobs 3 4): standaard- en minimumgrootte van een cel, ruimte tussen de cellen en tot de rand
 CELL_SIZE = {"slider": ((22, 80), (10, 10)), "knob": ((34, 34), (18, 18)), "toggle": ((22, 22), (10, 10)), "trigger": ((22, 22), (10, 10)),
+             "momentary": ((22, 22), (10, 10)),
              "num": ((54, 18), (30, 16))}
 
 
@@ -169,7 +170,7 @@ RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan vol
 EDGE = 5          # bedieningsbox: raakzone langs de rand; rechts en onder om te schalen, links en boven om te verslepen
 
 
-SQUARE = ("toggle", "trigger")   # altijd vierkant
+SQUARE = ("toggle", "trigger", "momentary")   # altijd vierkant
 
 
 SNAP_D = 6        # bij het slepen van een box: uitlijnen op andere boxes binnen zoveel pixels

@@ -14,7 +14,7 @@ import re
 import time
 
 import router
-from nodespec import is_stepped, state_index, states_of
+from nodespec import NOTE_WIDGETS, is_stepped, state_index, states_of
 from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, grid_cells, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
 from canvas_base import (AUDIO_IO, BOX_H, FREE_NOT, EDGE, HIT, IO_OUT, IO_PAD_X, IO_PAD_Y, IO_W, KNOB_HEAD, MIDI_BIND,
@@ -313,6 +313,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         g = self.graph
         self.sel = {u for u in self.sel if u in g.nodes}
         self.sel_links = {l for l in self.sel_links if l in set(g.links)}
+        self.let_go()
         self.edit, self.drag = None, None
         self.events.append(("structure",))
 
@@ -428,7 +429,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return self.widget(uid) == "slider"
 
     def widget(self, uid):
-        """'slider', 'knob', 'toggle', 'trigger', 'num', 'meter' of None (een gewone box). Net als bij de andere functies over
+        """'slider', 'knob', 'toggle', 'trigger', 'momentary', 'num', 'meter' of None (een gewone box). Net als bij de andere functies over
         bediening mag uid ook het pad van een onderdeel zijn (zie canvas_panel.py). Een toggle met drie of meer standen is een slider
         (zie stepped)."""
         w = self.kind_of(uid).get("widget")
@@ -528,7 +529,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             return ""
         lr = n["learn"]
         num = int(lr.get("num", 0))
-        note = "noot" if self.kind_of(uid)["widget"] in ("toggle", "trigger") else "velocity noot"
+        note = "noot" if self.kind_of(uid)["widget"] in NOTE_WIDGETS else "velocity noot"
         what = {"cc": f"CC {num}", "nrpn": f"NRPN {num}", "note": f"{note} {num}", "bend": "pitch bend",
                 "at": "aftertouch", "pat": f"aftertouch noot {num}", "prog": "program change"}[lr["kind"]]
         return f"<- {what}, kanaal {int(lr.get('ch', 1))}"
@@ -626,7 +627,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         return w > h
 
     def square_size(self, uid):
-        """De zijde van een toggle of trigger (altijd vierkant)."""
+        """De zijde van een toggle, trigger of momentary (altijd vierkant)."""
         n, ((d, _), (m, _)) = self.node(uid), WIDGET_SIZE[self.widget(uid)]
         return max(m, min(v for v in (n.get("w"), n.get("h")) if v) if n.get("w") or n.get("h") else d)
 
@@ -703,11 +704,11 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         n = self.plain_node(uid)
         return widget_limits(n, TYPES[n["type"]])
 
-    def set_value(self, uid, v):
+    def set_value(self, uid, v, touch=True):
         """Nieuwe stand van een bedieningsbox: alleen die cel gaat naar de MCU."""
         if self.node(uid).get("val") != v:
             self.node(uid)["val"] = v
-            if self.is_cell(uid):
+            if touch and self.is_cell(uid):
                 self.touch(uid)
             self.events.append(("param", uid))
 
@@ -799,6 +800,17 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
             if self.is_cell(uid):
                 self.touch(uid)
             self.events.append(("param", uid))
+
+    def press(self, uid):
+        """Muisknop op een momentary: ingedrukt tot let_go()."""
+        self.drag = {"kind": "press", "uid": uid}
+        self.set_value(uid, 1.0)
+
+    def let_go(self):
+        """De momentary die je met de muis ingedrukt houdt, is weer los (in een matrix blijft gekozen wat er gekozen is)."""
+        d = self.drag
+        if d and d["kind"] == "press" and self.has(d["uid"]) and self.widget(d["uid"]) == "momentary":
+            self.set_value(d["uid"], 0.0, touch=False)
 
     def set_slider_at(self, uid, px, py):
         """De stand van een slider volgt de muis (langs zijn lengte)."""
@@ -924,7 +936,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
 
     # ---- hit-testing ----------------------------------------------------------
     def hit(self, px, py):
-        """-> ('outlet'|'inlet'|'box'|'resize'|'slider'|'value', uid, slot) | ('slider'|'value'|'press', pad van een onderdeel, 0)
+        """-> ('outlet'|'inlet'|'box'|'resize'|'slider'|'value'|'press', uid, slot) | ('slider'|'value'|'press', pad van een onderdeel, 0)
         | ('link', (s, d, slot), 0) | None"""
         under = None                                                 # de boxen onder de muis (pas uitgerekend als nodig)
         for uid in sorted(self.graph.nodes, reverse=True):          # nieuwste box ligt bovenop
@@ -956,6 +968,8 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
                     return ("value", uid, 0)
                 if w_ == "num" and not self.is_level(uid) and px > x + EDGE and py > y + 2:
                     return ("value", uid, 0)
+                if w_ == "momentary" and px > x + EDGE and py > y + EDGE and py < self.tag_rect(uid)[0][3] + y:
+                    return ("press", uid, 0)
                 return ("box", uid, 0)
         for link, pts in self.routes().items():
             if any(_seg_dist(px, py, *p, *q) <= HIT for p, q in zip(pts, pts[1:])):

@@ -16,7 +16,7 @@ Bediening
   scrollwiel        verticaal schuiven; Shift+scrollwiel horizontaal; Ctrl+scrollwiel zoomen (rond de muis)
                     de schuifbalken groeien mee met de boxes
   een getal typen   maakt een constante (bijv. "0.5"); "slider 0 10" is een verticale schuif, "num" een getalbox, "knobs 3 4 0 10" een matrix van 3 x 4 knoppen
-  bedieningsboxen   "knob 0 1", "toggle", "trigger", "num" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
+  bedieningsboxen   "knob 0 1", "toggle", "trigger", "momentary" (aan zolang je drukt), "num" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
                     bedient toggle/trigger, slepen verplaatst ze; bij slider/knob/num sleep je de box aan de linker- of bovenrand of met Ctrl
   tekstveld         muis (cursor, selectie), Ctrl+A = alles selecteren; de box houdt zijn grootte
 De vernieuwsnelheid van de getalboxen staat in het menu Device (values/s; hij gaat als SETTINGS naar de MCU).

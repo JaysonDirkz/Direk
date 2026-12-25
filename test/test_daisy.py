@@ -1536,8 +1536,8 @@ def test_grids():
 
     # MIDI-learn per cel: de cel verandert en is dan gekozen; adopt (plat) en recall geven hetzelfde programma terug
     from compiler import pack_patch, unpack_patch, PATCH_OFF
-    for name, args in (("knobs", [2, 2, 0, 127]), ("toggles", [2, 2]), ("triggers", [4]), ("nums", [2, 2]), ("nums", [2, 2, 5]), ("sliders", [2, 2])):
-        press = name in ("toggles", "triggers")
+    for name, args in (("knobs", [2, 2, 0, 127]), ("toggles", [2, 2]), ("momentaries", [2, 2]), ("triggers", [4]), ("nums", [2, 2]), ("nums", [2, 2, 5]), ("sliders", [2, 2])):
+        press = name in ("toggles", "triggers", "momentaries")
         lr = [{"kind": "note", "ch": 1, "num": 60 + k} if press else {"kind": "cc", "ch": 1, "num": 20 + k} for k in range(4)]
         g, u, h, dev, c = grid(name, args, cells=[{"learn": x} for x in lr])
         h.run(2); h.run(2)
@@ -1802,9 +1802,9 @@ def test_idle():
 
     # willekeurige patches met bediening, MIDI en gewone boxen: met en zonder idle.skip precies hetzelfde, ook na opslaan en laden
     r, bad, used = random.Random(5), [], 0
-    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("toggle", [0, 5, 9]), ("toggles", [1, 3, 2, 4, 6]), ("trigger", []), ("midi.cc", [1, 1]), ("midi.note", [1]), ("midi.keys", []),
+    srcs = [("knob", [0, 5]), ("slider", []), ("num", []), ("toggle", []), ("toggle", [0, 5, 9]), ("toggles", [1, 3, 2, 4, 6]), ("trigger", []), ("momentary", []), ("momentaries", [2, 2]), ("midi.cc", [1, 1]), ("midi.note", [1]), ("midi.keys", []),
             ("midi.bend", [1]), ("sliders", [2, 2]), ("triggers", [3]), ("adc", [0]), ("blocksize", [])]
-    ops = ["+", "*", "?", "max", "mtof", "counter", "delta", "z", "toggle", "trigger", "num", "sah", "gate", "selector", "sliders", "toggles", "triggers", "knob"]
+    ops = ["+", "*", "?", "max", "mtof", "counter", "delta", "z", "toggle", "trigger", "num", "sah", "gate", "selector", "sliders", "toggles", "triggers", "knob", "momentary", "momentaries"]
     with_args = {"toggle": [[], [3, 4], [1, 5, 2, 0.5]], "toggles": [[], [2, 2, 3, 4], [1, 3, 1, 2, 3]]}
     from compiler import n_inputs_of
     for gi in range(16):
@@ -1826,8 +1826,8 @@ def test_idle():
             g.connect(s_, g.add_node("dac", [k], (60 * k, 600)), 0, 2 if TYPES[g.nodes[s_]["type"]].get("grid") else 0)
         for u in us:                                      # een bediening op een noot of CC
             w = TYPES[g.nodes[u]["type"]].get("widget")
-            if w in ("knob", "slider", "toggle", "trigger") and r.random() < 0.5:
-                g.nodes[u]["learn"] = {"kind": "note", "ch": 1, "num": 60} if w in ("toggle", "trigger") else {"kind": "cc", "ch": 1, "num": 1}
+            if w in ("knob", "slider", "toggle", "trigger", "momentary") and r.random() < 0.5:
+                g.nodes[u]["learn"] = {"kind": "note", "ch": 1, "num": 60} if w in ("toggle", "trigger", "momentary") else {"kind": "cc", "ch": 1, "num": 1}
             if TYPES[g.nodes[u]["type"]].get("grid") == "slider":
                 g.nodes[u]["cells"] = [{}, {"learn": {"kind": "cc", "ch": 1, "num": 2}}]
         ev = [r.choice([None, None, "cc", "cc2", "on", "off", "bend", "click", "val", "touch"]) for _ in range(40)]
@@ -1854,6 +1854,7 @@ def test_idle():
                 elif e:
                     for u in us:
                         if e == "click" and w[u].get("widget") == "trigger": g.nodes[u]["hits"] = int(x * 1000)
+                        if e in ("val", "click") and w[u].get("widget") == "momentary": g.nodes[u]["val"] = float(e == "val")
                         if e == "val" and w[u].get("widget") in ("knob", "slider"): g.nodes[u]["val"] = x
                         if e == "val" and w[u].get("widget") == "toggle" and g.nodes[u]["args"]: g.nodes[u]["val"] = float(int(x * len(g.nodes[u]["args"])))
                         if e == "touch" and w[u].get("grid"): g.nodes[u]["touch"] = int(x * 1000) * 128 + 1 + int(x * 3)
@@ -2099,6 +2100,101 @@ def test_states():
         except GraphError:
             bad += 1
     ok("een stand, een lege plek of te veel standen: een melding", bad == 4, str(bad))
+
+
+def test_velocity_learn():
+    """num, nums, knob en slider met een geleerde noot: elke aanslag zet zijn velocity, ook als die gelijk is aan de vorige."""
+    lr = {"kind": "note", "ch": 1, "num": 50}
+    g = Graph(); us = []
+    for k, (name, args) in enumerate((("num", []), ("num", [0, 1]), ("knob", [0, 127]), ("nums", [1, 2]))):
+        u = g.add_node(name, args, (60 * k, 0)); us.append(u)
+        g.connect(u, g.add_node("dac", [k], (60 * k, 200)), 0, 2 if name == "nums" else 0)
+    h, dev, c = setup(g)
+    h.cmd("MIDI 144 50 100"); h.cmd("MIDI 128 50 0"); h.run(3)      # de aanslag waarmee je leert
+    for u in us[:3]:
+        g.nodes[u]["learn"] = dict(lr)
+    g.nodes[us[3]]["cells"] = [{"learn": dict(lr)}, {}]
+    h.send_all(dev.frames(dev.compile(g)))
+
+    def now():
+        return [round(o[-1], 4) for o in h.run(3)[:4]]
+    ok("velocity: leren zelf verandert niets", now() == [0, 0, 0, 0])
+    h.cmd("MIDI 144 50 100"); a = now(); h.cmd("MIDI 128 50 0"); b = now()
+    want = [100, round(100 / 127, 4), 100, 100]
+    ok("velocity: de eerste aanslag na het leren telt, ook even hard als bij het leren", a == want, str(a))
+    ok("velocity: noot uit -> 0", b == [0, 0, 0, 0], str(b))
+    g.nodes[us[0]]["val"] = 5.0; h.send_all(dev.frames(dev.compile(g))); a = now()
+    h.cmd("MIDI 144 50 100"); b = now()
+    ok("velocity: na zelf verdraaien zet dezelfde aanslag hem weer", (a[0], b[0]) == (5, 100), str((a, b)))
+    h.cmd("MIDI 144 50 1"); a = now(); h.cmd("MIDI 144 50 127"); b = now(); h.cmd("MIDI 144 50 0"); d = now()
+    ok("velocity: 1, 127 en aanslag 0 (= noot uit)", (a[0], b[0], d[0]) == (1, 127, 0) and b[1] == 1, str((a, b, d)))
+    g.nodes[us[3]]["cells"][1]["learn"] = {"kind": "note", "ch": 1, "num": 51}; h.send_all(dev.frames(dev.compile(g))); now()
+    h.cmd("MIDI 144 50 90"); a = now()[3]; h.cmd("MIDI 144 51 70"); b = now()[3]; h.cmd("MIDI 128 50 0"); d = now()[3]; h.cmd("MIDI 128 51 0")
+    ok("velocity nums: een andere noot loslaten kiest niets", (a, b, d, now()[3]) == (90, 70, 70, 0), str((a, b, d)))
+    ok("velocity: geen fouten", not h.errors(), str(h.errors()))
+    h.close()
+
+
+def test_momentary():
+    """momentary en momentaries: 1 zolang de muis, een noot of de ingang hem ingedrukt houdt; na laden los."""
+    from patchfile import decode, encode
+    lr = {"kind": "note", "ch": 1, "num": 60}
+    g = Graph()
+    a0 = g.add_node("adc", [0], (0, 0)); a1 = g.add_node("adc", [1], (60, 0)); a2 = g.add_node("adc", [2], (120, 0))
+    m = g.add_node("mom", [], (0, 50)); w = g.add_node("momentary", [], (100, 50)); gr = g.add_node("moms", ["pads", 2, 2], (200, 50))
+    rd = g.add_node("read", ["pads"], (300, 200)); two = g.add_node("const", [2], (300, 150))
+    g.connect(a0, w, 0); g.connect(a1, gr, 2); g.connect(a2, gr, 3); g.connect(two, rd, 0)
+    g.nodes[m]["learn"] = dict(lr)
+    for k, (u, o) in enumerate(((m, 0), (w, 0), (gr, 2), (gr, 3), (rd, 0))):
+        g.connect(u, g.add_node("dac", [k], (60 * k, 300)), 0, o)
+    h, dev, c = setup(g)
+
+    def now(x=(0.0, 0.0, 0.0), n=3):
+        for _ in range(2):                               # (de matrix is block-rate: een audio-ingang komt een blok later aan)
+            for k, v in enumerate(x):
+                h.adc(k, [v] * n)
+            o = h.run(n)
+        return tuple(c_[-1] for c_ in o[:5])
+
+    def put(u, v, k=None):
+        (g.nodes[u] if k is None else grid_cells(g.nodes[u])[k])["val"] = v
+        h.send_all(dev.frames(dev.compile(g)))
+    ok("momentary: los na het laden", now() == (0,) * 5)
+    put(m, 1.0); a = now(), now(); put(m, 0.0)
+    ok("momentary: 1 zolang de muis drukt, dan 0", (a[0][0], a[1][0], now()[0]) == (1, 1, 0), str(a))
+    h.cmd("MIDI 144 60 5"); a = now(), now(); h.cmd("MIDI 128 60 0"); b = now()
+    ok("momentary: 1 zolang de noot ingedrukt is, dan 0", (a[0][0], a[1][0], b[0]) == (1, 1, 0), str((a, b)))
+    ok("momentary: de ingang drukt en laat los", (now((1.0, 0, 0))[1], now((0.5, 0, 0))[1], now((0.0, 0, 0))[1]) == (1, 1, 0))
+    put(w, 1.0); a = now()[1]; put(w, 0.0)
+    ok("momentary met draad: de muis werkt ook", (a, now()[1]) == (1, 0))
+    ok("momentary: met een draad of noot leest de editor de stand terug", {m, w} <= c.mcu_sets and m in c.views)
+
+    ok("momentaries: waarde drukt de gekozen cel in", now((0, 1.0, 1.0)) == (0, 0, 1, 1, 0) and now((0, 1.0, 2.0)) == (0, 0, 1, 2, 1))
+    cells = get_dump(h)["cells"]; at = c.out_cell[gr] + 4
+    ok("momentaries: de vorige cel ging los", list(cells[at:at + 4]) == [0, 0, 1, 0], str(cells[at:at + 4]))
+    ok("momentaries: waarde naar 0 laat los", now((0, 0, 2.0))[2:] == (0, 2, 0))
+    put(gr, 1.0, 2); put(gr, 1.0, 0); a = now((0, 0, 0.0)); put(gr, 0.0, 0); b = now((0, 0, 0.0)); put(gr, 0.0, 2)
+    ok("momentaries: meer tegelijk, en read leest ze", (a[2:], b[2:], now()[4]) == ((1, 0, 1), (0, 0, 1), 0), str((a, b)))
+
+    d = get_dump(h); dev2, _ = connect(h)
+    g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+    ok("adopt momentary: niets opnieuw te sturen, met zijn noot", not dev2.frames(dev2.compile(g2))
+       and [n.get("learn") for n in g2.nodes.values() if TYPES[n["type"]]["name"] == "momentary"].count(lr) == 1)
+    h.close()
+
+    # ingedrukt wordt niet bewaard: niet in het bestand, en na opslaan en opstarten is de MCU ook los
+    g = Graph(); m = g.add_node("momentary", [], (0, 0)); gr = g.add_node("momentaries", [1, 2], (100, 0))
+    g.connect(m, g.add_node("dac", [0], (0, 100)), 0); g.connect(gr, g.add_node("dac", [1], (60, 100)), 0, 2)
+    g.nodes[m]["val"] = 1.0; g.nodes[gr]["cells"] = [{"val": 1.0}, {"learn": dict(lr)}]; g.nodes[gr]["touch"] = 129
+    g3 = Graph.from_dict(decode(encode(g.to_dict())))
+    ok("momentary: ingedrukt staat niet in het bestand", "val" not in str(g.to_dict()) and g3.nodes[gr]["cells"][1]["learn"] == lr, str(g.to_dict()["nodes"]))
+    g.nodes[m]["val"] = 0.0; g.nodes[gr]["cells"][0]["val"] = 0.0
+    h, dev, c = setup(g); h.run(3)
+    g.nodes[m]["val"] = 1.0; g.nodes[gr]["cells"][0]["val"] = 1.0; h.send_all(dev.frames(dev.compile(g)))
+    o = h.run(3); a = (o[0][-1], o[1][-1])
+    h.send(proto.msg_save()); h.poll(2000); h.cmd("REBOOT"); o = h.run(3)
+    ok("momentary: ingedrukt bewaard, los na het opstarten", (a, (o[0][-1], o[1][-1])) == ((1, 1), (0, 0)), str((a, o[0], o[1])))
+    h.close()
 
 
 def test_widget_learn():
@@ -2767,7 +2863,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

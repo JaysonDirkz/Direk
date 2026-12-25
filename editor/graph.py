@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (GRID_IN, renumber_cells, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (GRID_IN, renumber_cells, cells_dict, kept_val, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -485,7 +485,7 @@ class Graph:
         return {
             "version": 2,
             "nodes": [dict({"uid": u, "type": TYPES[n["type"]]["name"], "args": list(n["args"]), "pos": list(n["pos"])},
-                           **({"val": n["val"]} if n.get("val") is not None else {}),
+                           **({"val": v} if (v := kept_val(n, TYPES[n["type"]])) is not None else {}),
                            **{k: n[k] for k in ("w", "h") if n.get(k) is not None},
                            **({"flip": True} if n.get("flip") else {}),           # ingangen links, uitgangen rechts
                            **({"learn": dict(n["learn"])} if n.get("learn") else {}),

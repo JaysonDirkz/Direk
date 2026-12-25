@@ -1229,6 +1229,10 @@ check("knob: boog en waarde", any(d[0] == "draw_polyline" for d in cd) and any(d
 check("toggle aan: een gekleurde vierkante drukknop", sum(1 for d in cd if d[0] == "draw_rectangle" and d[2].get("fill") == editor.SEL
       and abs((d[1][1][0] - d[1][0][0]) - (d[1][1][1] - d[1][0][1])) < 1e-9) == 1)
 check("trigger licht op na een klik", sum(1 for d in cd if d[0] == "draw_triangle" and d[2].get("fill") == editor.SEL) == 4)
+mo_ = cw.graph.add_node("momentary", [], (400, 10)); cw.graph.nodes[mo_]["val"] = 1.0
+fake.draws.clear(); edw.draw()
+check("momentary ingedrukt: een gekleurde ronde knop", sum(1 for d in fake.draws if d[0] == "draw_circle" and d[2].get("fill") == editor.SEL) == 1)
+cw.graph.remove_node(mo_)
 check("num: de waarde", any(d[0] == "draw_text" and d[1][1] == "2.5" for d in cd))
 pins_ = [d[2]["fill"] for d in cd if d[0] == "draw_circle"]
 check("aansluitingen: twee met een draad, de rest lichter", pins_.count(editor.WIRE) == 2 and len(pins_) > 4, pins_)

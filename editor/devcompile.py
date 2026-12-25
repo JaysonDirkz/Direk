@@ -429,10 +429,10 @@ class Compilation:
         n, spec = self.nodes[m], self.spec_of[m]
         first = ("a", self.s.out[m][0] + GRID_OUT)
         tail = [buf_mode(self.spec_of[uid], split_args(self.nodes[uid]["args"])[0]), len(grid_cells(n)),
-                (len(states_of(n, spec)) or 1) if spec["grid"] == "toggle" else 0]
+                (len(states_of(n, spec)) or 1) if spec["grid"] in ("toggle", "momentary") else 0]
         if base["name"] == "read":
             return [GRID_READ["id"], ("a", cell), OB] + ins + [first] + tail
-        lims = [("c", 0), ("c", 0)] if spec["grid"] == "toggle" else [("c", r) for r in self.resolved[m][0][GRID_IN:GRID_IN + 2]]
+        lims = [("c", 0), ("c", 0)] if spec["grid"] in ("toggle", "momentary") else [("c", r) for r in self.resolved[m][0][GRID_IN:GRID_IN + 2]]
         return [GRID_WRITE["id"], ("a", cell), OB, ("a", self.state_of(uid, GRID_WRITE["state"]))] + ins + [first] + lims + tail
 
     def emit(self, uid, zs=False):
@@ -980,8 +980,8 @@ class Compilation:
                 if (u, 2) in wired or (u, 4) in wired or u in self.grid_written or f in s.binds:
                     views[f] = out_cell[u] + GRID_OUT + k
                     mcu_sets.add(f)
-        for u in real:                                   # een toggle met een draad zet de MCU ook zelf om
-            if spec_of[u].get("widget") == "toggle" and any(l[1] == u for l in self.eg.links):
+        for u in real:                                   # een toggle of momentary met een draad zet de MCU ook zelf om
+            if spec_of[u].get("widget") in ("toggle", "momentary") and any(l[1] == u for l in self.eg.links):
                 views[u] = self.value_cell(u)
                 mcu_sets.add(u)
         watch_n = max(c + (2 if spec_of.get(u, {}).get("grid") else 1) for u, c in views.items()) if views else 0

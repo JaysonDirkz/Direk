@@ -4,7 +4,7 @@ specs
 * node editor die een audio mcu live configureerd
 * midi learn mogelijk op GUI objecten
     * met meer objecten geselecteerd (ook een matrix) komen ze na een keer L een voor een aan de beurt
-    * note on/offs op toggles en trigger:
+    * note on/offs op toggles, trigger en momentary:
     * voor sliders, potmeters en numboxes:
         - cc normaal en cc nrpn
         - note velocity
@@ -84,8 +84,9 @@ specs
           [toggle waarde0 waarde1] geeft die twee waarden. Met drie of meer waarden is het een schuifregelaar met die standen: een flank op de eerste
           ingang geeft de volgende stand (na de laatste de eerste), een verandering op de tweede ingang kiest de stand (index vanaf 0)
         * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick; een flank op de ingang (van <= 0 naar > 0) werkt als een klik
+        * momentary (mom), een ronde drukknop: 1 zolang je hem indrukt (muis of geleerde noot) of zolang de ingang boven 0 is, anders 0
         * alle GUI-boxen hebben een ingang
-        * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles] en [triggers]. In- en uitgangen: row, col, waarde en index.
+        * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles], [triggers] en [momentaries] (moms). In- en uitgangen: row, col, waarde en index.
           Cellen op nummer (index, vanaf 0): [knobs row 4 2] telt rij voor rij (standaard), [knobs col 4 2] kolom voor kolom omlaag. Met index in kies je
           een cel (in plaats van met row en col); index uit is de gekozen cel.
           Met een naam vooraan ([toggles steps col 4 2 0 1 2]) lezen en schrijven [read steps] en [write steps] de cellen op index, zonder aparte buffer.

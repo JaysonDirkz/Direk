@@ -107,12 +107,14 @@ een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slep
 - **Toggle** (`toggle`): een vierkante drukknop: een klik zet hem aan (1, gekleurd) of uit (0). **Trigger** (`trigger`, ook `bang`): een klik geeft een puls van een tick (0, 1, 0) en de bliksemschicht licht even op. Beide zijn altijd vierkant.
   Beide hebben een ingang die werkt als een druk op de knop: elke stijgende flank (van <= 0 naar > 0) zet de toggle om of geeft een puls van de trigger. Klikken en MIDI-learn blijven ernaast werken. Met een sample-rate ingang (audio) rekenen ze per sample en duurt de puls een sample. Staat de ingang al hoog bij het laden, dan telt dat niet als flank.
   Bij beide verplaatst slepen de box; alleen een klik zonder slepen bedient hem.
+- **Momentary** (`momentary`, kort `mom`): een ronde drukknop die 1 geeft zolang je hem ingedrukt houdt en 0 zodra je loslaat, met de muis of met een geleerde noot (**L**). De ingang doet hetzelfde: boven 0 is ingedrukt, daarna los.
+  Muis, noot en ingang bedienen dezelfde knop: wat het laatst gebeurt telt. Omdat klikken hem bedient, versleep je de box aan zijn linker- of bovenrand, of met Ctrl. Ingedrukt wordt niet bewaard: na het laden is hij los (of volgt hij zijn ingang).
 - **Toggle met standen** (`toggle 5 10`, `toggle 0 5 7`): de argumenten zijn de waarden die hij geeft. Met twee blijft het een knop: uit is de eerste waarde, aan de tweede. Met drie of meer (hoogstens 64) wordt het een **schuifregelaar** met een vak per stand, de eerste onderaan (of links, als de box breder is dan hoog); klik of sleep naar een stand.
   Hij heeft dan twee ingangen. **in**: elke stijgende flank geeft de volgende stand, en na de laatste weer de eerste. **index**: een *verandering* van dit signaal kiest de stand, vanaf 0 (naar beneden afgerond, begrensd); bij het laden verandert er niets, en met de muis bedienen blijft kunnen.
 - **VU-meter** (`meter`, ook `vu`): verticale balk met de piek van het aangesloten signaal, van -60 dB (leeg) tot 0 dB (vol), rood vanaf 0 dB. De MCU houdt de piek bij en laat hem
   in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *values/s* in het menu **Device**).
-- De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger heeft geen stand.
-- **Matrix van bediening** (`sliders`, `knobs`, `nums`, `toggles`, `triggers`): de argumenten zijn rijen en kolommen, en bij de eerste drie dan min en max. `sliders 3 4 0 10` is een veld van 3 rijen en 4 kolommen schuiven van 0 t/m 10; met een enkel getal is het een rij (`toggles 8`). Hoogstens 64 cellen.
+- De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger en een momentary hebben niets om te bewaren.
+- **Matrix van bediening** (`sliders`, `knobs`, `nums`, `toggles`, `triggers`, `momentaries` of kort `moms`): de argumenten zijn rijen en kolommen, en bij de eerste drie dan min en max. `sliders 3 4 0 10` is een veld van 3 rijen en 4 kolommen schuiven van 0 t/m 10; met een enkel getal is het een rij (`toggles 8`). Hoogstens 64 cellen.
   Er zijn vier in- en uitgangen: **row**, **col**, **waarde** en **index** (row, col en index tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
   - index met een draad kiest de cel op nummer, in plaats van row en col (niet samen). De box zegt hoe er geteld wordt: `knobs row 4 2` rij voor rij (standaard),
     `knobs col 4 2` kolom voor kolom omlaag. Verander je dat, dan houdt elke knop zijn stand.
@@ -120,6 +122,7 @@ een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slep
     `buffer` is niet nodig. De naam staat boven de cellen in de box. `write steps` zet ze, alleen als index of waarde verandert. Dat kan niet als er een draad op waarde of stand van de matrix zit.
   - row en col met een draad: die cel is gekozen (naar beneden afgerond, buiten het veld de laatste). Zonder draad: de cel die je het laatst aanraakte, met de muis of via MIDI. Je kunt ook maar een van de twee aansluiten.
   - waarde met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
+    Bij `momentaries` is de gekozen knop ingedrukt zolang waarde boven 0 is; kies je intussen een andere, dan gaat de vorige los. Loslaten kiest niets. Met een naam (`moms pads 4 4`) leest `read pads` elke knop, ook als je er meer tegelijk indrukt.
   - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vijfde ingang **stand** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
 
   De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje (bij de beeldschermen: een stipje), en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
@@ -228,10 +231,10 @@ een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slep
 - **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI-learn: wacht op een regelaar (CC)...` erboven en de werkbalk toont dat learn loopt. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer), te zien in zijn tekst. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
 - **Een reeks inleren:** selecteer meer boxen en druk een keer op **L**: ze komen een voor een langs in leesvolgorde (rij voor rij, van links naar rechts), ook alle cellen van een matrix en de bediening in een subpatch. Na elk bericht knippert de volgende en de melding telt mee (`3 van 12`). Een regelaar die in de reeks al gebruikt is telt niet nog een keer, dus je kunt gerust doordraaien. **L** of **Esc** stopt; wat al geleerd is blijft.
   Rechtsklik op een cel of op bediening in een subpatch: MIDI-learn (of loskoppelen) van alleen dat onderdeel.
-- **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls.
+- **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls. Een **momentary** geeft 1 zolang de noot ingedrukt is.
   Een **toggle met drie of meer standen** neemt beide: een noot geeft de volgende stand, een regelaar (CC, NRPN, enz.) verdeelt zijn bereik gelijk over de standen.
   Een **slider**, **knob** of **num** neemt een regelaar (CC), een NRPN (14 bit als er CC 38 komt), pitch bend, kanaal- of polyfone aftertouch, program change of de
-  velocity van een noot; de waarde wordt geschaald naar de grenzen van de box (een num zonder grenzen krijgt de ruwe waarde, 0..127 of 0..16383).
+  velocity van een noot (elke aanslag zet de box, ook een even harde; noot uit zet hem op 0); de waarde wordt geschaald naar de grenzen van de box (een num zonder grenzen krijgt de ruwe waarde, 0..127 of 0..16383).
   Een noot telt pas als je hem loslaat: geef je terwijl je hem vasthoudt aftertouch, dan wordt het aftertouch. De MCU zet de stand zelf
   (ook zonder editor); de editor toont hem en bewaart hem. De box houdt zijn stand tot er een nieuw bericht komt (geen sprong bij het laden).
   **Shift+L** koppelt de geselecteerde boxen los. De koppeling gaat mee in het patchbestand, het klembord en de Daisy.
@@ -299,7 +302,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 35)
+## Protocol (versie 36)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -312,6 +315,11 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 36: **momentary en momentaries.** `momentary` (82) is `[op][dst][ob][toestand][in]` met een toestandscel; de editor en `midi.bind` (bron 3, actie 3: ruw)
+schrijven 1 of 0 in zijn uitgangscel. `momentaries` (105) heeft de vorm van `triggers`; de vierde toestandscel is de cel (+ 1) die de ingang `waarde` ingedrukt houdt.
+De nummers na `trigger` schuiven een plek op, die na `triggers` twee. Verder zet een noot uit een geleerde num, knob of slider nu op 0 en telt een even harde aanslag ook.
+Het bestandsformaat verandert niet. Een opgeslagen beeld van versie 35 wordt bij het opstarten geweigerd.
 
 Versie 35: **phasor met fase en reset.** `phasor` heeft twee ingangen erbij: `phase` (verschuift de uitgang, 1 = een hele periode) en `reset`
 (zolang > 0 staat de fase op 0 en geeft de uitgang `phase`): `[op][dst][toestand][freq][phase][reset]`. Bestaande patches blijven gelijk
