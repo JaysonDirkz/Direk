@@ -48,7 +48,7 @@ class Engine {
   union DWord { uintptr_t u; float* p; const uint8_t* b; void* v; };   // een woord van het voorbereide programma (intern; publiek voor de blokkernels)
   Engine();
 
-  void init(float sampleRate);                       // roep voor de eerste process() aan
+  void init(float sampleRate);                       // roep voor de eerste process(), feed() en deserialize() aan, na hw.Init() (SDRAM)
   void setWriter(WriteFn fn, void* user = nullptr) { write_ = fn; write_user_ = user; }
   void setSaver(SaveFn fn, void* user = nullptr, SaveStepFn stepFn = nullptr) { save_ = fn; save_user_ = user; saveStep_ = stepFn; }
   // Optioneel: de profiler (rekentijd per box, PROFILE). De kern roept `fn(true)` aan als de editor hem aanzet en `fn(false)` bij uit;
@@ -193,7 +193,9 @@ class Engine {
   uint8_t prog_[2][DIREK_MAX_PROG];
   uint16_t plen_[2] = {};
   uint16_t clen_[2] = {};                  // de eerste clen_ bytes: het blokdeel (een keer per blok, zie process()); de rest per sample
-  DWord dec_[2][DIREK_MAX_PROG];              // voorbereid programma: celadressen als pointers (zie decode())
+  // Drie grote tabellen staan buiten het object (Engine.cpp), zodat ze in een ander geheugen kunnen: dec_ en profAcc_ in het DTCM
+  // (DIREK_DTCM), meta_ in de SDRAM (DIREK_POOL_SDRAM). Er is dus een Engine per firmware, net als bij de standaardpool.
+  DWord* dec_[2];                          // voorbereid programma (DIREK_MAX_PROG woorden): celadressen als pointers (zie decode())
   uint16_t dlen_[2] = {};
   uint16_t dctl_[2] = {};                  // kop van de eerste instructie na het blokdeel (of dlen_)
   uint16_t dfirst_[2] = {};                // kop van de eerste instructie (er kan toestand/extra voor staan)
@@ -207,7 +209,7 @@ class Engine {
   // profState_ = kProfRun; de hoofdlus vraagt kProfFreeze, profileSample() bevestigt met kProfFrozen, dan leest en wist alleen de hoofdlus.
   static constexpr int kMaxInstr = DIREK_MAX_PROG / 3 + 1;   // de kortste instructie is 3 bytes
   enum : uint8_t { kProfOff, kProfRun, kProfFreeze, kProfFrozen };
-  uint32_t profAcc_[kMaxInstr];
+  uint32_t* profAcc_;                      // kMaxInstr tellers
   // De kop van de instructie die nu draait (bits 8..19 = haar nummer); nullptr = buiten process(), &restW_ = in process() maar
   // tussen de instructies (nummer 0xFFF). Een pointer opslaan is goedkoper dan een teller bijhouden: dat telt per instructie.
   const DWord* volatile curW_ = nullptr;
@@ -235,7 +237,8 @@ class Engine {
   uint8_t evProg_ = 0;
   bool patching_ = false;
   uint16_t watch_ = 0;
-  uint8_t meta_[DIREK_META_BYTES];
+  uint8_t* meta_;                          // DIREK_META_BYTES; pas bruikbaar na init() (SDRAM)
+  bool metaInit_ = false;                  // init() wist meta_ alleen de eerste keer
   struct BufDef { float* mem; uint32_t off, size; };
   BufDef bufs_[2][DIREK_NBUF];                // per programma: waar elke buffer ligt (size 0 = geen)
   const BufDef* curBuf_ = bufs_[0];        // tabel van het programma dat nu draait (alleen audio-kant)

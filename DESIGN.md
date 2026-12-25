@@ -41,7 +41,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Een pool** van woorden van 4 bytes, in twee stukken achter elkaar in een adresruimte:
   - **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard `limits.pool_fast_bytes` = 48 kB): eerst de cellen (`limits.cells`), daarna kleine objecten (tot 4 kB);
   - **groot** (SDRAM met `-DDIREK_POOL_SDRAM`, `DIREK_POOL_BIG_BYTES`): grote objecten en buffers. Standaard de hele SDRAM min 4 MB voor de gebruiker
-    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld.
+    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld en de meta.
+- **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
+  en de tellers van de profiler staan met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
+  de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
+  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804. Snelheid nog niet gemeten.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB;

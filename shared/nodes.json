@@ -12,7 +12,7 @@
   "tmp_bufs": 32,
   "block_max": 48,
   "pool_fast_bytes": 49152,
-  "pool_big_bytes": 62885864
+  "pool_big_bytes": 62869224
  },
  "io": {
   "adc": 10,

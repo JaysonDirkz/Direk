@@ -110,7 +110,7 @@ static_assert(DIREK_MAX_PROG / 3 + 1 < 0xFFF, "de kop van een voorbereide instru
 #ifndef DIREK_SDRAM_RESERVE
 #define DIREK_SDRAM_RESERVE (4u * 1024u * 1024u)
 #endif
-#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8))   // het opslagbeeld staat er ook
+#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8) - DIREK_META_BYTES)   // het opslagbeeld en de meta staan er ook
 #else
 #define DIREK_POOL_BIG_BYTES (4u * 1024u * 1024u)
 #endif
@@ -121,7 +121,20 @@ alignas(8) static uint8_t g_poolFast[DIREK_POOL_FAST_BYTES];
 // het opslagbeeld voor SAVE: alleen in de hoofdlus gebruikt, dus mag het in de (tragere) SDRAM
 static uint8_t g_blob[kBlobMax] DIREK_POOL_ATTR;
 uint8_t* Engine::blobBuffer() { return g_blob; }
+alignas(8) static uint8_t g_meta[DIREK_META_BYTES] DIREK_POOL_ATTR;     // alleen in de hoofdlus gebruikt
 alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG_BYTES) : 8] DIREK_POOL_ATTR;
+
+// Het voorbereide programma en de tellers van de profiler: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
+// libDaisy), zonder wachttijd en buiten het SRAM. Die sectie wordt bij het opstarten niet gewist: dat hoeft niet, want dec_ wordt
+// alleen gelezen tot dlen_ (0 tot de eerste decode()) en de profiler wist zijn tellers als hij aangaat.
+#if defined(DIREK_DTCM) && !defined(DIREK_FAST_ATTR)
+#define DIREK_FAST_ATTR __attribute__((section(".dtcmram_bss")))
+#endif
+#ifndef DIREK_FAST_ATTR
+#define DIREK_FAST_ATTR
+#endif
+static Engine::DWord g_dec[2][DIREK_MAX_PROG] DIREK_FAST_ATTR;
+static uint32_t g_profAcc[DIREK_MAX_PROG / 3 + 1] DIREK_FAST_ATTR;
 
 // De velden hebben hun beginwaarde in Engine.h; hier de pool en de grote tabellen.
 Engine::Engine() {
@@ -130,7 +143,9 @@ Engine::Engine() {
   m_ = (float*)mem_[0];
   memset(m_, 0, DIREK_MAX_CELLS * sizeof(float));
   memset(prog_, 0, sizeof prog_);
-  memset(meta_, 0, sizeof meta_);
+  dec_[0] = g_dec[0]; dec_[1] = g_dec[1];
+  profAcc_ = g_profAcc;
+  meta_ = g_meta;                                        // niet hier wissen: de SDRAM werkt pas na hw.Init()
   memset(chan_, 0, sizeof chan_);
   memset((void*)nrpn_, 0, sizeof nrpn_);
   memset(bufs_, 0, sizeof bufs_);
@@ -141,6 +156,7 @@ void Engine::init(float sampleRate) {
   invSr_ = 1.0f / sr_;
   oscInv_ = invSr_;
   meterK_ = expf(-1.0f / (0.3f * sr_));
+  if (!metaInit_) { memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
   wake();
 }
 
@@ -303,7 +319,7 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       if (!profiler_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_PROFILE); break; }
       if (p[0]) {
         if (profState_ == kProfOff) {
-          memset(profAcc_, 0, sizeof profAcc_);
+          memset(profAcc_, 0, sizeof g_profAcc);
           profTotal_ = profRest_ = 0; profDirty_ = false; profSend_ = -1; lastProf_ = lastStats_;
           profState_ = kProfRun;
           profiler_(true);
@@ -748,7 +764,7 @@ void Engine::stepProfile(uint32_t now) {
     if (!send(DIREK_EVT_PROFILE, b, 13 + 4 * k)) return;    // verzendbuffer vol: straks verder
     profSend_ += k;
   }
-  memset(profAcc_, 0, sizeof profAcc_);
+  memset(profAcc_, 0, sizeof g_profAcc);
   profTotal_ = profRest_ = 0; profDirty_ = false; profSend_ = -1; lastProf_ = now;
   profState_ = kProfRun;
 }
