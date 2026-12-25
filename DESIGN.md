@@ -45,10 +45,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
   en de tellers van de profiler staan met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
   de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
-  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804. Snelheid nog niet gemeten.
+  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Snelheid nog niet gemeten.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
-  - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB;
+  - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
+  - het voorbereide programma en de profiler ≤ 80 kB DTCM;
   - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB.
 - **Vrijgeven:** geheugen dat bij een compilatie vrijkomt wordt pas bij de **volgende** compilatie weer uitgedeeld: het oude programma
   draait door tot de wissel, en de MCU start nieuwe objecten en wist nieuwe buffers vóór de wissel. De MCU weigert (`BAD_ADDR`) een
@@ -391,7 +392,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een
   andere versie wordt bij het opstarten geweigerd.
-- **Limieten** (`limits` in `nodes.json`): 2048 cellen waarvan 1024 boxcellen, programma 4096 bytes, meta 16384 bytes (posities en mc-tabel
+- **Limieten** (`limits` in `nodes.json`): 2048 cellen waarvan 1024 boxcellen, programma 8192 bytes, meta 16384 bytes (posities en mc-tabel
   tot byte 4096, daarna de complete patch), 16 buffers.
 
 ## 6. Tests (moeten allemaal slagen voor een commit)

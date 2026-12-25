@@ -116,26 +116,36 @@ def _tarjan(nodes, edges):
     index, low, on, stack, out = {}, {}, set(), [], []
     counter = [0]
 
-    def visit(v):
+    def enter(v):
         index[v] = low[v] = counter[0]
         counter[0] += 1
         stack.append(v)
         on.add(v)
-        for w in succ[v]:
-            if w not in index:
-                visit(w)
-                low[v] = min(low[v], low[w])
-            elif w in on:
-                low[v] = min(low[v], index[w])
-        if low[v] == index[v]:
-            comp = []
-            while True:
-                w = stack.pop()
-                on.discard(w)
-                comp.append(w)
-                if w == v:
+        return v, iter(succ[v])
+
+    def visit(root):                         # met een eigen stapel: een keten van 1000 boxen past niet in Pythons recursielimiet
+        todo = [enter(root)]
+        while todo:
+            v, it = todo[-1]
+            for w in it:
+                if w not in index:
+                    todo.append(enter(w))
                     break
-            out.append(comp)
+                if w in on:
+                    low[v] = min(low[v], index[w])
+            else:
+                todo.pop()
+                if todo:
+                    low[todo[-1][0]] = min(low[todo[-1][0]], low[v])
+                if low[v] == index[v]:
+                    comp = []
+                    while True:
+                        w = stack.pop()
+                        on.discard(w)
+                        comp.append(w)
+                        if w == v:
+                            break
+                    out.append(comp)
 
     for v in sorted(nodes):
         if v not in index:

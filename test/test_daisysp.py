@@ -823,6 +823,19 @@ def test_recall(h):
     ok("recall: nieuwe osc geaccepteerd door de MCU", not h.errors(), str(h.errors()))
 
 
+def test_long_chain(h):
+    """Een keten van bijna alle boxen die passen: de compiler mag niet op Pythons recursielimiet stuiten en de kern neemt hem aan."""
+    g = Graph()
+    p = g.add_node("adc", [0])
+    for _ in range(1015):
+        q = g.add_node("+", [0.001]); g.connect(p, q, 0); p = q
+    g.connect(p, g.add_node("dac", [0]), 0)
+    dev, _ = connect(h)
+    c = dev.compile(g)
+    h.send_all(dev.frames(c))
+    ok("lange keten: 1015 boxen passen en worden aangenomen", len(c.program) > 8000 and not h.errors(), str(len(c.program)))
+
+
 def test_memory_budget():
     """Past alles op een Daisy Seed? Gemeten met arm-none-eabi-g++ als die er is (anders overgeslagen)."""
     import shutil
@@ -834,7 +847,7 @@ def test_memory_budget():
     root = Path(__file__).resolve().parent.parent
     o = Path(tempfile.mkdtemp()) / "dsp.o"
     subprocess.run(["arm-none-eabi-g++", "-std=gnu++14", "-O2", "-mcpu=cortex-m7", "-mthumb", "-mfpu=fpv5-d16", "-mfloat-abi=hard", "-fno-exceptions", "-fno-rtti",
-                    "-DDIREK_DAISYSP", "-DDIREK_POOL_SDRAM", "-I", str(root / "core"), "-isystem", str(daisysp_dir() / "Source"), "-c", str(root / "core" / "Engine.cpp"), "-o", str(o)], check=True)
+                    "-DDIREK_DAISYSP", "-DDIREK_POOL_SDRAM", "-DDIREK_DTCM", "-I", str(root / "core"), "-isystem", str(daisysp_dir() / "Source"), "-c", str(root / "core" / "Engine.cpp"), "-o", str(o)], check=True)
     sec = {}
     for line in subprocess.run(["arm-none-eabi-size", "-A", str(o)], capture_output=True, text=True).stdout.splitlines():
         p = line.split()
@@ -848,6 +861,7 @@ def test_memory_budget():
     sz = int(asm.split("ng_sz:")[1].split()[1])
     print(f"(Cortex-M7, met DIREK_POOL_SDRAM: {sec.get('.bss', 0)} B pool + {sz} B Engine intern RAM, {sec.get('.sdram_bss', 0)} B SDRAM)")
     ok("Seed: snel deel van de pool + Engine < 128 kB intern RAM", sec.get(".bss", 0) + sz < 128 * 1024, str((sec, sz)))
+    ok("Seed: voorbereid programma en profiler <= 80 kB DTCM (de rest is voor de stack en je eigen data)", 0 < sec.get(".dtcmram_bss", 0) <= 80 * 1024, str(sec))
     ok("Seed: het grote deel vult de SDRAM tot op 4 MB na", 64 * 2**20 - 4 * 2**20 - 64 <= sec.get(".sdram_bss", 0) <= 64 * 2**20 - 4 * 2**20, str(sec))
 
 
@@ -858,7 +872,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire):
+        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_long_chain):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001
