@@ -42,7 +42,7 @@ typedef void (*ProfilerFn)(bool on);
 
 struct Stats {
   uint16_t overruns = 0;       // tel zelf op (bijv. elk blok dat langer rekende dan het duurde); wordt na elk STATS-bericht gewist
-  uint16_t max_load_us = 0;    // zet zelf: de duur van de langste process() in microseconden (bijv. met de DWT-cyclusteller); wordt na elk STATS-bericht gewist.
+  uint16_t max_load_us = 0;    // zet zelf: de duur van het langste blok (process() en het werk eromheen) in microseconden (bijv. met de DWT-cyclusteller); wordt na elk STATS-bericht gewist.
                                // De editor rekent hier het cpu-percentage mee uit (t.o.v. de duur van een blok); 0 = niet gemeten
 };
 

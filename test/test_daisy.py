@@ -2453,6 +2453,20 @@ def test_overload():
     h.close()
 
 
+def proc_lines(h, cmds):
+    """Commando's een voor een naar het harnas; alle regels die het print (cmd() zelf bewaart de ruwe TX-regels niet)."""
+    out = []
+    for c in cmds:
+        h.p.stdin.write(c + "\nV\n"); h.p.stdin.flush()
+        while True:
+            o = h.p.stdout.readline().strip()
+            if o.startswith("PLEN"):
+                break
+            if not o.startswith("VAL"):
+                out.append(o)
+    return out
+
+
 def test_host():
     """direk::Host (Host.h): MIDI in voor het blok en uit erna, de editorring, en de overbelastingsmodi met een nepklok."""
     g = Graph()
@@ -2522,9 +2536,69 @@ def test_host():
     e, _ = hrun(8, 60)
     f, _ = hrun(8, 10)
     ok("modus 3: past het op volle snelheid, dan weer normaal", e[0] == half and f[0] == ramp, str((e[0], f[0])))
+    # audioIrq: het werk om process() heen telt mee (process() 150 us past in 166 us, met 30 us eromheen niet)
+    def irq(us, *tot):
+        r = hrun(8, us)[0][0]
+        for t in tot:
+            h.cmd(f"HIRQ {t}")
+        return r
+    mode(0)
+    h.cmd("HIRQ 0")                                                 # de blokken hiervoor liepen zonder audioIrq
+    outs = [irq(150, 180) for _ in range(6)]
+    ok("audioIrq: net te zwaar door het werk eromheen, na 4 te late blokken overslaan", outs[:5] == [ramp] * 5 and outs[5] == M, str(outs))
+    h.cmd("HLOOP 5")
+    ok("audioIrq: na een ronde van de hoofdlus weer rekenen", irq(100, 130) == ramp)
+    outs = [irq(130, 160) for _ in range(8)]
+    ok("audioIrq: past het met het werk eromheen, dan niets overslaan", outs == [ramp] * 8, str(outs))
+    outs = []
+    for _ in range(8):                                               # twee blokken in een interrupt: 30 us per blok, niet 60
+        outs += [hrun(8, 130)[0][0], irq(130, 320)]
+    ok("audioIrq: twee blokken in een interrupt, het werk eromheen per blok", outs == [ramp] * 16, str(outs))
+    outs = [irq(130, 160, 20) for _ in range(7)]                      # een tweede DMA-interrupt zonder audio(): 30 + 20 us
+    ok("audioIrq: een interrupt zonder audio() telt mee", outs[-1] == M, str(outs))
+    h.cmd("HLOOP 6"); irq(10, 10); irq(10, 10)
+    # de hoofdlus heeft recht op 2% van de tijd, ook als geen blok te laat is (165 van 166 us) of om en om een (140/192 us)
+    for naam, tijden, lo, hi in (("165 us", [165], 4, 10), ("om en om te laat", [140, 192], 4, 10), ("150 us", [150], 0, 0)):
+        mode(0); h.cmd("HIRQ 0")
+        sk = [hrun(8, tijden[i % len(tijden)])[0][0] == M for i in range(400)]
+        ok(f"hoofdlus houdt tijd: {naam}", lo <= sum(sk) <= hi and not any(a and b for a, b in zip(sk, sk[1:])), str(sum(sk)))
+    mode(1); h.cmd("HIRQ 0")
+    sk = [hrun(8, 165)[0][0] for _ in range(400)]
+    ok("hoofdlus houdt tijd, modus 1: stilte in dat blok", 4 <= sum(o == [0.0] * 8 for o in sk) <= 10 and all(o in (ramp, [0.0] * 8) for o in sk))
+    mode(3); h.cmd("HIRQ 0")
+    sk = [hrun(8, 165)[0][0] for _ in range(200)]
+    ok("hoofdlus houdt tijd, modus 3: halve snelheid", half in sk and M not in sk[:sk.index(half) + 1], str(sk[-1]))
+    mode(0); h.cmd("HLOOP 7")
     h.cmd("HCLOCK 0")
     outs = [hrun(8, 5000)[0][0] for _ in range(6)]
     ok("zonder klok: altijd doorrekenen", outs == [ramp] * 6, str(outs[-1]))
+    h.close()
+    # verzamelen: een dump in weinig grote stukken, ook als USB even bezig is, en de inhoud blijft gelijk
+    h = Harness7(); dev, _ = connect(h); c = dev.compile(g)
+    for f in dev.frames(c):
+        h.send(f)
+    h.cmd("HWRITER")
+    raw = proc_lines(h, ["HRX " + proto.msg_dump().hex(), "SER 0", "HLOOP 1000", "HLOOP 1001", "SER 1"] + [f"HLOOP {1002 + i}" for i in range(60)])
+    tx = [bytes.fromhex(x[3:]) for x in raw if x.startswith("TX ")]
+    ps = proto.FrameParser(); prog = b""; end = False
+    for cmd, p in ps.feed(b"".join(tx)):
+        if cmd == proto.EVT["DUMP"]:
+            kind, x = proto.decode_dump(p)
+            prog += x[1] if kind == proto.DUMP_PROG else b""
+            end = end or kind == proto.DUMP_END
+    ok("Host.setWriter: dump compleet en gelijk", end and prog == bytes(c.program) and ps.bad_frames == 0, str((end, len(prog), ps.bad_frames)))
+    ok("Host.setWriter: grote stukken, hooguit 1024 bytes", max(map(len, tx)) > 900 and max(map(len, tx)) <= 1024, str(max(map(len, tx))))
+    # wachten: boven 3 kB in de ring, los na een ronde, en na 250 blokken zonder hoofdlus
+    stuk = "HRX " + "01" * 1000
+    def hold(cmds):
+        return [x for x in proc_lines(h, cmds) if x.startswith("HOLD")]
+    h.cmd("HHOLD 1")
+    ok("Host.rx: tot 3 kB niet wachten", hold([stuk] * 3) == [], "")
+    ok("Host.rx: bijna vol, dan wachten", hold([stuk]) == ["HOLD 1"], "")
+    ok("Host.loop: ring leeg, dan weer door", hold(["HLOOP 2000"]) == ["HOLD 0"], "")
+    hold([stuk] * 4)
+    r = hold(["HRUN 8 10"] * 250); r2 = hold(["HRUN 8 10"]); r3 = hold([stuk])
+    ok("Host.rx: hoofdlus staat stil, na 250 blokken toch door en niet opnieuw wachten", (r, r2, r3) == ([], ["HOLD 0"], []), str((r, r2, r3)))
     h.close()
 
 

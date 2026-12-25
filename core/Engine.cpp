@@ -655,7 +655,7 @@ void Engine::stepDump() {
       if (!send(DIREK_EVT_DUMP, b, 4 + 4 * n)) return;
       dumpIdx_ += n;
     } else if (dumpStage_ == 4) {
-      if (dumpIdx_ == 0) {                               // de meta is groot (16 kB) maar meestal grotendeels leeg: alleen tot de laatste gebruikte byte
+      if (dumpIdx_ == 0) {                               // de meta is groot (24 kB) maar meestal grotendeels leeg: alleen tot de laatste gebruikte byte
         unsigned e = DIREK_META_BYTES;
         while (e > 0 && meta_[e - 1] == 0) e--;
         dumpMetaEnd_ = (uint16_t)e;

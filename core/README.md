@@ -53,7 +53,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    MijnFlash flash;                                   // : direk::Flash
    direk::FlashStore<4096> store(flash, 0);              // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes
 
-   graph.init(sr); graph.setWriter(MijnUsbWrite);
+   graph.init(sr); host.setWriter(MijnUsbWrite);      // verzamelt berichten; de bytes blijven geldig tot de volgende geslaagde aanroep
+   host.setRxHold(MijnUsbHold);                       // optioneel: de pc laten wachten als de ontvangstring bijna vol is
    host.setClock(MijnTeller, tikkenPerUs);            // vrijlopende teller; zet ook de overbelastingsmodi aan
    host.setMidi(&mijnPoort);                          // optioneel: MIDI in voor en uit na elk blok, in de audio-callback
    store.begin(graph);                                // SAVE aansluiten en de bewaarde patch laden, voor de audio start
@@ -65,6 +66,14 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    Met MIDI per blok loopt MIDI in de maat door, ook als de hoofdlus stilstaat (flash schrijven, overbelasting). Je MIDI-poort mag dan
    niet blokkerend versturen (bijv. de bytes in de UART-FIFO zetten in `flush()`). Op een Daisy: `platform/daisy/DaisyMidiUart.h`
    (gewone libDaisy; start de ontvangst zelf opnieuw na een ontvangstfout, bijv. een kabel in- of uitpluggen).
+
+   Host meet zelf alleen `process()`. Het werk eromheen (samples omzetten in de audiodriver, MIDI) moet ook in het blok passen: meld aan
+   het eind van elke audio-interrupt de volledige duur met `host.audioIrq(tikken)`, dan telt het mee in het cpu-percentage en de
+   overbelasting. Anders kan een patch net te zwaar zijn zonder dat Host ingrijpt, en dan krijgt de editor geen antwoord meer. Op een
+   Daisy: `direk::DaisyAudioTime::begin(host, Ticks)` uit `platform/daisy/DaisyAudioTime.h` (alleen bij `BOOT_SRAM`).
+   De hoofdlus houdt altijd 2% van de tijd: vlak onder de 100% slaat Host daarvoor af en toe een blok over. `host.setWriter()` verstuurt
+   de berichten per ronde in een keer, zodat de editor ook dan vlot antwoord krijgt. Zonder `setRxHold()` vallen bytes weg als de
+   ontvangstring (4 kB) volloopt; op een Daisy: `direk::daisyUsbHold` uit `platform/daisy/DaisyUsbFlow.h`.
 
    `FlashStore` bewaart in twee vakken, elk met een kop (volgnummer, lengte, CRC32): opslaan gaat in het andere vak en de kop komt als
    laatste, dus valt de stroom weg tijdens een SAVE, dan laadt de vorige patch. Alleen sectoren die anders zijn worden gewist en
@@ -169,7 +178,7 @@ Hoe het werkt:
   `graph.setPool(...)`. Laad je de graph uit de Daisy terug in de editor, dan komen buffers met hun naam terug als de editor de patch in de Daisy bewaard had;
   anders als `b0`, `b1`, ... en `bus.read` als losse `read`-boxes.
 - **Meters in de editor:** de bibliotheek meldt 20 keer per seconde de piek van alle 10 ingangen en uitgangen, het aantal MIDI-berichten in/uit en het laatst ontvangen en verzonden MIDI-bericht; de editor toont dat bovenin, samen met samplerate, blokgrootte en cpu%.
-  Voor het cpu-percentage meet jij de duur van `process()` en zet je `graph.stats.max_load_us` (zie het voorbeeld); zonder meting toont de editor `cpu ?`.
+  Voor het cpu-percentage meet jij de duur van een blok (`process()` en het werk eromheen) en zet je `graph.stats.max_load_us` (zie het voorbeeld); zonder meting toont de editor `cpu ?`.
 
 ## Limieten (shared/nodes.json, sectie `daisy`)
 4096 cellen waarvan 2048 boxcellen (celadressen zijn `u16`), programma 16384 bytes (twee keer: de programmawissel), meta 24576 bytes (posities en mc-tabel tot byte 8192,

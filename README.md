@@ -12,7 +12,8 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 ## Mappen
 - `core/`: de bibliotheek (`Engine.h/.cpp`; `direk_types.h` is gegenereerd). Integratie: [core/README.md](core/README.md)
 - `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
-- `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`
+- `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
+  `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, en `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`

@@ -15,6 +15,8 @@
 //   HRUN <n> <us>    host.audio over n samples, het blok "kost" us microseconden (nepklok); uitgangen beginnen op 777 (= niet
 //                    aangeraakt); print OUT-regels en "HP <hex>" (wat er naar de MIDI-poort ging, ook leeg)
 //   HCLOCK 0/1       klok uit/aan (setClock);  HMIN <hex>  bytes in de ontvangst van de MIDI-poort;  HROOM <n>  ruimte in de zendbuffer
+//   HIRQ <us>        host.audioIrq: de audio-interrupt duurde in totaal us (na HRUN)
+//   HWRITER          host.setWriter (berichten verzamelen);  HHOLD 0/1   setRxHold uit/aan (print dan "HOLD 0/1")
 //   HRX <hex>        host.rx (editorbytes);  HLOOP <ms>   host.loop
 //   FSBEGIN <base>   FlashStore (sectoren van 256 bytes, 64 kB nepflash) aansluiten en laden: "FSB 0/1"
 //   FSSTAT           "FSSTAT <wissen> <schrijven>" sinds de vorige FSSTAT;  FSPOKE <off> <v>  een byte in de nepflash zetten
@@ -57,6 +59,7 @@ struct FakePort : direk::MidiPort {
   void write(const uint8_t* b, size_t n) override { sent.insert(sent.end(), b, b + n); roomLeft -= n; }
 };
 static FakePort port;
+static void fakeHold(bool on) { printf("HOLD %d\n", on ? 1 : 0); }
 struct FakeFlash : direk::Flash {
   uint8_t m[65536];
   int erases = 0, writes = 0;
@@ -162,6 +165,9 @@ int main() {
       printf("HP "); for (uint8_t b : port.sent) printf("%02x", b); printf("\n");
     } else if (!strcmp(cmd, "HCLOCK")) { int v; if (sscanf(rest, "%d", &v) == 1) host->setClock(v ? fakeTicks : nullptr, 1); }
     else if (!strcmp(cmd, "HMIN")) { auto b = unhex(rest); port.in.insert(port.in.end(), b.begin(), b.end()); }
+    else if (!strcmp(cmd, "HIRQ")) { unsigned v; if (sscanf(rest, "%u", &v) == 1) host->audioIrq(v); }
+    else if (!strcmp(cmd, "HWRITER")) host->setWriter(wr);
+    else if (!strcmp(cmd, "HHOLD")) { int v; if (sscanf(rest, "%d", &v) == 1) host->setRxHold(v ? fakeHold : nullptr); }
     else if (!strcmp(cmd, "HROOM")) { unsigned v; if (sscanf(rest, "%u", &v) == 1) port.roomLeft = v; }
     else if (!strcmp(cmd, "HRX")) { auto b = unhex(rest); host->rx(b.data(), b.size()); }
     else if (!strcmp(cmd, "HLOOP")) { unsigned ms; if (sscanf(rest, "%u", &ms) == 1) host->loop(ms); }

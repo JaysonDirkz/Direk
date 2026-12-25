@@ -12,7 +12,9 @@
 #include "daisy_seed.h"
 #include "Engine.h"
 #include "Host.h"
+#include "DaisyAudioTime.h"  // platform/daisy: de hele audio-interrupt meten
 #include "DaisyMidiUart.h"   // platform/daisy: UART-MIDI per audioblok
+#include "DaisyUsbFlow.h"
 
 using namespace daisy;
 
@@ -65,7 +67,8 @@ int main() {
   hw.SetAudioBlockSize(kBlock);
 
   graph.init(hw.AudioSampleRate());
-  graph.setWriter(UsbWrite);
+  host.setWriter(UsbWrite);
+  host.setRxHold(direk::daisyUsbHold);          // ring bijna vol: de pc laten wachten
   host.setClock(Ticks, System::GetTickFreq() / 1000000);
   midi.Init(UartHandler::Config::Peripheral::USART_1, seed::D13, seed::D14);   // tx, rx
   host.setMidi(&midi);
@@ -75,6 +78,7 @@ int main() {
   System::Delay(500);
   hw.usb_handle.SetReceiveCallback(UsbRx, UsbHandle::FS_INTERNAL);
 
+  direk::DaisyAudioTime::begin(host, Ticks);    // cpu-meting met libDaisy's werk eromheen (alleen bij een app in het SRAM)
   hw.StartAudio(AudioCallback);
 
   for (;;) host.loop(System::GetNow());          // editor: feed, poll (waarden, dump, opslaan in stappen, statistieken)

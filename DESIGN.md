@@ -127,7 +127,17 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   alles erin op. De tests bouwen met `DIREK_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
-  herstart overleeft. Zie `projects/seed_mch_node/main.cpp` (`AudioCallback`) voor de vier modi.
+  herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vier modi.
+  Of een blok te laat is, hoort over de hele audio-interrupt te gaan, niet alleen over `process()`: de driver zet er de samples omheen om
+  (libDaisy met 10 in en 10 uit: ~38 us per blok van 1 ms). Anders is er een gebied net onder 100% waarin Host niets overslaat en de
+  hoofdlus nul rondes krijgt: de editor krijgt dan geen antwoord meer (gemeten op de Daisy). De firmware meldt de volledige duur met
+  `Host::audioIrq()`; op een Daisy doet `platform/daisy/DaisyAudioTime.h` dat.
+  Dat alleen is niet genoeg: precies op de grens zijn blokken om en om wel en niet te laat en blijft er gemiddeld toch niets over. De
+  hoofdlus heeft daarom recht op 2% van de tijd (`kMainShare`); Host telt op wat hij tekortkomt en slaat dan een blok over (ongeveer
+  een per 50 ms, alleen boven ~98%). Omdat die tijd kort is, gaan berichten verzameld naar USB (`Host::setWriter`, stukken tot 1 kB):
+  een dump op de grens ging van 14 s naar hooguit 2 s. Ontvangen gaat met tegendruk (`Host::setRxHold`, NAK op USB): eerder viel weg wat
+  niet in de ring paste (`BAD_CRC`). Draait de hoofdlus 250 blokken niet, dan laat Host de pc weer door, zodat een commando naar de
+  bootloader nog aankomt.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
   elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
