@@ -8,6 +8,7 @@ import sys
 import dearpygui.dearpygui as dpg
 
 from canvas import ALIGN_MENU
+from ed_look import LOOKS
 from protocol import _ROOT
 
 
@@ -16,6 +17,9 @@ CANVAS_MARGIN = 300                   # lege ruimte rechts/onder de laatste box 
 
 FONT = _ROOT / "shared" / "DejaVuSansMono.ttf"   # het lettertype van de hele editor: scherp bij elke zoom (het standaardlettertype is een
                                                # bitmap van 13 pixels)
+
+
+PIXEL_FONT = _ROOT / "shared" / "DirekPixel.ttf"      # displayletters voor de kleurmodi met beeldpunten (tools/gen_pixel_font.py)
 
 
 FONT_PX = 13.54                       # maat waarbij een teken precies canvas.CHAR_W breed is
@@ -58,7 +62,7 @@ HELP_KEYS = [
     ("N", "nieuwe box op de muispositie (draad geselecteerd: midden op die draad)"),
     ("dubbelklik / Enter / F2", "tekst van een box bewerken (een geselecteerde box: Enter of F2); typ de naam en argumenten, bijv. clip 0 1 of 0.8; Tab maakt de box af, Enter geeft een nieuwe regel (expressiebox met meerdere uitgangen)"),
     ("slepen uit een uitgang", "draad maken; ook van een ingang naar een uitgang kan"),
-    ("slepen op leeg canvas", "selectiebox: kiest boxes en de draden die erdoor lopen (Shift: erbij)"),
+    ("slepen op leeg canvas", "selectiebox: kiest de boxes die hij raakt; met Alt de draden die erdoor lopen (Shift: erbij)"),
     ("Shift + box slepen", "de box laat de draad meteen los (draad loopt door); loslaten boven een draad plaatst hem erin"),
     ("Alt + slepen", "kopieren (Alt mag ook pas tijdens het slepen)"),
     ("Ctrl+C / Ctrl+V", "kopieren en plakken; de selectie staat als JSON op het klembord en is te plakken in een andere editor"),
@@ -85,7 +89,7 @@ HELP_KEYS = [
     ("Alt+pijltjes, Alt+H/V", "selectie uitlijnen: links, rechts, boven, onder; Alt+H midden horizontaal, Alt+V midden verticaal. "
                               "Alt+Shift+H/V verdeelt (vanaf drie boxes). Ook via rechtsklik op een groep of Edit > Align / Distribute"),
     ("Delete", "selectie of geselecteerde draden verwijderen"),
-    ("B / rechtsklik op een draad", "blokvertraging aan/uit: de draad levert de bron een blok (48 samples) later, blauw gestreept; "
+    ("B / rechtsklik op een draad", "blokvertraging aan/uit: de draad levert de bron een blok (48 samples) later, dik gestippeld; "
                                     "een lus erdoor rekent per blok (veel sneller dan per sample) en de draad telt als een box"),
     ("CPU per Box", "vinkje in het menu View: de MCU meet elke seconde hoeveel van een blok elke box kost en zet dat boven de box (een patcher telt zijn inhoud op); steekproeven, dus de getallen schommelen wat; kost bijna niets"),
     ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen, een blok stilte, het vorige blok herhalen of op halve snelheid (octaaf lager); de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
@@ -152,9 +156,9 @@ PALETTES = {
         "SYNC": (190, 140, 0, 255),              # rand van een subpatch die niet synchroon is met zijn bestand
         "TIP_FILL": (255, 253, 225, 255),
         "WIDGET_FILL": (255, 255, 255, 255),     # binnenkant van schuif-, knop- en draadhandvatten en de suggestielijst
-        # in- en uitgangen van de MCU: audio groen, MIDI lila, via MIDI-learn gekoppelde boxes oranje (rand en label in dezelfde tint)
-        "IO_FILL": {"audio": (214, 238, 220, 255), "midi": (234, 224, 250, 255), "learned": (255, 228, 190, 255)},
-        "IO_LINE": {"audio": (52, 140, 80, 255), "midi": (124, 84, 196, 255), "learned": (214, 120, 20, 255)},
+        # in- en uitgangen van de MCU (audio en MIDI): groen; bediening die via MIDI-learn gekoppeld is: oranje
+        "IO_FILL": {"io": (214, 238, 220, 255), "learned": (255, 228, 190, 255)},
+        "IO_LINE": {"io": (52, 140, 80, 255), "learned": (214, 120, 20, 255)},
         "LEARN_A": (255, 214, 120, 255), "LEARN_B": (255, 250, 230, 255),   # knipperen tijdens MIDI-learn
     },
     "donker": {
@@ -179,8 +183,8 @@ PALETTES = {
         "SYNC": (235, 190, 50, 255),
         "TIP_FILL": (66, 64, 50, 255),
         "WIDGET_FILL": (34, 35, 38, 255),
-        "IO_FILL": {"audio": (36, 72, 48, 255), "midi": (64, 52, 94, 255), "learned": (92, 62, 28, 255)},
-        "IO_LINE": {"audio": (95, 195, 125, 255), "midi": (175, 135, 245, 255), "learned": (245, 155, 55, 255)},
+        "IO_FILL": {"io": (36, 72, 48, 255), "learned": (92, 62, 28, 255)},
+        "IO_LINE": {"io": (95, 195, 125, 255), "learned": (245, 155, 55, 255)},
         "LEARN_A": (200, 140, 40, 255), "LEARN_B": (92, 76, 40, 255),
     },
     "geel": {                                    # licht: crèmekleurig papier met donkerbruine tekst en draden
@@ -205,8 +209,8 @@ PALETTES = {
         "SYNC": (170, 110, 0, 255),
         "TIP_FILL": (255, 252, 235, 255),
         "WIDGET_FILL": (255, 252, 238, 255),
-        "IO_FILL": {"audio": (220, 236, 200, 255), "midi": (236, 224, 240, 255), "learned": (255, 222, 170, 255)},
-        "IO_LINE": {"audio": (52, 140, 80, 255), "midi": (124, 84, 196, 255), "learned": (214, 120, 20, 255)},
+        "IO_FILL": {"io": (220, 236, 200, 255), "learned": (255, 222, 170, 255)},
+        "IO_LINE": {"io": (52, 140, 80, 255), "learned": (214, 120, 20, 255)},
         "LEARN_A": (255, 200, 90, 255), "LEARN_B": (255, 248, 220, 255),
     },
     "groen": {                                   # donker: bijna zwart met fel groene tekst en draden, zoals een oude terminal
@@ -231,8 +235,8 @@ PALETTES = {
         "SYNC": (220, 200, 60, 255),
         "TIP_FILL": (20, 44, 28, 255),
         "WIDGET_FILL": (8, 16, 10, 255),
-        "IO_FILL": {"audio": (24, 70, 36, 255), "midi": (52, 44, 84, 255), "learned": (84, 58, 24, 255)},
-        "IO_LINE": {"audio": (110, 230, 140, 255), "midi": (175, 135, 245, 255), "learned": (245, 155, 55, 255)},
+        "IO_FILL": {"io": (24, 70, 36, 255), "learned": (84, 58, 24, 255)},
+        "IO_LINE": {"io": (110, 230, 140, 255), "learned": (245, 155, 55, 255)},
         "LEARN_A": (200, 140, 40, 255), "LEARN_B": (60, 70, 30, 255),
     },
     "neon": {                                    # Neon Tokyo: nachtblauw-paars met cyaan draden en roze selectie
@@ -246,20 +250,20 @@ PALETTES = {
         "SEL": (255, 60, 172, 255),
         "RED": (255, 92, 72, 255),
         "GRAY": (156, 140, 204, 255),
-        "ORANGE": (255, 150, 40, 255),
-        "BLOCK_WIRE": (110, 140, 255, 255),
-        "RATE_FILL": (58, 46, 44, 255),
-        "RATE_LINE": (250, 214, 80, 255),
-        "RATE_WIRE": (236, 200, 70, 255),
-        "GUIDE": (255, 240, 90, 150),
+        "ORANGE": (0, 224, 240, 255),
+        "BLOCK_WIRE": (0, 224, 240, 255),
+        "RATE_FILL": (30, 21, 58, 255),
+        "RATE_LINE": (110, 78, 196, 255),
+        "RATE_WIRE": (0, 158, 190, 255),
+        "GUIDE": (120, 240, 255, 150),
         "RUBBER": (255, 60, 172, 45),
-        "GREEN": (60, 255, 160, 255),
+        "GREEN": (120, 240, 255, 255),
         "SYNC": (255, 226, 60, 255),
         "TIP_FILL": (52, 30, 92, 255),
         "WIDGET_FILL": (12, 8, 26, 255),
-        "IO_FILL": {"audio": (14, 70, 66, 255), "midi": (74, 36, 124, 255), "learned": (98, 52, 30, 255)},
-        "IO_LINE": {"audio": (60, 240, 170, 255), "midi": (198, 130, 255, 255), "learned": (255, 156, 60, 255)},
-        "LEARN_A": (214, 120, 30, 255), "LEARN_B": (96, 46, 70, 255),
+        "IO_FILL": {"io": (14, 72, 104, 255), "learned": (84, 34, 118, 255)},
+        "IO_LINE": {"io": (0, 224, 240, 255), "learned": (206, 120, 255, 255)},
+        "LEARN_A": (170, 36, 124, 255), "LEARN_B": (66, 24, 78, 255),
     },
 }
 
@@ -269,62 +273,45 @@ def _mix(a, b, t):
     return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3)) + (255,)
 
 
-def _display(on, off, sel, red, orange, block, rate, green, sync, audio, midi, learned, guide, line=None, text=None):
-    """Palet in de kleuren van een beeldscherm: on brandt, off is het lege scherm. De vlakken zijn mengsels van die twee; wat
-    iets betekent (fout, feedback, block-rate, MIDI, ...) houdt een eigen kleur, anders is het niet te onderscheiden.
-    line: de randen van boxes, text: de tekst (standaard afgeleid van on)."""
-    io = {"audio": audio, "midi": midi, "learned": learned}
-    box = _mix(off, on, 0.09)
+def _screen(on, off, red, sync, core=None, dim=None, words=None, bright=1.0):
+    """Palet van een beeldscherm: een kleur (on) op een leeg scherm (off). Wat iets betekent verschilt in helderheid en vorm (INVERTED), niet
+    in kleur; alleen een fout (red) en een subpatch die niet synchroon is met zijn bestand (sync) houden een eigen kleur.
+    core: de kern van wat fel brandt (de gloed eromheen houdt de kleur, zie ed_look); dim: gewone randen; words: de tekst; bright: zo fel
+    zijn de draden. Het felst is de selectie, en de stand van een knop of schuif."""
+    m = lambda t: _mix(off, on, t)
+    top, rim = (core or on) + (255,), (dim + (255,)) if dim else m(0.45)
     return {
-        "BG": off + (255,), "BOX_FILL": box, "BOX_SEL_FILL": _mix(off, sel, 0.18), "BOX_LINE": _mix(line or _mix(off, on, 0.6), off, 0),
-        "TEXT": (text or on) + (255,), "CURSOR": sel + (255,), "WIRE": _mix(off, on, 0.85), "SEL": sel + (255,), "RED": red + (255,),
-        "GRAY": _mix(off, on, 0.75), "ORANGE": orange + (255,), "BLOCK_WIRE": block + (255,),
-        "RATE_FILL": _mix(box, rate, 0.1), "RATE_LINE": rate + (255,), "RATE_WIRE": rate + (255,),
-        "GUIDE": guide + (150,), "RUBBER": sel + (50,), "GREEN": green + (255,), "SYNC": sync + (255,),
-        "TIP_FILL": _mix(off, on, 0.15), "WIDGET_FILL": _mix(off, on, 0.03),
-        "IO_FILL": {k: _mix(off, c, 0.2) for k, c in io.items()}, "IO_LINE": {k: c + (255,) for k, c in io.items()},
-        "LEARN_A": _mix(off, learned, 0.3), "LEARN_B": _mix(off, learned, 0.12),
+        "BG": m(0), "BOX_FILL": m(0.05), "BOX_SEL_FILL": m(0.2), "BOX_LINE": rim, "TEXT": (words or core or on) + (255,), "CURSOR": top,
+        "WIRE": m(0.75 * bright), "SEL": top, "RED": red + (255,), "GRAY": m(0.62), "ORANGE": m(0.9 * bright), "BLOCK_WIRE": m(0.9 * bright),
+        "RATE_FILL": m(0.05), "RATE_LINE": rim, "RATE_WIRE": m(0.55 * bright), "GUIDE": top[:3] + (120,), "RUBBER": on + (40,), "GREEN": top,
+        "SYNC": sync + (255,), "TIP_FILL": m(0.15), "WIDGET_FILL": m(0.03),
+        "IO_FILL": {"io": m(0.8), "learned": m(0.05)}, "IO_LINE": {"io": m(0.8), "learned": rim}, "LEARN_A": m(0.42), "LEARN_B": m(0.06),
     }
 
 
-# de looks van het touchscreen (LOOKS in touch/panel.js, branch touchscreen-export), alleen de kleuren
 PALETTES.update({
-    "oled": _display((255, 255, 255), (0, 0, 0), sel=(70, 150, 255), red=(255, 80, 80), orange=(255, 150, 40), block=(40, 200, 240),
-                     rate=(214, 184, 110), green=(70, 225, 120), sync=(240, 220, 60), audio=(90, 210, 130), midi=(185, 145, 255),
-                     learned=(255, 160, 60), guide=(255, 90, 180)),
-    "vfd": _display((92, 255, 225), (1, 8, 7), sel=(255, 255, 255), red=(255, 90, 80), orange=(255, 150, 40), block=(90, 150, 255),
-                    rate=(220, 210, 90), green=(120, 255, 120), sync=(255, 226, 60), audio=(80, 230, 120), midi=(180, 140, 255),
-                    learned=(255, 160, 60), guide=(255, 90, 180), line=(31, 125, 112)),
-    "crt_groen": _display((43, 255, 106), (1, 6, 2), sel=(225, 255, 232), red=(255, 90, 80), orange=(255, 150, 40), block=(60, 180, 255),
-                          rate=(220, 210, 70), green=(180, 255, 80), sync=(255, 226, 60), audio=(60, 225, 200), midi=(180, 140, 255),
-                          learned=(255, 160, 60), guide=(255, 90, 180), line=(21, 122, 52)),
-    "crt_amber": _display((255, 162, 26), (7, 3, 0), sel=(255, 240, 208), red=(255, 70, 70), orange=(255, 90, 170), block=(70, 180, 255),
-                          rate=(214, 226, 90), green=(120, 230, 90), sync=(255, 250, 90), audio=(90, 215, 130), midi=(185, 145, 255),
-                          learned=(255, 110, 70), guide=(90, 220, 255), line=(138, 82, 8)),
-    "lcd": _display((38, 51, 26), (147, 163, 92), sel=(20, 50, 150), red=(150, 0, 0), orange=(130, 0, 110), block=(0, 78, 84),
-                    rate=(112, 56, 0), green=(0, 84, 30), sync=(110, 60, 0), audio=(0, 84, 44), midi=(76, 30, 130),
-                    learned=(130, 52, 0), guide=(150, 0, 90), text=(20, 28, 12)),
-    "lcd_blauw": _display((228, 241, 255), (22, 56, 196), sel=(255, 250, 60), red=(255, 160, 175), orange=(255, 160, 50),
-                          block=(80, 230, 255), rate=(180, 220, 150), green=(130, 255, 160), sync=(255, 220, 60), audio=(120, 245, 170),
-                          midi=(222, 180, 255), learned=(255, 180, 90), guide=(255, 130, 210)),
-    "plasma": _display((255, 106, 31), (18, 3, 0), sel=(255, 232, 200), red=(255, 60, 90), orange=(255, 110, 200), block=(70, 180, 255),
-                       rate=(240, 206, 70), green=(120, 230, 90), sync=(255, 240, 90), audio=(90, 215, 130), midi=(185, 145, 255),
-                       learned=(255, 186, 70), guide=(90, 220, 255)),
-    "leds": _display((255, 42, 28), (12, 1, 1), sel=(255, 214, 204), red=(255, 240, 70), orange=(255, 160, 40), block=(70, 180, 255),
-                     rate=(170, 190, 120), green=(100, 230, 110), sync=(90, 230, 255), audio=(90, 215, 130), midi=(185, 145, 255),
-                     learned=(255, 160, 60), guide=(90, 220, 255), text=(255, 92, 76)),
-    "neonbuis": _display((255, 31, 143), (3, 2, 5), sel=(255, 240, 248), red=(255, 90, 60), orange=(255, 160, 40), block=(90, 130, 255),
-                         rate=(240, 220, 80), green=(70, 255, 150), sync=(255, 226, 60), audio=(70, 235, 160), midi=(190, 135, 255),
-                         learned=(255, 160, 60), guide=(255, 240, 90), line=(27, 134, 176), text=(24, 216, 255)),
+    "oled": _screen((255, 255, 255), (0, 0, 0), red=(255, 80, 80), sync=(240, 220, 60)),
+    "oled_pixel": _screen((230, 240, 255), (0, 0, 0), red=(255, 80, 80), sync=(240, 220, 60)),
+    "vfd": _screen((92, 255, 225), (1, 8, 7), core=(196, 255, 245), dim=(31, 125, 112), red=(255, 96, 80), sync=(255, 226, 60)),
+    "crt_groen": _screen((43, 255, 106), (1, 6, 2), core=(180, 255, 198), dim=(21, 122, 52), red=(255, 96, 80), sync=(255, 226, 60)),
+    "crt_amber": _screen((255, 162, 26), (7, 3, 0), core=(255, 224, 160), dim=(138, 82, 8), red=(255, 70, 60), sync=(255, 255, 120)),
+    "lcd": _screen((38, 51, 26), (147, 163, 92), core=(20, 28, 12), dim=(74, 87, 48), red=(150, 0, 0), sync=(110, 50, 0)),
+    "lcd_blauw": _screen((228, 241, 255), (22, 56, 196), red=(255, 160, 175), sync=(255, 220, 60)),
+    "plasma": _screen((255, 106, 31), (18, 3, 0), core=(255, 140, 70), red=(255, 240, 90), sync=(255, 200, 60)),
+    "leds": _screen((255, 42, 28), (12, 1, 1), core=(255, 96, 76), red=(255, 240, 70), sync=(255, 170, 40)),
+    "neonbuis": _screen((255, 31, 143), (3, 2, 5), core=(255, 240, 248), dim=(27, 134, 176), words=(150, 240, 255), red=(255, 90, 60), sync=(255, 226, 60)),
 })
 
 
-# kleurmodi in het View-menu: (naam in PALETTES, menutekst); DISPLAY_MODES staan daar in een eigen submenu
-DISPLAY_MODES = [("oled", "OLED"), ("vfd", "Vacuum Fluorescent"), ("crt_groen", "Green CRT"), ("crt_amber", "Amber CRT"),
-                 ("lcd", "Gray-Green LCD"), ("lcd_blauw", "Blue LCD"), ("plasma", "Orange Plasma"), ("leds", "Red LEDs"),
-                 ("neonbuis", "Neon Tubes")]
-COLOR_MODES = [("licht", "Light Mode"), ("donker", "Dark Mode"), ("geel", "Yellow Mode"), ("groen", "Green Mode"),
-               ("neon", "Neon Tokyo")] + DISPLAY_MODES
+# kleurmodi in het View-menu: (naam in PALETTES, menutekst); vanaf OLED: beeldschermen (zie _screen en ed_look.LOOKS)
+COLOR_MODES = [("licht", "Light Mode"), ("donker", "Dark Mode"), ("geel", "Yellow Mode"), ("groen", "Green Mode"), ("neon", "Neon Tokyo"),
+               ("oled", "OLED"), ("oled_pixel", "OLED Pixel"), ("vfd", "Vacuum Fluorescent"), ("crt_groen", "Green CRT"),
+               ("crt_amber", "Amber CRT"), ("lcd", "Gray-Green LCD"), ("lcd_blauw", "Blue LCD"), ("plasma", "Orange Plasma"),
+               ("leds", "Red LEDs"), ("neonbuis", "Neon Tubes")]
+
+
+# modi met een kleur: in- en uitgangen zijn omgekeerd (donkere tekst op een verlicht vlak) en een gekoppelde cel van een matrix heeft een stipje
+INVERTED = {m for m, _ in COLOR_MODES[5:]}
 
 
 _PALETTE_USERS = [globals()]                       # de globals() van de modules die de kleurnamen gebruiken (use_palette)
@@ -335,13 +322,13 @@ def set_palette(mode):
     """Zet de canvaskleuren (de namen uit PALETTES) op een kleurmodus (een naam uit COLOR_MODES)."""
     _MODE[0] = mode
     for g in _PALETTE_USERS:
-        g.update(PALETTES[mode])
+        g.update(PALETTES[mode], INVERT=mode in INVERTED, LOOK=LOOKS.get(mode))
 
 
 def use_palette(g):
     """Een module die de kleurnamen gebruikt roept use_palette(globals()) aan: dan zet set_palette ze ook daar."""
     _PALETTE_USERS.append(g)
-    g.update(PALETTES[_MODE[0]])
+    g.update(PALETTES[_MODE[0]], INVERT=_MODE[0] in INVERTED, LOOK=LOOKS.get(_MODE[0]))
 
 
 set_palette("licht")

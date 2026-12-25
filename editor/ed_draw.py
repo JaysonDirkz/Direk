@@ -3,6 +3,7 @@ import math
 import time
 import dearpygui.dearpygui as dpg
 
+import ed_look
 import subfiles
 from graph import lamp_fid
 from canvas_base import CELL_PAD, GRID_TITLE_PX
@@ -129,10 +130,32 @@ class EditorDraw:
         self.draw_iobar(now)
         self.draw_msg()
 
+    def ink(self, kind, *args, parent, **kw):
+        """Tekent op het canvas (kind: "draw_line", ...), met de effecten van de kleurmodus erbij (gloed, schaduw: zie ed_look)."""
+        for k, a, q in (ed_look.expand(LOOK, kind, args, kw) if LOOK else ((kind, args, kw),)):
+            getattr(dpg, k)(*a, parent=parent, **q)
+
+    def draw_tiles(self, what, w, h):
+        """Bedekt het canvas met het raster van het scherm ("screen") of de muur erachter ("wall"), als de kleurmodus dat heeft."""
+        if not LOOK or what == "wall" and not LOOK.get("wall"):
+            return
+        key = (self.mode, what, ed_look.pitch(LOOK, self.zoom) if LOOK.get("dots") and what == "screen" else 0)
+        if key not in self._tiles:
+            data = ed_look.wall_tile(WIRE[:3]) if what == "wall" else ed_look.screen_tile(LOOK, BG, key[2])
+            if data is None:
+                self._tiles[key] = None
+            else:
+                with dpg.texture_registry():
+                    self._tiles[key] = dpg.add_static_texture(ed_look.TILE, ed_look.TILE, data)
+        t, n = self._tiles[key], ed_look.TILE
+        for y in range(0, int(h) + 1, n) if t is not None else ():
+            for x in range(0, int(w) + 1, n):
+                dpg.draw_image(t, (x, y), (x + n, y + n), parent="canvas")
+
     def put(self, kind, *args, **kw):
         """Tekent een stukje van een bedieningsbox (kind: "draw_line", ...): op het canvas, of in de lijst die parts() opneemt."""
         if self._parts is None:
-            getattr(dpg, kind)(*args, parent="canvas", **kw)
+            self.ink(kind, *args, parent="canvas", **kw)
         else:
             self._parts[-1].append((kind, args, kw))
 
@@ -154,10 +177,9 @@ class EditorDraw:
             layers.append([node, calls])
         self._live.append((fn, args, layers))
 
-    @staticmethod
-    def fill_layer(node, calls):
+    def fill_layer(self, node, calls):
         for kind, args, kw in calls:
-            getattr(dpg, kind)(*args, parent=node, **kw)
+            self.ink(kind, *args, parent=node, **kw)
 
     def draw_live(self):
         """Alleen waarden veranderd: de lagen waarin iets anders komt te staan opnieuw vullen, de rest van het canvas blijft staan."""
@@ -174,6 +196,7 @@ class EditorDraw:
         dpg.delete_item("canvas", children_only=True)
         cw, ch = self._canvas_size
         dpg.draw_rectangle((0, 0), (cw, ch), color=BG, fill=BG, parent="canvas")
+        self.draw_tiles("wall", cw, ch)
 
         def P(p):
             return (p[0] * z, p[1] * z)
@@ -187,12 +210,11 @@ class EditorDraw:
             rate = self.block_rate(link[0])                   # block-rate bron: een dunnere draad in een eigen kleur
             col = SEL if sel else (BLOCK_WIRE if blk else (ORANGE if link in delayed else (RATE_WIRE if rate else WIRE)))
             pts = [P(q) for q in route]
-            if blk:                                           # blokvertraging: lange streepjes, dikker
-                self._dashed_poly(pts, col, on=10.0, off=4.0, z=z, thick=max(1.5, (3.0 if sel else 2.5) * z))
-            elif link in delayed:
-                self._dashed_poly(pts, col, z=z, thick=max(1.0, 1.5 * z))
+            if blk or link in delayed:                        # feedback, dik: streepjes = een sample later, stippels = een blok later
+                on, off = (2.5, 3.5) if blk else (7.0, 4.0)
+                self._dashed_poly(pts, col, on=on, off=off, z=z, thick=max(1.5, (3.2 if sel else 2.5) * z))
             else:
-                dpg.draw_polyline(pts, color=col, thickness=max(1.0, (2.5 if sel else (1.0 if rate else 1.5)) * z), parent="canvas")
+                self.ink("draw_polyline", pts, color=col, thickness=max(1.0, (2.5 if sel else (1.0 if rate else 1.5)) * z), parent="canvas")
 
         pulse = 0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.5)  # MIDI-learn: de box knippert
         grip = self.grip_under_mouse()
@@ -211,6 +233,11 @@ class EditorDraw:
             if learning:
                 fill = blend(LEARN_A, LEARN_B, pulse)
                 line = IO_LINE["learned"]
+            inverted = INVERT and io == "io" and not learning  # donkere tekst op een verlicht vlak
+            if inverted and not bad:
+                col = BG
+            elif inverted:
+                fill = BOX_FILL
             comment = cv.kind_of(uid)["kind"] == "comment"
             iocol = SEL if selected else WIRE                  # in- en uitgangen: cirkels die los van de rand zweven
             flip = cv.flipped(uid)
@@ -219,24 +246,29 @@ class EditorDraw:
                     c_ = iocol if (side, uid, k_) in wired else blend(iocol, BG, 0.6)
                     px_, py_ = cv.pin_pos(uid, side, k_)
                     off = -IO_OUT if side == "in" else IO_OUT
-                    dpg.draw_circle(P((px_ + off, py_) if flip else (px_, py_ + off)), IO_R * z, color=c_, fill=c_, parent="canvas")
+                    self.ink("draw_circle", P((px_ + off, py_) if flip else (px_, py_ + off)), IO_R * z, color=c_, fill=c_, parent="canvas")
             if comment:                                        # commentaar: alleen tekst; een rand als hij geselecteerd is
                 col = col if (selected or bad) else GRAY
                 if selected or bad:
-                    dpg.draw_rectangle(P((x, y)), P((x + w, y + h)), color=line, thickness=max(1.0, z), rounding=BOX_ROUND * z,
+                    self.ink("draw_rectangle", P((x, y)), P((x + w, y + h)), color=line, thickness=max(1.0, z), rounding=BOX_ROUND * z,
                                        parent="canvas")
             else:
-                dpg.draw_rectangle(P((x, y)), P((x + w, y + h)), color=line, fill=fill, rounding=BOX_ROUND * z,
-                                   thickness=max(1.0, (2 if selected or bad or learning or io == "learned" else 1) * z), parent="canvas")
+                # sample-rate: een dikke rand, block-rate (en alles wat vast is) een gewone; een in- of uitgang heeft altijd dezelfde
+                thick = (1 if rate or io or cv.kind_of(uid)["kind"] == "const" else 2) + (1 if selected or bad or learning else 0)
+                self.ink("draw_rectangle", P((x, y)), P((x + w, y + h)), color=line, fill=fill, rounding=BOX_ROUND * z,
+                         thickness=max(1.0, thick * z), parent="canvas")
+                if inverted and selected:                      # de rand valt weg tegen het lichte vlak: een ring eromheen
+                    self.ink("draw_rectangle", P((x - 3, y - 3)), P((x + w + 3, y + h + 3)), color=SEL, rounding=(BOX_ROUND + 2) * z,
+                             thickness=max(1.0, 2 * z), parent="canvas")
                 if uid == grip:                                # de rand waaraan je hem breder of smaller maakt licht op onder de muis
                     a_, b_ = ((x + BOX_ROUND, y + h), (x + w - BOX_ROUND, y + h)) if flip else ((x + w, y + BOX_ROUND), (x + w, y + h - BOX_ROUND))
-                    dpg.draw_line(P(a_), P(b_), color=SEL, thickness=max(2.0, 2.5 * z), parent="canvas")
+                    self.ink("draw_line", P(a_), P(b_), color=SEL, thickness=max(2.0, 2.5 * z), parent="canvas")
             load = self.box_load(uid) if self.prof_on and not learning else None
             if load is not None:                               # profiler: deel van een blok dat deze box kost, boven de box
-                dpg.draw_text(P((x, y - 14)), f"{load:.1f}%" if load < 9.95 else f"{load:.0f}%",
+                self.ink("draw_text", P((x, y - 14)), f"{load:.1f}%" if load < 9.95 else f"{load:.0f}%",
                               color=RED if load >= PROF_WARN else GRAY, size=11 * z, parent="canvas")
             if learning:
-                dpg.draw_text(P((x, y - 15)), "MIDI-learn: " + self.learn_wait_text(uid), color=IO_LINE["learned"],
+                self.ink("draw_text", P((x, y - 15)), "MIDI-learn: " + self.learn_wait_text(uid), color=IO_LINE["learned"],
                               size=11 * z, parent="canvas")
             editing = bool(cv.edit and cv.edit.uid == uid)
             widget = cv.widget(uid)
@@ -244,7 +276,7 @@ class EditorDraw:
                 self.add_live(self.draw_widget, uid, col, z, editing, (x, y, w, h))
             elif cv.is_grid(uid):
                 if cv.title_h(cv.node(uid)) and not editing:  # de naam (voor read en write) boven de cellen
-                    dpg.draw_text(P((x + CELL_PAD, y + 3)), cv.grid_title(uid), color=col, size=GRID_TITLE_PX * z, parent="canvas")
+                    self.ink("draw_text", P((x + CELL_PAD, y + 3)), cv.grid_title(uid), color=col, size=GRID_TITLE_PX * z, parent="canvas")
                 self.add_live(self.draw_items, uid, z, pulse)
             elif not editing:                                 # tijdens het bewerken staat het tekstveld erover
                 txt = cv.shown_text(uid)
@@ -255,48 +287,48 @@ class EditorDraw:
                 items = cv.items(uid)                         # bediening in een subpatch: onder de naam
                 top = y + ((cv.title_height(uid) if items else h) - 13 - (len(lines) - 1) * LINE_H) / 2
                 for k_, line_ in enumerate(lines):
-                    dpg.draw_text(P((x + TEXT_PAD, top + k_ * LINE_H)), line_, color=col, size=fs, parent="canvas")
+                    self.ink("draw_text", P((x + TEXT_PAD, top + k_ * LINE_H)), line_, color=col, size=fs, parent="canvas")
                 if items:
                     self.add_live(self.draw_items, uid, z, pulse)
             forced = cv.graph.nodes[uid].get("rate")
             if forced in ("block", "sample") and not comment:   # met de hand geforceerd: een letter rechtsboven in de box
-                dpg.draw_text(P((x + w - 9, y + 1)), forced[0], color=RATE_LINE if forced == "block" else GRAY,
+                self.ink("draw_text", P((x + w - 9, y + 1)), forced[0], color=RATE_LINE if forced == "block" else GRAY,
                               size=10 * z, parent="canvas")
             if selected and not cv.wraps(uid) and cv.resizable_h(uid):                # greepje rechtsonder: deze box is ook in hoogte te schalen
-                dpg.draw_line(P((x + w - 7, y + h - 1)), P((x + w - 1, y + h - 7)), color=SEL, parent="canvas")
-                dpg.draw_line(P((x + w - 4, y + h - 1)), P((x + w - 1, y + h - 4)), color=SEL, parent="canvas")
+                self.ink("draw_line", P((x + w - 7, y + h - 1)), P((x + w - 1, y + h - 7)), color=SEL, parent="canvas")
+                self.ink("draw_line", P((x + w - 4, y + h - 1)), P((x + w - 1, y + h - 4)), color=SEL, parent="canvas")
 
         hs = 3.5 * max(z, 0.6)                                     # handvatten op de geselecteerde draden (pak er een om te herverbinden)
         for p_, _, _ in cv.wire_handles():
             c_ = P(p_)
-            dpg.draw_rectangle((c_[0] - hs, c_[1] - hs), (c_[0] + hs, c_[1] + hs), color=SEL, fill=WIDGET_FILL, thickness=1.5, parent="canvas")
+            self.ink("draw_rectangle", (c_[0] - hs, c_[1] - hs), (c_[0] + hs, c_[1] + hs), color=SEL, fill=WIDGET_FILL, thickness=1.5, parent="canvas")
         for orient, v, a, b in cv.guides:                          # uitlijnlijnen tijdens het slepen
             if orient == "v":
-                dpg.draw_line(P((v, a - 10)), P((v, b + 10)), color=GUIDE, thickness=1, parent="canvas")
+                self.ink("draw_line", P((v, a - 10)), P((v, b + 10)), color=GUIDE, thickness=1, parent="canvas")
             else:
-                dpg.draw_line(P((a - 10, v)), P((b + 10, v)), color=GUIDE, thickness=1, parent="canvas")
+                self.ink("draw_line", P((a - 10, v)), P((b + 10, v)), color=GUIDE, thickness=1, parent="canvas")
         d = cv.drag
         if d and d["kind"] == "move" and (_any_down(KEYS_SHIFT) or d.get("shift_seen")):   # welke draden de box (groep) zou krijgen
             for link in cv.insert_preview(set(d["orig"])).values():
                 pts = [P(q) for q in wire_shape(cv.link_points(link))]
-                dpg.draw_polyline(pts, color=GREEN, thickness=3 * z, parent="canvas")
+                self.ink("draw_polyline", pts, color=GREEN, thickness=3 * z, parent="canvas")
         if self.sugg and self._sugg_rect:
             sx, sy, sw, sh = self._sugg_rect
-            dpg.draw_rectangle(P((sx, sy)), P((sx + sw, sy + sh)), color=BOX_LINE, fill=WIDGET_FILL, parent="canvas")
+            self.ink("draw_rectangle", P((sx, sy)), P((sx + sw, sy + sh)), color=BOX_LINE, fill=WIDGET_FILL, parent="canvas")
             rh = SUGG_ROW_H
             for i, (name, args, doc) in enumerate(self.sugg):
                 ry = sy + i * rh / z
                 if i == self.sugg_sel:
-                    dpg.draw_rectangle(P((sx, ry)), P((sx + sw, ry + rh / z)), color=SEL, fill=BOX_SEL_FILL, parent="canvas")
-                dpg.draw_text(P((sx + 6 / z, ry + 2 / z)), f"{name}  {args}", color=TEXT, size=fs, parent="canvas")
-                dpg.draw_text(P((sx + 150 / z, ry + 2 / z)), doc[:24], color=GRAY, size=fs, parent="canvas")
+                    self.ink("draw_rectangle", P((sx, ry)), P((sx + sw, ry + rh / z)), color=SEL, fill=BOX_SEL_FILL, parent="canvas")
+                self.ink("draw_text", P((sx + 6 / z, ry + 2 / z)), f"{name}  {args}", color=TEXT, size=fs, parent="canvas")
+                self.ink("draw_text", P((sx + 150 / z, ry + 2 / z)), doc[:24], color=GRAY, size=fs, parent="canvas")
         if d and d["kind"] == "link":
             ends = d.get("ends") or [("in", d["dst"], d["slot"]) if "dst" in d else ("out", d["src"], d.get("outlet", 0))]
             for side, u_, k_ in ends:                              # bij herverbinden: een lijn per losse draad
                 a_ = cv.inlet_anchor(u_, k_) if side == "in" else cv.outlet_anchor(u_, k_)
-                dpg.draw_line(P(a_), P(d["cur"]), color=SEL, thickness=1.5 * z, parent="canvas")
+                self.ink("draw_line", P(a_), P(d["cur"]), color=SEL, thickness=1.5 * z, parent="canvas")
         elif d and d["kind"] == "rubber":
-            dpg.draw_rectangle(P(d["start"]), P(d["cur"]), color=SEL, fill=RUBBER, thickness=1, parent="canvas")
+            self.ink("draw_rectangle", P(d["start"]), P(d["cur"]), color=SEL, fill=RUBBER, thickness=1, parent="canvas")
         if d and cv.has(d.get("uid")) and (d["kind"] == "slider" or d["kind"] == "value" and cv.is_cell(d["uid"])):
             self.draw_slider_value(d["uid"], z)
         if self._tip:
@@ -306,9 +338,10 @@ class EditorDraw:
             th = len(self._tip) * 16 * z + 8
             tx = min(mx * z + 14, max(0, cw - tw - 4))
             ty = my * z + 20
-            dpg.draw_rectangle((tx, ty), (tx + tw, ty + th), color=BOX_LINE, fill=TIP_FILL, parent="canvas")
+            self.ink("draw_rectangle", (tx, ty), (tx + tw, ty + th), color=BOX_LINE, fill=TIP_FILL, parent="canvas")
             for k, line in enumerate(self._tip):
-                dpg.draw_text((tx + 6, ty + 4 + k * 16 * z), line, color=RED if line.startswith("!") else (TEXT if k else SEL), size=fs, parent="canvas")
+                self.ink("draw_text", (tx + 6, ty + 4 + k * 16 * z), line, color=RED if line.startswith("!") else (TEXT if k else SEL), size=fs, parent="canvas")
+        self.draw_tiles("screen", *self._canvas_size)            # het raster van het scherm, over alles heen
 
     def draw_msg(self):
         cv = self.cv
@@ -404,6 +437,8 @@ class EditorDraw:
                                thickness=max(1.0, (2 if focus else 1) * z))
             if cv.widget(p):
                 self.draw_widget(p, TEXT, z, rect=(x, y, w, h))
+                if INVERT and learned and not cv.tag_rect(p, (x, y, w, h))[1]:      # gekoppeld, en geen plek voor een label: een stipje
+                    self.put("draw_circle", ((x + w - 4) * z, (y + 4) * z), 1.5 * z, color=TEXT, fill=TEXT)
             elif cv.is_grid(p) and cv.title_h(cv.node(p)):     # een matrix in een subpatch: ook daar zijn naam
                 self.put("draw_text", ((x + CELL_PAD) * z, (y + 3) * z), cv.grid_title(p), color=TEXT, size=GRID_TITLE_PX * z)
 

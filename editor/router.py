@@ -19,6 +19,11 @@ BEND_R = 8         # zoveel hoogte heeft een afgeronde bocht nodig (canvas.WIRE_
 GREED = 1.6        # A*: gewicht van de schatting (1 = altijd het kortste pad, groter = sneller)
 
 
+EPS = 0.01         # punten die zo dicht bij elkaar liggen zijn hetzelfde punt: afronding gaf anders een bocht van 0 pixels in een rechte
+                   # draad, en die werd rafelig of dubbel getekend
+STRAIGHT = 3       # zo weinig opzij is geen bocht waard: een rechte, heel iets schuine lijn
+
+
 PIN_R = 4          # van het beginpunt van een draad tot de rand van de box (canvas_base.IO_OUT)
 
 
@@ -58,9 +63,9 @@ def simplify(pts):
     """Haalt dubbele punten en punten midden op een rechte lijn weg."""
     out = []
     for p in pts:
-        if out and p == out[-1]:
+        if out and abs(p[0] - out[-1][0]) < EPS and abs(p[1] - out[-1][1]) < EPS:
             continue
-        if len(out) >= 2 and (out[-2][0] == out[-1][0] == p[0] or out[-2][1] == out[-1][1] == p[1]):
+        if len(out) >= 2 and any(abs(out[-2][k] - out[-1][k]) < EPS and abs(out[-1][k] - p[k]) < EPS for k in (0, 1)):
             out[-1] = p
         else:
             out.append(p)
@@ -165,6 +170,7 @@ def route_region(p, q, rects, fp=False, fq=False):
     if fp and fq:                                       # allebei gedraaid: hetzelfde als rechtop, met x en y verwisseld
         pts, box = route_region(p[::-1], q[::-1], [(y, x, h, w) for x, y, w, h in rects])
         return [(x, y) for y, x in pts], box and (box[1], box[0], box[3], box[2])
+    p, q = tuple(round(v, 2) for v in p), tuple(round(v, 2) for v in q)     # (EPS: x of y is gelijk, of echt anders)
     a = (p[0] + STUB, p[1]) if fp else (p[0], p[1] + STUB)
     b = (q[0] - STUB, q[1]) if fq else (q[0], q[1] - STUB)
     obs_all = [_inflate(r, MARGIN) for r in rects]
@@ -199,6 +205,10 @@ def _short(p, q, obs_all):
     dx, dy = abs(q[0] - p[0]), q[1] - p[1]
     if dx <= 2 * MARGIN and abs(dy) < 2 * STUB:     # de aansluitingen liggen (bijna) recht boven elkaar: een recht lijntje
         return [p, q], (min(p[0], q[0]) - MARGIN, min(p[1], q[1]) - MARGIN, max(p[0], q[0]) + MARGIN, max(p[1], q[1]) + MARGIN)
+    if 0 < dx <= STRAIGHT and dy >= 2 * STUB:        # bijna recht eronder: ook, als er niets tussen staat
+        lo, hi = min(p[0], q[0]), max(p[0], q[0])
+        if not any(o[0] < hi and o[2] > lo and o[1] < q[1] - STUB and o[3] > p[1] + STUB for o in obs_all):
+            return [p, q], (lo - MARGIN, p[1] - MARGIN, hi + MARGIN, q[1] + MARGIN)
     if dy <= -2 * STUB or dy >= 2 * STUB or not dx:
         return None
     box = (min(p[0], q[0]) - REGION, min(p[1], q[1]) - REGION, max(p[0], q[0]) + REGION, max(p[1], q[1]) + REGION)

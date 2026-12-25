@@ -198,6 +198,7 @@ class EditorDevice:
         self.cv.delays, self.cv.delay_wires = c.delays, c.delay_wires
         if self.link:
             fresh = self.device._need_reset                    # na een RESET de instellingen opnieuw sturen
+            self.odd_stats = 0
             try:
                 self.link.send_frames(self.device.frames(c))
             except Exception as e:
@@ -465,8 +466,13 @@ class EditorDevice:
             elif kind == "stats":
                 s = ev[1]
                 self.show_stats(s)
-                if self.compiled and not self.dirty and s["prog_len"] != len(self.compiled.program):
-                    self.resync()                               # de MCU heeft een ander programma: herstart of verloren frame
+                # Een ander programma: de MCU is herstart of er ging een frame verloren. Pas bij de tweede keer op rij: de eerste kan
+                # van vlak voor onze laatste wijziging zijn, en een RESET zet alles terug (een sequencer begint hoorbaar opnieuw)
+                if self.compiled and not self.dirty:
+                    self.odd_stats = self.odd_stats + 1 if s["prog_len"] != len(self.compiled.program) else 0
+                    if self.odd_stats >= 2:
+                        self.odd_stats = 0
+                        self.resync()
             elif kind == "activity":
                 a, now = ev[1], time.time()
                 self.act = {"in": [v / 255 for v in a["in"]], "out": [v / 255 for v in a["out"]], "t": now}

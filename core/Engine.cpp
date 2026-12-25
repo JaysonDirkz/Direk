@@ -54,6 +54,11 @@ static inline float rdf(const uint8_t* p) { float f; memcpy(&f, p, 4); return f;
 static inline void wrf(uint8_t* p, float f) { memcpy(p, &f, 4); }
 
 static inline float b2f(bool b) { return b ? 1.0f : 0.0f; }
+static inline float phaseShift(float t, float shift) {   // fase t (0..1) verschoven, weer in [0, 1): afronding kan precies 1 geven
+  float x = t + shift;
+  x -= floorf(x);
+  return x < 1.0f ? x : 0.0f;
+}
 static inline int32_t toInt(float x) {           // het gehele deel (naar beneden) voor de bit-nodes
   if (!(x > -1e9f)) return -1000000000;
   if (x > 1e9f) return 1000000000;
@@ -1496,7 +1501,9 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         ST(1) = (t - ph) - y;
         t -= floorf(t);                                    // in [0, 1) verandert dit niets (alleen -0 wordt +0): zonder sprong, zie runFast
         ST(0) = t;
-        v = (op == DIREK_PHASOR) ? t : (t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f);
+        if (op == DIREK_LFO) { v = t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f; break; }
+        if (IN(2) > 0.0f) { ST(0) = 0.0f; ST(1) = 0.0f; t = 0.0f; }
+        v = phaseShift(t, IN(1));
         break;
       }
       case DIREK_SIN: { float x = IN(0); x -= floorf(x); v = sinf(6.28318530718f * x); break; }
@@ -1774,7 +1781,23 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
           o[s] = shape(t);
         }
       };
-      if (op == DIREK_PHASOR) run([](float t) { return t; });
+      if (op == DIREK_PHASOR) {
+        const Src sh(w[4].u), rs(w[5].u);
+        if (sh.v || rs.v || *rs.p > 0.0f) {                // fase of reset per sample (of de reset staat aan)
+          const uint32_t ds = sh.v, dr = rs.v;
+          for (uint32_t s = 0; s < n; s++) {
+            float y = f.p[s * df] * isr - c;
+            float t = ph + y;
+            c = (t - ph) - y;
+            t -= floorf(t);
+            const float keep = rs.p[s * dr] > 0.0f ? 0.0f : 1.0f;
+            ph = t * keep; c *= keep;
+            o[s] = phaseShift(ph, sh.p[s * ds]);
+          }
+        }
+        else if (*sh.p != 0.0f) { const float a = *sh.p; run([a](float t) { return phaseShift(t, a); }); }
+        else run([](float t) { return t < 1.0f ? t : 0.0f; });   // het gewone geval houdt zijn eigen, snelle lus (afronding: zie phaseShift)
+      }
       else run([](float t) { return t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f; });
       st[0] = ph; st[1] = c;
       *w[1].p = o[n - 1];

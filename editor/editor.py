@@ -9,7 +9,7 @@ Bediening
   dubbelklik        tekst van een box bewerken ("clip 0 0.5": naam gevolgd door argumenten voor de ingangen); ook Enter of F2
   slepen            box verplaatsen; vanaf de uitgang (onderrand) naar een ingang (bovenrand) = draad
   klik op een draad selecteren; Delete verwijdert de selectie (boxes en/of draad)
-  slepen op leeg    selectiekader (Shift voegt toe)
+  slepen op leeg    selectiekader voor boxes, met Alt voor draden (Shift voegt toe)
   Shift+loslaten    na het slepen van een box (of groep) over een draad: de box wordt in die draad geplaatst
   Alt+slepen        kopie van de box (of van de hele selectie, met de draden ertussen) wegslepen
   Ctrl+C / Ctrl+V   selectie kopieren en plakken op de muispositie (zonder muis: iets verschoven)
@@ -23,7 +23,7 @@ De vernieuwsnelheid van de getalboxen staat in het menu Device (values/s; hij ga
 Bij het verbinden vraagt de editor, als er zowel in de MCU als hier een graph staat, welke je wilt houden. De graph
 wordt (na 10 s rust) in het geheugen van de MCU bewaard en start weer bij een herstart, ook als de editor dicht is.
 Draden mogen terug naar eerdere boxes of naar de box zelf (feedback). Zo'n draad leest de waarde van de vorige sample
-en is oranje gestippeld; met een z-box maak je de vertraging zelf zichtbaar. Elke wijziging gaat na 50 ms naar de MCU
+en heeft dikke streepjes; met een z-box maak je de vertraging zelf zichtbaar. Elke wijziging gaat na 50 ms naar de MCU
 als verschil met wat daar al staat; de toestand van ongewijzigde boxes (slide, counter, ...) blijft behouden.
 
 De klasse Editor staat hier (opbouw, invoer, zoomen, meldingen, hoofdlus); de rest in: ed_draw.py (tekenen), ed_files.py
@@ -52,8 +52,8 @@ from ed_files import EditorFiles
 from ed_help import EditorHelp
 from patchfile import EXT, is_patch_text
 from ui_style import (
-    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DISPLAY_MODES, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
-    ERROR_WORDS, ERR_RED, FONT, FONT_PX, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
+    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
+    ERROR_WORDS, ERR_RED, FONT, FONT_PX, PIXEL_FONT, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
     KEY_DELETE, KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER,
     KEY_R, KEY_RIGHT, KEY_T, KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS,
     OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
@@ -71,6 +71,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self.pong = None
         self.ping_tries = 0
         self._last_resync = 0.0
+        self.odd_stats = 0                                      # STATS op rij met een andere programmalengte (zie poll_events)
         self.sync_state = None          # None | 'ask' (popup open) | 'dump' (graph wordt uit de MCU gelezen)
         self.dump = None
         self.dump_deadline = 0.0
@@ -132,6 +133,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self._mouse, self._tip_key, self._tip_since, self._tip = (0, 0, False), None, 0.0, None
         self.help_open = False
         self._edit_theme = None
+        self.fonts, self._tiles = {}, {}                          # lettertypen; rasters van de kleurmodi (zie ed_draw.draw_tiles)
         self.prefs = load_prefs()
         self.mode = self.prefs.get("mode")
         if self.mode not in PALETTES:                   # oude voorkeuren hadden alleen "dark": true/false
@@ -149,7 +151,10 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         dpg.configure_app(manual_callback_management=True)   # callbacks in de hoofdlus, zie run_callbacks()
         if FONT.is_file():
             with dpg.font_registry():
-                dpg.bind_font(dpg.add_font(str(FONT), FONT_PX))
+                self.fonts["text"] = dpg.add_font(str(FONT), FONT_PX)
+                if PIXEL_FONT.is_file():
+                    self.fonts["pixel"] = dpg.add_font(str(PIXEL_FONT), FONT_PX)
+                dpg.bind_font(self.fonts["text"])
         self.build_help()
         self.build_log()
         with dpg.window(tag="sync_modal", modal=True, show=False, no_close=True, label="Verbonden met de MCU",
@@ -202,9 +207,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     dpg.add_separator()
                     mode_item = lambda m, lab: dpg.add_menu_item(label=lab, check=True, default_value=m == self.mode,
                                                                  callback=lambda s, a, u: self.set_mode(u), user_data=m)
-                    self.mode_items = {m: mode_item(m, lab) for m, lab in COLOR_MODES if (m, lab) not in DISPLAY_MODES}
-                    with dpg.menu(label="Displays"):
-                        self.mode_items.update({m: mode_item(m, lab) for m, lab in DISPLAY_MODES})
+                    self.mode_items = {m: mode_item(m, lab) for m, lab in COLOR_MODES}
                     dpg.add_separator()
                     self.prof_chk = dpg.add_menu_item(label="CPU per Box", check=True, default_value=False,
                                                       callback=lambda s, v: self.set_profile(bool(v)))
@@ -265,6 +268,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
             with dpg.child_window(tag="area", border=False, no_scroll_with_mouse=True, horizontal_scrollbar=True,
                                   width=-1, height=-1):
                 dpg.add_drawlist(2000, 1200, tag="canvas")
+            self.set_canvas_font("area")
         with dpg.handler_registry():
             dpg.add_mouse_wheel_handler(callback=lambda s, d: setattr(self, "wheel", self.wheel + (d if isinstance(d, (int, float)) else 0)))
 
@@ -591,9 +595,16 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
             except Exception:
                 pass
             self._edit_theme = None
+        self.set_canvas_font("area")
         self.prefs.pop("dark", None)
         self.prefs["mode"] = mode
         save_prefs(self.prefs)
+
+    def set_canvas_font(self, item):
+        """Het lettertype van het canvas (item "area") of het tekstveld van een box: displayletters bij een kleurmodus met beeldpunten."""
+        font = self.fonts.get("pixel" if LOOK and LOOK.get("pixel") else "text") or self.fonts.get("text")
+        if font is not None:
+            dpg.bind_item_font(item, font)
 
     def style_edit_input(self):
         """Het tekstveld krijgt de kleuren van een Max-box (licht met een blauwe rand); mislukt dat, dan blijft het standaardthema."""
@@ -614,6 +625,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                         dpg.add_theme_style(dpg.mvStyleVar_FrameBorderSize, 1)
                 self._edit_theme = th
             dpg.bind_item_theme("edit_win", self._edit_theme)
+            self.set_canvas_font("edit_win")
         except Exception:
             self._edit_theme = False
 
@@ -693,12 +705,12 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     dash.append(b)
                 phase += step
                 if phase >= on and dash:
-                    dpg.draw_polyline(dash, color=col, thickness=thick, parent="canvas")
+                    self.ink("draw_polyline", dash, color=col, thickness=thick, parent="canvas")
                     dash = []
                 if phase >= on + off - 1e-9:
                     phase = 0.0
         if len(dash) > 1:
-            dpg.draw_polyline(dash, color=col, thickness=thick, parent="canvas")
+            self.ink("draw_polyline", dash, color=col, thickness=thick, parent="canvas")
 
     def set_msg(self, text, error=None):
         """Melding onder de werkbalk; meldingen over een fout blijven rood staan tot er iets nieuws te melden is."""

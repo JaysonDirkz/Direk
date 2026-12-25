@@ -119,6 +119,9 @@ class DeviceAdopt:
                     s.pend -= set(cl)
                     s.shadow[cl[0]] = cells[cl[0]]
                 s.out[f], s.chs[f] = (cl[0], n["type"]), cl
+            for z, copy, c in a.seen_holds:                 # de kopie van een z in een if: geen box in de patch
+                used.add(copy)
+                s.holds[au2f[z]] = c
             if set(a.out) - used:
                 raise GraphError("op de MCU staan boxes die niet in de opgeslagen patch zitten")
             s.bw = {(au2f[src], au2f[dst], slot): v for (src, dst, slot), v in a.bw.items()}   # blokdraden: zelfde cel en ring
@@ -537,6 +540,9 @@ class _Adoption:
                     raise GraphError("toestandscellen buiten het geheugen")
                 s.blocks[ins["uid"]] = (ins["st"], n)
                 s.free -= set(range(ins["st"], ins["st"] + n))
+        by_dst = {ins["dst"]: ins["uid"] for ins in instrs}
+        s.seen_holds = [(by_dst[ins["ins"][1]], ins["uid"], ins["dst"]) for ins in instrs
+                        if ins["spec"]["name"] == "sah" and ins["st"] == ins["dst"] and ins["ins"][1] in by_dst]
         for l, (c, at) in self.zb_links.items():     # blokdraden houden hun cel en hun ring (en de inhoud daarvan)
             s.bw[l] = (c, at)
             s.free.discard(c)

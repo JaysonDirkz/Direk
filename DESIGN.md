@@ -82,6 +82,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     krijgt een audio-rate ingang of wordt geforceerd.
   - **Automatisch sample-rate** (tenzij geforceerd, zie hieronder): wat op samples loopt of audio maakt: `adc`, `dac`, `phasor`, `lfo`,
     `noise`, `uptime`, `slide` (de smoother van block naar audio), `meter`, delays, en alle DaisySP-nodes (gestart op de audio-samplerate).
+  - **Achter een `dac`:** de uitgang van een `dac` is dezelfde draad als zijn ingang (keuze van de gebruiker, 2026-12-25). De compiler legt
+    zulke draden vooraf om naar de bron (`through_dacs`), dus een `dac` kost geen tick, verandert de rate niet en breekt geen lus. Eerst was
+    alles erachter sample-rate en zag een block-rate box het een tick later (een sysex met het nieuwe nummer en de oude waarde). Een `dac`
+    zonder draad erin geeft 0; `bus.dac` geeft zijn kanalen nog zelf door.
   - **Block → audio:** de waarde blijft de hele tick staan (trapjes); smoothing is een box (`slide`).
   - **Forceren** (protocol 26): per box `"rate": "block"` of `"sample"` in de patch (editor: rechtsklik of R, een `b`/`s` rechtsboven in de
     box). Geforceerd sample-rate: nooit in het blokdeel, en wat erop volgt dus ook niet. Geforceerd block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert de laatste
@@ -93,7 +97,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     (een tick = nu een blok, `blocksize` samples). `samplerate` blijft de audio-samplerate.
   - **Gepland:** een tick van ~1 ms los van de blokgrootte (elk blok als het blok >= 1 ms is, anders elke k blokken), zie
     `projects/seed_mch_node` en de control routine.
-  - **Editor:** block-rate boxen en draden hebben een eigen kleur.
+  - **Editor:** sample-rate boxen hebben een dikke rand, block-rate boxen een gewone (en in de gewone kleurmodi een eigen kleur); hun draden zijn dunner.
   - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
@@ -219,6 +223,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     Zonder if-box verandert het programma niet.
   - **Vasthouden:** een overgeslagen box laat zijn cel staan, dus wie een cel leest krijgt vanzelf de laatste waarde. Leest iets buiten de if
     een tijdelijke buffer, dan volgt een `if.hold` die hem vult (ook audio houdt vast: keuze van de gebruiker, geen nul).
+    Een `z` in een lus draait na zijn lezers: gaat de if uit, dan staat in zijn cel al de *volgende* sample. Lezers buiten de if krijgen
+    daarom een kopie (`hold_z`): een `sah` aan het begin van het eiland die volgt zolang de poort aan is, zodat de laatst gehoorde waarde
+    blijft staan (keuze van de gebruiker, 2026-12-25). Dat kost per zo'n `z` een instructie per sample en een uitgangscel, en alleen als iets
+    buiten de if hem leest; een `z` buiten een lus (`z.blk`) houdt zelf al de goede waarde en kost niets extra. De kopie (te herkennen aan
+    toestand = uitgang) staat niet in de patch; `recall` neemt zijn cel over (`seen_holds`).
   - **Kern:** `decode()` rekent het sprongdoel uit (`w[-2]`), dus uit kost een test en een sprong per reeks, hoeveel boxen er ook in zitten.
     `validate()` eist dat een sprong op een instructie eindigt, binnen het blokdeel/sampledeel en (in een eiland) in het eiland blijft.
     `if.skip` staat als eigen geval in de twee uitvoerlussen; de andere typen krijgen er geen test bij.
@@ -367,6 +376,9 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Instructie:** `[op][dst u16][toestand u16?][ingangen u16...][imm u8?][ruwe bytes]`; DaisySP: ruwe bytes `[adres u24][buffer-id?]`;
   `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `DIREK_ILEN` (≤ 255).
 - **Frames:** `COBS(cmd | payload | crc8) 0x00`, CRC-8 poly 0x07, little-endian, payload ≤ 200 bytes.
+- **Opnieuw sturen:** noemt STATS (1x per seconde) een andere programmalengte dan de editor stuurde, dan is de MCU herstart of ging er een
+  frame verloren, en stuurt de editor RESET en alles opnieuw. Pas bij twee keer op rij sinds de laatste wijziging: een enkele STATS kan van
+  vlak voor die wijziging zijn, en een onnodige RESET zet alle toestand terug (een sequencer begint dan hoorbaar opnieuw).
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een
   andere versie wordt bij het opstarten geweigerd.

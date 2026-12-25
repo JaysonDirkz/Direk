@@ -57,7 +57,7 @@ De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de 
 
 ## Bediening
 Nieuw: **Ctrl+Z / Ctrl+Y** (ongedaan maken, 100 stappen; een schuifstand telt niet mee), **Ctrl+A**, pijltjestoetsen (Shift = 10), uitlijnen en verdelen (menu), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden, **F1** = hulpvenster met sneltoetsen en alle nodes doorzoekbaar,
-een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst), **Green** (zwart met groene tekst, zoals een oude terminal) of **Neon Tokyo** (nachtblauw-paars, cyaan draden, roze selectie), of onder **Displays** de kleuren van een beeldscherm (OLED, vacuum fluorescent, groene of amber beeldbuis, lcd, plasma, rode leds, neonbuizen); de editor onthoudt die keuze in `~/.direk.json`.
+een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst), **Green** (zwart met groene tekst, zoals een oude terminal) of **Neon Tokyo** (nachtblauw-paars, cyaan draden, roze selectie), of een beeldscherm: **OLED**, **OLED Pixel**, **Vacuum Fluorescent**, **Green CRT**, **Amber CRT**, **Gray-Green LCD**, **Blue LCD**, **Orange Plasma**, **Red LEDs** en **Neon Tubes**, met de gloed, beeldlijnen of beeldpunten van het echte scherm (`editor/ed_look.py`; de displayletters maakt `tools/gen_pixel_font.py`); de editor onthoudt die keuze in `~/.direk.json`.
 - **N**: nieuwe box op de muispositie (is een draad geselecteerd, dan komt de box midden op die draad en wordt erin geplaatst). Typ de naam en eventueel argumenten, bijvoorbeeld `0.8` (een los getal is een constante), `clip 0 0.5`,
   `+ 3`, `map 0 1 -1 1`, `adc 1`, `dac 0`, `slider 0 10`, `num`. Enter bevestigt, Esc annuleert. Ongeldige tekst blijft open met een melding;
   klik je ernaast, dan vervalt ongeldige tekst.
@@ -122,7 +122,7 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
   - waarde met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
   - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vijfde ingang **stand** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
 
-  De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje, en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
+  De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje (bij de beeldschermen: een stipje), en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
   Oude patches met `bus.slider`, `bus.knob`, `bus.toggle`, `bus.trigger`, `bus.num` of `bus.meter` blijven werken: zo'n box wordt bij het laden een subpatch met losse bediening en een bus.
 - **Bediening in een subpatch** is altijd zichtbaar in de box van dat subpatch (ook die van een subpatch daar weer in, een if of een loop), op dezelfde plek ten opzichte van elkaar maar zonder lege ruimte, en je bedient hem daar direct. Ctrl+klik (of dubbelklik op de naam) opent het subpatch. Bij een loop bedien je de box die voor alle kopieen geldt.
 - **Schuiven en zoomen:** het scrollwiel schuift verticaal, Shift+scrollwiel horizontaal, Ctrl+scrollwiel zoomt rond de muis
@@ -220,12 +220,12 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Messages:** *Messages* in de menubalk opent een lijst met alle meldingen van deze sessie (nieuwste bovenaan, met tijd; fouten rood, waarschuwingen oranje). Zolang het venster dicht is telt het de nieuwe fouten, bijv. *Messages (2)*. *Wissen* maakt de lijst leeg.
 - **Ruimte op de MCU:** naast de IO-balk staat wat het programma gebruikt van wat er op de MCU past: `boxes 12/1024   programma 340/4096 B   cellen 60/2048`. Een draad kost geen box maar 2 bytes programma. Vanaf 90% van een limiet wordt de regel oranje.
 - **IO-balk bovenin** (onder de menubalk): peilmeters voor alle 10 audio-ingangen en -uitgangen, lampjes voor MIDI in/uit, samplerate, blokgrootte en cpu-belasting, en het laatst ontvangen en het laatst verzonden MIDI-bericht (leesbaar en ruw, bijv. `CC 74 = 127, kanaal 1  [B0 4A 7F]`; groen als het net binnenkwam of wegging).
-- **Kleuren van in- en uitgangen:** audio-IO (`adc`, `dac`, `bus.adc`, `bus.dac`) is groen, MIDI-boxes zijn lila en een via MIDI-learn gekoppelde box is oranje met een dikkere rand. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`: kanaal 2, CC 74). Een via MIDI-learn
+- **Kleuren van in- en uitgangen:** alle in- en uitgangen, audio (`adc`, `dac`, `bus.adc`, `bus.dac`) en MIDI, hebben dezelfde stijl: groen, of bij de beeldschermen donkere tekst op een verlicht vlak. Bediening die via MIDI-learn gekoppeld is, is oranje (beeldschermen: alleen het label, of een stipje in een cel van een matrix). **Rand:** dik = sample-rate, gewoon = block-rate. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`: kanaal 2, CC 74). Een via MIDI-learn
   gekoppelde bedieningsbox toont kanaal en nummer in de box zelf, in een strook onderin (bij een num rechts in de regel; een cel van een matrix wordt alleen oranje), bijv.
   `CC74 k3`, `N60 k1` (noot), `PB k2` (pitch bend), `AT k1` (aftertouch), `PC k1` (program change), `NRPN1000 k5`; k = kanaal 1..16
   zoals op apparaten. De box wordt daarvoor iets hoger (of breder) en schuift opzij als hij dan een andere box raakt. De uitleg bij
   de box (muis stilhouden) noemt de koppeling voluit.
-- **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI-learn: wacht op een regelaar (CC)...` erboven en de werkbalk toont dat learn loopt. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer) en wordt oranje. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
+- **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI-learn: wacht op een regelaar (CC)...` erboven en de werkbalk toont dat learn loopt. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer), te zien in zijn tekst. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
 - **Een reeks inleren:** selecteer meer boxen en druk een keer op **L**: ze komen een voor een langs in leesvolgorde (rij voor rij, van links naar rechts), ook alle cellen van een matrix en de bediening in een subpatch. Na elk bericht knippert de volgende en de melding telt mee (`3 van 12`). Een regelaar die in de reeks al gebruikt is telt niet nog een keer, dus je kunt gerust doordraaien. **L** of **Esc** stopt; wat al geleerd is blijft.
   Rechtsklik op een cel of op bediening in een subpatch: MIDI-learn (of loskoppelen) van alleen dat onderdeel.
 - **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls.
@@ -289,17 +289,17 @@ verandert niet; elk kanaal kost wel een boxcel en een instructie (maximaal 64 ka
 
 ## Feedback
 Een draad terug naar een eerdere box (of naar de box zelf, bijvoorbeeld `+` naar zijn eigen ingang) is toegestaan.
-Zo'n draad leest de waarde van de **vorige sample** en wordt oranje gestippeld getekend. Bij een lus kiest de editor
+Zo'n draad leest de waarde van de **vorige sample** en wordt met dikke streepjes getekend. Bij een lus kiest de editor
 automatisch de laatst gemaakte draad van die lus. Wil je het zelf bepalen, zet dan een `z` in de lus: die vertraagt
 precies een sample en wordt altijd als laatste uitgevoerd. Een lus van alleen `z`'s kan niet.
 Een lus door de **in**- of **feedback**-ingang van een `delay` heeft geen vertraagde draad nodig: de delay breekt hem zelf (eerst lezen,
 later schrijven), dus de echo komt precies `time` samples later. Zo'n lus rekent per blok (zie versie 20).
 Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of rechtsklik erop. Hij levert de bron dan een blok later
-(48 samples; bij een kleinere `process()` die grootte) en wordt blauw gestreept getekend. Een lus erdoor rekent per blok in plaats van per
+(48 samples; bij een kleinere `process()` die grootte) en wordt dik gestippeld getekend. Een lus erdoor rekent per blok in plaats van per
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 34)
+## Protocol (versie 35)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
@@ -312,6 +312,10 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 35: **phasor met fase en reset.** `phasor` heeft twee ingangen erbij: `phase` (verschuift de uitgang, 1 = een hele periode) en `reset`
+(zolang > 0 staat de fase op 0 en geeft de uitgang `phase`): `[op][dst][toestand][freq][phase][reset]`. Bestaande patches blijven gelijk
+klinken; het bestandsformaat verandert niet. Een opgeslagen beeld van versie 34 wordt bij het opstarten geweigerd.
 
 Versie 34: **matrices op nummer.** De matrices hebben een uitgangscel `index` erbij (`dst+3`, de cellen beginnen op `dst+4`) en een ingang `index` na `waarde`
 (bit 3 van `draden`; `stand` van `toggles` is nu bit 4). Bit 7 van `draden`: de cellen zijn kolom voor kolom genummerd. Nieuw: `grid.read` (105)

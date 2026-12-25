@@ -1,5 +1,5 @@
 {
- "protocol_version": 34,
+ "protocol_version": 35,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -238,7 +238,8 @@
    "inputs": [
     {
      "name": "a",
-     "default": 0
+     "default": 0,
+     "arg": true
     }
    ],
    "doc": "-a",
@@ -251,7 +252,8 @@
    "inputs": [
     {
      "name": "a",
-     "default": 0
+     "default": 0,
+     "arg": true
     }
    ],
    "doc": "absolute waarde",
@@ -435,7 +437,8 @@
    "inputs": [
     {
      "name": "a",
-     "default": 0
+     "default": 0,
+     "arg": true
     }
    ],
    "doc": "!a",
@@ -514,7 +517,8 @@
    "inputs": [
     {
      "name": "a",
-     "default": 0
+     "default": 0,
+     "arg": true
     }
    ],
    "doc": "~a op het gehele deel",
@@ -904,11 +908,22 @@
      "default": 0,
      "arg": true,
      "doc": "frequentie in Hz"
+    },
+    {
+     "name": "phase",
+     "default": 0,
+     "arg": true,
+     "doc": "verschuift de fase van de uitgang (1 = een hele periode)"
+    },
+    {
+     "name": "reset",
+     "default": 0,
+     "doc": "zolang > 0: de fase terug naar 0 (de uitgang geeft dan phase)"
     }
    ],
    "state": 2,
-   "doc": "ramp 0..1 met freq Hz",
-   "out": "zaagtand 0..1 met frequentie freq"
+   "doc": "ramp 0..1 met freq Hz, verschoven met phase; reset > 0 zet hem op 0",
+   "out": "zaagtand van 0 tot 1 (1 zelf komt niet voor) met frequentie freq"
   },
   {
    "id": 40,
@@ -934,6 +949,7 @@
     {
      "name": "phase",
      "default": 0,
+     "arg": true,
      "doc": "fase: 0..1 is een periode"
     }
    ],
@@ -1244,6 +1260,7 @@
     {
      "name": "note",
      "default": 0,
+     "arg": true,
      "doc": "MIDI-nootnummer (69 = 440 Hz)"
     }
    ],
@@ -1365,6 +1382,7 @@
     {
      "name": "in",
      "default": 0,
+     "arg": true,
      "doc": "aantal samples"
     }
    ],
@@ -1379,6 +1397,7 @@
     {
      "name": "in",
      "default": 0,
+     "arg": true,
      "doc": "milliseconden"
     }
    ],
@@ -1393,6 +1412,7 @@
     {
      "name": "in",
      "default": 0,
+     "arg": true,
      "doc": "periode in milliseconden"
     }
    ],
@@ -1407,6 +1427,7 @@
     {
      "name": "in",
      "default": 0,
+     "arg": true,
      "doc": "frequentie in Hz"
     }
    ],
@@ -1421,6 +1442,7 @@
     {
      "name": "in",
      "default": 0,
+     "arg": true,
      "doc": "periode in samples"
     }
    ],
@@ -1435,6 +1457,7 @@
     {
      "name": "in",
      "default": 0,
+     "arg": true,
      "doc": "frequentie in Hz"
     }
    ],

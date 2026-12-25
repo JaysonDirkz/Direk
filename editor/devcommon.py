@@ -15,6 +15,8 @@ class _State:
         self.dsp = {}            # uid -> (type, adres, buffer) van een DaisySP-box: het object op de MCU (buffer = (adres, grootte) of None)
         self.binds = {}          # uid van een bedieningsbox -> (cel van zijn midi.bind, (ch, num, modus, lo, hi als raw, doelcel))
         self.bw = {}             # draad met blokvertraging -> (cel van zb.rd, adres van de ring in de pool): blijft zolang de draad blijft
+        self.holds = {}          # uid van een z in een if -> cel van de kopie voor lezers buiten de if (zie Compilation.hold_z)
+        self.seen_holds = []     # na adopt: [(uid van de z, uid van zijn kopie, cel)], voor recall
 
 
 def _addr(x):

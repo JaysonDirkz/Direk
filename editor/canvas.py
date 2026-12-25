@@ -448,12 +448,10 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
     # ---- in-/uitgangen en MIDI-koppeling (voor de kleuren en het label naast een midi-box) -------------------
     @memo
     def io_kind(self, uid):
-        """'audio' (adc/dac/...), 'learned' (midi-box die via MIDI-learn aan een bericht gekoppeld is), 'midi' of None."""
+        """'io' (een in- of uitgang van de MCU: audio of MIDI), 'learned' (bediening die via MIDI-learn gekoppeld is) of None."""
         name = self.kind_of(uid)["name"]
-        if name in AUDIO_IO:
-            return "audio"
-        if name.startswith("midi."):
-            return "learned" if self.is_learned(uid) else "midi"
+        if name in AUDIO_IO or name.startswith("midi."):
+            return "io"
         if self.widget(uid) in LEARN_WIDGETS and self.is_learned(uid):
             return "learned"
         return None

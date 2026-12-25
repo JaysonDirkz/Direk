@@ -14,9 +14,9 @@ a = Analysis(
     [os.path.join(EDITOR, "editor.py")],
     pathex=[EDITOR],                                # canvas.py, compiler.py, ... importeren elkaar zonder pakketnaam
     datas=[(os.path.join(ROOT, "shared", f), "shared")      # protocol.py en ui_style.py zoeken in sys._MEIPASS/shared
-           for f in ("nodes.json", "DejaVuSansMono.ttf", "DejaVuSansMono-LICENSE.txt")],
+           for f in ("nodes.json", "DejaVuSansMono.ttf", "DirekPixel.ttf", "DejaVuSansMono-LICENSE.txt")],
     hiddenimports=["canvas", "canvas_base", "canvas_mouse", "canvas_edit", "canvas_panel", "compiler", "nodespec", "graph", "device", "devcompile", "adopt",
-                   "devcommon", "patchpack", "patchfile", "boxtext", "ui_style", "ed_draw",
+                   "devcommon", "patchpack", "patchfile", "boxtext", "ui_style", "ed_draw", "ed_look",
                    "ed_files", "ed_device", "ed_help", "router", "subfiles", "dropfiles", "link", "protocol"],
     excludes=["tkinter", "numpy", "matplotlib", "PIL"],
 )

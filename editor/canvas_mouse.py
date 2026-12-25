@@ -211,14 +211,15 @@ class CanvasMouse:
             d["cur"] = (px, py)
             lx, hx = sorted((d["start"][0], px))
             ly, hy = sorted((d["start"][1], py))
-            hit = set()
-            for uid in self.graph.nodes:
-                x, y, w, h = self.rect(uid)
-                if x <= hx and x + w >= lx and y <= hy and y + h >= ly:
-                    hit.add(uid)
-            self.sel = d["base"] | hit
-            box = (lx, ly, hx - lx, hy - ly)           # ook draden die door de rechthoek lopen worden geselecteerd
-            self.sel_links = d["base_links"] | {l for l, pts in self.routes().items() if self._crosses(l, box, pts)}
+            self.sel, self.sel_links = set(d["base"]), set(d["base_links"])
+            if alt:                                    # Alt (ook pas tijdens het slepen): alleen de draden die door de rechthoek lopen
+                box = (lx, ly, hx - lx, hy - ly)
+                self.sel_links |= {l for l, pts in self.routes().items() if self._crosses(l, box, pts)}
+            else:                                      # anders alleen de boxes die hij raakt
+                for uid in self.graph.nodes:
+                    x, y, w, h = self.rect(uid)
+                    if x <= hx and x + w >= lx and y <= hy and y + h >= ly:
+                        self.sel.add(uid)
 
     def _pins(self, u, at=None):
         """In- en uitgangen van box u als [(x, y, 'in'|'out', nummer)], met de box op `at` (x, y) als dat gegeven is."""

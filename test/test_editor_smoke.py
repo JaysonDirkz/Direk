@@ -346,10 +346,19 @@ check("rode markering verdwijnt", not any(d[0] == "draw_rectangle" and d[2].get(
 check("na een MCU-fout wordt alles opnieuw gestuurd, beginnend met RESET",
       len(ed.link.batches) > n_b and decode(ed.link.batches[n_b])[0][0] == proto.CMD["RESET"])
 n_b = len(ed.link.batches)
-ed.link.events.put(("stats", {"version": 8, "overruns": 0, "max_load_us": 80, "prog_len": 0, "blocksize": 48}))
+ODD = ("stats", {"version": 8, "overruns": 0, "max_load_us": 80, "prog_len": 0, "blocksize": 48})
+GOOD = ("stats", dict(ODD[1], prog_len=len(ed.compiled.program)))
+def resets():
+    return sum(c[0] == proto.CMD["RESET"] for b in ed.link.batches[n_b:] for c in decode(b))
 CLOCK[0] += 5
-frame(10)
-check("STATS met een ander programma dan verwacht: resync", len(ed.link.batches) > n_b)
+ed.link.events.put(ODD); frame(10)
+check("een oude STATS (van vlak voor een wijziging) geeft geen RESET", resets() == 0, resets())
+ed.link.events.put(GOOD); ed.link.events.put(ODD); frame(10)
+check("STATS die klopt begint de telling opnieuw", resets() == 0, resets())
+ed.push_program(); ed.link.events.put(ODD); frame(10)
+check("een nieuwe wijziging begint de telling opnieuw", resets() == 0, resets())
+ed.link.events.put(ODD); CLOCK[0] += 5; frame(10)
+check("twee keer op rij een ander programma dan verwacht: resync", resets() == 1, resets())
 check("STATS verschijnt in de statusregel (us per blok, cpu 8%)", "80 us/blok" in str(fake.values.get(ed.status, "")) and ed.cpu == 8, (fake.values.get(ed.status), ed.cpu))
 
 # 8. selecteren en Delete
@@ -461,7 +470,7 @@ key(KEY_ESC)
 drag((x + 20, y + 10), (x + 120, y + 10))
 check("slepen zonder Alt kopieert niet", len(cv.graph.nodes) == 8)
 
-# 11. feedback: zelfdraad en lus worden oranje gestippeld getekend
+# 11. feedback: zelfdraad en lus worden met dikke streepjes getekend
 ed = editor.Editor()
 ed.build()
 ed.link = FakeLink()
@@ -884,15 +893,15 @@ edd.start_learn()
 check("L stuurt LEARN", edd.link.batches and proto.FrameParser().feed(edd.link.batches[-1][0])[0][0] == proto.CMD["LEARN"])
 check("tijdens learn: box knippert, tekst in de werkbalk", edd.learning_here(uid) and (edd.draw() or True) and "MIDI-learn" in fake.values.get(edd.learn_text, "")
       and any(d[0] == "draw_text" and str(d[1][1]).startswith("MIDI-learn: wacht op een regelaar") for d in fake.draws), fake.values.get(edd.learn_text))
-check("voor learn: midi-box gewoon lila (niet geleerd)", edd.cv.io_kind(uid) == "midi")
+check("voor learn: midi-box niet geleerd, stijl van een in- of uitgang", not edd.cv.is_learned(uid) and edd.cv.io_kind(uid) == "io")
 edd.link.events.put(("learned", 0, 2, 74)); edd.poll_events()
 check("LEARNED vult kanaal en cc in", edd.cv.graph.nodes[uid]["args"] == [3, 74], edd.cv.graph.nodes[uid]["args"])
-check("na learn: box is 'geleerd' en learn is klaar", edd.cv.io_kind(uid) == "learned" and edd.learn is None and not edd.learning_here(uid))
+check("na learn: box is 'geleerd' en learn is klaar", edd.cv.is_learned(uid) and edd.learn is None and not edd.learning_here(uid))
 check("label: waaraan de box gekoppeld is (kanaal 1..16)", edd.cv.midi_label(uid) == "<- CC 74, kanaal 3", edd.cv.midi_label(uid))
 check("melding noemt de koppeling", "CC 74, kanaal 3" in edd.note, edd.note)
 check("learn wordt in het patchbestand bewaard", compiler.Graph.from_dict(edd.cv.root.to_dict()).nodes[uid].get("learn") == {"kind": "cc", "ch": 3, "num": 74})
 edd.cv.undo()
-check("learn is ongedaan te maken (Ctrl+Z)", edd.cv.graph.nodes[uid]["args"] == [1, 1] and edd.cv.io_kind(uid) == "midi", edd.cv.graph.nodes[uid])
+check("learn is ongedaan te maken (Ctrl+Z)", edd.cv.graph.nodes[uid]["args"] == [1, 1] and not edd.cv.is_learned(uid), edd.cv.graph.nodes[uid])
 edd.cv.redo()
 edd.cv.sel = {uid}; edd.link.batches.clear(); edd.start_learn(); edd.link.events.put(("learned", 1, 3, 60)); edd.poll_events()
 check("een noot voor een cc-box wordt geweigerd, learn blijft wachten", edd.cv.graph.nodes[uid]["args"] == [3, 74] and "controller" in edd.note and edd.learn is not None, edd.note)
@@ -906,7 +915,7 @@ edd.link.events.put(("learned", 1, 5, 60)); edd.poll_events()
 check("noot voor midi.note: kanaal 6", edd.cv.graph.nodes[gate]["args"] == [6], edd.cv.graph.nodes[gate]["args"])
 check("label midi.note", edd.cv.midi_label(gate) == "<- noten, kanaal 6" and edd.cv.is_learned(gate), edd.cv.midi_label(gate))
 edd.cv.set_args(gate, [7])
-check("andere argumenten: niet meer 'geleerd'", not edd.cv.is_learned(gate) and edd.cv.io_kind(gate) == "midi")
+check("andere argumenten: niet meer 'geleerd'", not edd.cv.is_learned(gate) and edd.cv.io_kind(gate) == "io")
 nr = edd.cv.graph.add_node("midi.nrpn", [1, 0, 7], (150, 120)); edd.cv.sel = {nr}; edd.link.batches.clear(); edd.start_learn()
 check("L op midi.nrpn stuurt LEARN 2 (alleen NRPN)", proto.FrameParser().feed(edd.link.batches[-1][0])[0][1] == b"")
 edd.link.events.put(("learned", 0, 4, 99)); edd.poll_events()
@@ -919,9 +928,9 @@ check("label en 'geleerd' midi.nrpn", edd.cv.midi_label(nr) == "<- NRPN 1000, ka
 check("LEARNED met soort 3 wordt als 14-bit nummer gelezen", proto.decode_learned(bytes([3, 4, 7, 104])) == (3, 4, 1000))
 adcb = edd.cv.graph.add_node("adc", [0], (300, 50))
 fake.draws.clear(); edd.draw()
-check("audio-IO krijgt een eigen kleur", any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.IO_FILL["audio"] for d in fake.draws if isinstance(d[2], dict)))
-check("midi-box krijgt een eigen kleur, zonder label ernaast (de tekst in de box zegt het al)",
-      any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.IO_FILL["midi"] for d in fake.draws if isinstance(d[2], dict))
+check("audio-IO krijgt een eigen kleur", any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.IO_FILL["io"] for d in fake.draws if isinstance(d[2], dict)))
+check("midi-box krijgt dezelfde kleur als audio, zonder label ernaast (de tekst in de box zegt het al)",
+      any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.IO_FILL["io"] for d in fake.draws if isinstance(d[2], dict))
       and not any(d[0] == "draw_text" and "<- " in str(d[1][1]) for d in fake.draws))
 edd.link.events.put(("stats", {"version": 8, "overruns": 0, "max_load_us": 400, "prog_len": 10, "blocksize": 48}))
 edd.link.events.put(("activity", {"in": [255] + [0] * 9, "out": [128] * 10, "midi_in": 3, "midi_out": 0})); edd.poll_events()
@@ -1566,7 +1575,7 @@ check("rechtsklik op een lege plek: geen menu", fake.config["box_menu"]["show"] 
 check("standaard licht, typcursor zwart", editor.BG == editor.PALETTES["licht"]["BG"] and editor.CURSOR == (0, 0, 0, 255))
 edk = editor.Editor(); edk.build(); edk.link = None
 edk.cv.new_box(40, 40); edk.cv.commit_edit("slider")
-check("menu: een item per kleurmodus", list(edk.mode_items) == ["licht", "donker", "geel", "groen", "neon", "oled", "vfd", "crt_groen",
+check("menu: een item per kleurmodus", list(edk.mode_items) == ["licht", "donker", "geel", "groen", "neon", "oled", "oled_pixel", "vfd", "crt_groen",
       "crt_amber", "lcd", "lcd_blauw", "plasma", "leds", "neonbuis"])
 for m_ in [m for m in edk.mode_items if m not in ("licht", "donker")]:
     edk.set_mode(m_)
@@ -1577,6 +1586,27 @@ for m_ in [m for m in edk.mode_items if m not in ("licht", "donker")]:
     check(m_ + ": alleen deze modus aangevinkt", [m for m, i in edk.mode_items.items() if fake.values.get(i)] == [m_])
     check(m_ + ": bewaard in de voorkeuren", editor.load_prefs() == {"mode": m_})
 check("groen: geen witte vlakken op het canvas", not any(d[2].get("fill") == editor.WHITE for d in fake.draws if d[2].get("parent") == "canvas"))
+# de stijl: in- en uitgangen gelijk (audio en MIDI), beeldschermen omgekeerd; elke look tekent zonder fouten, met raster en gloed
+sh_ = [edk.cv.graph.add_node(n_, a_, (300, 60 * k_)) for k_, (n_, a_) in enumerate([("adc", [0]), ("midi.note", [1]), ("midi.cc", [1, 7])])]
+edk.cv.sel = set()
+def io_drawn(mode):
+    edk.set_mode(mode); fake.draws.clear(); edk.draw()
+    pal, kinds = editor.PALETTES[mode], {d[0] for d in fake.draws}
+    text = {d[2]["color"] for d in fake.draws if d[0] == "draw_text" and str(d[1][1]).startswith(("adc", "midi")) and d[2]["color"][3] == 255}
+    boxes = [d for d in fake.draws if d[0] == "draw_rectangle" and d[2].get("fill") == pal["IO_FILL"]["io"]]
+    return text == {pal["BG"]}, len(boxes), "draw_image" in kinds
+for m_ in edk.mode_items:
+    look_ = ui_style.LOOKS.get(m_, {})
+    check(m_ + ": drie io-boxen in dezelfde stijl", io_drawn(m_) == (m_ in ui_style.INVERTED, 3, any(k_ in look_ for k_ in ("dots", "scan", "mesh", "wall"))), io_drawn(m_))
+for z_ in (0.3, 1.0, 1.7, 3.0):
+    for m_, look_ in ui_style.LOOKS.items():
+        t_ = ed_draw.ed_look.screen_tile(look_, (0, 0, 0, 255), ed_draw.ed_look.pitch(look_, z_))
+        if t_ is not None and len(t_) != 4 * ed_draw.ed_look.TILE ** 2:
+            check(f"{m_}: raster bij zoom {z_}", False, len(t_))
+num_ = ed_draw.ed_look.expand(ui_style.LOOKS["oled_pixel"], "draw_text", ((10, 5), "12.5"), {"color": (255, 255, 255, 255), "size": 13.54})
+check("displayletters: elk cijfer van een getal op zijn eigen plek (7 pixels)", [round(c_[1][0][0]) for c_ in num_] == [10, 17, 24, 31], num_)
+for u_ in sh_:
+    edk.cv.graph.remove_node(u_)
 edk.set_mode("donker")
 fake.draws.clear(); edk.draw()
 bgs = [d[2].get("fill") for d in fake.draws if d[0] == "draw_rectangle" and d[2].get("parent") == "canvas"]

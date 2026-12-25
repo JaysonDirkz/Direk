@@ -126,6 +126,8 @@ def test_nodes():
                         vals[1], vals[2] = r.choice([0, 0.5, 1, 2, 5, 10, 32]), r.choice([0, 0.5, 1, 2, 5, 10, 32])
                     if cname in ("PHASOR", "LFO"):
                         vals[0] = float(r.randint(-2000, 2000))
+                    if cname == "PHASOR":
+                        vals[1] = r.choice([0.0, 0.25, -0.4, 1.7]); vals[2] = 1.0 if r.random() < 0.1 else 0.0
                     if cname == "LATCH":
                         vals[1] = r.choice([0.0, 1.0])
                     if cname in ("BAND", "BOR", "BXOR", "BNOT", "SHL", "SHR"):
@@ -1169,6 +1171,27 @@ def test_patching():
     h, dev, c = setup(g)
     out1 = h.run(100)[0]
     ok("phasor 100 Hz: loopt op", out1[-1] > out1[0] and close(out1[99] - out1[0], 99 * 100 / SR, 1e-5), str(out1[:3]))
+    ga = Graph(); want = [("ms2s", 2.0, 96.0), ("s2ms", 96.0, 2.0), ("ms2hz", 4.0, 250.0), ("neg", 3.0, -3.0), ("mtof", 69.0, 440.0), ("!", 1.0, 0.0)]
+    for k_, (n_, a_, _) in enumerate(want):
+        ga.connect(ga.add_node(n_, [a_]), ga.add_node("dac", [k_]), 0)
+    ha, _, _ = setup(ga)
+    oa = ha.run(4)
+    ok("boxen met een ingang: het argument telt (ms2s 2 = 96 samples, ...)", all(close(oa[k_][3], w_[2], 1e-3) for k_, w_ in enumerate(want)), str([o_[3] for o_ in oa[:6]]))
+    gn = Graph(); gn.connect(gn.add_node("phasor", [-1e-6]), gn.add_node("dac", [0]), 0)
+    hn, _, _ = setup(gn)
+    ok("phasor: ook met een heel kleine negatieve frequentie nooit 1", max(hn.run(64)[0]) < 1.0)
+    # vaste fase, fase per sample en reset per sample tegen de gewone phasor
+    gp = Graph(); f_ = [gp.add_node("phasor", a_) for a_ in ([100], [100, 0.25], [100], [100])]
+    for k_, u_ in enumerate(f_):
+        gp.connect(u_, gp.add_node("dac", [k_]), 0)
+    gp.connect(gp.add_node("adc", [0]), f_[2], 1); gp.connect(gp.add_node("adc", [1]), f_[3], 2)
+    hp, _, _ = setup(gp)
+    hp.adc(0, [i / 64 for i in range(64)]); hp.adc(1, [1.0 if 20 <= i < 24 else 0.0 for i in range(64)])
+    p0, p1, p2, p3 = hp.run(64)[:4]
+    ok("phasor: vaste fase 0.25", all(close(p1[i], (p0[i] + 0.25) % 1, 1e-5) for i in range(64)), str(p1[:3]))
+    ok("phasor: fase per sample, altijd in [0, 1)", all(close(p2[i], (p0[i] + i / 64) % 1, 1e-5) and 0 <= p2[i] < 1 for i in range(64)), str(p2[:3]))
+    ok("phasor: reset per sample zet de fase op 0 en loopt daarna verder", p3[:20] == p0[:20] and p3[20:24] == [0.0] * 4
+       and all(close(p3[24 + i], (i + 1) * 100 / SR, 1e-6) for i in range(40)), str(p3[18:27]))
     ok("geen commit-fouten", not h.errors(), str(h.errors()))
     ok("COMMITTED met lengte", struct.unpack("<H", h.of("COMMITTED")[-1][:2])[0] == len(c.program), str(h.of("COMMITTED")))
     # patch: extra node toevoegen; de phasor houdt zijn toestand

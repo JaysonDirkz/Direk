@@ -17,8 +17,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `*` | `mul` | a, b = 0 | a * b, verzadigend |
 | `/` | `div` | a, b = 0 | a / b; delen door 0 geeft 0 |
 | `%` | `mod` | a, b = 0 | rest van a / b (teken van a, zoals fmod); b = 0 geeft 0 |
-| `neg` |  | a | -a |
-| `abs` |  | a | absolute waarde |
+| `neg` |  | a = 0 | -a |
+| `abs` |  | a = 0 | absolute waarde |
 | `==` | `eq` | a, b = 0 | a == b |
 | `!=` | `ne` | a, b = 0 | a != b |
 | `<` | `lt` | a, b = 0 | a < b |
@@ -27,11 +27,11 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `>=` | `ge` | a, b = 0 | a >= b |
 | `&&` | `and` | a, b = 0 | a && b (ongelijk aan 0 is waar) |
 | `||` | `or` | a, b = 0 | a || b |
-| `!` | `not` | a | !a |
+| `!` | `not` | a = 0 | !a |
 | `&` | `band` | a, b = 0 | a & b op de gehele delen |
 | `|` | `bor` | a, b = 0 | a | b op de gehele delen |
 | `^` | `xor` | a, b = 0 | a ^ b op de gehele delen |
-| `~` | `bnot` | a | ~a op het gehele deel |
+| `~` | `bnot` | a = 0 | ~a op het gehele deel |
 | `<<` | `shl` | a, b = 1 | gehele deel van a << b (b begrensd op 0..15) |
 | `>>` | `shr` | a, b = 1 | gehele deel van a >> b (b begrensd op 0..15) |
 | `?` |  | c, a = 1, b = 0 | c ? a : b: kiest een van twee waarden (in de notatie met haakjes: if(c, a, b)); een deel van de patch aan- en uitzetten doe je met de box if |
@@ -49,9 +49,9 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `counter` |  | inc, min = 0, max = 16, reset | telt per sample inc op (op block-rate: per tick) en geeft meteen de nieuwe stand; begint op min, blijft binnen min..max (max exclusief) en begint dan opnieuw bij min; reset > 0 zet hem op min |
 | `acc` |  | in, lo = 0, hi = 1 | telt in op bij de som (per sample, op block-rate per tick), begrensd op lo..hi |
 | `latch` |  | in, trig | neemt in over bij een stijgende flank van trig, en houdt die vast |
-| `phasor` |  | freq = 0 | ramp 0..1 met freq Hz |
+| `phasor` |  | freq = 0, phase = 0, reset | ramp 0..1 met freq Hz, verschoven met phase; reset > 0 zet hem op 0 |
 | `lfo` |  | freq = 1 | driehoek 0..1 met freq Hz |
-| `sin` |  | phase | sinus van fase 0..1 (een periode), geeft -1..1 |
+| `sin` |  | phase = 0 | sinus van fase 0..1 (een periode), geeft -1..1 |
 | `bus.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7 |
 | `bus.join` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3 |
 | `bus.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2 |
@@ -65,7 +65,7 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `midi.bend` |  | ch = 1 | pitch bend op kanaal ch, -1..1 |
 | `midi.ccout` |  | v, ch = 1, cc = 1 | stuurt controller cc (waarde v*127, 0..1) op kanaal ch als de waarde, het kanaal of het nummer verandert; geeft v door |
 | `midi.noteout` |  | note, gate, ch = 1, vel = 1 | stuurt een noot, letterlijk: gate > 0 geeft een note-on, anders een note-off, met noot, vel en kanaal zoals ze binnenkomen. Verstuurt bij het laden en als een van de ingangen verandert. Geeft gate door |
-| `mtof` |  | note | MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz) |
+| `mtof` |  | note = 0 | MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz) |
 | `noise` |  |  | ruisgenerator: een nieuwe willekeurige waarde -1..1 per sample |
 | `sah` |  | ctrl, sig | sample and hold: zolang ctrl niet 0 is volgt de uitgang sig, bij ctrl 0 blijft de laatste waarde staan |
 | `posdelta` |  | in, min = 0, max = 1 | verschil met de vorige waarde van in; een negatief verschil telt als positief verschil dat om min..max (max exclusief) heen loopt |
@@ -73,12 +73,12 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `samplerate` |  |  | systeemconstante: de samplerate in Hz |
 | `blocksize` |  |  | systeemconstante: het aantal samples per audioblok |
 | `uptime` |  |  | systeemconstante: samples sinds het opstarten (telt tot 16777215 en begint dan opnieuw, vanwege float-precisie) |
-| `s2ms` |  | in | samples naar milliseconden |
-| `ms2s` |  | in | milliseconden naar samples |
-| `ms2hz` |  | in | periode in milliseconden naar frequentie in Hz (0 geeft 0) |
-| `hz2ms` |  | in | frequentie in Hz naar periode in milliseconden (0 geeft 0) |
-| `s2hz` |  | in | periode in samples naar frequentie in Hz (0 geeft 0) |
-| `hz2s` |  | in | frequentie in Hz naar periode in samples (0 geeft 0) |
+| `s2ms` |  | in = 0 | samples naar milliseconden |
+| `ms2s` |  | in = 0 | milliseconden naar samples |
+| `ms2hz` |  | in = 0 | periode in milliseconden naar frequentie in Hz (0 geeft 0) |
+| `hz2ms` |  | in = 0 | frequentie in Hz naar periode in milliseconden (0 geeft 0) |
+| `s2hz` |  | in = 0 | periode in samples naar frequentie in Hz (0 geeft 0) |
+| `hz2s` |  | in = 0 | frequentie in Hz naar periode in samples (0 geeft 0) |
 | `buffer` |  |  | declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte |
 | `write` |  | index, waarde | schrijft waarde op plek index van de buffer; modus voor index buiten de buffer: clip (vastzetten), wrap (omlopen), fold (heen en weer) of zero (niet schrijven). Uitgang = grootte van de buffer. De naam mag ook die van een matrix zijn (knobs steps 4 2): dan is index het nummer van de cel, en schrijft hij alleen als index of waarde verandert (binnen min en max, bij toggles de dichtstbijzijnde stand); dat kan niet als er aan de matrix een draad op waarde of stand zit |
 | `read` |  | index | leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0). De naam mag ook die van een matrix zijn (knobs steps 4 2): dan is index het nummer van de cel |

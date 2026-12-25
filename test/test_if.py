@@ -13,11 +13,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "editor"))
 
 import protocol as proto                                                       # noqa: E402
 from canvas import Canvas                                                      # noqa: E402
-from compiler import (Device, FLAT_BASE, Graph, GraphError, IF_HOLD, IF_SKIP, TYPES, n_inputs_of, n_outlets_of, pack_patch,   # noqa: E402
+from compiler import (Device, PATCH_OFF, FLAT_BASE, Graph, GraphError, IF_HOLD, IF_SKIP, TYPES, n_inputs_of, n_outlets_of, pack_patch,   # noqa: E402
                       unpack_patch)
 import patchfile                                                                # noqa: E402
 from sim7 import Harness7                                                      # noqa: E402
-from test_daisy import connect, get_dump, setup                                # noqa: E402
+from test_daisy import close, connect, get_dump, setup                                # noqa: E402
 
 PASS = FAIL = 0
 
@@ -246,6 +246,107 @@ def test_loops():
     r.h.close()
 
 
+def test_z_hold():
+    """z in een if die uitgaat: de uitgang houdt de laatst gehoorde waarde (niet de sample die z klaar had staan), in blokken en per sample."""
+    no_blk = {n["id"] for n in proto.SPEC["nodes"] if n["name"] in ("tmp.get", "tmp.put", "z.blk")}
+    rng = random.Random(5); adc = [rng.uniform(-1, 1) for _ in range(7)]
+    for kind in ("los", "lus", "lus door de rand"):
+        for blocks in (True, False):
+            g = Graph(); t = toggle(g, 1.0); a = box(g, "adc", args=[0])
+            u, s = new_if(g, t, a)
+            z = s.add_node("z")
+            if kind == "los":
+                s.connect(inl(s, 1), z, 0)
+            else:                                              # y = in + 0.5 * z(y)
+                p = box(s, "+", inl(s, 1), box(s, "*", z, args=[0.5]))
+                s.connect(p, z, 0)
+            s.connect(z, s.add_node("outlet", [0.0]), 0)
+            g.connect(box(g, "abs", u), g.add_node("dac", [0]), 0)
+            g.connect(u, g.add_node("dac", [1]), 0)
+            if kind == "lus door de rand":                      # de lezer buiten de if hoort bij de lus: een gemengd eiland
+                g = Graph(); t = toggle(g, 1.0); a = box(g, "adc", args=[0])
+                u, s = new_if(g, t, None)
+                z = s.add_node("z"); s.connect(inl(s, 1), z, 0); s.connect(z, s.add_node("outlet", [0.0]), 0)
+                g.connect(box(g, "+", a, box(g, "*", u, args=[0.5])), u, 1)
+                g.connect(box(g, "abs", u), g.add_node("dac", [0]), 0)
+                g.connect(u, g.add_node("dac", [1]), 0)
+            g.connect(a, g.add_node("dac", [2]), 0)             # de ingang zelf, om mee te rekenen
+            h = Harness7(); dev, _ = connect(h)
+            if not blocks:
+                dev.supported -= no_blk
+            h.send_all(dev.frames(dev.compile(g))); h.adc(0, adc)
+            y = heard = 0.0; good = True
+            for n, on in ((60, 1), (5, 0), (48, 0), (3, 1), (47, 0), (100, 1), (1, 0), (50, 1)):
+                g.nodes[t]["val"] = float(on)
+                h.send_all(dev.frames(dev.compile(g)))
+                o = h.run(n)
+                for k in range(n):
+                    if on:
+                        heard = y
+                        y = o[2][k] + (0.0 if kind == "los" else 0.5 * y)
+                    good = good and close(o[1][k], heard, 1e-5) and close(o[0][k], abs(heard), 1e-5)
+            ok(f"z in een if ({kind}, {'blokken' if blocks else 'per sample'}): uit = de laatst gehoorde waarde", good and not h.errors(), h.errors())
+            c = dev.compile(g)                                 # terugladen van de MCU: de kopie hoort bij de z, het programma blijft gelijk
+            d = get_dump(h); prog = bytes(d["prog"][:d["plen"]]); dev2, _ = connect(h); dev2.supported = dev.supported
+            dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+            meta = bytearray(dev.meta_bytes); pk = pack_patch(g, c, dev._s.bufs); meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
+            back = dev2.recall(unpack_patch(bytes(meta)), prog, d["cells"])
+            ok(f"z in een if ({kind}, {'blokken' if blocks else 'per sample'}): recall geeft hetzelfde programma", dev2.compile(back, dry=True).program == c.program == prog)
+            h.close()
+
+
+def test_dac_through():
+    """Een dac geeft door: met een block-rate bron leest wat erachter hangt de bron zelf, dus in dezelfde tick (met of zonder sah)."""
+    for kind in ("rechtstreeks", "twee dacs", "via change en sah"):
+        g = Graph(); a = box(g, "adc", args=[0])
+        nr, on = box(g, "*", a, args=[10.0], rate="block"), box(g, "+", a, args=[3.0], rate="block")      # samen veranderd
+        d = box(g, "dac", on, args=[1])
+        if kind == "twee dacs":
+            d = box(g, "dac", d, args=[2])
+        if kind == "via change en sah":
+            nr = box(g, "sah", box(g, "change", d), nr)
+        box(g, "midi.sysexout", nr, box(g, "num", d, rate="block"), args=["L", None, None])
+        r = Run(g)
+        for v in (1, 1, 2, 2, 5, 5, 3, 3):
+            r.h.adc(0, [float(v)]); r.h.run(48)
+        r.h.run(48); r.h.cmd("SXOUT")
+        got = [tuple(m[2:4]) for m in r.h.sysex_out]
+        ok(f"dac geeft door ({kind}): nummer en waarde samen", got[-4:] == [(10, 4), (20, 5), (50, 8), (30, 6)] and len(got) == 5, got)
+        r.h.close()
+    # hetzelfde programma als met de draad rechtstreeks uit de bron: audio, vaste waarde, tweede uitgang, blokvertraging, in een if
+    def patch(kind, via):
+        g = Graph(); a = box(g, "adc", args=[0]); src = a
+        if kind == "tweede uitgang":
+            src = box(g, "midi.note", args=[1])
+        if kind == "in een if":
+            u, s = new_if(g, toggle(g, 1.0), a)
+            d = box(s, "dac", inl(s, 1), args=[1])
+            s.connect(d if via else inl(s, 1), s.add_node("outlet", [0.0]), 0)
+            box(g, "dac", u, args=[2])
+            return g
+        if kind == "vaste waarde":
+            src = box(g, "const", args=[0.5])
+        out = 1 if kind == "tweede uitgang" else 0
+        d = box(g, "dac", (src, out), args=[1])
+        n = box(g, "slide", d if via else (src, out), args=[5.0, 5.0])
+        if kind == "blokvertraging":
+            g.toggle_block_delay((d if via else src, n, 0))
+        box(g, "dac", n, args=[2])
+        return g
+    for kind in ("audio", "vaste waarde", "tweede uitgang", "blokvertraging", "in een if"):
+        p, q = (Device().compile(patch(kind, v), dry=True).program for v in (True, False))
+        ok(f"dac geeft door ({kind}): zelfde programma als rechtstreeks", p == q, (p.hex(), q.hex()))
+    g = Graph(); p = box(g, "+", None, args=[1.0], rate="block"); d = box(g, "dac", p, args=[1]); g.connect(d, p, 0)
+    r = Run(g)
+    ok("lus door een dac: de getekende draad is de vertraagde", r.c.delays == {(d, p, 0)}, r.c.delays)
+    v = []
+    for _ in range(4):
+        r.h.run(48); v.append(r.h.cells[r.dev._s.out[p][0]])
+    ok("lus door een dac: telt een per tick", [b - a for a, b in zip(v, v[1:])] == [1.0] * 3 and not r.h.errors(), v); r.h.close()
+    g = Graph(); a = box(g, "dac", args=[1]); b = box(g, "dac", a, args=[2]); g.connect(b, a, 0); box(g, "num", b)
+    ok("twee dacs in een kring: geen eindeloze lus", len(Device().compile(g, dry=True).program) > 0)
+
+
 def test_errors():
     g = Graph()
     f, s = new_if(g, g.add_node("adc", [0]))
@@ -464,7 +565,6 @@ def test_store():
     flat = dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
     ok("adopt zonder patch: gemeld dat er een if in zat", flat.has_if)
     pk = pack_patch(g, r.c, r.dev._s.bufs)
-    from compiler import PATCH_OFF
     meta = bytearray(r.dev.meta_bytes)
     meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
     rec = unpack_patch(bytes(meta))
@@ -563,7 +663,7 @@ def test_canvas():
 
 
 def main():
-    for t in (test_block, test_audio, test_nested, test_const_cond, test_buffer, test_loops, test_errors, test_diff, test_always_on,
+    for t in (test_block, test_audio, test_nested, test_const_cond, test_buffer, test_loops, test_z_hold, test_dac_through, test_errors, test_diff, test_always_on,
               test_store, test_validation, test_canvas):
         try:
             t()

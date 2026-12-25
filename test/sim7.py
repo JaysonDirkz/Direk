@@ -257,7 +257,10 @@ def ref_op7(cname, v, st):
     if cname in ("PHASOR", "LFO"):
         t = st[0] + a / SR
         t -= math.floor(t)
-        return (t if cname == "PHASOR" else (t * 2 if t < 0.5 else (1 - t) * 2)), [t, 0.0]
+        if cname == "PHASOR":
+            t = 0.0 if v[2] > 0 else t
+            return t + v[1] - math.floor(t + v[1]), [t, 0.0]
+        return (t * 2 if t < 0.5 else (1 - t) * 2), [t, 0.0]
     if cname == "SIN": return math.sin(2 * math.pi * (a - math.floor(a))), st
     if cname == "MTOF": return 440.0 * 2 ** ((a - 69) / 12), st
     raise KeyError(cname)
