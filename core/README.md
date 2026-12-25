@@ -133,7 +133,7 @@ Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
   Direk is groter (`sizeof(direk::Engine)` ca. 36 kB, het snelle deel van de pool 48 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
   Het voorbeeld komt met `-DDIREK_DTCM` (voorbereid programma en profiler in het DTCM) uit op ca. 373 kB SRAM (78%), zonder op ca. 411 kB.
 - **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `direk::FlashStore` op offset 0
-  (twee vakken van 32 kB) past daar.
+  (twee vakken van 36 kB) past daar.
 
 Hoe het werkt:
 - **Een geheugenpool voor alles**, ingedeeld door de editor: de cellen (in- en uitgangen van de boxes, parameters, constanten, toestand), de DaisySP-objecten en de buffers.

@@ -45,7 +45,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
   en de tellers van de profiler staan met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
   de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
-  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Snelheid nog niet gemeten.
+  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
+  (`add500` 130456 -> 136418 cycli per blok; oorzaak niet uitgezocht). `add1000` kost 53 % cpu: het programma raakt eerder vol dan de cpu.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
