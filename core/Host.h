@@ -75,6 +75,10 @@ class Host {
   //   2  idem, maar het vorige blok herhalen in plaats van stilte (gestotter/gezoem)
   //   3  halve snelheid: de helft van de samples rekenen, elke sample klinkt twee keer (octaaf lager, half tempo) tot hij weer
   //      op volle snelheid past; is ook dat te laat (> ~200%), dan zoals 0
+  //   4  geleidelijk een lagere samplerate: elk blok dat (bijna) te lang duurt maakt het volgende een sample korter, tot het past.
+  //      De graph rekent dan minder samples voor dezelfde tijd (Engine::process met span), dus toonhoogte en tempo blijven gelijk
+  //      en het klinkt alleen doffer; hier worden ze uitgerekt tot het hele blok. Is er weer ruimte, dan gaat het na
+  //      kGrowBlocks blokken terug naar het volgende viervoud. Past het ook op een kwart van de samples niet, dan zoals 0
   // Daarnaast heeft de hoofdlus in elke modus recht op 1/kMainShare van de tijd. Vlak onder 100% is geen blok (of maar een enkel blok)
   // te laat, maar blijft er ook niets over. Wat hij tekortkomt telt op; is dat een heel blok, dan wordt er precies een
   // overgeslagen. Ook in modus 3: die gaat pas naar halve snelheid als een blok echt te laat is.
@@ -87,6 +91,9 @@ class Host {
     block(in, out, n);
     if (midi_) midiOut();
   }
+
+  // Zoveel samples rekent het volgende blok: bij modus 4 minder dan het blok lang is, anders altijd 0 (= allemaal)
+  size_t reduced() const { return len_ < full_ ? len_ : 0; }
 
   // Bytes van de editor (USB of serieel); mag in een interrupt. Is de ring bijna vol, dan moet de afzender wachten (setRxHold);
   // past het toch niet, dan valt de rest weg (de editor merkt dat).
@@ -116,7 +123,11 @@ class Host {
   static constexpr uint32_t kHoldMax = 250; // zoveel blokken zonder hoofdlus: laat hem weer door (bijv. een commando naar de bootloader)
   static constexpr size_t kTx = 1024;       // zendbuffer, twee keer: een in gebruik bij USB, een om te vullen
   static constexpr uint32_t kMainShare = 50;   // de hoofdlus heeft recht op 1/50 = 2% van de tijd
-  static constexpr int kLateRun = 4;    // modus 0/3: zoveel te late blokken op rij, dan een overslaan
+  static constexpr uint32_t kShrinkPct = 97;   // modus 4: boven dit deel van het blok een sample korter (de hoofdlus houdt zijn 2%)
+  static constexpr uint32_t kGrowPct = 94;     // en pas langer als het dan hier onder blijft
+  static constexpr int kGrowBlocks = 100;      // zoveel blokken op rij; was de vorige keer langer te zwaar, dan telkens twee keer zo lang
+  static constexpr int kGrowMax = 3200;        // tot dit: een patch met af en toe een duur blok springt zo niet heen en weer
+  static constexpr int kLateRun = 4;    // modus 0/3/4: zoveel te late blokken op rij, dan een overslaan
 
   static bool txFn(const uint8_t* d, size_t n, void* self) { return static_cast<Host*>(self)->tx(d, n); }
   bool tx(const uint8_t* d, size_t n) {
@@ -144,7 +155,7 @@ class Host {
   // Een blok niet rekenen
   void skip(float* const* out, size_t n, uint8_t mode, uint32_t blockUs) {
     owe(over_ / tpu_, blockUs);
-    if (mode == 1 || mode == 2)              // modus 0/3: de uitgang onaangeroerd laten (een oud stuk klinkt opnieuw)
+    if (mode == 1 || mode == 2)              // modus 0/3/4: de uitgang onaangeroerd laten (een oud stuk klinkt opnieuw)
       for (int c = 0; c < kAudioOut; c++)
         for (size_t i = 0; i < n; i++) out[c][i] = mode == 2 ? hold_[c][i] : 0.0f;
   }
@@ -168,7 +179,7 @@ class Host {
 
   void block(const float* const* in, float* const* out, size_t n) {
     if (!ticks_) { g_.process(in, out, n); return; }
-    const uint8_t mode = n <= DIREK_BLOCK_MAX ? g_.overloadMode() : 0;   // langere blokken: geen opslag voor modus 2/3
+    const uint8_t mode = n <= DIREK_BLOCK_MAX ? g_.overloadMode() : 0;   // langere blokken: geen opslag voor modus 2/3/4
     const uint32_t blockUs = (uint32_t)(n * 1000000.0f / g_.sampleRate());
     if (!skipping_ && ((late_ && (mode == 1 || mode == 2)) || lateRun_ >= kLateRun)) { skipping_ = true; mainTick_ = false; }
     if (skipping_) {
@@ -179,6 +190,7 @@ class Host {
       skipping_ = false; late_ = false; lateRun_ = 0;
     }
     if (mode != 3) half_ = false;
+    if (mode != 4 || full_ != n) { full_ = n; len_ = n; grow_ = 0; wait_ = kGrowBlocks; grew_ = false; }
     if (owed_ >= 16 * blockUs) { skip(out, n, mode, blockUs); return; }   // de hoofdlus komt een heel blok tekort
     const uint32_t t0 = ticks_();
     if (half_) {
@@ -193,9 +205,13 @@ class Host {
       g_.process(hi, ho, h);
       for (int c = 0; c < kAudioOut; c++)
         for (size_t i = 0; i < n; i++) out[c][i] = halfOut_[c][i / 2];
+    } else if (len_ < n) {
+      stretch(in, out, n);
     } else {
       g_.process(in, out, n);
     }
+    if (mode == 4)
+      for (int c = 0; c < kAudioOut; c++) last_[c] = out[c][n - 1];
     // het verschil van de ruwe tellerstand klopt ook over de overloop heen
     const uint32_t dt = ticks_() - t0;
     work_ += dt;
@@ -204,12 +220,64 @@ class Host {
     owe(us, blockUs);
     late_ = us > blockUs;
     if (late_) g_.stats.overruns++;
-    lateRun_ = (late_ && (mode == 0 || mode == 3)) ? lateRun_ + 1 : 0;   // modus 1/2 slaan al na elk te laat blok over
+    const bool least = len_ <= (n + 3) / 4;                          // modus 4: korter kan niet
+    lateRun_ = (late_ && (mode == 0 || mode == 3 || (mode == 4 && least))) ? lateRun_ + 1 : 0;   // modus 1/2 slaan al na elk te laat blok over
     if (mode == 2)
       for (int c = 0; c < kAudioOut; c++) memcpy(hold_[c], out[c], n * sizeof(float));
     if (mode == 3) {
       if (!half_ && late_) half_ = true;                               // te zwaar: halve snelheid
       else if (half_ && 2 * (us - overUs) + overUs < blockUs * 95 / 100) half_ = false;    // op volle snelheid zou het weer passen
+    }
+    if (mode == 4) {
+      if (us > blockUs * kShrinkPct / 100) {
+        if (grew_ && wait_ < kGrowMax) wait_ *= 2;                     // langer was te zwaar: de volgende poging later
+        grow_ = 0; grew_ = false;
+        if (!least) len_--;
+      }
+      else if (len_ < n) {
+        // naar een viervoud: de rekenlussen gaan per vier samples, en de losse samples erna zijn duurder
+        const size_t to = len_ / 4 * 4 + 4 < n ? len_ / 4 * 4 + 4 : n;
+        const uint32_t more = overUs + (us - overUs) * (uint32_t)to / (uint32_t)len_;   // zo lang duurt het dan
+        if (more >= blockUs * kGrowPct / 100) grow_ = 0;
+        else if (++grow_ >= wait_) {
+          if (grew_) wait_ = kGrowBlocks;                              // de vorige keer langer ging goed
+          grow_ = 0; grew_ = true; len_ = to;
+        }
+      }
+    }
+  }
+
+  // Modus 4: het blok met len_ in plaats van n samples rekenen. Rekensample j valt samen met (j + 1) * n / len_ - 1 in het blok, dus de
+  // laatste van beide vallen altijd samen. Daartussen een rechte lijn, aan het begin vanaf de laatste sample van het vorige blok: geen
+  // tik op de grens, ook niet als len_ verandert of weer n wordt.
+  void stretch(const float* const* in, float* const* out, size_t n) {
+    const size_t m = len_;
+    const float* hi[kAudioIn];
+    float* ho[kAudioOut];
+    for (int c = 0; c < kAudioIn; c++) {
+      hi[c] = in[c] ? halfIn_[c] : nullptr;
+      if (!in[c]) continue;
+      for (size_t j = 0; j < m; j++) {
+        const size_t p = (j + 1) * n - m, i = p / m, r = p % m;        // plek p / m in het blok
+        halfIn_[c][j] = r ? in[c][i] + (in[c][i + 1] - in[c][i]) * ((float)r / (float)m) : in[c][i];
+      }
+    }
+    for (int c = 0; c < kAudioOut; c++) ho[c] = halfOut_[c];
+    g_.process(hi, ho, m, n);
+    if (tabM_ != m || tabN_ != n) {                                    // plek en deel per uitgangssample: alleen bij een andere lengte
+      tabM_ = m; tabN_ = n;
+      for (size_t i = 0; i < n; i++) {
+        const size_t p = (i + 1) * m;                                  // plek p / n, geteld vanaf de laatste van het vorige blok
+        const size_t k = (p - 1) / n;
+        tabK_[i] = (uint8_t)k; tabF_[i] = (float)(p - k * n) / (float)n;   // tussen k en k + 1; het deel is 0 < f <= 1
+      }
+    }
+    for (int c = 0; c < kAudioOut; c++) {
+      float y[DIREK_BLOCK_MAX + 1];
+      y[0] = last_[c];
+      memcpy(y + 1, halfOut_[c], m * sizeof(float));
+      float* const o = out[c];
+      for (size_t i = 0; i < n; i++) { const float* const a = y + tabK_[i]; o[i] = a[0] + (a[1] - a[0]) * tabF_[i]; }
     }
   }
 
@@ -233,7 +301,14 @@ class Host {
   uint32_t owed_ = 0;                                                // tijd die de hoofdlus tegoed heeft (1/16 us)
   uint8_t sysex_[Engine::kSysexMax];
   float hold_[kAudioOut][DIREK_BLOCK_MAX];                              // modus 2: het laatste blok
-  float halfIn_[kAudioIn][DIREK_BLOCK_MAX], halfOut_[kAudioOut][DIREK_BLOCK_MAX];   // modus 3
+  float halfIn_[kAudioIn][DIREK_BLOCK_MAX], halfOut_[kAudioOut][DIREK_BLOCK_MAX];   // modus 3 en 4
+  size_t full_ = 0, len_ = 0;                                        // modus 4: de bloklengte en hoeveel samples daarvan gerekend worden
+  int grow_ = 0, wait_ = kGrowBlocks;                                // zoveel blokken op rij kon het langer; zoveel moeten het er zijn
+  bool grew_ = false;                                                // de laatste verandering was langer
+  float last_[kAudioOut] = {};                                       // de laatste sample van het vorige blok
+  size_t tabM_ = 0, tabN_ = 0;                                       // voor deze lengtes gelden tabK_ en tabF_
+  uint8_t tabK_[DIREK_BLOCK_MAX];
+  float tabF_[DIREK_BLOCK_MAX];
   bool late_ = false, half_ = false, skipping_ = false;
   int lateRun_ = 0;                                                  // te late blokken op rij
   volatile bool mainTick_ = true;                                    // de hoofdlus heeft een ronde gedraaid

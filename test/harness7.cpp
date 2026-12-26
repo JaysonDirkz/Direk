@@ -12,8 +12,10 @@
 //   REBOOT           nieuwe Engine, deserialize uit het opgeslagen beeld ("BOOT 1/0")
 //   V                print "VAL <cellen>" en "PLEN <n>" (afsluiter)
 // direk::Host en direk::FlashStore (Host.h):
-//   HRUN <n> <us>    host.audio over n samples, het blok "kost" us microseconden (nepklok); uitgangen beginnen op 777 (= niet
+//   SPAN <n>         RUN rekent voortaan voor de tijd van n samples (process() met span; 0 = gewoon)
+//   HRUN <n> <us> [c]  host.audio over n samples, het blok "kost" us microseconden (nepklok) + c/100 per gerekende sample; uitgangen beginnen op 777 (= niet
 //                    aangeraakt); print OUT-regels en "HP <hex>" (wat er naar de MIDI-poort ging, ook leeg)
+//   HLEN             "HLEN <n>": zoveel samples rekent het volgende blok in modus 4 (0 = allemaal)
 //   HCLOCK 0/1       klok uit/aan (setClock);  HMIN <hex>  bytes in de ontvangst van de MIDI-poort;  HROOM <n>  ruimte in de zendbuffer
 //   HIRQ <us>        host.audioIrq: de audio-interrupt duurde in totaal us (na HRUN)
 //   HWRITER          host.setWriter (berichten verzamelen);  HHOLD 0/1   setRxHold uit/aan (print dan "HOLD 0/1")
@@ -46,6 +48,7 @@ static void fakeTimer(bool on) { printf("TIMER %d\n", on ? 1 : 0); }
 static bool sv(const uint8_t* d, size_t n, void*) { flash.assign(d, d + n); printf("FLASH %zu\n", n); return true; }
 
 // ---- Host/FlashStore ----
+static int span = 0;
 static uint32_t hcost = 0, hclock = 0;
 static uint32_t fakeTicks() { hclock += hcost; return hclock; }     // t0 en t1: het verschil is hcost
 struct FakePort : direk::MidiPort {
@@ -116,13 +119,15 @@ int main() {
         for (int i = 0; i < n; i++) in[c][i] = adcLen[c] ? adc[c][i % adcLen[c]] : 0.f;
         ip[c] = in[c].data(); op[c] = out[c].data();
       }
-      g->process(ip, op, n);
+      g->process(ip, op, n, span);
       for (int c = 0; c < 10; c++) {
         printf("OUT %d", c);
         for (int i = 0; i < n; i++) printf(" %.9g", out[c][i]);
         printf("\n");
       }
     } else if (!strcmp(cmd, "MIDI")) { int s, a, b; if (sscanf(rest, "%d %d %d", &s, &a, &b) == 3) g->midiIn((uint8_t)s, (uint8_t)a, (uint8_t)b); }
+    else if (!strcmp(cmd, "SPAN")) sscanf(rest, "%d", &span);
+    else if (!strcmp(cmd, "HLEN")) printf("HLEN %d\n", (int)host->reduced());
     else if (!strcmp(cmd, "MIDIRAW")) {
       static char hex[8000]; std::vector<uint8_t> b;
       if (sscanf(rest, "%7999s", hex) == 1) {
@@ -148,7 +153,8 @@ int main() {
       host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
-      int n = 1; unsigned us = 0; sscanf(rest, "%d %u", &n, &us); hcost = us;
+      int n = 1; unsigned us = 0, per = 0; sscanf(rest, "%d %u %u", &n, &us, &per);
+      hcost = us + per * (unsigned)(host->reduced() ? host->reduced() : n) / 100;
       std::vector<std::vector<float>> in(10, std::vector<float>(n, 0.f)), out(10, std::vector<float>(n, 777.f));
       const float* ip[10]; float* op[10];
       for (int c = 0; c < 10; c++) {

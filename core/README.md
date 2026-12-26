@@ -27,11 +27,12 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
                                          // graph.profileSample() ~20000x/s aanroept, met een hogere interruptprioriteit dan de audio
                                          // (zie projects/seed_mch_node/main.cpp: TIM5 op 19997 Hz)
    graph.setOverloadModes(true);         // optioneel: de editor kiest wat jouw audio-callback bij overbelasting doet;
-                                         // lees het met graph.overloadMode() (0..3; direk::Host doet het al, zie stap 4)
+                                         // lees het met graph.overloadMode() (0..4; direk::Host doet het al, zie stap 4)
    graph.deserialize(blob, len);         // optioneel: de bewaarde graph terugladen, voor de audio start
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
-   graph.process(in10, out10, n);
+   graph.process(in10, out10, n);        // met een vierde argument, span: n samples voor de tijd van span samples (lagere samplerate,
+                                         // zelfde toonhoogte en tempo; direk::Host gebruikt het voor overbelastingsmodus 4)
 
    // hoofdlus
    graph.feed(byte);                     // alles wat uit USB/UART van de editor komt

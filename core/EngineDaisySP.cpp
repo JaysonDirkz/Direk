@@ -28,11 +28,19 @@ inline int toInt(float x, int lo, int hi) {           // afgerond en begrensd; N
 }
 inline bool on(float x) { return x > 0.0f; }
 
+// Lagere samplerate (setRate): DaisySP kent alleen de samplerate van Init(), en die wist ook de toestand. Een frequentie telt daar als
+// frequentie / samplerate en een tijd als tijd x samplerate, dus frequentie x gUp en tijd x gRate geven hetzelfde als een andere
+// samplerate. Bij 1 verandert het vermenigvuldigen niets. Vaste tijden binnen DaisySP schuiven niet mee (zie DESIGN.md).
+float gRate = 1.0f, gUp = 1.0f;
+float gLog = 0.0f;                                   // log2(gUp)
+uint32_t gId = 0x8000u;                              // de samplerate als nummer van 16 bits
+
 // onthoudt de laatst gebruikte waarde van N ingangen; chg() is true bij de eerste keer na init en bij elke verandering
+// (de onderste 16 bits van fresh; de bovenste 16: voor welke samplerate het object staat ingesteld, zie tune())
+struct Fresh { uint32_t fresh; };
 template <int N>
-struct Cache {
+struct Cache : Fresh {
   float c[N];
-  uint32_t fresh;
   void clear() { fresh = 0xFFFFFFFFu; for (int i = 0; i < N; i++) c[i] = 0.0f; }
   bool chg(const float* in, int k) {
     if (!(fresh & (1u << k)) && c[k] == in[k]) return false;
@@ -50,9 +58,10 @@ struct Edge {                                        // stijgende flank
 // ---- synthese ----------------------------------------------------------------------------------------------------
 struct WOsc : Cache<4> {
   Oscillator o; Edge e;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetAmp(in[1]);
     if (chg(in, 2)) o.SetWaveform((uint8_t)toInt(in[2], 0, Oscillator::WAVE_LAST - 1));
     if (chg(in, 3)) o.SetPw(in[3]);
@@ -63,21 +72,27 @@ struct WOsc : Cache<4> {
 
 struct WFm2 : Cache<3> {
   Fm2 o;
-  void init(float sr, Buf) { o.Init(sr); clear(); }
+  static const uint32_t kRate = 1u << 0 | 1u << 2;
+  void init(float sr, Buf) {
+    o.Init(sr); clear();
+    // DaisySP: na Init() op 440 Hz en ratio 2 (de standaard) blijven de oscillatoren op 100 Hz staan tot er iets verandert
+    o.SetRatio(3.0f); o.Process(); o.Reset();
+  }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFrequency(in[0]);
+    if (chg(in, 0)) o.SetFrequency(in[0] * gUp);
     if (chg(in, 1)) o.SetRatio(in[1]);
-    if (chg(in, 2)) o.SetIndex(in[2]);
+    if (chg(in, 2)) o.SetIndex(in[2] * gUp);
     out[0] = o.Process();
   }
 };
 
 struct WFormant : Cache<3> {
   FormantOscillator o;
+  static const uint32_t kRate = 1u << 0 | 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetCarrierFreq(in[0]);
-    if (chg(in, 1)) o.SetFormantFreq(in[1]);
+    if (chg(in, 0)) o.SetCarrierFreq(in[0] * gUp);
+    if (chg(in, 1)) o.SetFormantFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetPhaseShift(in[2]);
     out[0] = o.Process();
   }
@@ -85,9 +100,10 @@ struct WFormant : Cache<3> {
 
 struct WHarm : Cache<10> {
   HarmonicOscillator<8> o;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetFirstHarmIdx(toInt(in[1], 1, 64));
     for (int k = 0; k < 8; k++)
       if (chg(in, 2 + k)) o.SetSingleAmp(in[2 + k], k);
@@ -97,9 +113,10 @@ struct WHarm : Cache<10> {
 
 struct WOscBank : Cache<9> {
   OscillatorBank o;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetGain(in[1]);
     for (int k = 0; k < 7; k++)
       if (chg(in, 2 + k)) o.SetSingleAmp(in[2 + k], k);
@@ -109,9 +126,10 @@ struct WOscBank : Cache<9> {
 
 struct WVarSaw : Cache<3> {
   VariableSawOscillator o;
+  static const uint32_t kRate = 1u << 0 | 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetPW(in[1]);
     if (chg(in, 2)) o.SetWaveshape(in[2]);
     out[0] = o.Process();
@@ -120,12 +138,13 @@ struct WVarSaw : Cache<3> {
 
 struct WVarShape : Cache<5> {
   VariableShapeOscillator o;
+  static const uint32_t kRate = 1u << 0 | 1u << 1 | 1u << 3;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetPW(in[1]);
     if (chg(in, 2)) o.SetWaveshape(in[2]);
-    if (chg(in, 3)) o.SetSyncFreq(in[3]);
+    if (chg(in, 3)) o.SetSyncFreq(in[3] * gUp);
     if (chg(in, 4)) o.SetSync(in[4] != 0.0f);
     out[0] = o.Process();
   }
@@ -133,11 +152,12 @@ struct WVarShape : Cache<5> {
 
 struct WVosim : Cache<4> {
   VosimOscillator o;
+  static const uint32_t kRate = 1u << 0 | 1u << 1 | 1u << 2;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
-    if (chg(in, 1)) o.SetForm1Freq(in[1]);
-    if (chg(in, 2)) o.SetForm2Freq(in[2]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
+    if (chg(in, 1)) o.SetForm1Freq(in[1] * gUp);
+    if (chg(in, 2)) o.SetForm2Freq(in[2] * gUp);
     if (chg(in, 3)) o.SetShape(in[3]);
     out[0] = o.Process();
   }
@@ -145,10 +165,11 @@ struct WVosim : Cache<4> {
 
 struct WZosc : Cache<4> {
   ZOscillator o;
+  static const uint32_t kRate = 1u << 0 | 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
-    if (chg(in, 1)) o.SetFormantFreq(in[1]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
+    if (chg(in, 1)) o.SetFormantFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetShape(in[2]);
     if (chg(in, 3)) o.SetMode(in[3]);
     out[0] = o.Process();
@@ -157,10 +178,11 @@ struct WZosc : Cache<4> {
 
 struct WGrainlet : Cache<4> {
   GrainletOscillator o;
+  static const uint32_t kRate = 1u << 0 | 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
-    if (chg(in, 1)) o.SetFormantFreq(in[1]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
+    if (chg(in, 1)) o.SetFormantFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetShape(in[2]);
     if (chg(in, 3)) o.SetBleed(in[3]);
     out[0] = o.Process();
@@ -170,22 +192,24 @@ struct WGrainlet : Cache<4> {
 // ---- envelopes en besturing ---------------------------------------------------------------------------------------
 struct WAdsr : Cache<5> {
   Adsr o;
+  static const uint32_t kRate = 1u << 1 | 1u << 2 | 1u << 4;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetAttackTime(in[1]);
-    if (chg(in, 2)) o.SetDecayTime(in[2]);
+    if (chg(in, 1)) o.SetAttackTime(in[1] * gRate);
+    if (chg(in, 2)) o.SetDecayTime(in[2] * gRate);
     if (chg(in, 3)) o.SetSustainLevel(in[3]);
-    if (chg(in, 4)) o.SetReleaseTime(in[4]);
+    if (chg(in, 4)) o.SetReleaseTime(in[4] * gRate);
     out[0] = o.Process(on(in[0]));
   }
 };
 
 struct WAdEnv : Cache<6> {
   AdEnv o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 2;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetTime(ADENV_SEG_ATTACK, in[1]);
-    if (chg(in, 2)) o.SetTime(ADENV_SEG_DECAY, in[2]);
+    if (chg(in, 1)) o.SetTime(ADENV_SEG_ATTACK, in[1] * gRate);
+    if (chg(in, 2)) o.SetTime(ADENV_SEG_DECAY, in[2] * gRate);
     if (chg(in, 3)) o.SetCurve(in[3]);
     if (chg(in, 4)) o.SetMin(in[4]);
     if (chg(in, 5)) o.SetMax(in[5]);
@@ -196,9 +220,10 @@ struct WAdEnv : Cache<6> {
 
 struct WMetro : Cache<1> {
   Metro o;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(2.0f, sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     out[0] = o.Process() ? 1.0f : 0.0f;
   }
 };
@@ -222,69 +247,85 @@ struct WSampleHold {
 
 struct WSmoothRand : Cache<1> {
   SmoothRandomGenerator o;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     out[0] = o.Process();
   }
 };
 
 // ---- drums: [trig, freq, ...] -----------------------------------------------------------------------------------------
+// De uitsterftijd van drums, resonator en modal staat in DaisySP (deels) vast in samples: bij een lagere samplerate gaat de
+// decay-ingang zoveel omlaag dat hij in seconden gelijk blijft. Met sustain is decay een volume, dan niet.
+constexpr float kModalDecay = 6.0f / 79.7f;           // resonator: q = 500 x 2^(damping x 79.7 / 6)
+inline float decayShift(const ModalVoice&) { return kModalDecay; }
+inline float decayShift(const StringVoice&) { return 0.0f; }   // een snaar sterft per trilling uit
+inline float lessSquare(float x, float d) {           // synthbd kwadrateert de ingang: zo komt er x^2 - d uit
+  if (gRate == 1.0f) return x;
+  x = fminf(fmaxf(x, 0.0f), 1.0f);
+  return sqrtf(fmaxf(x * x - d, 0.0f));
+}
+
 struct WBassDrum : Cache<8> {
   AnalogBassDrum o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 3;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetTone(in[2]);
-    if (chg(in, 3)) o.SetDecay(in[3]);
+    if (chg(in, 3) | chg(in, 7)) o.SetDecay(in[7] != 0.0f ? in[3] : in[3] - 1.5f * gLog);
     if (chg(in, 4)) o.SetAccent(in[4]);
     if (chg(in, 5)) o.SetAttackFmAmount(in[5]);
     if (chg(in, 6)) o.SetSelfFmAmount(in[6]);
-    if (chg(in, 7)) o.SetSustain(in[7] != 0.0f);
+    o.SetSustain(in[7] != 0.0f);
     out[0] = o.Process(e.rise(in[0]));
   }
 };
 
 struct WSnare : Cache<7> {
   AnalogSnareDrum o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 3;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetTone(in[2]);
-    if (chg(in, 3)) o.SetDecay(in[3]);
+    if (chg(in, 3) | chg(in, 6)) o.SetDecay(in[6] != 0.0f ? in[3] : in[3] - gLog * 12.0f / (50.0f + 10.0f * fminf(fmaxf(in[5], 0.0f), 1.0f)));
     if (chg(in, 4)) o.SetAccent(in[4]);
     if (chg(in, 5)) o.SetSnappy(in[5]);
-    if (chg(in, 6)) o.SetSustain(in[6] != 0.0f);
+    o.SetSustain(in[6] != 0.0f);
     out[0] = o.Process(e.rise(in[0]));
   }
 };
 
 struct WSynthBd : Cache<9> {
   SyntheticBassDrum o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 3 | 1u << 7;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetTone(in[2]);
-    if (chg(in, 3)) o.SetDecay(in[3]);
+    if (chg(in, 3) | chg(in, 8)) o.SetDecay(in[8] != 0.0f ? in[3] : lessSquare(in[3], gLog * 0.2f));
     if (chg(in, 4)) o.SetAccent(in[4]);
     if (chg(in, 5)) o.SetDirtiness(in[5]);
     if (chg(in, 6)) o.SetFmEnvelopeAmount(in[6]);
-    if (chg(in, 7)) o.SetFmEnvelopeDecay(in[7]);
-    if (chg(in, 8)) o.SetSustain(in[8] != 0.0f);
+    if (chg(in, 7)) o.SetFmEnvelopeDecay(lessSquare(in[7], (0.25f + in[7] * in[7]) * (1.0f - gRate)));
+    o.SetSustain(in[8] != 0.0f);
     out[0] = o.Process(e.rise(in[0]));
   }
 };
 
 struct WSynthSd : Cache<7> {
   SyntheticSnareDrum o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 3;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetFmAmount(in[2]);
-    if (chg(in, 3)) o.SetDecay(in[3]);
+    if (chg(in, 3) | chg(in, 6)) o.SetDecay(in[6] != 0.0f ? in[3] : in[3] - 0.2f * gLog);
     if (chg(in, 4)) o.SetAccent(in[4]);
     if (chg(in, 5)) o.SetSnappy(in[5]);
-    if (chg(in, 6)) o.SetSustain(in[6] != 0.0f);
+    o.SetSustain(in[6] != 0.0f);
     out[0] = o.Process(e.rise(in[0]));
   }
 };
@@ -292,11 +333,12 @@ struct WSynthSd : Cache<7> {
 template <class H>
 struct WHat : Cache<7> {
   H o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 2 | 1u << 3;
   void init(float sr, Buf) { o.Init(sr); this->clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (this->chg(in, 1)) o.SetFreq(in[1]);
-    if (this->chg(in, 2)) o.SetTone(in[2]);
-    if (this->chg(in, 3)) o.SetDecay(in[3]);
+    if (this->chg(in, 1)) o.SetFreq(in[1] * gUp);
+    if (this->chg(in, 2)) o.SetTone(in[2] + gLog * (1.0f / 6.0f));
+    if (this->chg(in, 3)) o.SetDecay(in[3] - gLog * (1.0f / (7.0f * 1.7f)));
     if (this->chg(in, 4)) o.SetAccent(in[4]);
     if (this->chg(in, 5)) o.SetNoisiness(in[5]);
     if (this->chg(in, 6)) o.SetSustain(in[6] != 0.0f);
@@ -318,13 +360,27 @@ struct WAutowah : Cache<4> {
   }
 };
 
+// delay-ingang van chorus/flanger (0..1 = 0,1 ms .. 0,1 + ms): zoveel lager dat de tijd gelijk blijft
+inline float delayPart(float x, float ms) { return gRate == 1.0f ? x : ((0.1f + x * ms) * gRate - 0.1f) / ms; }
+// downsample-ingang van decimator: DaisySP houdt een sample floor(96 x^2) + 1 samples vast
+inline float holdPart(float x) {
+  if (gRate == 1.0f) return x;
+  const float h = floorf((floorf(x * x * 96.0f) + 1.0f) * gRate + 0.5f);
+  return h > 1.0f ? sqrtf((h - 0.5f) / 96.0f) : 0.0f;
+}
 struct WChorus : Cache<6> {
   Chorus o;
-  void init(float sr, Buf) { o.Init(sr); clear(); }
+  float d0;                                          // de delay waarbij depth gezet is: DaisySP rekent de diepte daarmee uit
+  static const uint32_t kRate = 1u << 1 | 1u << 2 | 1u << 3;
+  void init(float sr, Buf) { o.Init(sr); clear(); d0 = 0.75f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetLfoFreq(in[1]);
-    if (chg(in, 2)) o.SetLfoDepth(in[2]);
-    if (chg(in, 3)) o.SetDelay(in[3]);
+    if (chg(in, 1)) o.SetLfoFreq(in[1] * gUp);
+    if (chg(in, 2)) {
+      o.SetDelay(delayPart(d0, 7.9f));
+      o.SetLfoDepth(in[2]);
+      fresh |= 1u << 3;
+    }
+    if (chg(in, 3)) { o.SetDelay(delayPart(in[3], 7.9f)); d0 = in[3]; }
     if (chg(in, 4)) o.SetFeedback(in[4]);
     if (chg(in, 5)) o.SetPan(0.5f - 0.5f * in[5], 0.5f + 0.5f * in[5]);
     o.Process(in[0]);
@@ -335,9 +391,10 @@ struct WChorus : Cache<6> {
 
 struct WDecimator : Cache<4> {
   Decimator o;
+  static const uint32_t kRate = 1u << 1;
   void init(float, Buf) { o.Init(); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetDownsampleFactor(in[1]);
+    if (chg(in, 1)) o.SetDownsampleFactor(holdPart(in[1]));
     if (chg(in, 2)) o.SetBitcrushFactor(in[2]);
     if (chg(in, 3)) o.SetSmoothCrushing(in[3] != 0.0f);
     out[0] = o.Process(in[0]);
@@ -346,11 +403,17 @@ struct WDecimator : Cache<4> {
 
 struct WFlanger : Cache<5> {
   Flanger o;
-  void init(float sr, Buf) { o.Init(sr); clear(); }
+  float d0;                                          // de delay waarbij depth gezet is: DaisySP rekent de diepte daarmee uit
+  static const uint32_t kRate = 1u << 1 | 1u << 2 | 1u << 3;
+  void init(float sr, Buf) { o.Init(sr); clear(); d0 = 0.75f; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetLfoFreq(in[1]);
-    if (chg(in, 2)) o.SetLfoDepth(in[2]);
-    if (chg(in, 3)) o.SetDelay(in[3]);
+    if (chg(in, 1)) o.SetLfoFreq(in[1] * gUp);
+    if (chg(in, 2)) {
+      o.SetDelay(delayPart(d0, 6.9f));
+      o.SetLfoDepth(in[2]);
+      fresh |= 1u << 3;
+    }
+    if (chg(in, 3)) { o.SetDelay(delayPart(in[3], 6.9f)); d0 = in[3]; }
     if (chg(in, 4)) o.SetFeedback(in[4]);
     out[0] = o.Process(in[0]);
   }
@@ -367,11 +430,12 @@ struct WOverdrive : Cache<2> {
 
 struct WPhaser : Cache<6> {
   Phaser o;
+  static const uint32_t kRate = 1u << 1 | 1u << 3;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetLfoFreq(in[1]);
+    if (chg(in, 1)) o.SetLfoFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetLfoDepth(in[2]);
-    if (chg(in, 3)) o.SetFreq(in[3]);
+    if (chg(in, 3)) o.SetFreq(in[3] * gUp + 30.0f * (gUp - 1.0f));
     if (chg(in, 4)) o.SetFeedback(in[4]);
     if (chg(in, 5)) o.SetPoles(toInt(in[5], 1, 8));
     out[0] = o.Process(in[0]);
@@ -380,10 +444,11 @@ struct WPhaser : Cache<6> {
 
 struct WPitchShift : Cache<4> {
   PitchShifter o;
+  static const uint32_t kRate = 1u << 2;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
     if (chg(in, 1)) o.SetTransposition(in[1]);
-    if (chg(in, 2)) o.SetDelSize((uint32_t)toInt(in[2], 64, 16384));
+    if (chg(in, 2)) o.SetDelSize((uint32_t)toInt(in[2] * gRate, 64, 16384));
     if (chg(in, 3)) o.SetFun(in[3]);
     out[0] = o.Process(in[0]);
   }
@@ -391,18 +456,20 @@ struct WPitchShift : Cache<4> {
 
 struct WSrr : Cache<2> {
   SampleRateReducer o;
+  static const uint32_t kRate = 1u << 1;
   void init(float, Buf) { o.Init(); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     out[0] = o.Process(in[0]);
   }
 };
 
 struct WTremolo : Cache<4> {
   Tremolo o;
+  static const uint32_t kRate = 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetDepth(in[2]);
     if (chg(in, 3)) o.SetWaveform(toInt(in[3], 0, Oscillator::WAVE_LAST - 1));
     out[0] = o.Process(in[0]);
@@ -422,9 +489,10 @@ struct WWavefolder : Cache<3> {
 // ---- filters ------------------------------------------------------------------------------------------------------
 struct WSvf : Cache<4> {
   Svf o;
+  static const uint32_t kRate = 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetRes(in[2]);
     if (chg(in, 3)) o.SetDrive(in[3]);
     o.Process(in[0]);
@@ -434,9 +502,10 @@ struct WSvf : Cache<4> {
 
 struct WLadder : Cache<6> {
   LadderFilter o;
+  static const uint32_t kRate = 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetRes(in[2]);
     if (chg(in, 3)) o.SetFilterMode((LadderFilter::FilterMode)toInt(in[3], 0, 5));
     if (chg(in, 4)) o.SetInputDrive(in[4]);
@@ -447,9 +516,10 @@ struct WLadder : Cache<6> {
 
 struct WOnePole : Cache<3> {
   OnePole o; float invSr;
+  static const uint32_t kRate = 1u << 1;
   void init(float sr, Buf) { o.Init(); clear(); invSr = 1.0f / sr; }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFrequency(fmaxf(in[1], 0.0f) * invSr);
+    if (chg(in, 1)) o.SetFrequency(fmaxf(in[1], 0.0f) * gUp * invSr);
     if (chg(in, 2)) o.SetFilterMode(in[2] >= 0.5f ? OnePole::FILTER_MODE_HIGH_PASS : OnePole::FILTER_MODE_LOW_PASS);
     out[0] = o.Process(in[0]);
   }
@@ -457,10 +527,11 @@ struct WOnePole : Cache<3> {
 
 struct WSoap : Cache<3> {
   Soap o;
+  static const uint32_t kRate = 1u << 1 | 1u << 2;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetCenterFreq(in[1]);
-    if (chg(in, 2)) o.SetFilterBandwidth(in[2]);
+    if (chg(in, 1)) o.SetCenterFreq(in[1] * gUp);
+    if (chg(in, 2)) o.SetFilterBandwidth(in[2] * gUp);
     o.Process(in[0]);
     out[0] = o.Bandpass(); out[1] = o.Bandreject();
   }
@@ -475,9 +546,10 @@ struct WDcBlock {
 // ---- ruis ---------------------------------------------------------------------------------------------------------
 struct WClockedNoise : Cache<1> {
   ClockedNoise o; Edge e;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (e.rise(in[1])) o.Sync();
     out[0] = o.Process();
   }
@@ -485,18 +557,20 @@ struct WClockedNoise : Cache<1> {
 
 struct WDust : Cache<1> {
   Dust o;
+  static const uint32_t kRate = 1u << 0;
   void init(float, Buf) { o.Init(); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetDensity(in[0]);
+    if (chg(in, 0)) o.SetDensity(in[0] * gUp);
     out[0] = o.Process();
   }
 };
 
 struct WFractal : Cache<2> {
   FractalRandomGenerator<ClockedNoise, 5> o;
+  static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetColor(in[1]);
     out[0] = o.Process();
   }
@@ -504,13 +578,14 @@ struct WFractal : Cache<2> {
 
 struct WParticle : Cache<6> {
   Particle o; Edge e;
+  static const uint32_t kRate = 1u << 0 | 1u << 3 | 1u << 4;
   void init(float sr, Buf) { o.Init(sr); clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (chg(in, 0)) o.SetFreq(in[0]);
+    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
     if (chg(in, 1)) o.SetResonance(in[1]);
     if (chg(in, 2)) o.SetRandomFreq(in[2]);
-    if (chg(in, 3)) o.SetDensity(in[3]);
-    if (chg(in, 4)) o.SetGain(in[4]);
+    if (chg(in, 3)) o.SetDensity(in[3] * gUp);
+    if (chg(in, 4)) o.SetGain(in[4] * gRate);
     if (chg(in, 5)) o.SetSpread(in[5]);
     o.SetSync(e.rise(in[6]));
     out[0] = o.Process();
@@ -521,9 +596,10 @@ struct WParticle : Cache<6> {
 // ---- physical modeling --------------------------------------------------------------------------------------------
 struct WString : Cache<5> {
   String o;
+  static const uint32_t kRate = 1u << 1;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   void run(const float* in, float* out) {
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetNonLinearity(in[2]);
     if (chg(in, 3)) o.SetBrightness(in[3]);
     if (chg(in, 4)) o.SetDamping(in[4]);
@@ -536,20 +612,22 @@ struct WDrip : Cache<2> {
   void init(float s, Buf) { sr = s; clear(); e.prev = 0.0f; o.Init(sr, 0.01f); }
   void run(const float* in, float* out) {
     if (chg(in, 1)) o.Init(sr, fmaxf(in[1], 0.0001f));   // dettack is een init-parameter
-    out[0] = o.Process(e.rise(in[0]));
+    if (e.rise(in[0])) o.Init(sr * gRate, fmaxf(in[1], 0.0001f));   // een nieuwe druppel begint in DaisySP ook met Init
+    out[0] = o.Process(false);
   }
 };
 
 template <class V>
 struct WVoice : Cache<7> {                          // ModalVoice / StringVoice: [trig, freq, accent, structure, brightness, damping, sustain]
   V o; Edge e;
+  static const uint32_t kRate = 1u << 1 | 1u << 5;
   void init(float sr, Buf) { o.Init(sr); this->clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (this->chg(in, 1)) o.SetFreq(in[1]);
+    if (this->chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (this->chg(in, 2)) o.SetAccent(in[2]);
     if (this->chg(in, 3)) o.SetStructure(in[3]);
     if (this->chg(in, 4)) o.SetBrightness(in[4]);
-    if (this->chg(in, 5)) o.SetDamping(in[5]);
+    if (this->chg(in, 5)) o.SetDamping(in[5] - gLog * decayShift(o));
     if (this->chg(in, 6)) o.SetSustain(in[6] != 0.0f);
     out[0] = o.Process(e.rise(in[0]));
     out[1] = o.GetAux();
@@ -560,16 +638,17 @@ typedef WVoice<StringVoice> WStringVoice;
 
 struct WResonator : Cache<6> {
   Resonator o; float sr;
+  static const uint32_t kRate = 1u << 1 | 1u << 4;
   void init(float s, Buf) { sr = s; clear(); o.Init(0.5f, 24, sr); }
   void run(const float* in, float* out) {
     if (chg(in, 5)) {                                // position is een init-parameter: opnieuw beginnen, alle setters opnieuw
       o.Init(fminf(fmaxf(in[5], 0.0f), 1.0f), 24, sr);
       fresh = 0xFFFFFFFFu & ~(1u << 5);
     }
-    if (chg(in, 1)) o.SetFreq(in[1]);
+    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetStructure(in[2]);
     if (chg(in, 3)) o.SetBrightness(in[3]);
-    if (chg(in, 4)) o.SetDamping(in[4]);
+    if (chg(in, 4)) o.SetDamping(in[4] - gLog * kModalDecay);
     out[0] = o.Process(in[0]);
   }
 };
@@ -582,19 +661,38 @@ struct WResonator : Cache<6> {
 static const uint32_t kDelayMax = 96000;             // 2 s bij 48 kHz; 384 kB per instantie
 inline float delayClamp(float t) { return t >= 1.0f ? (t <= (float)(kDelayMax - 1) ? t : (float)(kDelayMax - 1)) : 1.0f; }
 struct WDelay : Cache<2> {
+  static const uint32_t kRate = 0;                   // eigen tune()
   float frac;
   uint32_t wp, d, rp;
+  float slew;                                        // andere samplerate: zoveel per sample schuift de vertraging naar zijn nieuwe lengte
   float line[kDelayMax];
   void init(float, Buf) {
     for (uint32_t i = 0; i < kDelayMax; i++) line[i] = 0.0f;
-    wp = 0; d = 1; frac = 0.0f; rp = 0;
+    wp = 0; d = 1; frac = 0.0f; rp = 0; slew = 0.0f;
     clear();
   }
   void setTime(float t) {
-    t = delayClamp(t);
+    t = delayClamp(t * gRate);
+    slew = 0.0f;
     const int32_t i = (int32_t)t;
     frac = t - (float)i;
     d = (uint32_t)i;
+  }
+  // Andere samplerate: dezelfde tijd is een ander aantal samples, maar wat al in de lijn staat is nog met de oude samplerate geschreven.
+  // De vertraging schuift daarom in precies een vertragingstijd naar zijn nieuwe lengte: zo klinkt de oude inhoud op toon en blijft
+  // de echo in de maat. Een heel korte vertraging springt.
+  void tune() {
+    if (fresh & 2u) return;                          // nog geen time gezet
+    const float t = delayClamp(c[1] * gRate);
+    if (t < 2.0f * DIREK_BLOCK_MAX) { setTime(c[1]); return; }
+    slew = (t - ((float)d + frac)) / t;
+  }
+  void shift() {
+    frac += slew;
+    if (frac < 0.0f) { frac += 1.0f; d--; }
+    else if (frac >= 1.0f) { frac -= 1.0f; d++; }
+    const float t = delayClamp(c[1] * gRate), left = t - ((float)d + frac);
+    if (slew < 0.0f ? left >= 0.0f : left <= 0.0f) setTime(c[1]);
   }
   float read() const {
     const uint32_t p = wp + kDelayMax - rp;
@@ -616,6 +714,7 @@ struct WDelay : Cache<2> {
     float y = 0.0f;
     for (uint32_t s = 0; s < n; s++) {
       if (st) { const float tt[2] = {0.0f, *t}; if (chg(tt, 1)) setTime(*t); t += st; }
+      if (slew != 0.0f) shift();
       y = read();
       write(*x + *fb * y);
       x += sx; fb += sf;
@@ -627,6 +726,12 @@ struct WDelay : Cache<2> {
   void readBlock(float t, float* out, float* ob, uint32_t n) {
     const float tt[2] = {0.0f, t};
     if (chg(tt, 1)) setTime(t);
+    if (slew != 0.0f) {
+      float y = 0.0f;
+      for (uint32_t s = 0; s < n; s++) { if (slew != 0.0f) shift(); y = read(); rp++; if (ob) ob[s] = y; }
+      out[0] = y;
+      return;
+    }
     uint32_t i = (wp + kDelayMax - rp + d) % kDelayMax;              // de index van read() voor de eerste sample; daarna een minder
     float y = 0.0f;
     for (uint32_t s = 0; s < n; s++) {
@@ -641,6 +746,7 @@ struct WDelay : Cache<2> {
   }
   void run(const float* in, float* out) {
     if (chg(in, 1)) setTime(in[1]);
+    if (slew != 0.0f) shift();
     const float y = read();
     write(in[0] + in[2] * y);
     out[0] = y;
@@ -651,6 +757,7 @@ struct WDelayRd : WDelay {
   void run(const float* in, float* out) {
     const float t[2] = {0.0f, in[0]};
     if (chg(t, 1)) setTime(in[0]);
+    if (slew != 0.0f) shift();
     out[0] = read();
     rp++;
   }
@@ -679,7 +786,7 @@ struct WGranular {
   GranularPlayer o; bool ok;
   void init(float sr, Buf b) { ok = b.mem && b.size > 1; if (ok) o.Init(b.mem, (int)b.size, sr); }
   void run(const float* in, float* out) {
-    out[0] = ok ? o.Process(in[0], in[1], fmaxf(in[2], 1.0f)) : 0.0f;
+    out[0] = ok ? o.Process(in[0] * gUp, in[1] + 1200.0f * gLog, fmaxf(in[2], 1.0f)) : 0.0f;
   }
 };
 
@@ -727,15 +834,19 @@ struct WLimiter {
   X(DSP_XFADE, WXfade) X(DSP_LIMITER, WLimiter) X(DSP_DELAY_RD, WDelayRd)
 
 template <class W> void initT(void* p, float sr, Buf b) { (new (p) W())->init(sr, b); }
+// kRate van een wrapper (de ingangen die van de samplerate afhangen), of 0 als hij die niet heeft
+template <class W> constexpr auto rateMask(int) -> decltype(uint32_t(W::kRate)) { return W::kRate; }
+template <class W> constexpr uint32_t rateMask(long) { return 0; }
 template <class W> void runT(void* p, const float* in, float* out) { static_cast<W*>(p)->run(in, out); }
 struct Entry {
   uint8_t op;
   uint32_t size;                                     // bytes, een veelvoud van 8
   void (*init)(void*, float, Buf);
   void (*run)(void*, const float*, float*);
+  uint32_t rate;                                     // zie rateMask
 };
 
-#define DIREK_ENTRY(C, W) {DIREK_##C, (uint32_t)((sizeof(W) + 7) & ~(size_t)7), &initT<W>, &runT<W>},
+#define DIREK_ENTRY(C, W) {DIREK_##C, (uint32_t)((sizeof(W) + 7) & ~(size_t)7), &initT<W>, &runT<W>, rateMask<W>(0)},
 const Entry kTable[] = {DIREK_DSP_LIST(DIREK_ENTRY)};
 #undef DIREK_ENTRY
 
@@ -745,7 +856,23 @@ constexpr uint8_t kOps[] = {DIREK_DSP_LIST(DIREK_OPS)};
 constexpr bool inOrder(int i) { return i >= (int)sizeof kOps || (kOps[i] == DIREK_DSP_FIRST + i && inOrder(i + 1)); }
 static_assert(inOrder(0) && sizeof kOps == DIREK_NTYPES - DIREK_DSP_FIRST, "DIREK_DSP_LIST moet alle DaisySP-nodes uit nodes.json bevatten, in dezelfde volgorde");
 
+// Een object dat nog op een andere samplerate staat: zijn afhankelijke setters doen het bij deze aanroep opnieuw.
+inline void tune(uint8_t op, void* obj) {
+  const uint32_t mask = kTable[op - DIREK_DSP_FIRST].rate;
+  const bool line = op == DIREK_DSP_DELAY || op == DIREK_DSP_DELAY_RD;
+  if (!mask && !line) return;
+  uint32_t& f = static_cast<Fresh*>(obj)->fresh;     // elke wrapper met Cache begint met Fresh
+  if ((f >> 16) == gId) return;
+  f = (f & 0xFFFFu) | (gId << 16) | mask;
+  if (line) static_cast<WDelay*>(obj)->tune();
+}
+
 }  // namespace
+
+void setRate(float rate, float up) {
+  if (rate == gRate) return;
+  gRate = rate; gUp = up; gLog = log2f(up); gId = (uint32_t)(rate * 32768.0f);
+}
 
 uint32_t size(uint8_t op) { return kTable[op - DIREK_DSP_FIRST].size; }
 
@@ -756,15 +883,16 @@ void delayWriteBlock(void* obj, const float* in, uint32_t si, const float* fb, u
   for (uint32_t s = 0; s < n; s++) { d->write(*in + *fb * *y); in += si; fb += sf; y += sy; }
 }
 
-uint32_t delaySamples(float time) { return (uint32_t)(int32_t)delayClamp(time); }
+uint32_t delaySamples(float time) { return (uint32_t)(int32_t)delayClamp(time * gRate); }
 
 void init(uint8_t op, void* obj, float sampleRate, Buf buf) { kTable[op - DIREK_DSP_FIRST].init(obj, sampleRate, buf); }
 
-void process(uint8_t op, void* obj, const float* in, float* out) { kTable[op - DIREK_DSP_FIRST].run(obj, in, out); }
+void process(uint8_t op, void* obj, const float* in, float* out) { tune(op, obj); kTable[op - DIREK_DSP_FIRST].run(obj, in, out); }
 
 // een blok: de ingangen als pointer + stap (geen masker per sample), de wrapper via de tabel (een sprong die de M7 binnen een blok
 // goed voorspelt). Een bloklus per type zou de wrappers nog eens inline kopieren: +9 kB code voor een paar cycli.
 void processBlock(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
+  tune(op, obj);
   if (op == DIREK_DSP_DELAY) { static_cast<WDelay*>(obj)->runBlock(in, step, out, ob, n); return; }
   if (op == DIREK_DSP_DELAY_RD) { static_cast<WDelay*>(obj)->readBlock(*in[0], out, ob, n); return; }
   void (*const run)(void*, const float*, float*) = kTable[op - DIREK_DSP_FIRST].run;

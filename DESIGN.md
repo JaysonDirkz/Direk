@@ -127,7 +127,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   alles erin op. De tests bouwen met `DIREK_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
-  herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vier modi.
+  herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vijf modi.
   Of een blok te laat is, hoort over de hele audio-interrupt te gaan, niet alleen over `process()`: de driver zet er de samples omheen om
   (libDaisy met 10 in en 10 uit: ~38 us per blok van 1 ms). Anders is er een gebied net onder 100% waarin Host niets overslaat en de
   hoofdlus nul rondes krijgt: de editor krijgt dan geen antwoord meer (gemeten op de Daisy). De firmware meldt de volledige duur met
@@ -138,7 +138,27 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   een dump op de grens ging van 14 s naar hooguit 2 s. Ontvangen gaat met tegendruk (`Host::setRxHold`, NAK op USB): eerder viel weg wat
   niet in de ring paste (`BAD_CRC`). Draait de hoofdlus 250 blokken niet, dan laat Host de pc weer door, zodat een commando naar de
   bootloader nog aankomt.
-- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
+- **Overbelastingsmodus 4 (lagere samplerate):** Host rekent `n` in plaats van 48 samples per blok, elk blok een minder tot het onder 97% komt,
+  en na 100 blokken terug naar het volgende viervoud als dat onder 94% blijft (per vier, want de rekenlussen gaan per vier samples: op de Daisy
+  kostte een sample boven een viervoud bij een lange `+`-keten onevenredig veel). Was langer toch te zwaar, dan wacht de volgende poging twee keer zo lang, tot 3,2 s. `Engine::process(in, out, n, span)` weet dat de `n` samples voor de tijd van `span`
+  zijn. De patch merkt er niets van: `samplerate`, `blocksize`, `ms2s` enz. geven de gewone waarden (de editor vult die namen ook als vast
+  getal in), en de boxen rekenen intern om met `rate_` = n / span en `up_` = span / n (phasor, lfo, slide, uptime). Het blokdeel telt in ticks
+  en verandert dus niet. Host rekent de ingangen terug naar `n` en legt tussen de uitgangssamples rechte lijnen, vanaf de laatste sample van het vorige blok.
+  - **DaisySP zonder fork en zonder `Init()`:** `Init()` wist de toestand, dus dat zou elk blok tikken. Frequentie telt in DaisySP als
+    f / samplerate en tijd als t x samplerate, dus de wrappers geven f x `gUp` en t x `gRate` door (`kRate` per wrapper zegt welke ingangen
+    opnieuw gezet moeten worden als de samplerate verandert; op de gewone samplerate kost dat een vergelijking per blok).
+  - **Delay:** wat al in de lijn staat is met de oude samplerate geschreven. De vertraging schuift daarom in precies een vertragingstijd naar zijn
+    nieuwe lengte: dan klinkt de oude inhoud op toon en blijft de echo in de maat. Verandert de samplerate steeds opnieuw binnen een lange
+    vertraging, dan is dat een benadering: de toonhoogte klopt, de echo loopt tijdelijk wat uit de pas (0,5 s delay tijdens het teruggroeien:
+    berekend ~25 ms) en komt weer goed.
+  - **Wat niet meeschuift:** wat al in de eigen lijn van `chorus`, `flanger`, `string`, `pitchshift` en `looper` staat (even een andere toonhoogte
+    tijdens het schuiven; een opname in `looper` blijft zo zolang de samplerate anders is dan bij de opname), vaste tijden en ruis binnen DaisySP (zie de lijst hieronder), en alles wat een patch zelf per sample telt of terugkoppelt:
+    `counter` en `acc` op audiosnelheid, `z`-lussen (een zelfgemaakt filter), `delta`.
+  - **Gemeten (elke DaisySP-box op zijn standaardwaarden, 48 tegen 40 samples, 40 Hz .. 5 kHz per halve octaaf):** toonhoogte overal gelijk, en
+    op deze na binnen ~2 dB per band: `phaser` (volgt zijn eigen lfo in vaste samples: tot 7 dB verschil in de filterdalen), `autowah`
+    (vaste volgtijden: tot 6 dB), `hihat` en `hihat.ring` (ruis met een vaste klok: tot 5 en 3 dB), `dust`, `drip` en `stringvoice` (toeval en
+    ruis per sample: tot 3 a 5 dB). Bij 24 samples wijken ook `snare`, `synthsd` en `bassdrum` hoorbaar af (vaste pulsen: 2 dB harder, 5 tot 8 dB in een band).
+    Alleen voor deze zou een wijziging in DaisySP iets opleveren.- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
   elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
   telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per

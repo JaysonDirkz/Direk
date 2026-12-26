@@ -865,6 +865,75 @@ def test_memory_budget():
     ok("Seed: het grote deel vult de SDRAM tot op 4 MB na", 64 * 2**20 - 4 * 2**20 - 64 <= sec.get(".sdram_bss", 0) <= 64 * 2**20 - 4 * 2**20, str(sec))
 
 
+def test_lower_rate():
+    """Minder samples per blok (process() met span, overbelastingsmodus 4): dezelfde toonhoogte, tijden en niveaus, zonder Init()."""
+    def meet(box, args, lengtes, sig=None, slag=False, n_in=0, uit=0):
+        """-> (nuldoorgangen omhoog, rms, omhullende per 10 blokken) over de blokken; ingang n_in: osc `sig` Hz of een slag/gate"""
+        h = Harness7(dsp=True); g = Graph()
+        op = g.add_node(box, args)
+        if sig:
+            g.connect(g.add_node("osc", [sig, 0.5]), op, n_in)
+        if slag:
+            g.connect(g.add_node("adc", [0]), op, n_in)
+        g.connect(op, g.add_node("dac", [0]), uit, 0)
+        load(h, g)
+        err = h.errors(); h.cmd("SPAN 48")
+        zc, env, e, m, prev = 0, [], 0.0, 0, 0.0
+        for i, n in enumerate(lengtes):
+            if slag and i in (1, 81):
+                h.adc(0, [1.0 if i == 1 else 0.0])
+            for v in h.run(n)[0]:
+                zc += prev < 0 <= v; prev = v; e += v * v / n
+            if i % 10 == 9:
+                env.append(math.sqrt(e / 10)); e = 0.0
+        h.close()
+        return zc, env, err
+    vast = [48] * 160
+    laag = {"40": [40] * 160, "24": [24] * 160, "wisselend": [max(48 - max(i - 10, 0), 34) if i < 60 else min(34 + (i - 60) // 7, 48) for i in range(160)]}   # snel omlaag, langzaam terug
+    gevallen = [("osc", [437], {}), ("fm2", [440, 2, 0.5], {}), ("formantosc", [220, 880], {}), ("harmosc", [330], {}), ("varsaw", [220], {}), ("varshape", [220], {}),
+                ("vosim", [110, 700, 900], {}), ("zosc", [220, 440], {}), ("grainlet", [220, 600], {}),
+                ("adsr", [0.03, 0.03, 0.5, 0.04], {"slag": True}), ("adenv", [0.03, 0.06], {"slag": True}),
+                ("bassdrum", [], {"slag": True}), ("synthbd", [], {"slag": True}), ("modal", [], {"slag": True}),
+                ("svf", [800], {"sig": 300}), ("ladder", [800], {"sig": 300}), ("onepole", [300], {"sig": 300}), ("soap", [300, 100], {"sig": 300}),
+                ("tremolo", [20], {"sig": 300}), ("chorus", [5], {"sig": 300}), ("flanger", [5], {"sig": 300}),
+                ("string", [300], {"sig": 300}), ("resonator", [300], {"sig": 300}), ("delay", [2400], {"sig": 437}), ("delay", [2400, 0.5], {"sig": 440}), ("delay", [7], {"sig": 437})]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as ex:
+        def een(gv):
+            box, args, kw = gv
+            return gv, meet(box, args, vast, **kw), {k: meet(box, args, ls, **kw) for k, ls in laag.items()}
+        for (box, args, kw), ref, res in ex.map(een, gevallen):
+            top = max(ref[1])
+            for naam, (zc, env, err) in res.items():
+                if naam == "24" and box == "bassdrum":
+                    continue                                           # vaste pulsen in DaisySP, zie DESIGN.md
+                ok(f"lagere samplerate, {box} {args}, {naam} samples: toonhoogte", abs(zc - ref[0]) <= max(1 if not kw else 2, (0.03 if kw else 0.01) * ref[0]) and not err, str((zc, ref[0], err)))
+                verschil = max(abs(a - b) for a, b in zip(env, ref[1])) / top
+                if naam == "wisselend" and (box in ("chorus", "flanger", "string") or args == [2400, 0.5]):
+                    continue                                           # hun lijn is nog op de oude samplerate geschreven; delay met feedback: zie DESIGN.md
+                ok(f"lagere samplerate, {box} {args}, {naam} samples: verloop", verschil < 0.12, f"{verschil:.3f}")
+    # delay: een klik van voor de overgang komt op tijd terug (50 ms = 50 blokken), en de volgende echo ook
+    h = Harness7(dsp=True); g = Graph(); op = g.add_node("delay", [2400, 0.5])
+    g.connect(g.add_node("adc", [0]), op, 0); g.connect(op, g.add_node("dac", [0]), 0); load(h, g); h.cmd("SPAN 48")
+    tijden = []
+    for i in range(160):
+        n = 48 if i < 20 else 36
+        h.adc(0, [1.0] if i == 5 else [0.0])
+        y = h.run(n)[0]
+        for k, v in enumerate(y):                                      # het begin van elke echo (de klik duurt een blok)
+            if v > 0.2 and (not tijden or i - tijden[-1] > 5):
+                tijden.append(i + k / n)
+    h.close()
+    ok("lagere samplerate: echo's van voor de overgang blijven in de maat", len(tijden) >= 2 and abs(tijden[0] - 55) < 0.1 and abs(tijden[1] - 105) < 0.1, str(tijden))
+    # metro: evenveel tikken; fm2 op zijn standaardwaarden klinkt op 440 Hz (DaisySP zelf blijft daar op 100 Hz staan)
+    h = Harness7(dsp=True); g = Graph(); g.connect(g.add_node("metro", [50]), g.add_node("dac", [0]), 0); load(h, g); h.cmd("SPAN 48")
+    n = sum(sum(h.run(48 - i % 30)[0]) for i in range(1000))
+    ok("lagere samplerate: metro 50 tikt 50 keer per seconde", abs(n - 50) <= 1, str(n))
+    h.close()
+    zc = meet("fm2", [440, 2, 0], [48] * 160)[0]
+    ok("fm2 440 2 klinkt meteen op 440 Hz", abs(zc - 70.4) <= 1, str(zc))
+
+
 def main():
     if daisysp_dir() is None:
         print("DaisySP niet gevonden ($DAISYSP_DIR of ../DaisySP): alleen de test zonder DaisySP")
@@ -880,6 +949,7 @@ def main():
                 traceback.print_exc()
                 ok(f"{t.__name__} zonder uitzondering", False, repr(e))
         h.close()
+        test_lower_rate()
         test_pool()
         test_memory_budget()
     print(f"{PASS} geslaagd, {FAIL} mislukt")

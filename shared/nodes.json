@@ -1,5 +1,5 @@
 {
- "protocol_version": 37,
+ "protocol_version": 38,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,

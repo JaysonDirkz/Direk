@@ -27,6 +27,9 @@ void process(uint8_t op, void* obj, const float* in, float* out);     // een sam
 // n samples (blokuitvoering): ingang k leest in[k][s * step[k]] (step 0 = een cel, 1 = een tijdelijke buffer); de uitgangen gaan
 // elke sample naar out[0..DIREK_NOUT-1] (de cellen) en, als ob niet nullptr is, naar ob[k * DIREK_BLOCK_MAX + s]
 void processBlock(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n);
+// De samplerate waarop de volgende process()/processBlock() draait: rate = deel van de samplerate van init() (<= 1), up = 1 / rate.
+// Elk object zet bij zijn volgende aanroep zijn frequenties (x up) en tijden (x rate) opnieuw; zijn toestand blijft.
+void setRate(float rate, float up);
 // delay in een lus (delay.rd + delay.wr op hetzelfde object): delay.wr schrijft in + fb * y (zoals delay zelf)
 void delayWrite(void* obj, float in, float fb, float y);
 // delay.wr over een blok: ingangen als pointer + stap (0 = vast)

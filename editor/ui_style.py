@@ -49,7 +49,7 @@ TIP_DELAY = 0.7                       # seconden stilhouden boven een box voor d
 LOAD_WARN = 85                        # % belasting waarbij de statusregel rood wordt
 
 
-OVL_LABELS = ["overload: ragged", "overload: silence", "overload: repeat", "overload: half speed"]
+OVL_LABELS = ["overload: ragged", "overload: silence", "overload: repeat", "overload: half speed", "overload: lower rate"]
 
 
 PROF_WARN = 10                        # % van een blok waarbij het profiler-getal bij een box rood wordt
@@ -93,7 +93,7 @@ HELP_KEYS = [
     ("B / rechtsklik op een draad", "blokvertraging aan/uit: de draad levert de bron een blok (48 samples) later, dik gestippeld; "
                                     "een lus erdoor rekent per blok (veel sneller dan per sample) en de draad telt als een box"),
     ("CPU per Box", "vinkje in het menu View: de MCU meet elke seconde hoeveel van een blok elke box kost en zet dat boven de box (een patcher telt zijn inhoud op); steekproeven, dus de getallen schommelen wat; kost bijna niets"),
-    ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen, een blok stilte, het vorige blok herhalen of op halve snelheid (octaaf lager); de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
+    ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen, een blok stilte, het vorige blok herhalen of op halve snelheid (octaaf lager), of geleidelijk een lagere samplerate (toonhoogte en tempo blijven gelijk, het klinkt alleen doffer); de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
     ("L", "MIDI-learn: alle geselecteerde midi-boxen en bediening (ook cellen van een matrix en in subpatches) een voor een; wat knippert wacht op een bericht. Nog eens L of Esc stopt"),
     ("Shift+L", "MIDI-learn van de geselecteerde bedieningsboxen loskoppelen"),
     ("F", "alles in beeld"),

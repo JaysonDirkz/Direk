@@ -2427,7 +2427,7 @@ def test_profiler():
 
 
 def test_overload():
-    """OVERLOAD: de kern bewaart de modus (0..3) voor de firmware, ook in het opslagbeeld en in de dump-kop."""
+    """OVERLOAD: de kern bewaart de modus (0..4) voor de firmware, ook in het opslagbeeld en in de dump-kop."""
     g = Graph()
     g.connect(g.add_node("adc", [0], (0, 0)), g.add_node("dac", [0], (0, 40)), 0)
     h, dev, c = setup(g)
@@ -2436,6 +2436,9 @@ def test_overload():
     ok("na het opstarten: modus 0", h.ovl == 0, str(h.ovl))
     h.send(proto.msg_overload(2)); h.cmd("OVLMODE")
     ok("OVERLOAD 2", h.ovl == 2 and not h.errors(), str((h.ovl, h.errors())))
+    h.send(proto.msg_overload(4)); h.cmd("OVLMODE")
+    ok("OVERLOAD 4", h.ovl == 4 and not h.errors(), str((h.ovl, h.errors())))
+    h.send(proto.msg_overload(2))
     h.send(proto.msg_overload(5)); h.cmd("OVLMODE")
     ok("OVERLOAD 5: BAD_VALUE, modus blijft", h.ovl == 2 and h.errors() and h.errors()[-1][0] == "BAD_VALUE", str((h.ovl, h.errors())))
     h.events.clear()
@@ -2570,6 +2573,37 @@ def test_host():
     ok("hoofdlus houdt tijd, modus 3: af en toe een blok overslaan, op volle snelheid", 2 <= sum(o == M for o in sk) <= 5 and all(o in (ramp, M) for o in sk), str(sum(o == M for o in sk)))
     hrun(8, 170)
     ok("modus 3: pas na een te laat blok halve snelheid", hrun(8, 165)[0][0] == half)
+    # modus 4: elk te zwaar blok een sample korter tot het past, en langzaam terug (blok van 48 = 1000 us)
+    def hlen():
+        h.misc.clear(); h.cmd("HLEN"); return int(h.misc[-1].split()[1])
+    def zwaar(us, per, blokken):
+        """us + per/100 per gerekende sample -> (lengte voor elk blok, ch 0 achter elkaar)"""
+        ls, y = [], []
+        for _ in range(blokken):
+            ls.append(hlen() or 48)
+            y += proc_lines(h, [f"HRUN 48 {us} {per}", "HLOOP 8"])[0].split()[2:]
+        return ls, [float(v) for v in y]
+    zaag = [float(i) for i in range(48)]
+    mode(4); h.cmd("HIRQ 0"); h.adc(0, zaag)
+    ls, y = zwaar(100, 1700, 5)
+    ok("modus 4: past het, dan sample voor sample gelijk", ls == [48] * 5 and y == zaag * 5, str(ls))
+    h.adc(0, [1.0])
+    ls, y = zwaar(100, 2100, 60)                                      # 1108 us; tot 970 us: 41 samples
+    ok("modus 4: elk blok een sample korter tot het past, en dan blijft het", ls == [48 - min(i, 7) for i in range(60)], str(ls))
+    ok("modus 4: gelijkspanning blijft precies gelijk, geen blok overgeslagen", y[48:] == [1.0] * (59 * 48), str([v for v in y[48:] if v != 1.0][:5]))
+    ls, y = zwaar(100, 1200, 750)                                     # lichter: na 100 blokken naar het volgende viervoud
+    ok("modus 4: weer ruimte, dan langzaam terug naar 48", ls[98:102] == [41, 41, 44, 44] and ls[198:202] == [44, 44, 48, 48] and ls[-1] == 48, str(ls[::50]))
+    zwaar(100, 2100, 20); keer = []                                   # af en toe een duur blok: steeds langer wachten met teruggaan
+    for i in range(16):
+        ls, _ = zwaar(100, 1200, 160); keer.append(max(ls)); zwaar(1100, 0, 1)
+    ok("modus 4: na een mislukte poging langer wachten", keer[0] > keer[-1] and keer[-1] == min(keer), str(keer))
+    ls, y = zwaar(3000, 0, 60)
+    ok("modus 4: niet korter dan een kwart, dan af en toe een blok overslaan", min(ls) == 12 and 777.0 in y, str(ls[-1]))
+    mode(0); h.cmd("HIRQ 0"); h.adc(0, zaag)
+    zwaar(100, 100, 10)                                               # de hoofdlus haalt eerst zijn tekort in
+    ls, y = zwaar(100, 100, 2)
+    ok("van modus 4 naar 0: weer alle samples", y == zaag * 2 and hlen() == 0)
+    h.adc(0, ramp)
     mode(0); h.cmd("HLOOP 7")
     h.cmd("HCLOCK 0")
     outs = [hrun(8, 5000)[0][0] for _ in range(6)]
@@ -2602,6 +2636,37 @@ def test_host():
     r = hold(["HRUN 8 10"] * 250); r2 = hold(["HRUN 8 10"]); r3 = hold([stuk])
     ok("Host.rx: hoofdlus staat stil, na 250 blokken toch door en niet opnieuw wachten", (r, r2, r3) == ([], ["HOLD 0"], []), str((r, r2, r3)))
     h.close()
+
+
+def test_span():
+    """process() met minder samples dan de span: toonhoogte en tempo blijven gelijk en de patch ziet de gewone samplerate."""
+    g = Graph()
+    for k, (box, arg) in enumerate((("phasor", 437), ("lfo", 7))):
+        o = g.add_node(box, [arg], (100 * k, 0)); g.connect(o, g.add_node("dac", [k], (100 * k, 40)), 0)
+    sl = g.add_node("slide", [960, 960], (200, 0))                 # 20 ms omhoog en omlaag
+    g.connect(g.add_node("adc", [0], (200, -40)), sl, 0); g.connect(sl, g.add_node("dac", [2], (200, 40)), 0)
+    for k, box in enumerate(("samplerate", "blocksize", "uptime")):
+        g.connect(g.add_node(box, [], (300 + 100 * k, 0)), g.add_node("dac", [3 + k], (300 + 100 * k, 40)), 0)
+    def speel(lengtes):
+        h, dev, c = setup(g)
+        ph, rest = 0.0, []
+        vorig = None
+        for i, n in enumerate(lengtes):
+            if i == 10: h.adc(0, [1.0])
+            h.cmd("SPAN 48"); out = [list(x) for x in h.run(n)]
+            for v in out[0]:
+                ph += (v - vorig) % 1.0 if vorig is not None else 0.0
+                vorig = v
+            rest.append([x[-1] for x in out[1:6]])
+        err = h.errors(); h.close()
+        return ph, rest, err
+    ref = speel([48] * 60)
+    for naam, ls in (("40", [40] * 60), ("12", [12] * 60), ("wisselend 48..12", [48 - (i * 7) % 37 for i in range(60)])):
+        ph, rest, err = speel(ls)
+        ok(f"span, {naam} samples: phasor 437 Hz maakt evenveel rondes", abs(ph - ref[0]) < 0.04 and not err, str((ph, ref[0], err)))
+        ok(f"span, {naam} samples: lfo loopt gelijk", all(abs(a[0] - b[0]) < 0.01 or abs(abs(a[0] - b[0]) - 1) < 0.01 for a, b in zip(rest, ref[1])), str((rest[-1], ref[1][-1])))
+        ok(f"span, {naam} samples: slide even snel", all(abs(a[1] - b[1]) < 0.005 for a, b in zip(rest, ref[1])), str((rest[20], ref[1][20])))
+        ok(f"span, {naam} samples: samplerate en blocksize gewoon, uptime loopt door", all(a[2:4] == [48000.0, 48.0] and 0 <= b[4] - a[4] <= 4 for a, b in zip(rest, ref[1])), str((rest[-1], ref[1][-1])))
 
 
 def test_flashstore():
@@ -2960,7 +3025,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

@@ -308,10 +308,10 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       if (!save_) sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_SAVE); else saveReq_ = true;
       break;
     case DIREK_CMD_DUMP:        dumpStage_ = 1; dumpIdx_ = 0; break;
-    case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0..3), zie setOverloadModes
+    case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0..4), zie setOverloadModes
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!ovlOn_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_OVERLOAD); break; }
-      if (p[0] > 3) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
+      if (p[0] > 4) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
       ovl_ = p[0];
       break;
     case DIREK_CMD_PROFILE:                     // 1 = rekentijd per box meten en elke seconde sturen, 0 = uit
@@ -819,7 +819,7 @@ bool Engine::deserialize(const uint8_t* buf, size_t len) {
   memcpy(meta_, q, mlen);
   watch_ = rd16(buf + 5); sweep_ = 0; patching_ = false;
   if (div) cellsDivMs = div;
-  ovl_ = buf[11] <= 3 ? buf[11] : 0;
+  ovl_ = buf[11] <= 4 ? buf[11] : 0;
   active_ = other;
   wake();
   return true;
@@ -1063,14 +1063,15 @@ void Engine::trackPeaks(const float* const* in, float* const* out, size_t n) {
   }
 }
 
-void Engine::process(const float* const* in, float* const* out, size_t n) {
+void Engine::process(const float* const* in, float* const* out, size_t n, size_t span) {
+  if (!span) span = n;
   const uint8_t a = active_;
   const uint16_t plen = plen_[a];
   const DWord* const dec = dec_[a];
   const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
   for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
-  if (blk_ != (uint32_t)n || evProg_ != a) { evProg_ = a; wake(); }   // ander programma of andere blokgrootte (blocksize)
-  blk_ = (uint32_t)n;
+  if (nom_ != (uint32_t)span || evProg_ != a) { evProg_ = a; wake(); }   // ander programma of andere blokgrootte (blocksize)
+  blk_ = (uint32_t)n; nom_ = (uint32_t)span;
   const uint8_t nr = mn_r_;                              // midi.note: hooguit een notenbericht per tick, de rest wacht
   noteNew_ = nr != mn_w_;
   if (noteNew_) {
@@ -1088,7 +1089,7 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
     clkTick_ = (uint8_t)(n8 - clkNSeen_); clkTickStart_ = st != clkStartsSeen_; clkTickCont_ = co != clkContsSeen_;
     clkNSeen_ = n8; clkStartsSeen_ = st; clkContsSeen_ = co;
   }
-  if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + (uint32_t)n) & 0xFFFFFFu; curW_ = nullptr; return; }
+  if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + nom_) & 0xFFFFFFu; curW_ = nullptr; return; }
   up0_ = uptime_;
   {                                                      // ruwe MIDI (midi.in, block-rate): hooguit een bericht per tick
     const uint8_t r = mi_r_;
@@ -1102,9 +1103,14 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
   }
   // blokdeel (block-rate): een keer per tick (nu: een tick = dit blok). phasor/lfo stappen er met de tickduur (oscInv_); de rest
   // (samplerate, ms2s, ...) blijft in samples, want die waarden gaan naar audio-boxen.
-  oscInv_ = invSr_ * (float)n;
+  oscInv_ = invSr_ * (float)span;
+  setRate(1.0f, 1.0f);
   runProg(dec + dfirst, dec + dctl, in, out, 1);
-  oscInv_ = invSr_;
+  if (n == span) oscInv_ = invSr_;
+  else {                                                 // lagere samplerate: elke stap duurt langer
+    setRate((float)n / (float)span, (float)span / (float)n);
+    oscInv_ = invSr_ * up_;
+  }
   // de rest in stukken van hooguit DIREK_BLOCK_MAX samples (zo groot zijn de tijdelijke buffers), en niet langer dan de kortste
   // vertraging van een delay in een lus die eerst een heel stuk leest en dan schrijft (dlim_; de time-cellen staan na het blokdeel vast)
   uint32_t lim = DIREK_BLOCK_MAX;
@@ -1122,12 +1128,19 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
     cn = n - base < lim ? n - base : lim;
     for (int ch = 0; ch < kAudioIn; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
     for (int ch = 0; ch < kAudioOut; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
-    up0_ = uptime_ + (uint32_t)base;
+    up0_ = uptime_ + (uint32_t)(base * span / n);
     runProg(dec + dctl, dec + dlen, inC, outC, (uint32_t)cn);
   }
   trackPeaks(in, out, n);
-  uptime_ = (uptime_ + (uint32_t)n) & 0xFFFFFFu;
+  uptime_ = (uptime_ + nom_) & 0xFFFFFFu;
   curW_ = nullptr;
+}
+
+void Engine::setRate(float rate, float up) {
+  rate_ = rate; up_ = up;
+#ifdef DIREK_DAISYSP
+  dsp::setRate(rate, up);
+#endif
 }
 
 // Het voorbereide programma (zie decode()): per instructie [extra?][toestand?][kop][dst][ob][ingangen...]; w wijst naar de kop.
@@ -1239,7 +1252,8 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       }
       case DIREK_SLIDE: {
         float x = IN(0), y = ST(0);
-        float sl = x > y ? IN(1) : IN(2);
+        float sl = x > y ? IN(1) : IN(2);                    // in samples
+        if (!B) sl *= rate_;                                 // lagere samplerate: minder samples voor dezelfde tijd (B: zie runGen)
         if (sl <= 1.0f || x == y) y = x; else y += (x - y) / sl;
         ST(0) = y;
         v = y;
@@ -1508,10 +1522,10 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_SAMPLERATE: v = sr_; break;
-      case DIREK_BLOCKSIZE: v = (float)blk_; break;
-      case DIREK_UPTIME: v = (float)((up0_ + s) & 0xFFFFFFu); break;
-      case DIREK_TICKS2SAMPS: v = IN(0) * (float)blk_; break;                              // een tick = een blok
-      case DIREK_SAMPS2TICKS: v = IN(0) / (float)(blk_ ? blk_ : 1u); break;
+      case DIREK_BLOCKSIZE: v = (float)nom_; break;
+      case DIREK_UPTIME: v = (float)((up0_ + (uint32_t)((float)s * up_)) & 0xFFFFFFu); break;
+      case DIREK_TICKS2SAMPS: v = IN(0) * (float)nom_; break;                              // een tick = een blok
+      case DIREK_SAMPS2TICKS: v = IN(0) / (float)(nom_ ? nom_ : 1u); break;
       case DIREK_S2MS: v = IN(0) * (1000.0f * invSr_); break;
       case DIREK_MS2S: v = IN(0) * (sr_ * 0.001f); break;
       case DIREK_MS2HZ: case DIREK_HZ2MS: { float x = IN(0); v = x == 0.0f ? 0.0f : 1000.0f / x; break; }
@@ -1743,6 +1757,13 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
     const uintptr_t u = w[3 + k].u;
     h.P[k] = (const float*)(u & ~(uintptr_t)1); h.M[k] = 0u - (uint32_t)(u & 1u); vm |= (uint32_t)(u & 1u) << k;
   }
+  float scaled[2][OP == DIREK_SLIDE ? DIREK_BLOCK_MAX : 1];
+  if (OP == DIREK_SLIDE && rate_ != 1.0f)                // lagere samplerate: up en down zijn in samples (alleen dan kost het iets)
+    for (uint8_t k = 1; k <= 2; k++) {
+      const uint32_t m = h.M[k] ? n : 1u;
+      for (uint32_t s = 0; s < m; s++) scaled[k - 1][s] = h.P[k][s] * rate_;
+      h.P[k] = scaled[k - 1];
+    }
   float* const D = w[1].p;
   h.O = (head & kHasOb) ? w[2].p : nullptr;
   if (tinyOp(OP) && h.O) {                               // de goedkoopste typen (geen toestand, geen imm): meteen de goede lus

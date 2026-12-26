@@ -63,7 +63,7 @@ class Engine {
   bool profiling() const { return profState_ != kProfOff; }
   // Optioneel: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt) kiest de editor (OVERLOAD):
   // 0 = gewoon doorrekenen (rafelig), 1 = een blok overslaan met stilte, 2 = overslaan en het vorige blok herhalen,
-  // 3 = halve snelheid. De kern bewaart alleen de keuze (ook in het opslagbeeld); jouw audio-callback doet het werk
+  // 3 = halve snelheid, 4 = geleidelijk een lagere samplerate (toonhoogte en tempo blijven). De kern bewaart alleen de keuze (ook in het opslagbeeld); jouw audio-callback doet het werk
   // (direk::Host in Host.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
   void setOverloadModes(bool on) { ovlOn_ = on; }
   uint8_t overloadMode() const { return ovl_; }
@@ -71,7 +71,10 @@ class Engine {
   // ---- audio ----------------------------------------------------------------
   // in[0..9] en out[0..9]: pointers naar `n` samples; `in` zelf of een nullptr-ingang is stilte, een nullptr-uitgang wordt overgeslagen.
   // Uitgangen die geen dac-node schrijft krijgen 0.
-  void process(const float* const* in, float* const* out, size_t n);
+  // span: voor de tijd van zoveel samples (0 = n). Met n < span rekent de graph op een lagere samplerate, maar toonhoogte en tempo
+  // blijven gelijk: phasor/lfo, slide, delay en de DaisySP-boxen rekenen om; de patch zelf blijft de gewone samplerate en blokgrootte
+  // zien. De n samples liggen gelijk verdeeld over de span; het uitrekken naar span samples doet de aanroeper (zie Host.h, modus 4).
+  void process(const float* const* in, float* const* out, size_t n, size_t span = 0);
 
   // ---- verbinding met de editor -----------------------------------------------
   void feed(const uint8_t* data, size_t len);        // ontvangen bytes van de PC
@@ -160,6 +163,7 @@ class Engine {
   template <uint8_t OP, int V> inline void runTiny(float* __restrict o, const DWord* w, uint32_t n, const float* const* in,
                                                    float* const* out, const Hoist* h);
   template <uint8_t OP> inline void runGen(const DWord* w, uint32_t head, uint32_t n, const float* const* in, float* const* out);
+  void setRate(float rate, float up);                      // rate_ en up_, ook voor de DaisySP-boxen
   // midi
   void midiMsg(uint8_t status, uint8_t d1, uint8_t d2);
   void pushMidiOut(uint8_t a, uint8_t b, uint8_t c);
@@ -224,7 +228,7 @@ class Engine {
   uint32_t lastProf_ = 0;
   ProfilerFn profiler_ = nullptr;
   bool ovlOn_ = false;                     // setOverloadModes: de firmware kent de overbelastingsmodi
-  volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..3
+  volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..4
   volatile uint8_t active_ = 0;
   // idle.skip: zoveel ticks draaien de bediening, de MIDI-waarden en wat daarvan afhangt nog. Elke gebeurtenis (MIDI, MEM_WRITE, een ander
   // programma) zet hem op 2, na de wijziging zelf: komt process() er net tussen, dan ziet de tick erna hem. De tweede tick zet de puls van
@@ -256,7 +260,9 @@ class Engine {
   float oscInv_ = 1.0f / DIREK_DEFAULT_SAMPLE_RATE;   // phasor/lfo: tijd per stap (blokdeel: een tick = het hele blok, anders een sample)
   float sr_ = DIREK_DEFAULT_SAMPLE_RATE;
   float meterK_ = 0.99993f;          // meter: verval per sample (ca. 0,3 s tot 1/e bij 48 kHz); init() rekent het uit
-  uint32_t blk_ = 0, uptime_ = 0;    // blokgrootte van de laatste process() (= samples per tick); samples sinds de start (24 bit)
+  uint32_t blk_ = 0, uptime_ = 0;    // samples van de laatste process(); samples sinds de start (24 bit, op de gewone samplerate)
+  uint32_t nom_ = 0;                 // de span van de laatste process(): wat de patch als blokgrootte ziet (= samples per tick)
+  float rate_ = 1.0f, up_ = 1.0f;    // n / span en span / n; in het blokdeel is rate_ 1 (dat telt in ticks)
 
   Chan chan_[16];
   uint8_t mo_[64][3];

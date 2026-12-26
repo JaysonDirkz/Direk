@@ -317,6 +317,10 @@ De meta-ruimte is 24 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 i
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
 
+Versie 38: **overbelasting: lagere samplerate.** `OVERLOAD` kent een vijfde modus, 4: is de patch te zwaar, dan rekent elk blok een sample minder dan het
+vorige tot het past (hooguit tot een kwart), en worden de samples uitgerekt tot het hele blok. Toonhoogte en tempo blijven gelijk, het klinkt alleen doffer.
+Zie DESIGN.md, "Overbelasting". De berichten veranderen verder niet. Een opgeslagen beeld van versie 37 wordt bij het opstarten geweigerd.
+
 Versie 37: **twee keer zoveel ruimte.** 4096 cellen waarvan 2048 boxcellen (was 2048/1024), programma 16384 bytes (was 8192) en meta 24576 bytes, met de complete
 patch vanaf byte 8192. Een programma dat voorbereid te groot is (heel veel boxes zonder ingangen, zoals `adc`) geeft `TOO_BIG`. De berichten en het bestandsformaat
 veranderen niet. Een opgeslagen beeld van versie 36 wordt bij het opstarten geweigerd, en de vakken van `FlashStore` zijn nu 60 kB.
