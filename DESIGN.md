@@ -138,6 +138,14 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   een dump op de grens ging van 14 s naar hooguit 2 s. Ontvangen gaat met tegendruk (`Host::setRxHold`, NAK op USB): eerder viel weg wat
   niet in de ring paste (`BAD_CRC`). Draait de hoofdlus 250 blokken niet, dan laat Host de pc weer door, zodat een commando naar de
   bootloader nog aankomt.
+- **Uitlezen (`DUMP`, `editor/dumpread.py`):** de editor vraagt de graph in stukken van 4 kB, een tegelijk, en controleert elk stuk (alle bytes binnen,
+  CRC-32). Reden: op Windows kunnen bytes wegvallen die de Daisy al bevestigd kreeg. Staat er zo'n 13 kB ongelezen klaar (de pc hoeft bij een dump maar
+  ~15 ms te haperen), dan annuleert `usbser.sys` zijn lopende leesopdracht van 4096 bytes en geeft het de 1 tot 5 pakketten die er al in zaten niet door
+  (gezien in een USB-logboek van Windows, 2026-12-26; met en zonder hub, ook met een kale testfirmware). Een grotere ontvangstbuffer hielp niet, en de
+  firmware kan het niet zien. Met stukken van 4 kB staat er nooit genoeg klaar om die grens met een dump te halen, en valt er toch iets weg, dan komt het opnieuw.
+  Eerst laadde de editor een onvolledige dump soms zonder melding als platte patch. Lukt het ophalen niet, dan verbreekt hij nu de verbinding: anders zou de
+  eerste wijziging de patch op de MCU overschrijven. Zendingen van een USB-pakket (geen half gevulde opdracht mogelijk) zijn ook gemeten: geen verschil in
+  verlies of tijd bovenop de stukken, dus weggelaten.
 - **Overbelastingsmodus 4 (lagere samplerate):** Host rekent `n` in plaats van 48 samples per blok, elk blok een minder tot het onder 97% komt,
   en na 100 blokken terug naar het volgende viervoud als dat onder 94% blijft (per vier, want de rekenlussen gaan per vier samples: op de Daisy
   kostte een sample boven een viervoud bij een lange `+`-keten onevenredig veel). Was langer toch te zwaar, dan wacht de volgende poging twee keer zo lang, tot 3,2 s. `Engine::process(in, out, n, span)` weet dat de `n` samples voor de tijd van `span`

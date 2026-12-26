@@ -404,12 +404,7 @@ class FlashStore {
   uint32_t seq() const { return seq_; }
 
   static uint32_t crc32(const uint8_t* d, size_t n) {
-    uint32_t c = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++) {
-      c ^= d[i];
-      for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-    }
-    return ~c;
+    return ~crc32Add(kCrc32Init, d, n);
   }
 
  private:

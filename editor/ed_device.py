@@ -7,12 +7,13 @@ import dearpygui.dearpygui as dpg
 
 import canvas_base
 import protocol as proto
+from dumpread import DumpReader
 from nodespec import NOTE_WIDGETS, state_index, states_of
 from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_table, flatten, macro_sub, pack_patch,
     patch_offset, to_raw, unpack_patch, walk_fids)
 from link import SerialLink, list_port_labels
 from protocol import SPEC
-from ui_style import (DUMP_TIMEOUT, ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RECONNECT_S, RESET_WAIT, SAVE_DELAY,
+from ui_style import (ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RECONNECT_S, RESET_WAIT, SAVE_DELAY,
                       WARN_AMBER)
 
 
@@ -234,58 +235,61 @@ class EditorDevice:
             return
         self.sync_state = "dump"
         dv = self.device
-        self.dump = {"plen": 0, "watch": 0, "prog": bytearray(dv.prog_bytes), "cells": [0] * dv.cells, "meta": bytearray(dv.meta_bytes)}
-        self.dump_deadline = time.time() + DUMP_TIMEOUT
-        self.link.send_frames([proto.msg_dump()])
+        self.dump = DumpReader(dv.prog_bytes, dv.cells, dv.meta_bytes)
         self.set_msg("graph uit de MCU ophalen...")
+        self.dump_step(self.dump.start(time.time()))
+
+    def dump_step(self, frame):
+        """Stuurt de volgende vraag van de DumpReader. Lukt het ophalen niet, dan de verbinding verbreken: anders zou de volgende
+        wijziging in de editor de patch op de MCU overschrijven."""
+        if self.dump.failed:
+            return self.disconnect("graph uit de MCU ophalen mislukt: er bleven stukken ontbreken. De patch op de MCU is niet veranderd; "
+                                   "klik op Connect om het opnieuw te proberen")
+        if frame is not None:
+            try:
+                self.link.send_frames([frame])
+            except Exception as e:
+                self.disconnect(f"versturen mislukt: {e}", lost=True)
 
     def on_dump(self, kind, data):
         d = self.dump
         if d is None or self.sync_state != "dump":
             return
-        if kind == proto.DUMP_HEAD:
-            d["plen"], d["watch"] = data[:2]
-            d["ctrl"] = data[2] if len(data) > 2 else 0
-            d["ovl"] = data[3] if len(data) > 3 else 0
-        elif kind == proto.DUMP_PROG:
-            d["prog"][data[0]:data[0] + len(data[1])] = data[1]
-        elif kind == proto.DUMP_CELLS:
-            d["cells"][data[0]:data[0] + len(data[1])] = data[1]
-        elif kind == proto.DUMP_META:
-            d["meta"][data[0]:data[0] + len(data[1])] = data[1]
-        elif kind == proto.DUMP_END:
-            self.sync_state = None
-            prog, how = bytes(d["prog"][:d["plen"]]), ""
-            try:
-                g = self.device.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
-                rec = unpack_patch(bytes(d["meta"]))            # de complete patch (subpatches, namen), als de editor hem bewaard heeft
-                self._recalled_file = None
-                if rec is not None:
-                    try:
-                        g = self.device.recall(rec, prog, d["cells"])
-                        self._recalled_file = rec.get("file")
-                        how = " (complete patch" + (f" '{rec['file']}'" if rec.get("file") else "") + ")"
-                    except GraphError as e:
-                        how = f" (plat: {e})"
-                if getattr(g, "has_if", False):                 # plat zou alles altijd aan staan: dan liever niet laden
-                    raise GraphError("er staat een if-box in, en de complete patch staat niet (goed) op de MCU" + how)
-                c = self.device.compile(g, dry=True)
-            except GraphError as e:
-                self.device.reset()
-                return self.set_msg(f"graph uit de MCU laden mislukt: {e}")
-            self.cv.set_graph(g)
-            self.cellvals.clear()
-            self.adopt_settings(d["watch"])
-            self._saved_snapshot = self._snapshot()
-            self.cv.fix_overlaps()                              # overlappende boxes uit elkaar (Ctrl+Z zet ze terug)
-            self.compiled, self.cell_uid, self.cv.delays, self.cv.delay_wires = c, c.uid_of_cell(), c.delays, c.delay_wires
-            self.ovl = d.get("ovl", 0) if d.get("ovl", 0) < len(OVL_LABELS) else 0
-            dpg.set_value(self.ovl_combo, OVL_LABELS[self.ovl])
-            self._meta_sent = bytes(d["meta"])                  # wat er nu werkelijk in de meta van de MCU staat
-            self.dump = None
-            self.set_msg(f"graph uit de MCU geladen: {len(g.nodes)} boxes{how}")
-            if c.program != prog:                               # niet precies terug te bouwen: laat de PC het verschil sturen
-                self.mark_dirty(0.2)
+        frame = d.feed(kind, data, time.time())
+        if not d.done:
+            return self.dump_step(frame)
+        self.sync_state = None
+        prog, cells, meta, how = d.prog, d.cells, d.meta, ""
+        try:
+            g = self.device.adopt(d.plen, d.watch, prog, cells, meta, d.ctrl)
+            rec = unpack_patch(meta)            # de complete patch (subpatches, namen), als de editor hem bewaard heeft
+            self._recalled_file = None
+            if rec is not None:
+                try:
+                    g = self.device.recall(rec, prog, cells)
+                    self._recalled_file = rec.get("file")
+                    how = " (complete patch" + (f" '{rec['file']}'" if rec.get("file") else "") + ")"
+                except GraphError as e:
+                    how = f" (plat: {e})"
+            if getattr(g, "has_if", False):                 # plat zou alles altijd aan staan: dan liever niet laden
+                raise GraphError("er staat een if-box in, en de complete patch staat niet (goed) op de MCU" + how)
+            c = self.device.compile(g, dry=True)
+        except GraphError as e:
+            self.device.reset()
+            return self.set_msg(f"graph uit de MCU laden mislukt: {e}")
+        self.cv.set_graph(g)
+        self.cellvals.clear()
+        self.adopt_settings(d.watch)
+        self._saved_snapshot = self._snapshot()
+        self.cv.fix_overlaps()                              # overlappende boxes uit elkaar (Ctrl+Z zet ze terug)
+        self.compiled, self.cell_uid, self.cv.delays, self.cv.delay_wires = c, c.uid_of_cell(), c.delays, c.delay_wires
+        self.ovl = d.ovl if d.ovl < len(OVL_LABELS) else 0
+        dpg.set_value(self.ovl_combo, OVL_LABELS[self.ovl])
+        self._meta_sent = meta                  # wat er nu werkelijk in de meta van de MCU staat
+        self.dump = None
+        self.set_msg(f"graph uit de MCU geladen: {len(g.nodes)} boxes{how}")
+        if c.program != prog:                               # niet precies terug te bouwen: laat de PC het verschil sturen
+            self.mark_dirty(0.2)
 
     # ---- bewaren in de MCU ------------------------------------------------------------------
     def meta_bytes(self):
@@ -394,9 +398,6 @@ class EditorDevice:
         self.mark_dirty(0.1)
 
     def poll_events(self):
-        if self.sync_state == "dump" and time.time() > self.dump_deadline:
-            self.sync_state, self.dump = None, None
-            self.set_msg("de MCU antwoordde niet op het ophalen van de graph")
         fresh_cells = False
         while self.link:
             try:
@@ -495,6 +496,8 @@ class EditorDevice:
                              + "; de verbinding werkt door (details in Messages)", True)
                 if tb:
                     self.add_log(tb.rstrip(), "err")
+        if self.sync_state == "dump" and self.link:             # na de wachtrij: wat er al ligt telt nog mee
+            self.dump_step(self.dump.tick(time.time()))
         if fresh_cells and not self.dirty:                      # een keer per frame: dit loopt de hele patch door, en er komen er honderden per seconde
             self.sync_bound_widgets()
 

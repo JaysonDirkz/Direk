@@ -57,7 +57,7 @@ class SerialLink:
         andere fout (ontleden, ontcijferen) wordt gemeld met een 'fault'-event; daarna leest hij gewoon door."""
         while not self._stop.is_set():
             try:
-                data = self.ser.read(256)
+                data = self.ser.read(max(1, self.ser.in_waiting))       # wat er al ligt meteen; anders wachten op de eerste byte
             except Exception as e:
                 if not self._stop.is_set():                 # bij close() is een leesfout geen nieuws
                     self.events.put(("closed", str(e)))

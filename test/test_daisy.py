@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sim7 import Harness7, ref_op7, ref_bufidx, f32, SR                         # noqa: E402
 import protocol as proto                                            # noqa: E402
+from dumpread import DumpReader                                     # noqa: E402
 from devcommon import prep_cap                                      # noqa: E402
 from compiler import from_raw, IDLE_SKIP, Graph, GraphError, Device, LOOKUP, TYPES, build_mc_table, flatten, grid_cells  # noqa: E402
 
@@ -1272,23 +1273,71 @@ def test_big_program():
 
 # ---- 6. bewaren, dump, adopt -----------------------------------------------------------------------------------
 def get_dump(h):
+    """De graph ophalen zoals de editor het doet (DumpReader)."""
+    L = proto.SPEC["limits"]
+    r = DumpReader(L["prog_bytes"], L["cells"], L["meta_bytes"])
     h.events.clear()
-    h.send(proto.msg_dump())
-    for t in range(40):
+    frame, seen = r.start(0.0), 0
+    for t in range(200):
+        if frame is not None:
+            h.send(frame)
         h.poll(1000 + t)
-        if any(proto.decode_dump(pl)[0] == proto.DUMP_END for c, pl in h.events if c == proto.EVT["DUMP"]):
+        frame = None
+        while seen < len(h.events):
+            c, pl = h.events[seen]; seen += 1
+            if c == proto.EVT["DUMP"]:
+                frame = r.feed(*proto.decode_dump(pl), 0.0) or frame
+        if r.done or r.failed:
             break
-    # de dump stuurt de meta alleen tot de laatste gebruikte byte: de rest is 0
-    d = {"plen": 0, "watch": 0, "prog": bytearray(proto.SPEC["limits"]["prog_bytes"]), "cells": [0.0] * proto.SPEC["limits"]["cells"], "meta": bytearray(proto.SPEC["limits"]["meta_bytes"])}
-    for c, pl in h.events:
-        if c != proto.EVT["DUMP"]:
-            continue
-        kind, data = proto.decode_dump(pl)
-        if kind == proto.DUMP_HEAD: d["plen"], d["watch"], d["ctrl"], d["ovl"] = data
-        elif kind == proto.DUMP_PROG: d["prog"][data[0]:data[0] + len(data[1])] = data[1]
-        elif kind == proto.DUMP_CELLS: d["cells"][data[0]:data[0] + len(data[1])] = data[1]
-        elif kind == proto.DUMP_META: d["meta"][data[0]:data[0] + len(data[1])] = data[1]
-    return d
+    if not r.done or r.retries:
+        ok("get_dump: compleet zonder herhalen", False, str((r.done, r.failed, r.retries)))
+    return {"plen": r.plen, "watch": r.watch, "ctrl": r.ctrl, "ovl": r.ovl, "prog": r.buf[proto.DUMP_PROG], "cells": r.cells, "meta": r.buf[proto.DUMP_META]}
+
+
+def test_dump_loss():
+    """Ophalen over een verbinding die pakketten van 64 bytes laat vallen (zoals usbser.sys van Windows doet)."""
+    import random
+    g = Graph(); q = g.add_node("phasor", [1.0], (20, 20))
+    for i in range(300):
+        b = g.add_node("+", [0.1 * i], (20, 20)); g.connect(q, b, 0); q = b
+    h = Harness7(); dev, _ = connect(h); c = dev.compile(g)
+    for f in dev.frames(c):
+        h.send(f)
+    rnd = random.Random(3)
+    meta = bytes(rnd.randrange(256) for _ in range(9000)) + bytes(dev.meta_bytes - 9000)
+    send_meta(h, meta)
+    ref = get_dump(h)
+    ok("dump: meta heel, en CRC over elk stuk klopt", bytes(ref["meta"]) == meta)
+    for kans, slaagt in ((0.0, True), (0.004, True), (1.0, False)):
+        r = DumpReader(dev.prog_bytes, dev.cells, dev.meta_bytes)
+        ps = proto.FrameParser(); now, frame, t = 0.0, r.start(0.0), 5000
+        while not (r.done or r.failed) and now < 200:
+            h.events.clear()
+            if frame is not None and (kans < 1 and rnd.random() >= kans * 5):          # ook de vraag zelf kan wegvallen
+                h.send(frame)
+            t += 1; now += 0.02; h.poll(t); frame = None
+            raw = b"".join(proto.encode_frame(cmd, pl) for cmd, pl in h.events)
+            raw = b"".join(raw[i:i + 64] for i in range(0, len(raw), 64) if rnd.random() >= kans)
+            for cmd, pl in ps.feed(raw):
+                if cmd == proto.EVT["DUMP"]:
+                    frame = r.feed(*proto.decode_dump(pl), now) or frame
+            frame = frame or r.tick(now)
+        if slaagt:
+            gelijk = r.done and r.prog == bytes(c.program) and r.meta == meta and r.cells == ref["cells"]
+            ok(f"dump met {kans:.1%} verlies: compleet en gelijk", gelijk and (r.retries > 0) == (kans > 0), str((r.done, r.failed, r.retries)))
+        else:
+            ok("dump zonder antwoord: mislukt, en niet half geladen", r.failed and not r.done and 3 < now < 6, str((r.failed, now)))
+    # grenzen: voorbij het einde, een leeg stuk, en ongeldige vragen
+    def ask(*a):
+        h.events.clear(); h.send(proto.msg_dump(*a)); h.poll(9000)
+        return [proto.decode_dump(pl) for pl in h.of("DUMP")]
+    x = ask(proto.DUMP_PROG, len(c.program) - 10, 500)
+    ok("dump: voorbij het einde wordt afgekapt", x[0][1] == (len(c.program) - 10, bytes(c.program[-10:])) and x[1][1][:3] == (proto.DUMP_PROG, len(c.program) - 10, 10), str(x))
+    x = ask(proto.DUMP_META, 65000, 65000)
+    ok("dump: begin voorbij het einde geeft een leeg stuk", len(x) == 1 and x[0][1][2] == 0, str(x))
+    h.events.clear(); h.send(proto.msg_dump(9)); h.send(proto.encode_frame(proto.CMD["DUMP"])); h.poll(9001)
+    ok("dump: ongeldige soort en lengte geven een fout", [proto.decode_error(pl)[0] for pl in h.of("ERROR")] == ["BAD_VALUE", "BAD_LEN"] and not h.of("DUMP"), str(h.events))
+    h.close()
 
 
 def full_meta(g, c, dev):
@@ -1380,7 +1429,7 @@ def test_cells_report():
     ok("STATS komt voorbij", len(h.of("STATS")) >= 1 and proto.decode_stats(h.of("STATS")[-1])["version"] == proto.SPEC["protocol_version"])
     # volle verzendbuffer: niets kwijt, daarna weer verder
     h.events.clear()
-    h.cmd("SER 0"); h.send(proto.msg_dump()); h.cmd("POLL 200000"); h.cmd("POLL 200010")
+    h.cmd("SER 0"); h.send(proto.msg_dump(proto.DUMP_PROG, 0, 4096)); h.cmd("POLL 200000"); h.cmd("POLL 200010")
     ok("busy: geen berichten", not h.of("DUMP"))
     h.cmd("SER 1")
     for t in range(40):
@@ -2614,7 +2663,8 @@ def test_host():
     for f in dev.frames(c):
         h.send(f)
     h.cmd("HWRITER")
-    raw = proc_lines(h, ["HRX " + proto.msg_dump().hex(), "SER 0", "HLOOP 1000", "HLOOP 1001", "SER 1"] + [f"HLOOP {1002 + i}" for i in range(60)])
+    raw = proc_lines(h, ["HRX " + proto.msg_dump(proto.DUMP_PROG, 0, 4096).hex(), "SER 0", "HLOOP 1000", "HLOOP 1001", "SER 1"] + [f"HLOOP {1002 + i}" for i in range(20)]
+                     + ["HRX " + proto.msg_dump(proto.DUMP_CELLS, 0, 4096).hex()] + [f"HLOOP {1022 + i}" for i in range(20)])
     tx = [bytes.fromhex(x[3:]) for x in raw if x.startswith("TX ")]
     ps = proto.FrameParser(); prog = b""; end = False
     for cmd, p in ps.feed(b"".join(tx)):
@@ -3025,7 +3075,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

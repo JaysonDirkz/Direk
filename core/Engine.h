@@ -21,6 +21,16 @@
 
 namespace direk {
 
+// CRC-32 (zoals zlib), in delen te rekenen: begin met kCrc32Init, en aan het eind ~. Voor het opslagbeeld en de stukken van een DUMP.
+constexpr uint32_t kCrc32Init = 0xFFFFFFFFu;
+inline uint32_t crc32Add(uint32_t c, const uint8_t* d, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    c ^= d[i];
+    for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return c;
+}
+
 // grootste opslagbeeld (ca. 29 kB: programma, cellen, meta met de complete patch van de editor); meestal veel kleiner, zie serialize()
 // Woorden voor het voorbereide programma (decode()), per programma: 11/16 per byte bytecode. Gewone patches gebruiken er 0,59 a 0,64; een paar
 // types zonder ingangen meer (adc: 1). validate() weigert wat niet past (TOO_BIG); de editor rekent het zelf na (prep_cap in devcommon.py).
@@ -132,6 +142,7 @@ class Engine {
   bool validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const;
   static bool onBoundary(const uint8_t* p, size_t len, size_t at);   // begint er een instructie op `at` (of is het het einde)?
   bool install(uint8_t slot, uint16_t n, uint16_t ctl, uint16_t* at, uint8_t* code);   // PROG_COMMIT en deserialize
+  void cmdDump(const uint8_t* p, size_t len);
   void stepDump();
   void stepProfile(uint32_t now);
   bool sendCells();
@@ -317,9 +328,10 @@ class Engine {
   size_t rxLen_ = 0;
   bool rxOverflow_ = false;
   bool pongReq_ = false, saveReq_ = false;
-  uint8_t dumpStage_ = 0;
-  uint16_t dumpIdx_ = 0;
-  uint16_t dumpMetaEnd_ = 0;               // meta tot en met de laatste byte die niet 0 is (de rest stuurt de dump niet)
+  bool dumpOn_ = false;                    // er loopt een gevraagd stuk (cmdDump, stepDump)
+  uint8_t dumpKind_ = 0;                   // 0 kop, 1 programma, 2 cellen, 3 meta
+  uint32_t dumpFirst_ = 0, dumpAt_ = 0, dumpEnd_ = 0;   // in bytes
+  uint32_t dumpCrc_ = 0;                   // over wat er van dit stuk verstuurd is
   uint16_t sweep_ = 0;
   uint32_t lastCells_ = 0, lastStats_ = 0;
   bool timeInit_ = false;

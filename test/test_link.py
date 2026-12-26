@@ -31,6 +31,7 @@ class FakeSerial:
     def __init__(self):
         self.chunks = queue.Queue()
         self.closed = False
+        self.in_waiting = 0
 
     def read(self, n):
         try:

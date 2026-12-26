@@ -74,7 +74,6 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self.odd_stats = 0                                      # STATS op rij met een andere programmalengte (zie poll_events)
         self.sync_state = None          # None | 'ask' (popup open) | 'dump' (graph wordt uit de MCU gelezen)
         self.dump = None
-        self.dump_deadline = 0.0
         self.autosave = True
         self.save_at = None
         self.save_inflight = False

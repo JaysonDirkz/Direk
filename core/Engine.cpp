@@ -307,7 +307,7 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
     case DIREK_CMD_SAVE:
       if (!save_) sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_SAVE); else saveReq_ = true;
       break;
-    case DIREK_CMD_DUMP:        dumpStage_ = 1; dumpIdx_ = 0; break;
+    case DIREK_CMD_DUMP:        cmdDump(p, plen); break;
     case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0..4), zie setOverloadModes
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!ovlOn_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_OVERLOAD); break; }
@@ -629,48 +629,50 @@ bool Engine::sendStats() {
   return true;
 }
 
-// Dump van de huidige graph naar de PC: een bericht per aanroep waar de verzendbuffer ruimte voor heeft.
+// DUMP(soort, eerste, aantal): de editor haalt de graph op in stukken en vraagt het volgende pas als hij het vorige heeft. Zo staat er
+// nooit meer onderweg dan een stuk, en merkt hij het als er iets ontbreekt (zie DESIGN.md, "Uitlezen"). Offsets in bytes, ook bij cellen.
+// Een nieuwe vraag vervangt een lopende.
+void Engine::cmdDump(const uint8_t* p, size_t len) {
+  if (len != 5) { sendError(DIREK_ERR_BAD_LEN, 0); return; }
+  if (p[0] > 3) { sendError(DIREK_ERR_BAD_VALUE, p[0]); return; }
+  const uint32_t size[4] = {0, plen_[active_], 4 * DIREK_MAX_CELLS, DIREK_META_BYTES};
+  dumpKind_ = p[0];
+  uint32_t first = rd16(p + 1), end = first + rd16(p + 3);
+  if (dumpKind_ == 2) { first &= ~3u; end = (end + 3) & ~3u; }
+  if (end > size[dumpKind_]) end = size[dumpKind_];
+  if (first > end) first = end;
+  dumpFirst_ = dumpAt_ = first; dumpEnd_ = end;
+  dumpCrc_ = kCrc32Init;
+  dumpOn_ = true;
+}
+
+// Het gevraagde stuk: berichten zolang de verzendbuffer ruimte heeft, en dan END(soort, eerste, aantal, crc32) over wat er gestuurd is.
 void Engine::stepDump() {
-  uint8_t b[4 + 4 * 16 + 70];
+  uint8_t b[3 + 64];
   const uint8_t a = active_;
-  while (dumpStage_) {
-    const uint16_t plen = plen_[a];
-    if (dumpStage_ == 1) {
-      b[0] = 0; wr16(b + 1, plen); wr16(b + 3, watch_); wr16(b + 5, clen_[a]); b[7] = ovl_;
-      if (!send(DIREK_EVT_DUMP, b, 8)) return;
-      dumpStage_ = 2; dumpIdx_ = 0;
-    } else if (dumpStage_ == 2) {
-      if (dumpIdx_ >= plen) { dumpStage_ = 3; dumpIdx_ = 0; continue; }
-      unsigned n = plen - dumpIdx_;
-      if (n > 64) n = 64;
-      b[0] = 1; wr16(b + 1, dumpIdx_); memcpy(b + 3, prog_[a] + dumpIdx_, n);
-      if (!send(DIREK_EVT_DUMP, b, 3 + n)) return;
-      dumpIdx_ += n;
-    } else if (dumpStage_ == 3) {
-      if (dumpIdx_ >= DIREK_MAX_CELLS) { dumpStage_ = 4; dumpIdx_ = 0; continue; }
-      unsigned n = DIREK_MAX_CELLS - dumpIdx_;
-      if (n > 16) n = 16;
-      b[0] = 2; wr16(b + 1, dumpIdx_); b[3] = (uint8_t)n;
-      for (unsigned i = 0; i < n; i++) wrf(b + 4 + 4 * i, m_[dumpIdx_ + i]);
-      if (!send(DIREK_EVT_DUMP, b, 4 + 4 * n)) return;
-      dumpIdx_ += n;
-    } else if (dumpStage_ == 4) {
-      if (dumpIdx_ == 0) {                               // de meta is groot (24 kB) maar meestal grotendeels leeg: alleen tot de laatste gebruikte byte
-        unsigned e = DIREK_META_BYTES;
-        while (e > 0 && meta_[e - 1] == 0) e--;
-        dumpMetaEnd_ = (uint16_t)e;
-      }
-      if (dumpIdx_ >= dumpMetaEnd_) { dumpStage_ = 5; continue; }
-      unsigned n = dumpMetaEnd_ - dumpIdx_;
-      if (n > 64) n = 64;
-      b[0] = 3; wr16(b + 1, dumpIdx_); memcpy(b + 3, meta_ + dumpIdx_, n);
-      if (!send(DIREK_EVT_DUMP, b, 3 + n)) return;
-      dumpIdx_ += n;
-    } else {
-      b[0] = 4;
-      if (send(DIREK_EVT_DUMP, b, 1)) dumpStage_ = 0;
+  if (dumpOn_ && dumpKind_ == 0) {
+    unsigned e = DIREK_META_BYTES;                         // de meta is groot (24 kB) maar meestal grotendeels leeg: de editor vraagt hem
+    while (e > 0 && meta_[e - 1] == 0) e--;                // tot de laatste byte die niet 0 is
+    b[0] = 0; wr16(b + 1, plen_[a]); wr16(b + 3, watch_); wr16(b + 5, clen_[a]); b[7] = ovl_; wr16(b + 8, (uint16_t)e);
+    if (send(DIREK_EVT_DUMP, b, 10)) dumpOn_ = false;
+    return;
+  }
+  while (dumpOn_) {
+    if (dumpAt_ >= dumpEnd_) {
+      const uint32_t crc = ~dumpCrc_;
+      b[0] = 4; b[1] = dumpKind_; wr16(b + 2, (uint16_t)dumpFirst_); wr16(b + 4, (uint16_t)(dumpEnd_ - dumpFirst_));
+      wr16(b + 6, (uint16_t)crc); wr16(b + 8, (uint16_t)(crc >> 16));
+      if (send(DIREK_EVT_DUMP, b, 10)) dumpOn_ = false;
       return;
     }
+    const unsigned n = dumpEnd_ - dumpAt_ > 64 ? 64 : (unsigned)(dumpEnd_ - dumpAt_);
+    b[0] = dumpKind_; wr16(b + 1, (uint16_t)dumpAt_);
+    if (dumpKind_ == 1) memcpy(b + 3, prog_[a] + dumpAt_, n);
+    else if (dumpKind_ == 3) memcpy(b + 3, meta_ + dumpAt_, n);
+    else for (unsigned i = 0; i < n; i += 4) wrf(b + 3 + i, m_[(dumpAt_ + i) / 4]);
+    if (!send(DIREK_EVT_DUMP, b, 3 + n)) return;           // vol: straks hetzelfde stukje opnieuw
+    dumpCrc_ = crc32Add(dumpCrc_, b + 3, n);
+    dumpAt_ += n;
   }
 }
 

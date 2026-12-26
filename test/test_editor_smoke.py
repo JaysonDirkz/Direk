@@ -8,7 +8,9 @@ import os
 import queue
 import sys
 import tempfile
+import struct
 import types
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -155,6 +157,26 @@ _L = proto.SPEC["limits"]
 PONG = {"version": proto.SPEC["protocol_version"], "prog_len": 0, "cells": _L["cells"], "out_cells": _L["out_cells"], "prog_bytes": _L["prog_bytes"],
         "meta_bytes": _L["meta_bytes"], "ntypes": len(proto.SPEC["nodes"]), "supported": set(range(len(proto.SPEC["nodes"]))),
         "report_hz": proto.SPEC["report_hz"], "cells_div": 50, "sample_rate": proto.SPEC["sample_rate"], "flags": 1}
+
+
+def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=()):
+    """Speelt de MCU terwijl de editor de graph ophaalt. loss: nummers van vragen waarvan het eerste bericht wegvalt."""
+    part = {proto.DUMP_PROG: bytes(prog), proto.DUMP_CELLS: struct.pack(f"<{proto.SPEC['limits']['cells']}f", *(list(cells) + [0.0] * (proto.SPEC['limits']['cells'] - len(cells)))), proto.DUMP_META: bytes(meta)}
+    seen = len(ed.link.batches) - 1
+    for nr in range(100):
+        if ed.sync_state != "dump" or seen >= len(ed.link.batches):
+            break
+        (cmd, p), = decode(ed.link.batches[seen]); seen += 1
+        assert cmd == proto.CMD["DUMP"], cmd
+        kind, first, count = struct.unpack("<BHH", p); q = ed.link.events
+        if kind == proto.DUMP_HEAD:
+            q.put(("dump", kind, (len(prog), watch, ctrl, ovl, len(bytes(meta).rstrip(b"\0")))))
+        else:
+            b = part[kind][first:first + count]
+            for o in range(64 if nr in loss else 0, len(b), 64):
+                q.put(("dump", kind, (first + o, b[o:o + 64])))
+            q.put(("dump", proto.DUMP_END, (kind, first, len(b), zlib.crc32(b))))
+        ed.poll_events()
 
 
 def decode(batch):
@@ -605,13 +627,8 @@ frame(3)
 ed.choose_load(); frame()
 check("laden: DUMP wordt gevraagd", decode(ed.link.batches[-1])[0][0] == proto.CMD["DUMP"])
 check("tijdens het ophalen wordt niets anders gestuurd", ed.sync_state == "dump")
-q = ed.link.events
-q.put(("dump", proto.DUMP_HEAD, (len(sc.program), sc.watch_n)))
-q.put(("dump", proto.DUMP_PROG, (0, sc.program)))
-for first in range(0, len(cells), 8):
-    q.put(("dump", proto.DUMP_CELLS, (first, cells[first:first + 8])))
-q.put(("dump", proto.DUMP_META, (0, bytes(meta[:32])))); q.put(("dump", proto.DUMP_META, (32, bytes(meta[32:]))))
-q.put(("dump", proto.DUMP_END, None))
+answer_dump(ed, sc.program, sc.watch_n, cells, meta, loss=(1, 3))
+check("laden: een stuk waar iets uit mist wordt opnieuw gevraagd", ed.sync_state is None and [len(decode(b)) for b in ed.link.batches[-7:]] == [1] * 7, ed.sync_state)
 n_b = len(ed.link.batches)
 frame(3)
 check("graph uit de MCU staat in de editor", ed.sync_state is None and len(cv.graph.nodes) == 3, (ed.sync_state, len(cv.graph.nodes)))   # de ongebruikte const staat niet in het programma
@@ -830,7 +847,6 @@ check("keuze in het uitklapmenu verbindt met de apparaatnaam", made == ["COM3"] 
 ed3.link.events.put(("pong", dict(PONG, prog_len=5, cells_div=20)))
 ed3.cv.graph.nodes.clear()
 ed3.poll_events()
-ed3.dump = {"plen": 0, "watch": 16, "prog": bytearray(255), "cells": [0] * 160, "meta": bytearray(160)}
 ed3.adopt_settings(16)
 check("graph uit de MCU: waarden/s komt in de werkbalk (1000 / 20 ms)", ed3.update_hz == 50 and ed3._settings_sent == 20, (ed3.update_hz, ed3._settings_sent))
 cv.edit = None; frame(2)
@@ -975,14 +991,7 @@ for a_, r_ in edd.compiled.writes:
     cells7[a_] = r_
 edd.cv.set_graph(compiler.Graph())                                 # de editor is de patch kwijt, de Daisy niet
 edd.device.reset(); edd.request_dump()
-q7 = edd.link.events
-q7.put(("dump", proto.DUMP_HEAD, (len(prog7), edd.compiled.watch_n)))
-q7.put(("dump", proto.DUMP_PROG, (0, prog7)))
-q7.put(("dump", proto.DUMP_CELLS, (0, cells7)))
-used = len(meta7.rstrip(b"\x00"))
-for o_ in range(0, used, 64):
-    q7.put(("dump", proto.DUMP_META, (o_, meta7[o_:o_ + 64])))
-q7.put(("dump", proto.DUMP_END, None)); edd.poll_events()
+answer_dump(edd, prog7, edd.compiled.watch_n, cells7, meta7)
 names7 = {compiler.TYPES[n["type"]]["name"]: n for n in edd.cv.root.nodes.values()}
 check("laden uit de Daisy: subpatch met naam komt terug", "patcher" in names7 and names7["patcher"]["args"] == ["mijn_ingang"] and "complete patch" in edd.note, (sorted(names7), edd.note))
 check("... met wat erin zat (adc in het subpatch)", any(compiler.TYPES[n["type"]]["name"] == "adc" for n in names7["patcher"]["sub"].nodes.values()))
@@ -999,13 +1008,7 @@ prog8, cells8 = edd.compiled.program, [0.0] * _D["cells"]
 for a_, r_ in edd.compiled.writes:
     cells7[a_] = r_
 edd.cv.set_graph(compiler.Graph()); edd.device.reset(); edd.request_dump()
-q8 = edd.link.events
-q8.put(("dump", proto.DUMP_HEAD, (len(prog8), edd.compiled.watch_n)))
-q8.put(("dump", proto.DUMP_PROG, (0, prog8)))
-q8.put(("dump", proto.DUMP_CELLS, (0, cells7)))
-for o_ in range(0, len(meta8.rstrip(b"\x00")), 64):
-    q8.put(("dump", proto.DUMP_META, (o_, meta8[o_:o_ + 64])))
-q8.put(("dump", proto.DUMP_END, None)); edd.poll_events()
+answer_dump(edd, prog8, edd.compiled.watch_n, cells7, meta8)
 names8 = sorted(compiler.TYPES[n["type"]]["name"] for n in edd.cv.root.nodes.values())
 check("laden uit de Daisy: subpatch en mc-boxen samen komen compleet terug", "complete patch" in edd.note and "plat" not in edd.note
       and "patcher" in names8 and "bus.==" in names8 and "bus.split" in names8, (edd.note, names8))
@@ -1028,13 +1031,7 @@ meta9, prog9, cells9 = edd.meta_bytes(), edd.compiled.program, [0.0] * _D["cells
 for a_, r_ in edd.compiled.writes:
     cells9[a_] = r_
 edd.cv.set_graph(compiler.Graph()); edd.device.reset(); edd.request_dump()
-q9 = edd.link.events
-q9.put(("dump", proto.DUMP_HEAD, (len(prog9), edd.compiled.watch_n)))
-q9.put(("dump", proto.DUMP_PROG, (0, prog9)))
-q9.put(("dump", proto.DUMP_CELLS, (0, cells9)))
-for o_ in range(0, len(meta9.rstrip(b"\x00")), 64):
-    q9.put(("dump", proto.DUMP_META, (o_, meta9[o_:o_ + 64])))
-q9.put(("dump", proto.DUMP_END, None)); edd.poll_events()
+answer_dump(edd, prog9, edd.compiled.watch_n, cells9, meta9)
 check("laden uit de Daisy: subpatch met const 0-boxes (zoals een preset selector) komt compleet terug", "complete patch" in edd.note
       and any(compiler.TYPES[n["type"]]["name"] == "patcher" for n in edd.cv.root.nodes.values()), edd.note)
 edd.disconnect("test")
@@ -1503,12 +1500,15 @@ edo.link.events.put(("pong", dict(PONG7, flags=5))); edo.poll_events()
 edo.dirty = True; edo.push_program(); edo.dirty = False
 progo = edo.compiled.program
 edo.cv.set_graph(compiler.Graph()); edo.device.reset(); edo.request_dump()
-qo = edo.link.events
-qo.put(("dump", proto.DUMP_HEAD, (len(progo), edo.compiled.watch_n, 0, 2)))
-qo.put(("dump", proto.DUMP_PROG, (0, progo)))
-qo.put(("dump", proto.DUMP_END, None)); edo.poll_events()
+answer_dump(edo, progo, edo.compiled.watch_n, ovl=2)
 check("overbelasting: modus uit de dump overgenomen", edo.ovl == 2 and fake.values.get(edo.ovl_combo) == editor.OVL_LABELS[2],
       str((edo.ovl, fake.values.get(edo.ovl_combo), edo.note)))
+# de MCU antwoordt niet meer tijdens het ophalen: na een paar keer vragen verbreken, zodat niets de patch daar overschrijft
+edo.request_dump(); n_o = len(edo.link.batches); lk = edo.link
+for _ in range(12):
+    CLOCK[0] += 0.6; edo.poll_events()
+check("ophalen mislukt: opnieuw gevraagd, daarna verbroken en niets anders gestuurd", edo.link is None and edo.sync_state is None and "ophalen mislukt" in edo.note
+      and {c for b in lk.batches[n_o - 1:] for c, _ in decode(b)} == {proto.CMD["DUMP"]} and len(lk.batches) - n_o == 7, (edo.note, len(lk.batches) - n_o))
 
 # ruimte op de MCU: boxes / programma / cellen van het laatst gecompileerde programma
 room = fake.values.get(edo.room_text, "")

@@ -111,9 +111,6 @@ RECONNECT_S = 1.0                     # na het wegvallen van de poort: zo vaak o
 SAVE_DELAY = 10.0                     # seconden rust voordat de graph in het geheugen van de MCU wordt bewaard
 
 
-DUMP_TIMEOUT = 4.0
-
-
 LOG_MAX = 300                         # meldingen die het meldingenvenster onthoudt
 
 

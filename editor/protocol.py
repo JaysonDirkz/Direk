@@ -5,7 +5,8 @@ CRC-8: polynoom 0x07, startwaarde 0, over cmd+payload. Alle getallen little-endi
 Celwaarden zijn float32; celadressen, programma-/meta-offsets en -lengtes u16.
 
 PC -> MCU:  PING, RESET, SETTINGS(report_hz, cells_div), MEM_WRITE(addr, n, n x float32), PROG_WRITE(offset, bytes), PROG_COMMIT(len, watch_n),
-            SAVE, META_WRITE(offset, bytes) (ondoorzichtige PC-gegevens: posities, de complete patch), DUMP, LEARN(aan)
+            SAVE, META_WRITE(offset, bytes) (ondoorzichtige PC-gegevens: posities, de complete patch), DUMP(kind, first, count),
+            LEARN(aan)
 MCU -> PC:  PONG, ERROR(code, detail), STATS, CELLS(first, n, n x float32), COMMITTED(len), SAVED, DUMP(kind, ...), LEARNED, ACTIVITY
 """
 import json
@@ -193,8 +194,9 @@ def msg_settings(cells_div: int) -> bytes:
     return encode_frame(CMD["SETTINGS"], struct.pack("<HH", SPEC["report_hz"], cells_div))
 
 
-def msg_dump() -> bytes:
-    return encode_frame(CMD["DUMP"])
+def msg_dump(kind: int, first: int = 0, count: int = 0) -> bytes:
+    """Vraagt een stuk van de graph op de MCU: DUMP_HEAD, of `count` bytes vanaf `first` van DUMP_PROG, _CELLS (4 per cel) of _META."""
+    return encode_frame(CMD["DUMP"], struct.pack("<BHH", kind, first, count))
 
 
 def msg_reset() -> bytes:
@@ -292,14 +294,13 @@ DUMP_HEAD, DUMP_PROG, DUMP_CELLS, DUMP_META, DUMP_END = range(5)
 
 
 def decode_dump(payload: bytes):
-    """-> (soort, gegevens). HEAD: (plen, watch, blokdeel, overbelasting); PROG/META: (offset, bytes); CELLS: (eerste, [waarden]); END: None."""
+    """-> (soort, gegevens). HEAD: (plen, watch, blokdeel, overbelasting, meta_len); PROG/CELLS/META: (offset in bytes, bytes);
+    END: (soort, eerste, aantal, crc32) van het gevraagde stuk."""
     kind = payload[0]
     if kind == DUMP_HEAD:
-        return kind, (u16_at(payload, 1), u16_at(payload, 3), u16_at(payload, 5) if len(payload) >= 7 else 0,
-                      payload[7] if len(payload) >= 8 else 0)
-    if kind in (DUMP_PROG, DUMP_META):
+        return kind, struct.unpack_from("<HHHBH", payload, 1)
+    if kind in (DUMP_PROG, DUMP_CELLS, DUMP_META):
         return kind, (u16_at(payload, 1), bytes(payload[3:]))
-    if kind == DUMP_CELLS:
-        n = payload[3]
-        return kind, (u16_at(payload, 1), list(struct.unpack_from(f"<{n}f", payload, 4)))
-    return kind, None
+    if kind == DUMP_END:
+        return kind, struct.unpack_from("<BHHI", payload, 1)
+    raise ValueError(f"onbekende dump-soort {kind}")
