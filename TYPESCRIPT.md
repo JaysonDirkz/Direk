@@ -1,7 +1,6 @@
 # Stappenplan: de editor naar TypeScript
 
-Voorstel van 2026-12-27. **Stand: stap 0 en 1 zijn af, stap 2 is gebouwd en wacht op jouw proef met de sequencer** (branch
-`typescript`). Over stap 3 en verder is nog niet besloten.
+Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af** (branch `typescript`). Over stap 3 en verder is nog niet besloten.
 
 ## Wat het oplevert
 
@@ -151,7 +150,8 @@ rekentijd per box, hulpvenster, voorkeuren en opnieuw verbinden.
 
 ### Stap 5: overstappen
 
-**Wat:** het HTML-bestand op het schijfje van de Daisy en klaar voor je website. De Python-editor gaat weg, maar pas als jij dat zegt.
+**Wat:** het HTML-bestand op het schijfje van de Daisy en klaar voor je website. Op de website met een offline-kopie, zodat de
+browser de poort onthoudt en de editor ook zonder internet opent. De Python-editor gaat weg, maar pas als jij dat zegt.
 De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeScript-compiler gebruiken, zodat er maar één overblijft.
 
 **Test:** alle 13 suites, de editor geopend vanaf het Daisy-schijfje, en offline in Chrome en Edge.
@@ -174,10 +174,14 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 
 - Een klein programma met een eigen venster (WebView2, zit in Windows) kan met de seriële poort praten: het toont zelf een keuzevenster en daar
   staat de Daisy in. Een `Direk.exe` rond hetzelfde HTML-bestand kan dus.
-- De proef werkt in Chrome, Edge en Brave. Na het sluiten en opnieuw openen verbindt hij in geen van de drie vanzelf (getest door de gebruiker);
-  het kan zijn dat de poort pas na een tijdje weer zichtbaar is. De proef keek maar een keer, bij het openen. De pagina van stap 2
-  verbindt ook als de poort er later bij komt: meteen als de browser dat meldt, en anders kijkt hij elke twee seconden. Nog open: of de browser
-  de toestemming bij een los bestand onthoudt. Staat er na opnieuw openen "klik op Verbinden", dan niet; bij "wacht op de Daisy" wel.
+- De pagina werkt in Chrome, Edge en Brave. Na het sluiten en opnieuw openen van de browser moet je zelf weer op Verbinden klikken (getest door
+  de gebruiker). Dat ligt aan de browser: hij bewaart de toestemming per adres, en voor een los bestand is dat adres altijd `file:///`. Chromium
+  keurt dat af (`ContentSettingsPattern` weigert een pad dat alleen `/` is) en bewaart dan niets, zonder melding. De pagina kan daar niets aan doen.
+- Staat dezelfde pagina op een webadres, dan onthoudt de browser de poort wel. Gemeten in Chrome met een testprofiel waarin de toestemming al stond:
+  los bestand 0 poorten, webadres 1 poort, ook na opnieuw starten. Met een offline-kopie (service worker) opent de pagina daar ook als de server
+  uit staat. Op je website kan de editor dus vanzelf verbinden, ook zonder internet zodra je er een keer geweest bent. Dit hoort bij stap 5.
+- Verbreken en daarna Verbinden werkte eerst niet: de pagina hield de lees- en schrijfstroom vast, en dan sluit de browser de poort niet. Hersteld;
+  de nagemaakte Daisy in de test is nu net zo streng als de browser.
 - Nog open: of de browser de projectmap onthoudt. Dat volgt in stap 4.
 
 ## Wat jij nog moet beslissen
@@ -188,4 +192,4 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 
 ## Advies
 
-De vraag of het kan is beantwoord: ja, met nul verschillen. Stap 2 is gebouwd, en ook los bruikbaar.
+De vraag of het kan is beantwoord: ja, met nul verschillen. Stap 2 is af, en ook los bruikbaar.

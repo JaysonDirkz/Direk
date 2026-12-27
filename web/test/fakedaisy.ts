@@ -22,12 +22,16 @@ export class FakeDaisy extends EventTarget {
   async getPorts() { return this.plugged ? [this] : []; }
   async requestPort() { return this; }
   async open() {
+    if (this.readable || this.writable) throw new Error("The port is already open.");
     if (this.busy || !this.plugged) throw new Error("Failed to open serial port.");
     this.opens++;
     this.readable = new ReadableStream({ start: (c) => { this.out = c; }, cancel: () => { this.out = null; } });
     this.writable = new WritableStream({ write: (b) => this.input(b) });
   }
-  async close() { this.out = null; }
+  async close() {
+    if (this.readable?.locked || this.writable?.locked) throw new TypeError("Cannot cancel a locked stream");     // zo streng is de browser ook
+    this.out = this.readable = this.writable = null;
+  }
   unplug() {
     this.plugged = false;
     this.out?.error(new Error("The device has been lost."));

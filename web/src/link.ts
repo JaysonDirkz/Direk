@@ -95,10 +95,14 @@ export class Link {
         this.badFrames = parser.badFrames;
       }
     } catch (e) { why = (e as Error).message; }
+    // De browser sluit een poort pas als wij beide stromen hebben losgelaten; anders blijft hij open en kan niemand er meer bij.
+    const { writer, reader } = this;
     this.writer = null;
     this.reader = null;
-    try { p.writable?.abort().catch(() => {}); } catch { /* al dicht */ }
-    await p.close().catch(() => {});
+    await writer?.abort().catch(() => {});             // (bij een poort die weg is, is dit al gebeurd)
+    writer?.releaseLock();
+    reader?.releaseLock();
+    await p.close().catch((e: Error) => { why ||= `de poort gaat niet dicht: ${e.message}`; });
     this.port = null;
     this.tell(why || "verbroken", this.wanted);
   }

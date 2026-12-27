@@ -163,6 +163,13 @@ async function main(page: string, script: string, shots?: string) {
     await b.js("for (let k = 0; k < 2; k++) fake.stats(0, 3)");
     check("leest opnieuw als het programma op de MCU anders is", await b.until("direk.session.dump !== null || fake.commands.length > 5"), await status());
 
+    for (let k = 0; k < 3; k++) {
+      await click("connect");
+      check("nog eens verbreken", await b.until("!direk.link.connected && document.getElementById('connect').textContent === 'Verbinden'"), await status());
+      await click("connect");
+      check("en weer verbinden", await loaded(4 + k), await status());
+    }
+
     // ---- een bestand: alleen op het scherm ----
     const text = await values();
     await b.until("direk.session.dump === null");
