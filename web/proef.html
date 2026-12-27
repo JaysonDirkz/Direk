@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:">
+<title>Direk (proef)</title>
+<style>
+@font-face { font-family: DirekMono; src: url(data:font/ttf;base64,/*FONT*/); }
+html, body { margin: 0; height: 100%; background: #1b1d22; color: #d8dbe2; font: 13px DirekMono, monospace; overflow: hidden; }
+#bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; height: 34px; padding: 0 8px; background: #272a31; }
+button { font: inherit; color: inherit; background: #3a3f4a; border: 1px solid #50566400; border-radius: 4px; padding: 4px 9px; cursor: pointer; }
+button:hover { background: #4a5160; } button:disabled { opacity: .4; cursor: default; }
+#status { margin-left: auto; color: #9fd08a; } #status.fout { color: #ff8a7a; }
+canvas { display: block; position: absolute; top: 34px; left: 0; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="connect">Verbinden</button><button id="open">Openen</button><button id="save" disabled>Opslaan</button>
+  <button id="folder">Map openen</button><button id="big">Grote patch</button><button id="up" disabled>Terug</button>
+  <span id="status">Niet verbonden. Deze proef verandert niets op de Daisy.</span>
+</div>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+const SPEC = /*SPEC*/;                     // uit shared/nodes.json, door tools/build_web.py
+const $ = (id) => document.getElementById(id);
+const log = window.proef = { steps: [] };  // voor de test
+function status(text, bad) { $("status").textContent = text; $("status").className = bad ? "fout" : ""; log.steps.push(text); }
+
+// ---- protocol (editor/protocol.py) ----------------------------------------------------------------------------------
+const CMD = SPEC.commands, EVT = SPEC.events, HEAD = 0, PROG = 1, CELLS = 2, META = 3, END = 4;
+function crc8(d) { let c = 0; for (const b of d) { c ^= b; for (let i = 0; i < 8; i++) c = c & 0x80 ? (c << 1 ^ 7) & 255 : c << 1 & 255; } return c; }
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? n >>> 1 ^ 0xEDB88320 : n >>> 1; return n; });
+function crc32(d) { let c = ~0; for (const b of d) c = CRC[(c ^ b) & 255] ^ c >>> 8; return ~c >>> 0; }
+function frame(cmd, payload = []) {
+  const body = [cmd, ...payload]; body.push(crc8(body));
+  const out = [0]; let at = 0, code = 1;
+  const block = () => { out[at] = code; at = out.length; code = 1; out.push(0); };
+  for (const b of body) if (b === 0) block(); else { out.push(b); if (++code === 255) block(); }
+  out[at] = code; out.push(0);
+  return Uint8Array.from(out);
+}
+function unframe(raw) {                    // null: kapot
+  const out = [];
+  for (let r = 0; r < raw.length;) {
+    const code = raw[r++], k = code - 1;
+    if (r + k > raw.length) return null;
+    for (let i = 0; i < k; i++) out.push(raw[r++]);
+    if (code !== 255 && r < raw.length) out.push(0);
+  }
+  return out.length >= 2 && crc8(out.slice(0, -1)) === out.at(-1) ? Uint8Array.from(out.slice(0, -1)) : null;
+}
+
+// ---- verbinding (Web Serial) ------------------------------------------------------------------------------------------
+let port = null, writer = null, bad = 0, dump = null, live = new Float32Array(0), mcu = {};
+const send = (f) => writer && writer.write(f);
+async function connect(p) {
+  port = p;
+  await p.open({ baudRate: SPEC.baud, bufferSize: 65536 });
+  writer = p.writable.getWriter(); status("verbonden, wacht op antwoord");
+  send(frame(CMD.PING));
+  const reader = p.readable.getReader(); let buf = [];
+  try {
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      for (const b of value) {
+        if (b) { buf.push(b); continue; }
+        if (buf.length) { const m = unframe(buf); buf = []; m ? receive(m) : bad++; }
+      }
+    }
+  } catch (e) { status("verbinding weg: " + e.message, true); }
+  writer = null; port = null;
+}
+function receive(m) {
+  const v = new DataView(m.buffer, 1);
+  if (m[0] === EVT.PONG) {
+    if (v.getUint8(0) !== SPEC.protocol_version) return status(`firmware heeft protocol ${v.getUint8(0)}, deze pagina ${SPEC.protocol_version}`, true);
+    mcu = { cells: v.getUint16(1, true), out: v.getUint16(3, true), prog: v.getUint16(6, true), meta: v.getUint16(8, true) };
+    live = new Float32Array(mcu.cells); readGraph();
+  } else if (m[0] === EVT.CELLS) {
+    const first = v.getUint16(0, true), n = v.getUint8(2);
+    for (let i = 0; i < n; i++) live[first + i] = v.getFloat32(3 + 4 * i, true);
+    log.cells = (log.cells || 0) + 1; redraw();
+  } else if (m[0] === EVT.STATS) {
+    log.stats = { late: v.getUint16(1, true), us: v.getUint16(3, true), block: v.getUint16(7, true), rate: v.getUint32(9, true) };
+    if (!dump && log.read) $("status").textContent = `${log.read} | ${log.stats.us} us per blok, ${log.stats.late} te laat`;
+  } else if (m[0] === EVT.DUMP) dump && dump(m.subarray(1));
+}
+// Een stuk ophalen en controleren (editor/dumpread.py): hoogstens 4096 bytes tegelijk, opnieuw als er iets mist
+function part(kind, first, count) {
+  return new Promise((ok, fail) => {
+    let tries = 0, timer, have = 0; const data = new Uint8Array(count);
+    const ask = () => {
+      if (tries++ >= 8) { dump = null; return fail(new Error("uitlezen mislukt")); }
+      if (tries > 1) log.retries = (log.retries || 0) + 1;
+      have = 0; const q = new Uint8Array(5), v = new DataView(q.buffer); q[0] = kind; v.setUint16(1, first, true); v.setUint16(3, count, true);
+      send(frame(CMD.DUMP, q)); clearTimeout(timer); timer = setTimeout(ask, 500);
+    };
+    dump = (m) => {
+      const v = new DataView(m.buffer, m.byteOffset, m.length);
+      if (kind === HEAD) { if (m[0] !== HEAD) return; clearTimeout(timer); dump = null; return ok(v); }
+      if (m[0] === kind) {
+        const at = v.getUint16(1, true) - first; if (at < 0 || at + m.length - 3 > count) return;
+        data.set(m.subarray(3), at); have += m.length - 3; clearTimeout(timer); timer = setTimeout(ask, 500);
+      } else if (m[0] === END && m[1] === kind && v.getUint16(2, true) === first && v.getUint16(4, true) === count) {
+        if (have < count || crc32(data) !== v.getUint32(6, true)) return ask();
+        clearTimeout(timer); dump = null; ok(data);
+      }
+    };
+    ask();
+  });
+}
+async function readGraph() {
+  try {
+    const t0 = performance.now(); log.retries = 0;
+    const h = await part(HEAD, 0, 0), len = h.getUint16(8, true), meta = new Uint8Array(len);
+    for (let o = 0; o < len; o += 4096) meta.set(await part(META, o, Math.min(4096, len - o)), o);
+    const off = SPEC_PATCH_OFF, v = new DataView(meta.buffer);
+    if (len < off + 8 || String.fromCharCode(...meta.subarray(off, off + 4)) !== "NGP3") return status("verbonden, maar er staat geen patch op de Daisy");
+    const z = meta.slice(off + 8, off + 8 + v.getUint32(off + 4, true));
+    const rec = JSON.parse(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("deflate"))).text());
+    show(rec.patch, rec.file || "patch.direk", rec.cells);
+    log.ms = Math.round(performance.now() - t0);
+    log.read = `${name} gelezen in ${log.ms} ms: ${count(patch)} boxen`; status(log.read);
+  } catch (e) { status(e.message, true); }
+}
+const SPEC_PATCH_OFF = 8192;
+
+// ---- patch tekenen ------------------------------------------------------------------------------------------------------
+let patch = null, name = "", cells = {}, path = [], view = { x: 20, y: 20, z: 1 }, boxes = new Map(), dirty = false, hold = null;
+const cv = $("c"), g = cv.getContext("2d");
+const count = (p) => p.nodes.reduce((s, n) => s + 1 + (n.sub ? count(n.sub) : n.type === "patcher" && patch.subs?.[n.args?.[0]] ? count(patch.subs[n.args[0]]) : 0), 0);
+const inside = (n) => n.sub || (n.type === "patcher" && patch.subs?.[n.args?.[0]]) || null;
+const arg = (a) => a === null ? "" : typeof a === "object" ? a.expr : String(a);
+const SIZE = { slider: [28, 110], knob: [52, 70], toggle: [24, 24], trigger: [24, 24], momentary: [24, 24], meter: [18, 100] };
+function show(p, file, c = {}) { patch = p; name = file; cells = c; path = []; layout(); fit(); $("save").disabled = false; }
+function graph() { return path.length ? path.at(-1).g : patch; }
+function layout() {
+  boxes = new Map(); const gr = graph(); if (!gr) return;
+  const ins = new Map(), outs = new Map();
+  for (const [s, o, d, i] of gr.wires) { outs.set(s, Math.max(outs.get(s) || 0, o + 1)); ins.set(d, Math.max(ins.get(d) || 0, i + 1)); }
+  for (const n of gr.nodes) {
+    const text = n.type === "comment" || n.type === "expr" ? arg(n.args?.[0] ?? "") : [n.type, ...(n.args || []).map(arg)].join(" ");
+    const s = SIZE[n.type], ni = Math.max(ins.get(n.id) || 0, SPEC.inputs[n.type] || 0), no = Math.max(outs.get(n.id) || 0, 0);
+    boxes.set(n.id, { n, text, ni, no, x: n.pos[0], y: n.pos[1], w: n.w || (s ? s[0] : Math.max(36, text.length * 7.83 + 10)), h: n.h || (s ? s[1] : 20) });
+  }
+  $("up").disabled = !path.length; redraw();
+}
+const px = (b, k, n) => b.x + 6 + (n > 1 ? (b.w - 12) * k / (n - 1) : 0);
+function fit() {
+  if (!boxes.size) return; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const b of boxes.values()) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+  const w = cv.clientWidth, h = cv.clientHeight; view.z = Math.min(1.5, (w - 40) / (x1 - x0), (h - 40) / (y1 - y0));
+  view.x = 20 - x0 * view.z; view.y = 20 - y0 * view.z; redraw();
+}
+let queued = false;
+function redraw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }
+function draw() {
+  const r = devicePixelRatio || 1; g.setTransform(r, 0, 0, r, 0, 0); g.fillStyle = "#1b1d22"; g.fillRect(0, 0, cv.clientWidth, cv.clientHeight);
+  const gr = graph(); if (!gr) return;
+  g.translate(view.x, view.y); g.scale(view.z, view.z);
+  const vx0 = -view.x / view.z, vy0 = -view.y / view.z, vx1 = vx0 + cv.clientWidth / view.z, vy1 = vy0 + cv.clientHeight / view.z;
+  g.strokeStyle = "#7f8aa3"; g.lineWidth = 1.3; g.beginPath();
+  for (const [s, o, d, i] of gr.wires) {
+    const a = boxes.get(s), b = boxes.get(d); if (!a || !b) continue;
+    const x0 = px(a, o, a.no), y0 = a.y + a.h, x1 = px(b, i, b.ni), y1 = b.y, k = Math.max(12, Math.abs(y1 - y0) / 2);
+    if (Math.max(x0, x1) < vx0 || Math.min(x0, x1) > vx1 || Math.max(y0, y1) + k < vy0 || Math.min(y0, y1) - k > vy1) continue;
+    g.moveTo(x0, y0); g.bezierCurveTo(x0, y0 + k, x1, y1 - k, x1, y1);
+  }
+  g.stroke(); g.font = "13px DirekMono, monospace"; g.textBaseline = "middle";
+  // In lagen (alle vlakken, dan randen, aansluitingen, tekst): per box afwisselen halveert bij 2048 boxen het aantal beelden per seconde (gemeten: 20 tegen 42)
+  const seen = [...boxes.values()].filter((b) => !(b.x > vx1 || b.y > vy1 || b.x + b.w < vx0 || b.y + b.h < vy0)), real = seen.filter((b) => b.n.type !== "comment");
+  for (const [color, sub] of [["#2e333d", false], ["#33465c", true]]) { g.fillStyle = color; for (const b of real) if (!!inside(b.n) === sub) g.fillRect(b.x, b.y, b.w, b.h); }
+  g.strokeStyle = "#5b6478"; g.lineWidth = 1; for (const b of real) g.strokeRect(b.x, b.y, b.w, b.h);
+  g.fillStyle = "#c9a35b";
+  for (const b of real) {
+    for (let i = 0; i < b.ni; i++) g.fillRect(px(b, i, b.ni) - 3, b.y - 1, 6, 3);
+    for (let i = 0; i < b.no; i++) g.fillRect(px(b, i, b.no) - 3, b.y + b.h - 2, 6, 3);
+  }
+  const label = (b) => g.fillText(b.text, b.x + 5, b.y + Math.min(b.h / 2, 11) + 1);
+  g.fillStyle = "#8f97a8"; for (const b of seen) if (b.n.type === "comment") label(b);
+  g.fillStyle = "#e4e7ee"; for (const b of real) label(b);
+  if (!port || path.length) return;
+  g.fillStyle = "#9fd08a";
+  for (const b of real) { const c = cells[b.n.id]; if (c && c[0] < mcu.out) g.fillText(live[c[0]].toFixed(2), b.x + b.w + 4, b.y + b.h / 2); }
+}
+function size() { const r = devicePixelRatio || 1; cv.style.width = innerWidth + "px"; cv.style.height = innerHeight - 34 + "px"; cv.width = innerWidth * r; cv.height = (innerHeight - 34) * r; redraw(); }
+addEventListener("resize", size);
+const world = (e) => [(e.offsetX - view.x) / view.z, (e.offsetY - view.y) / view.z];
+const at = (x, y) => [...boxes.values()].reverse().find((b) => x >= b.x && y >= b.y && x <= b.x + b.w && y <= b.y + b.h);
+cv.onpointerdown = (e) => { const [x, y] = world(e), b = at(x, y); cv.setPointerCapture(e.pointerId); hold = b ? { b, dx: x - b.x, dy: y - b.y } : { px: e.offsetX - view.x, py: e.offsetY - view.y }; };
+cv.onpointermove = (e) => {
+  if (!hold) return;
+  if (hold.b) { const [x, y] = world(e); hold.b.n.pos = [hold.b.x = x - hold.dx, hold.b.y = y - hold.dy]; dirty = true; } else { view.x = e.offsetX - hold.px; view.y = e.offsetY - hold.py; }
+  redraw();
+};
+cv.onpointerup = () => { hold = null; };
+cv.ondblclick = (e) => { const b = at(...world(e)), s = b && inside(b.n); if (s) { path.push({ g: s }); layout(); fit(); } };
+cv.onwheel = (e) => { e.preventDefault(); const z = Math.min(4, Math.max(.05, view.z * Math.exp(-e.deltaY / 600))), k = z / view.z; view.x = e.offsetX - (e.offsetX - view.x) * k; view.y = e.offsetY - (e.offsetY - view.y) * k; view.z = z; redraw(); };
+$("up").onclick = () => { path.pop(); layout(); fit(); };
+
+// ---- bestanden: dezelfde opmaak als editor/patchfile.py, een box en een draad per regel -----------------------------------
+function line(x) {                         // als json.dumps: een spatie na : en ,
+  if (Array.isArray(x)) return "[" + x.map(line).join(", ") + "]";
+  if (x && typeof x === "object") return "{" + Object.entries(x).map(([k, v]) => JSON.stringify(k) + ": " + line(v)).join(", ") + "}";
+  return JSON.stringify(x);
+}
+function graphText(p, pad) {
+  const node = (n) => { if (!n.sub) return line(n); const { sub, ...rest } = n; return line(rest).slice(0, -1) + `, "sub": {\n${graphText(sub, pad + "  ")}}}`; };
+  const rows = (k, items) => `${pad}"${k}": [` + items.map((i) => `\n${pad} ${i}`).join(",") + "]";
+  return rows("nodes", p.nodes.map(node)) + ",\n" + rows("wires", p.wires.map(line));
+}
+function fileText(f) {
+  let t = "{" + ["format", "version", "update_hz", "samplerate", "blocksize"].filter((k) => k in f).map((k) => `"${k}": ${line(f[k])}`).join(", ") + ",\n" + graphText(f, " ");
+  if (f.subs) t += ',\n "subs": {' + Object.entries(f.subs).map(([k, s]) => `\n  ${JSON.stringify(k)}: {\n${graphText(s, "   ")}}`).join(",") + "}";
+  return t + "}\n";
+}
+const TYPES = [{ description: "Direk-patch", accept: { "application/json": [".direk"] } }];
+const guard = (f) => async () => { try { await f(); } catch (e) { if (e.name !== "AbortError" && e.name !== "NotFoundError") status(e.name + ": " + e.message, true); } };
+async function load(h) { show(JSON.parse(await (await h.getFile()).text()), h.name); file = h; status(`${h.name} geopend: ${count(patch)} boxen`); }
+let file = null;
+$("connect").onclick = guard(async () => connect(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x0483, usbProductId: 0x5740 }] })));
+$("open").onclick = guard(async () => load((await showOpenFilePicker({ types: TYPES }))[0]));
+$("save").onclick = guard(async () => { const h = await showSaveFilePicker({ suggestedName: name, types: TYPES }); await write(h); });
+async function write(h) { const w = await h.createWritable(); await w.write(fileText(patch)); await w.close(); status(`${h.name} opgeslagen`); }
+$("folder").onclick = guard(async () => { const d = await showDirectoryPicker(), files = []; for await (const [k, h] of d) if (h.kind === "file" && k.endsWith(".direk")) files.push(h); status(`map ${d.name}: ${files.length} patches (${files.map((f) => f.name).join(", ")})`); if (files[0]) await load(files[0]); });
+// 2048 boxen en 3000 draden: twee seconden lang alles bewegen en de beelden tellen
+$("big").onclick = async () => {
+  const nodes = [], wires = [];
+  for (let i = 0; i < 2048; i++) nodes.push({ id: i + 1, type: "*", args: [i / 8], pos: [(i % 64) * 90, (i >> 6) * 60] });
+  for (let i = 0; i < 3000; i++) wires.push([1 + i % 1984, 0, 65 + (i * 7 + i % 5) % 1984, i & 1]);
+  show({ format: "direk", version: 6, nodes, wires }, "groot.direk"); const work = []; let n = 0; const t0 = performance.now();
+  await new Promise((ok) => { const step = (t) => { view.x += Math.sin(n / 9) * 4; const a = performance.now(); draw(); work.push(performance.now() - a); n++; t - t0 < 2000 ? requestAnimationFrame(step) : ok(); }; requestAnimationFrame(step); });
+  work.sort((a, b) => a - b); log.big = { fps: Math.round(n / (performance.now() - t0) * 1000), ms: +work[n * .95 | 0].toFixed(1) };
+  status(`2048 boxen en 3000 draden: ${log.big.fps} beelden per seconde, tekenwerk ${log.big.ms} ms`);
+};
+if (!navigator.serial) { $("connect").disabled = true; status("Deze browser kan niet met de Daisy praten: gebruik Chrome of Edge", true); }
+else navigator.serial.getPorts().then((p) => { log.known = p.length; if (p.length === 1) guard(() => connect(p[0]))(); });   // al eens gekozen: vanzelf verbinden
+document.fonts.load("13px DirekMono").then(redraw); size();
+</script>
+</body>
+</html>
