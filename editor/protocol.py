@@ -273,6 +273,11 @@ def msg_audio(rate: int, block: int) -> bytes:
     return encode_frame(CMD["AUDIO"], struct.pack("<IH", int(rate), int(block)))
 
 
+def msg_usb_audio(n_in: int, n_out: int) -> bytes:
+    """Kanalen USB-audio naar de patch (usb.in) en terug (usb.out): samen 8, of 0 en 0 (PONG-vlag bit 4)."""
+    return encode_frame(CMD["USB_AUDIO"], bytes([n_in, n_out]))
+
+
 def msg_profile(on: bool) -> bytes:
     """Rekentijd per box laten meten (de MCU stuurt dan elke seconde PROFILE) of dat stoppen."""
     return encode_frame(CMD["PROFILE"], bytes([1 if on else 0]))
@@ -301,11 +306,11 @@ DUMP_HEAD, DUMP_PROG, DUMP_CELLS, DUMP_META, DUMP_END = range(5)
 
 
 def decode_dump(payload: bytes):
-    """-> (soort, gegevens). HEAD: (plen, watch, blokdeel, overbelasting, meta_len, samplerate, blok); PROG/CELLS/META: (offset in bytes, bytes);
+    """-> (soort, gegevens). HEAD: (plen, watch, blokdeel, overbelasting, meta_len, samplerate, blok, usb in, usb uit); PROG/CELLS/META: (offset in bytes, bytes);
     END: (soort, eerste, aantal, crc32) van het gevraagde stuk."""
     kind = payload[0]
     if kind == DUMP_HEAD:
-        return kind, struct.unpack_from("<HHHBHIH", payload, 1)
+        return kind, struct.unpack_from("<HHHBHIHBB", payload, 1)
     if kind in (DUMP_PROG, DUMP_CELLS, DUMP_META):
         return kind, (u16_at(payload, 1), bytes(payload[3:]))
     if kind == DUMP_END:

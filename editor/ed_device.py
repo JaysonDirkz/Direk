@@ -11,10 +11,10 @@ from dumpread import DumpReader
 from nodespec import AUDIO_DEFAULT, NOTE_WIDGETS, set_audio, state_index, states_of
 from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_table, flatten, macro_sub, pack_patch,
     patch_offset, to_raw, unpack_patch, walk_fids)
-from link import SerialLink, list_port_labels
+from link import SerialLink, find_port, list_port_labels, port_id
 from protocol import SPEC
 from ui_style import (AUDIO_BLOCKS, AUDIO_RATES, ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RECONNECT_S, RESET_WAIT, SAVE_DELAY,
-                      WARN_AMBER, block_label, rate_label)
+                      USB_LAYOUTS, WARN_AMBER, block_label, rate_label, usb_label)
 
 
 class EditorDevice:
@@ -66,7 +66,7 @@ class EditorDevice:
             if not quiet:
                 self.set_msg(f"openen van {port} mislukt: {e}")
             return False
-        self.link_port = port
+        self.link_port, self.link_id = port, port_id(port)
         dpg.set_item_label(self.connect_btn, "Disconnect")
         self.set_status(f"o verbinden met {port}...", WARN_AMBER)
         self.pong, self.ping_tries = None, 0
@@ -99,6 +99,7 @@ class EditorDevice:
         if lost and port:
             if self.reconnect_port != port:                     # het vorige apparaat onthouden (een mislukte poging
                 self.reconnect_pong = pong                      # na het wegvallen heeft er geen PONG van)
+                self.reconnect_id = self.link_id
             self.reconnect_port, self.reconnect_tries = port, 0
             self.reconnect_at = time.time() + RECONNECT_S
             dpg.set_item_label(self.connect_btn, "Disconnect")  # Disconnect stopt het opnieuw verbinden
@@ -110,6 +111,7 @@ class EditorDevice:
 
     def stop_reconnect(self):
         self.reconnect_port, self.reconnect_pong, self.reconnect_at, self.reconnect_tries = None, None, None, 0
+        self.reconnect_id = None
         if not self.link:
             dpg.set_item_label(self.connect_btn, "Connect")
 
@@ -119,7 +121,7 @@ class EditorDevice:
             return
         self.reconnect_tries += 1
         self.reconnect_at = time.time() + RECONNECT_S
-        port = self.reconnect_port
+        port = self.reconnect_port = find_port(self.reconnect_id) or self.reconnect_port     # hetzelfde apparaat kan op een andere poort terugkomen
         if self.connect_to(port, quiet=True):
             self.set_msg(f"{port} is terug: opnieuw verbinden...")
         else:
@@ -264,6 +266,7 @@ class EditorDevice:
         self.dirty = False                      # connect_to() plande een zending; de patch van de MCU gaat voor op wat er in de editor stond
         prog, cells, meta, how = d.prog, d.cells, d.meta, ""
         mine = self.rate, self.block
+        self.use_usb(*d.usb)
         self.use_audio(d.rate or self.pong["sample_rate"], d.block)         # voor het terugrekenen: daar kan de samplerate in zitten
         try:
             g = self.device.adopt(d.plen, d.watch, prog, cells, meta, d.ctrl)
@@ -520,6 +523,7 @@ class EditorDevice:
         """De instellingen van deze patch naar een MCU die hem krijgt."""
         self._send_overload()
         self.send_audio()
+        self.send_usb()
 
     def _send_overload(self):
         if self.link and self.pong is not None and self.pong["flags"] & 4:
@@ -528,7 +532,7 @@ class EditorDevice:
     # ---- samplerate en blokgrootte (AUDIO) ----------------------------------------------------
     def audio_dict(self):
         """Voor het patchbestand: alleen wat anders is dan gewoon."""
-        return {k: v for k, v, d in zip(("samplerate", "blocksize"), (self.rate, self.block), AUDIO_DEFAULT) if v != d}
+        return {k: v for k, v, d in zip(("samplerate", "blocksize", "usb_in", "usb_out"), (self.rate, self.block) + self.usb, AUDIO_DEFAULT + (0, 0)) if v != d}
 
     def use_audio(self, rate, block):
         """Samplerate en blokgrootte van de open patch, zonder iets te sturen. 0 (de MCU kent ze niet): de gewone."""
@@ -544,6 +548,8 @@ class EditorDevice:
         dpg.configure_item(self.block_combo, show=bool(rates), items=[block_label(b) for b in AUDIO_BLOCKS if lo <= b <= hi])
         dpg.set_value(self.rate_combo, rate_label(self.rate))
         dpg.set_value(self.block_combo, block_label(self.block))
+        dpg.configure_item(self.usb_combo, show=not p or bool(p["flags"] & 16))
+        dpg.set_value(self.usb_combo, usb_label(self.usb))
 
     def set_audio(self, rate=None, block=None):
         """Een keuze uit de lijst: de patch rekent er opnieuw mee, en het gaat naar de MCU. De audio valt daar even stil."""
@@ -567,6 +573,30 @@ class EditorDevice:
             self.use_audio(rate, block)
         if p["rates"]:
             self.link.audio(rate, block)
+
+    # ---- USB-audio (USB_AUDIO) ------------------------------------------------------------------
+    def use_usb(self, n_in, n_out):
+        """De verdeling van de 8 kanalen in de open patch, zonder iets te sturen. Wat niet bestaat: uit."""
+        self.usb = (n_in, n_out) if (n_in, n_out) in USB_LAYOUTS else (0, 0)
+        dpg.set_value(self.usb_combo, usb_label(self.usb))
+
+    def set_usb(self, k):
+        """Een keuze uit de lijst (nummer in USB_LAYOUTS). De Daisy meldt zich dan opnieuw aan bij de computer; de editor verbindt vanzelf weer."""
+        self.use_usb(*USB_LAYOUTS[k])
+        self.send_usb()
+        self.schedule_save()
+        if any(self.usb) and self.rate > 48000:
+            self.set_msg("USB-audio werkt tot 48 kHz: kies een lagere sample rate", True)
+        elif self.link and self.pong is not None:
+            self.set_msg(f"{usb_label(self.usb)}. De Daisy meldt zich opnieuw aan en is even weg")
+
+    def send_usb(self):
+        if not self.link or self.pong is None:
+            return
+        if self.pong["flags"] & 16:
+            self.link.usb_audio(*self.usb)
+        elif any(self.usb):
+            self.set_msg("dit apparaat heeft geen USB-audio: usb.in en usb.out werken hier niet", True)
 
     # ---- profiler ---------------------------------------------------------------------------
     def set_profile(self, on):

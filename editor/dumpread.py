@@ -20,6 +20,7 @@ class DumpReader:
     def __init__(self, prog_bytes, cells, meta_bytes):
         self.buf = {proto.DUMP_PROG: bytearray(prog_bytes), proto.DUMP_CELLS: bytearray(4 * cells), proto.DUMP_META: bytearray(meta_bytes)}
         self.plen = self.watch = self.ctrl = self.ovl = self.rate = self.block = 0
+        self.usb = (0, 0)
         self.done = self.failed = False
         self.retries = 0
         self._todo = []                                     # stukken die nog komen: (soort, eerste, aantal)
@@ -73,7 +74,8 @@ class DumpReader:
         if kind == proto.DUMP_HEAD:
             if cur != proto.DUMP_HEAD:
                 return None                                 # een dubbele kop, van een herhaalde vraag
-            self.plen, self.watch, self.ctrl, self.ovl, meta_len, self.rate, self.block = data
+            self.plen, self.watch, self.ctrl, self.ovl, meta_len, self.rate, self.block, *usb = data
+            self.usb = tuple(usb)
             for k, n in ((proto.DUMP_PROG, self.plen), (proto.DUMP_CELLS, len(self.buf[proto.DUMP_CELLS])), (proto.DUMP_META, meta_len)):
                 if n > len(self.buf[k]):
                     self.failed = True                      # past niet bij wat de MCU in PONG meldde

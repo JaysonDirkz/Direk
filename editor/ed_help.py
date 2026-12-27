@@ -8,7 +8,7 @@ import subfiles
 from nodespec import grid_words
 from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
-from ui_style import HELP_KEYS, OK_GREEN, PROBE_S, TIP_DELAY, WIRE_TIP_CHANNELS, WIRE_TIP_DELAY, WARN_AMBER, WHITE, use_palette
+from ui_style import HELP_KEYS, OK_GREEN, PROBE_S, TIP_DELAY, WIRE_TIP_CHANNELS, WIRE_TIP_DELAY, WARN_AMBER, WHITE, usb_label, use_palette
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
@@ -71,6 +71,9 @@ class EditorHelp:
             lines += self.value_tip(uid)
         if spec.get("imm"):
             lines.append(f"vast nummer: {spec['imm']['name']}")
+            if spec["name"] in ("usb.in", "usb.out"):
+                k = self.usb[spec["name"] == "usb.out"]
+                lines.append(f"nu gekozen: {usb_label(self.usb)}" + ("" if n["args"] and n["args"][0] in range(k) else "; dit kanaal doet dan niets"))
         if spec["outs"]:
             lines.append("uitgangen: " + ", ".join(o["name"] for o in spec["outs"]))
         label = self.cv.midi_label(uid) if spec["name"].startswith("midi.") or self.cv.widget(uid) in LEARN_WIDGETS else ""

@@ -30,6 +30,22 @@ def list_port_labels():
     return [(dev, label) for _, dev, label in out]
 
 
+def port_ids():
+    """{poort: (vid, pid, het deel van het serienummer dat van de chip is)}, van de poorten die dat hebben."""
+    return {p.device: (p.vid, p.pid, p.serial_number[:12]) for p in (list_ports.comports() if list_ports else [])
+            if p.vid is not None and p.serial_number}
+
+
+def port_id(port):
+    """Welk apparaat zit er op deze poort (zie port_ids), of None."""
+    return port_ids().get(port)
+
+
+def find_port(ident):
+    """De poort van dat apparaat, of None. Met andere USB-audio meldt de Daisy zich met een ander serienummer, en krijgt hij een andere COM-poort."""
+    return next((port for port, i in port_ids().items() if i == ident), None) if ident else None
+
+
 class SerialLink:
     """`ser` is een pyserial-achtig object (read/write/close); standaard wordt serial.Serial geopend."""
 
@@ -138,6 +154,9 @@ class SerialLink:
 
     def audio(self, rate, block):
         self._send(proto.msg_audio(rate, block))
+
+    def usb_audio(self, n_in, n_out):
+        self._send(proto.msg_usb_audio(n_in, n_out))
 
     def overload(self, mode):
         self._send(proto.msg_overload(mode))

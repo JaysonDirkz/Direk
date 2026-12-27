@@ -64,6 +64,13 @@ def block_label(block):
     return f"block size: {block}"
 
 
+USB_LAYOUTS = [(0, 0), (8, 0), (6, 2), (4, 4), (2, 6), (0, 8)]   # USB-audio: kanalen usb.in, usb.out
+
+
+def usb_label(layout):
+    return "usb audio: {} in, {} out".format(*layout) if any(layout) else "usb audio: off"
+
+
 OVL_LABELS = ["overload: ragged", "overload: silence", "overload: repeat", "overload: half speed", "overload: lower rate"]
 
 

@@ -11,7 +11,8 @@
      "subs": {
       "echo": {"nodes": [...], "wires": [...]}}}
 
-- Bovenaan kunnen ook "samplerate" en "blocksize" staan (staan ze er niet: 48000 en 48).
+- Bovenaan kunnen ook "samplerate" en "blocksize" staan (staan ze er niet: 48000 en 48), en "usb_in" en "usb_out"
+  (kanalen USB-audio; staan ze er niet: uit).
 - Een box: "id", "type" (de Direk-naam uit nodes.json, dus los van hoe de editor hem toont), "args" (getal, tekst, null = lege
   plek, {"expr": "i+2"}), "pos", en wat er verder is: "w" "h" (maat), "flip" (true: ingangen links, uitgangen rechts), "val" (stand), "learn" (MIDI-learn), "cells" (stand en MIDI-learn per cel van een matrix), "rate" (geforceerd),
   "params" (waarden van een subpatch-box), "synced" (zie subfiles.py). Het id blijft altijd hetzelfde.
@@ -38,7 +39,7 @@ from nodespec import LOOKUP, MAXCH
 
 FORMAT = "direk"
 VERSION = 6                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst, 5 = MIDI-kanalen 0..15 (tools/convert_patches.py zet ze om)
-SETTINGS = ("update_hz", "samplerate", "blocksize")   # instellingen bij de patch; de laatste twee alleen als ze anders zijn dan gewoon
+SETTINGS = ("update_hz", "samplerate", "blocksize", "usb_in", "usb_out")   # instellingen bij de patch; alles na update_hz alleen als het anders is dan gewoon
 EXT = ".direk"
 OLD_EXT = (".pd", ".json")
 HAS_SUB = ("sub", "loop", "if", "expr")            # soorten boxes met inhoud

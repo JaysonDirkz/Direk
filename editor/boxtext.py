@@ -28,7 +28,7 @@ BINARY = {"||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "<": 8, ">
           "<<": 9, ">>": 9, "+": 10, "-": 10, "*": 11, "/": 11, "%": 11}
 UNARY = {"-": "neg", "!": "!", "~": "~"}               # tekst -> node
 P_TERNARY, P_UNARY, P_POSTFIX = 1, 12, 13
-SINKS = {"dac", "bus.dac", "midi.ccout", "midi.noteout", "midi.nrpnout", "write", "outlet"}   # de eerste ingang staat niet tussen de haakjes: dac(3)
+SINKS = {"dac", "bus.dac", "usb.out", "midi.ccout", "midi.noteout", "midi.nrpnout", "write", "outlet"}   # de eerste ingang staat niet tussen de haakjes: dac(3)
 SYMOPS = {"+", "-", "*", "/", "%"}                     # rekenen met een parameter of loopvariabele geeft een argument (i + 2)
 FOLD = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b,
         "/": lambda a, b: a / b, "%": lambda a, b: math.fmod(a, b)}

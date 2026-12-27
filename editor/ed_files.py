@@ -154,6 +154,7 @@ class EditorFiles:
         self.update_hz = max(1, min(100, int(data.get("update_hz", self.update_hz))))
         dpg.set_value(self.update_input, self.update_hz)
         self.use_audio(data.get("samplerate", AUDIO_DEFAULT[0]), data.get("blocksize", AUDIO_DEFAULT[1]))
+        self.use_usb(data.get("usb_in", 0), data.get("usb_out", 0))
         self.cv.set_graph(g)
         self.cur_path, self._saved_snapshot = path, self._snapshot()
         self.set_project(path)
@@ -161,4 +162,5 @@ class EditorFiles:
         self.cellvals.clear()
         self.set_msg(f"geladen: {path}" + self.sync_note({k: v for k, v in self.sub_status.items() if v in subfiles.OUT_OF_SYNC}))
         self.send_audio()
+        self.send_usb()
         self.mark_dirty()
