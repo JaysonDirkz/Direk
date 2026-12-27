@@ -45,19 +45,19 @@ import subfiles
 from canvas import ALIGN_MENU, Canvas, box_width, suggestions
 from compiler import Device
 from link import list_port_names
-from protocol import SPEC
+from nodespec import AUDIO_DEFAULT, set_audio
 from ed_device import EditorDevice
 from ed_draw import EditorDraw
 from ed_files import EditorFiles
 from ed_help import EditorHelp
 from patchfile import EXT, is_patch_text
 from ui_style import (
-    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
+    ALIGN_KEYS, ALIGN_LABELS, AUDIO_BLOCKS, AUDIO_RATES, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
     ERROR_WORDS, ERR_RED, FONT, FONT_PX, PIXEL_FONT, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
     KEY_DELETE, KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER,
     KEY_R, KEY_RIGHT, KEY_T, KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS,
     OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
-    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, load_prefs, save_prefs, set_palette, use_palette, _any_down, _press_end)
+    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, block_label, load_prefs, rate_label, save_prefs, set_palette, use_palette, _any_down, _press_end)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
@@ -102,6 +102,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self._edit_tag_alive = False
         self.err_until = {}             # uid -> tijdstip tot wanneer de box rood is
         self.prof_on = False            # profiler aan (vinkje 'cpu per box')
+        self.rate, self.block = AUDIO_DEFAULT   # samplerate en blokgrootte van de patch (AUDIO)
+        set_audio(*AUDIO_DEFAULT)
         self.ovl = 0                    # overbelastingsmodus (OVERLOAD), zie OVL_LABELS
         self.prof = {}                  # box in de platte graph -> % van een blok, uit de laatste PROFILE-meting
         self._prof_buf = None           # cycli van de meting die nog binnenkomt (meerdere frames)
@@ -219,6 +221,10 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                     self.update_input = dpg.add_input_int(label="values/s", default_value=self.update_hz, width=70, step=0,
                                                           min_value=1, max_value=100, min_clamped=True, max_clamped=True,
                                                           callback=self.on_settings)
+                    self.rate_combo = dpg.add_combo([rate_label(r) for r in AUDIO_RATES], default_value=rate_label(self.rate), width=190,
+                                                    callback=lambda s, v: self.set_audio(rate=round(float(v.split()[2]) * 1000)))
+                    self.block_combo = dpg.add_combo([block_label(b) for b in AUDIO_BLOCKS], default_value=block_label(self.block), width=190,
+                                                     callback=lambda s, v: self.set_audio(block=int(v.split()[-1])))
                     self.ovl_combo = dpg.add_combo(OVL_LABELS, default_value=OVL_LABELS[0], width=190, show=False,
                                                    callback=lambda s, v: self.set_overload(OVL_LABELS.index(v)))
                 with dpg.menu(label="Help"):
@@ -770,7 +776,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         parts = ["* MCU", f"{s['prog_len']} B"]
         color = OK_GREEN
         self.blocksize = s.get("blocksize", 0)
-        sr = self.pong["sample_rate"] if self.pong else SPEC["sample_rate"]
+        sr = s["sample_rate"]
+        if self.pong:
+            self.pong["sample_rate"] = sr                        # de IO-balk toont wat de MCU echt doet
         self.cpu = round(100 * s["max_load_us"] * sr / (self.blocksize * 1e6)) if s["max_load_us"] and self.blocksize else None
         if self.cpu is not None:
             parts.append(f"{s['max_load_us']} us/blok")

@@ -8,13 +8,13 @@ import dearpygui.dearpygui as dpg
 import canvas_base
 import protocol as proto
 from dumpread import DumpReader
-from nodespec import NOTE_WIDGETS, state_index, states_of
+from nodespec import AUDIO_DEFAULT, NOTE_WIDGETS, set_audio, state_index, states_of
 from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_table, flatten, macro_sub, pack_patch,
     patch_offset, to_raw, unpack_patch, walk_fids)
 from link import SerialLink, list_port_labels
 from protocol import SPEC
-from ui_style import (ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RECONNECT_S, RESET_WAIT, SAVE_DELAY,
-                      WARN_AMBER)
+from ui_style import (AUDIO_BLOCKS, AUDIO_RATES, ERR_RED, ERR_SHOW_S, OK_GREEN, OVL_LABELS, PING_TRIES, RECONNECT_S, RESET_WAIT, SAVE_DELAY,
+                      WARN_AMBER, block_label, rate_label)
 
 
 class EditorDevice:
@@ -93,6 +93,7 @@ class EditorDevice:
         self.last_midi, self._last_seq, self.learn, self._meta_sent = None, None, None, None
         self.last_midi_out, self._last_out_seq = None, None
         self.pong = None
+        self.offer_audio()
         self.sync_state, self.dump, self.save_at, self.save_inflight = None, None, None, False
         dpg.configure_item("sync_modal", show=False)
         if lost and port:
@@ -127,7 +128,7 @@ class EditorDevice:
 
     def same_device(self, old, new):
         """Is het apparaat na opnieuw verbinden hetzelfde als ervoor (zelfde firmware en limieten)?"""
-        keys = ("cells", "out_cells", "prog_bytes", "meta_bytes", "supported", "sample_rate", "dsp_size", "pool_fast", "pool_big")
+        keys = ("cells", "out_cells", "prog_bytes", "meta_bytes", "supported", "rates", "blocks", "dsp_size", "pool_fast", "pool_big")
         return old is not None and all(old.get(k) == new.get(k) for k in keys)
 
     # ---- programma sturen en terugkoppeling ----------------------------------------------------
@@ -223,7 +224,7 @@ class EditorDevice:
         dpg.configure_item("sync_modal", show=False)
         self.sync_state = None
         self.device.reset()
-        self.send_overload()
+        self.send_modes()
         self.mark_dirty(0.0)
 
     def choose_load(self, *_):
@@ -261,6 +262,8 @@ class EditorDevice:
         self.sync_state = None
         self.dirty = False                      # connect_to() plande een zending; de patch van de MCU gaat voor op wat er in de editor stond
         prog, cells, meta, how = d.prog, d.cells, d.meta, ""
+        mine = self.rate, self.block
+        self.use_audio(d.rate or self.pong["sample_rate"], d.block)         # voor het terugrekenen: daar kan de samplerate in zitten
         try:
             g = self.device.adopt(d.plen, d.watch, prog, cells, meta, d.ctrl)
             rec = unpack_patch(meta)            # de complete patch (subpatches, namen), als de editor hem bewaard heeft
@@ -276,6 +279,7 @@ class EditorDevice:
                 raise GraphError("er staat een if-box in, en de complete patch staat niet (goed) op de MCU" + how)
             c = self.device.compile(g, dry=True)
         except GraphError as e:
+            self.use_audio(*mine)
             # verbreken: anders overschrijft de volgende wijziging in de editor de patch op de MCU
             return self.disconnect(f"graph uit de MCU laden mislukt: {e}. De patch op de MCU is niet veranderd; om hem te vervangen: "
                                    "open of maak een patch, klik op Connect en kies uploaden")
@@ -427,13 +431,14 @@ class EditorDevice:
                     if self.pong["flags"] & 2:
                         self.link.profile(False)                # een profiler van een vorige sessie stoppen
                     dpg.configure_item(self.ovl_combo, show=bool(self.pong["flags"] & 4))
+                    self.offer_audio()
                     theirs, mine = self.pong["prog_len"] > 0, len(self.cv.root.nodes) > 0
                     back = self.reconnect_port is not None
                     same = back and self.same_device(self.reconnect_pong, self.pong)
                     if back:
                         self.stop_reconnect()
                     if same and mine:                           # opnieuw verbonden met hetzelfde apparaat: de editor
-                        self.send_overload()                    # was net nog verbonden, zijn patch gaat zonder vraag mee
+                        self.send_modes()                    # was net nog verbonden, zijn patch gaat zonder vraag mee
                         self.mark_dirty(0.0)
                         self.set_msg(f"opnieuw verbonden met {self.link_port}; de patch uit de editor is opnieuw gestuurd")
                     elif theirs and mine:
@@ -443,7 +448,7 @@ class EditorDevice:
                     elif theirs:
                         self.request_dump()                     # neemt ook de overbelastingsmodus van de MCU over
                     else:
-                        self.send_overload()
+                        self.send_modes()
                         self.mark_dirty(0.0)
             elif kind == "dump":
                 self.on_dump(ev[1], ev[2])
@@ -507,12 +512,60 @@ class EditorDevice:
     def set_overload(self, mode):
         """Keuzelijst: wat de audio doet als de patch te zwaar is. Meteen naar de MCU, en (auto-)opslaan bewaart het daar."""
         self.ovl = mode
-        self.send_overload()
+        self._send_overload()
         self.schedule_save()
 
-    def send_overload(self):
+    def send_modes(self):
+        """De instellingen van deze patch naar een MCU die hem krijgt."""
+        self._send_overload()
+        self.send_audio()
+
+    def _send_overload(self):
         if self.link and self.pong is not None and self.pong["flags"] & 4:
             self.link.overload(self.ovl)
+
+    # ---- samplerate en blokgrootte (AUDIO) ----------------------------------------------------
+    def audio_dict(self):
+        """Voor het patchbestand: alleen wat anders is dan gewoon."""
+        return {k: v for k, v, d in zip(("samplerate", "blocksize"), (self.rate, self.block), AUDIO_DEFAULT) if v != d}
+
+    def use_audio(self, rate, block):
+        """Samplerate en blokgrootte van de open patch, zonder iets te sturen. 0 (de MCU kent ze niet): de gewone."""
+        self.rate, self.block = int(rate) or AUDIO_DEFAULT[0], int(block) or AUDIO_DEFAULT[1]
+        set_audio(self.rate, self.block)
+        self.offer_audio()
+
+    def offer_audio(self):
+        """De keuzelijsten: wat het verbonden apparaat kan; zonder apparaat alles wat Direk kent."""
+        p = self.pong
+        rates, (lo, hi) = (p["rates"], p["blocks"]) if p else (AUDIO_RATES, (AUDIO_BLOCKS[0], AUDIO_BLOCKS[-1]))
+        dpg.configure_item(self.rate_combo, show=bool(rates), items=[rate_label(r) for r in rates])
+        dpg.configure_item(self.block_combo, show=bool(rates), items=[block_label(b) for b in AUDIO_BLOCKS if lo <= b <= hi])
+        dpg.set_value(self.rate_combo, rate_label(self.rate))
+        dpg.set_value(self.block_combo, block_label(self.block))
+
+    def set_audio(self, rate=None, block=None):
+        """Een keuze uit de lijst: de patch rekent er opnieuw mee, en het gaat naar de MCU. De audio valt daar even stil."""
+        self.use_audio(rate or self.rate, block or self.block)
+        self.send_audio()
+        self.schedule_save()
+        self.mark_dirty(0.0)
+
+    def send_audio(self):
+        p = self.pong
+        if not self.link or p is None:
+            return
+        rate, block = self.rate, self.block
+        if not p["rates"]:
+            rate, block = p["sample_rate"], self.blocksize or block
+        elif rate not in p["rates"] or not p["blocks"][0] <= block <= p["blocks"][1]:
+            rate = min(p["rates"], key=lambda r: abs(r - rate))
+            block = max(p["blocks"][0], min(p["blocks"][1], block))
+        if (rate, block) != (self.rate, self.block):
+            self.set_msg(f"dit apparaat kan {self.rate / 1000:g} kHz met blokken van {self.block} niet: het wordt {rate / 1000:g} kHz, {block}", True)
+            self.use_audio(rate, block)
+        if p["rates"]:
+            self.link.audio(rate, block)
 
     # ---- profiler ---------------------------------------------------------------------------
     def set_profile(self, on):

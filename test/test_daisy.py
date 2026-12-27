@@ -1291,7 +1291,7 @@ def get_dump(h):
             break
     if not r.done or r.retries:
         ok("get_dump: compleet zonder herhalen", False, str((r.done, r.failed, r.retries)))
-    return {"plen": r.plen, "watch": r.watch, "ctrl": r.ctrl, "ovl": r.ovl, "prog": r.buf[proto.DUMP_PROG], "cells": r.cells, "meta": r.buf[proto.DUMP_META]}
+    return {"plen": r.plen, "watch": r.watch, "ctrl": r.ctrl, "ovl": r.ovl, "rate": r.rate, "block": r.block, "prog": r.buf[proto.DUMP_PROG], "cells": r.cells, "meta": r.buf[proto.DUMP_META]}
 
 
 def test_dump_loss():
@@ -2505,6 +2505,60 @@ def test_overload():
     h.close()
 
 
+def test_audio_modes():
+    """AUDIO: samplerate en blokgrootte uit de editor, ook in het opslagbeeld en de dump-kop; korte blokken: een tick per ~ms."""
+    g = Graph()
+    g.connect(g.add_node("samplerate", [], (0, 0)), g.add_node("dac", [0], (0, 40)), 0)
+    ph = g.add_node("phasor", [1000], (100, 0)); g.connect(ph, g.add_node("dac", [1], (100, 40)), 0)
+    h, dev, c = setup(g)
+    ok("PONG zonder setAudioModes: niets te kiezen", connect(h)[1]["rates"] == [] and not connect(h)[1]["flags"] & 8)
+    h.send(proto.msg_audio(96000, 48))
+    ok("... en AUDIO geeft BAD_CMD", h.errors()[-1] == ("BAD_CMD", proto.CMD["AUDIO"]), str(h.errors()))
+    h.cmd("AUDDECL 1")
+    p = connect(h)[1]
+    ok("PONG: samplerates en blokken", p["rates"] == [16000, 32000, 48000, 96000] and p["blocks"] == (8, 128) and p["block"] == 48 and p["flags"] & 8, str(p["rates"]))
+    h.events.clear()
+    for bad in ((44100, 48), (48000, 4), (48000, 256)):
+        h.send(proto.msg_audio(*bad))
+    ok("wat niet kan: BAD_VALUE", [e[0] for e in h.errors()] == ["BAD_VALUE"] * 3, str(h.errors()))
+    h.cmd("HLOOP 1"); h.misc.clear()
+    h.send(proto.msg_audio(96000, 128)); h.cmd("HLOOP 2"); h.cmd("HLOOP 3")
+    ok("AUDIO: de firmware zet het een keer om", h.misc == ["AUDIO 96000 128"], str(h.misc))
+    out = h.run(128)
+    ok("de graph rekent op 96 kHz", out[0][-1] == 96000 and abs((out[1][40] - out[1][39]) % 1 - 1000 / 96000) < 1e-5, str(out[1][38:41]))
+    h.events.clear(); d = get_dump(h)
+    ok("dump-kop: samplerate en blok", (d.get("rate"), d.get("block")) == (96000, 128), str((d.get("rate"), d.get("block"))))
+    h.send(proto.msg_save()); h.poll(10)
+    h.misc.clear(); h.cmd("REBOOT"); h.cmd("HLOOP 1")
+    ok("bewaard: na het opstarten weer 96 kHz, 128", h.booted and h.misc == ["AUDIO 96000 128"], str((h.booted, h.misc)))
+    ok("... en de graph klopt", h.run(128)[0][-1] == 96000)
+    h.close()
+    # blokken van 8 op 48 kHz: het blokdeel eens per zes blokken, zelfde toonhoogte
+    g = Graph()
+    sah = g.add_node("phasor", [100], (0, 0)); g.nodes[sah]["rate"] = "block"
+    g.connect(sah, g.add_node("dac", [0], (0, 40)), 0)
+    h, dev, c = setup(g)
+    ok("(phasor in het blokdeel)", sah in c.ctrl)
+    h.cmd("AUDDECL 1"); h.send(proto.msg_audio(48000, 8)); h.cmd("HLOOP 1")
+    v = []
+    for _ in range(24):
+        v.append(h.run(8)[0][-1])
+    steps = [i for i in range(1, 24) if v[i] != v[i - 1]]
+    ok("blok 8: een tick per zes blokken (1 ms)", steps == [6, 12, 18] or steps == [5, 11, 17, 23], str((steps, v)))
+    ok("... met de stap van 1 ms", abs(v[steps[1]] - v[steps[0]] - 0.1) < 1e-5, str(v))
+    h.cmd("HRUN 8 200")
+    st = h.of("STATS"); h.poll(5000); s = proto.decode_stats(h.of("STATS")[-1])
+    ok("STATS: samplerate, blok en te laat (200 us in 166)", (s["sample_rate"], s["blocksize"], s["overruns"]) == (48000, 8, 1), str(s))
+    # de overbelastingsmodi met een blok van 128: 25 us per sample past niet (20,8), dus modus 4 rekent er minder
+    h.send(proto.msg_audio(48000, 128)); h.send(proto.msg_overload(4)); h.cmd("HLOOP 2")
+    for _ in range(60):
+        h.cmd("HRUN 128 10 2500")
+    h.misc.clear(); h.cmd("HLEN"); n = int(h.misc[-1].split()[1])
+    ok("modus 4 met een blok van 128: rekent minder samples, tot het past", 64 < n < 107, str(n))
+    ok("... en vult het hele blok", all(0 <= x < 1.001 for x in h.out[0]) and len(h.out[0]) == 128, str(h.out[0][-4:]))
+    h.close()
+
+
 def proc_lines(h, cmds):
     """Commando's een voor een naar het harnas; alle regels die het print (cmd() zelf bewaart de ruwe TX-regels niet)."""
     out = []
@@ -2674,7 +2728,7 @@ def test_host():
             end = end or kind == proto.DUMP_END
     ok("Host.setWriter: dump compleet en gelijk", end and prog == bytes(c.program) and ps.bad_frames == 0, str((end, len(prog), ps.bad_frames)))
     ok("Host.setWriter: grote stukken, hooguit 1024 bytes", max(map(len, tx)) > 900 and max(map(len, tx)) <= 1024, str(max(map(len, tx))))
-    # wachten: boven 3 kB in de ring, los na een ronde, en na 250 blokken zonder hoofdlus
+    # wachten: boven 3 kB in de ring, los na een ronde, en na 250 ms zonder hoofdlus (blokken van 1 ms)
     stuk = "HRX " + "01" * 1000
     def hold(cmds):
         return [x for x in proc_lines(h, cmds) if x.startswith("HOLD")]
@@ -2683,8 +2737,8 @@ def test_host():
     ok("Host.rx: bijna vol, dan wachten", hold([stuk]) == ["HOLD 1"], "")
     ok("Host.loop: ring leeg, dan weer door", hold(["HLOOP 2000"]) == ["HOLD 0"], "")
     hold([stuk] * 4)
-    r = hold(["HRUN 8 10"] * 250); r2 = hold(["HRUN 8 10"]); r3 = hold([stuk])
-    ok("Host.rx: hoofdlus staat stil, na 250 blokken toch door en niet opnieuw wachten", (r, r2, r3) == ([], ["HOLD 0"], []), str((r, r2, r3)))
+    r = hold(["HRUN 48 10"] * 250); r2 = hold(["HRUN 48 10"]); r3 = hold([stuk])
+    ok("Host.rx: hoofdlus staat stil, na 250 ms toch door en niet opnieuw wachten", (r, r2, r3) == ([], ["HOLD 0"], []), str((r, r2, r3)))
     h.close()
 
 
@@ -3075,7 +3129,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio_modes, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

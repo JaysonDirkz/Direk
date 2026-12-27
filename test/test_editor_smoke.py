@@ -149,6 +149,7 @@ class FakeLink:
     def ping(self): self.pings += 1
     def learn(self, on=True, nrpn=False, any_msg=False): self.batches.append([proto.msg_learn(on, nrpn, any_msg)])
     def profile(self, on=True): self.batches.append([proto.msg_profile(on)])
+    def audio(self, rate, block): self.batches.append([proto.msg_audio(rate, block)])
     def overload(self, mode): self.batches.append([proto.msg_overload(mode)])
     def close(self): pass
 
@@ -156,10 +157,10 @@ class FakeLink:
 _L = proto.SPEC["limits"]
 PONG = {"version": proto.SPEC["protocol_version"], "prog_len": 0, "cells": _L["cells"], "out_cells": _L["out_cells"], "prog_bytes": _L["prog_bytes"],
         "meta_bytes": _L["meta_bytes"], "ntypes": len(proto.SPEC["nodes"]), "supported": set(range(len(proto.SPEC["nodes"]))),
-        "report_hz": proto.SPEC["report_hz"], "cells_div": 50, "sample_rate": proto.SPEC["sample_rate"], "flags": 1}
+        "report_hz": proto.SPEC["report_hz"], "cells_div": 50, "sample_rate": proto.SPEC["sample_rate"], "flags": 1, "block": 48, "blocks": (8, 128), "rates": []}
 
 
-def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=()):
+def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=(), audio=(0, 0)):
     """Speelt de MCU terwijl de editor de graph ophaalt. loss: nummers van vragen waarvan het eerste bericht wegvalt."""
     part = {proto.DUMP_PROG: bytes(prog), proto.DUMP_CELLS: struct.pack(f"<{proto.SPEC['limits']['cells']}f", *(list(cells) + [0.0] * (proto.SPEC['limits']['cells'] - len(cells)))), proto.DUMP_META: bytes(meta)}
     seen = len(ed.link.batches) - 1
@@ -170,7 +171,7 @@ def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=()):
         assert cmd == proto.CMD["DUMP"], cmd
         kind, first, count = struct.unpack("<BHH", p); q = ed.link.events
         if kind == proto.DUMP_HEAD:
-            q.put(("dump", kind, (len(prog), watch, ctrl, ovl, len(bytes(meta).rstrip(b"\0")))))
+            q.put(("dump", kind, (len(prog), watch, ctrl, ovl, len(bytes(meta).rstrip(b"\0"))) + tuple(audio)))
         else:
             b = part[kind][first:first + count]
             for o in range(64 if nr in loss else 0, len(b), 64):
@@ -368,7 +369,7 @@ check("rode markering verdwijnt", not any(d[0] == "draw_rectangle" and d[2].get(
 check("na een MCU-fout wordt alles opnieuw gestuurd, beginnend met RESET",
       len(ed.link.batches) > n_b and decode(ed.link.batches[n_b])[0][0] == proto.CMD["RESET"])
 n_b = len(ed.link.batches)
-ODD = ("stats", {"version": 8, "overruns": 0, "max_load_us": 80, "prog_len": 0, "blocksize": 48})
+ODD = ("stats", {"version": 8, "overruns": 0, "max_load_us": 80, "prog_len": 0, "blocksize": 48, "sample_rate": 48000})
 GOOD = ("stats", dict(ODD[1], prog_len=len(ed.compiled.program)))
 def resets():
     return sum(c[0] == proto.CMD["RESET"] for b in ed.link.batches[n_b:] for c in decode(b))
@@ -948,7 +949,7 @@ check("audio-IO krijgt een eigen kleur", any(d[0] == "draw_rectangle" and d[2].g
 check("midi-box krijgt dezelfde kleur als audio, zonder label ernaast (de tekst in de box zegt het al)",
       any(d[0] == "draw_rectangle" and d[2].get("fill") == editor.IO_FILL["io"] for d in fake.draws if isinstance(d[2], dict))
       and not any(d[0] == "draw_text" and "<- " in str(d[1][1]) for d in fake.draws))
-edd.link.events.put(("stats", {"version": 8, "overruns": 0, "max_load_us": 400, "prog_len": 10, "blocksize": 48}))
+edd.link.events.put(("stats", {"version": 8, "overruns": 0, "max_load_us": 400, "prog_len": 10, "blocksize": 48, "sample_rate": 48000}))
 edd.link.events.put(("activity", {"in": [255] + [0] * 9, "out": [128] * 10, "midi_in": 3, "midi_out": 0})); edd.poll_events()
 check("cpu%: 400 us in een blok van 1 ms = 40%", edd.cpu == 40 and edd.blocksize == 48, (edd.cpu, edd.blocksize))
 check("globale info: samplerate, blok, cpu", edd.info_text() == "48 kHz   blok 48   cpu 40%", edd.info_text())
@@ -1473,6 +1474,37 @@ sub = next(u for u, n in edp.cv.graph.nodes.items() if n.get("sub") is not None)
 check("profiler: een patcher telt zijn inhoud op", edp.box_load(sub) is not None and abs(edp.box_load(sub) - 20.0) < 1e-6, str(edp.box_load(sub)))
 edp.link.events.put(("error", "BAD_CMD", proto.SPEC["commands"]["PROFILE"])); edp.poll_events()
 check("profiler: BAD_CMD zet het vinkje uit", not edp.prof_on and fake.values.get(edp.prof_chk) is False and "klok" in edp.note, edp.note)
+
+# ---- samplerate en blokgrootte (AUDIO) --------------------------------------------------------------------------
+import nodespec, tempfile
+def aud_sent(link):
+    return [struct.unpack("<IH", d[1]) for b in link.batches for d in decode(b) if d[0] == proto.CMD["AUDIO"]]
+PONGA = dict(PONG7, flags=9, rates=[16000, 32000, 48000, 96000])
+eda = editor.Editor(); eda.build(); eda.link = FakeLink()
+ga = eda.cv.graph; ka = ga.add_node("const", [{"expr": "samplerate/2"}], (10, 10)); ga.connect(ka, ga.add_node("dac", [0], (10, 80)), 0)
+eda.link.events.put(("pong", dict(PONG7))); eda.poll_events()
+check("audio: een apparaat zonder AUDIO krijgt niets en toont geen keuze", not aud_sent(eda.link) and fake.config[eda.rate_combo]["show"] is False)
+eda = editor.Editor(); eda.build(); eda.link = FakeLink()
+ga = eda.cv.graph; ka = ga.add_node("const", [{"expr": "samplerate/2"}], (10, 10)); ga.connect(ka, ga.add_node("dac", [0], (10, 80)), 0)
+eda.link.events.put(("pong", PONGA)); eda.poll_events()
+check("audio: een lege MCU krijgt de samplerate van de patch", aud_sent(eda.link) == [(48000, 48)], str(aud_sent(eda.link)))
+eda.push_program(); eda.link.batches.clear(); eda.save_at = None
+fake.callbacks.get(eda.rate_combo, lambda s, v: eda.set_audio(rate=round(float(v.split()[2]) * 1000)))(eda.rate_combo, "sample rate: 96 kHz")
+eda.push_program()
+check("audio: kiezen stuurt AUDIO en plant opslaan", aud_sent(eda.link) == [(96000, 48)] and eda.save_at is not None, str(aud_sent(eda.link)))
+check("audio: uitdrukkingen met samplerate rekenen mee", struct.pack("<f", 48000.0) in b"".join(p for b in eda.link.batches for c, p in decode(b) if c == proto.CMD["MEM_WRITE"]))
+eda.set_audio(block=16)
+pa = os.path.join(tempfile.mkdtemp(), "snel.direk"); eda.write_patch(pa)
+check("audio: staat in het bestand", '"samplerate": 96000, "blocksize": 16' in open(pa, encoding="utf-8").read().split("\n")[0], open(pa, encoding="utf-8").read()[:120])
+edb = editor.Editor(); edb.build(); edb.link = None
+check("audio: nieuwe editor begint gewoon", (edb.rate, edb.block) == (48000, 48) and nodespec.SYSTEM_CONSTS["samplerate"] == 48000.0)
+fake.values[edb.file_name] = pa; edb.load()
+check("audio: laden neemt het over", (edb.rate, edb.block, nodespec.SYSTEM_CONSTS["blocksize"]) == (96000, 16, 16.0) and not edb.unsaved(), (edb.rate, edb.block))
+edb.use_audio(48000, 16)
+check("audio: een andere samplerate telt als niet opgeslagen", edb.unsaved())
+edb.use_audio(96000, 16); edb.link = FakeLink(); edb.pong = dict(PONGA, rates=[48000], blocks=(32, 64)); edb.send_audio()
+check("audio: kan het apparaat het niet, dan het dichtstbijzijnde, met een melding", aud_sent(edb.link) == [(48000, 32)] and (edb.rate, edb.block) == (48000, 32) and "kan 96 kHz" in edb.note, edb.note)
+nodespec.set_audio(*nodespec.AUDIO_DEFAULT)
 
 # ---- overbelastingsmodus (OVERLOAD) -----------------------------------------------------------------------------
 OVL = proto.SPEC["commands"]["OVERLOAD"]

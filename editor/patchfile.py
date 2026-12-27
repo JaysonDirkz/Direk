@@ -11,6 +11,7 @@
      "subs": {
       "echo": {"nodes": [...], "wires": [...]}}}
 
+- Bovenaan kunnen ook "samplerate" en "blocksize" staan (staan ze er niet: 48000 en 48).
 - Een box: "id", "type" (de Direk-naam uit nodes.json, dus los van hoe de editor hem toont), "args" (getal, tekst, null = lege
   plek, {"expr": "i+2"}), "pos", en wat er verder is: "w" "h" (maat), "flip" (true: ingangen links, uitgangen rechts), "val" (stand), "learn" (MIDI-learn), "cells" (stand en MIDI-learn per cel van een matrix), "rate" (geforceerd),
   "params" (waarden van een subpatch-box), "synced" (zie subfiles.py). Het id blijft altijd hetzelfde.
@@ -37,6 +38,7 @@ from nodespec import LOOKUP, MAXCH
 
 FORMAT = "direk"
 VERSION = 6                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst, 5 = MIDI-kanalen 0..15 (tools/convert_patches.py zet ze om)
+SETTINGS = ("update_hz", "samplerate", "blocksize")   # instellingen bij de patch; de laatste twee alleen als ze anders zijn dan gewoon
 EXT = ".direk"
 OLD_EXT = (".pd", ".json")
 HAS_SUB = ("sub", "loop", "if", "expr")            # soorten boxes met inhoud
@@ -159,8 +161,9 @@ def encode(data):
     """Graph.to_dict() (eventueel met update_hz) -> de dict van het bestand."""
     enc = _Encoder()
     out = {"format": FORMAT, "version": VERSION}
-    if data.get("update_hz") is not None:
-        out["update_hz"] = data["update_hz"]
+    for k in SETTINGS:
+        if data.get(k) is not None:
+            out[k] = data[k]
     out.update(enc.graph(data))
     if enc.subs:
         out["subs"] = enc.subs
@@ -191,7 +194,7 @@ def dumps(data):
 
 def file_text(f):
     """De dict van een bestand -> zijn tekst."""
-    head = ", ".join(f"{_line(k)}: {_line(f[k])}" for k in ("format", "version", "update_hz") if k in f)
+    head = ", ".join(f"{_line(k)}: {_line(f[k])}" for k in ("format", "version") + SETTINGS if k in f)
     text = "{" + head + ",\n" + _graph_text(f, " ")
     if "subs" in f:
         text += ',\n "subs": {' + ",".join(f'\n  {_line(k)}: {{\n{_graph_text(g, "   ")}}}' for k, g in f["subs"].items()) + "}"
@@ -400,8 +403,9 @@ def decode(f):
         out = _Decoder(subs).graph(f, "de patch")
     except RecursionError:
         raise PatchFileError("de patch is te diep genest")
-    if _is_num(f.get("update_hz")):
-        out["update_hz"] = f["update_hz"]
+    for k in SETTINGS:
+        if _is_num(f.get(k)):
+            out[k] = f[k]
     return out
 
 

@@ -1,5 +1,5 @@
 {
- "protocol_version": 39,
+ "protocol_version": 40,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -30,7 +30,8 @@
   "SETTINGS": 9,
   "LEARN": 10,
   "PROFILE": 11,
-  "OVERLOAD": 12
+  "OVERLOAD": 12,
+  "AUDIO": 13
  },
  "events": {
   "PONG": 129,
@@ -1363,7 +1364,7 @@
    "cname": "BLOCKSIZE",
    "name": "blocksize",
    "inputs": [],
-   "doc": "systeemconstante: het aantal samples per audioblok",
+   "doc": "systeemconstante: het aantal samples per audioblok (instelbaar in het menu Device)",
    "id": 61,
    "out": "samples per audioblok"
   },

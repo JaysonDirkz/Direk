@@ -35,7 +35,8 @@ inline uint32_t crc32Add(uint32_t c, const uint8_t* d, size_t n) {
 // Woorden voor het voorbereide programma (decode()), per programma: 11/16 per byte bytecode. Gewone patches gebruiken er 0,59 a 0,64; een paar
 // types zonder ingangen meer (adc: 1). validate() weigert wat niet past (TOO_BIG); de editor rekent het zelf na (prep_cap in devcommon.py).
 constexpr size_t kDecWords = DIREK_MAX_PROG / 16 * 11;
-constexpr size_t kBlobMax = 16 + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
+constexpr size_t kBlobHead = 22;                    // kop van het opslagbeeld
+constexpr size_t kBlobMax = kBlobHead + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
 constexpr int kAudioIn = DIREK_NADC;     // 10
 constexpr int kAudioOut = DIREK_NDAC;    // 10
 
@@ -61,6 +62,7 @@ class Engine {
   union DWord { uintptr_t u; float* p; const uint8_t* b; void* v; };   // een woord van het voorbereide programma (intern; publiek voor de blokkernels)
   Engine();
 
+  // Ook als de samplerate verandert (met de audio stil): buffers worden leeg en de DaisySP-boxen beginnen opnieuw.
   void init(float sampleRate);                       // roep voor de eerste process(), feed() en deserialize() aan, na hw.Init() (SDRAM)
   void setWriter(WriteFn fn, void* user = nullptr) { write_ = fn; write_user_ = user; }
   void setSaver(SaveFn fn, void* user = nullptr, SaveStepFn stepFn = nullptr) { save_ = fn; save_user_ = user; saveStep_ = stepFn; }
@@ -77,6 +79,15 @@ class Engine {
   // (direk::Host in Host.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
   void setOverloadModes(bool on) { ovlOn_ = on; }
   uint8_t overloadMode() const { return ovl_; }
+  // Optioneel: samplerate en blokgrootte kiest de editor (AUDIO), uit wat de firmware hier opgeeft: `n` samplerates (hooguit
+  // kAudioRates; de tabel moet blijven bestaan) en blokken van lo..hi samples. De kern bewaart de keuze (ook in het opslagbeeld) en
+  // zet zelf niets om: vraag in de hoofdlus takeAudio(), en zo ja: stop de audio, zet de codec om, init(rate) en start weer
+  // (direk::Host in Host.h vraagt het voor je). rate en block: waar de firmware mee begint. Zonder setAudioModes weigert de kern AUDIO.
+  static constexpr uint8_t kAudioRates = 8;
+  void setAudioModes(const uint32_t* rates, uint8_t n, uint16_t lo, uint16_t hi, uint32_t rate, uint16_t block);
+  bool takeAudio(uint32_t* rate, uint16_t* block);   // true: er is iets anders gekozen dan bij de vorige keer
+  // Een tick (blokdeel, bediening, MIDI) om de zoveel process()-aanroepen: voor blokken die veel korter zijn dan 1 ms. Gewoon 1.
+  void setBlocksPerTick(uint32_t k) { tickEvery_ = k ? k : 1; tickIn_ = 0; }
 
   // ---- audio ----------------------------------------------------------------
   // in[0..9] en out[0..9]: pointers naar `n` samples; `in` zelf of een nullptr-ingang is stilte, een nullptr-uitgang wordt overgeslagen.
@@ -239,11 +250,18 @@ class Engine {
   uint32_t lastProf_ = 0;
   ProfilerFn profiler_ = nullptr;
   bool ovlOn_ = false;                     // setOverloadModes: de firmware kent de overbelastingsmodi
+  bool audioOk(uint32_t rate, uint16_t block) const;
+  const uint32_t* audRates_ = nullptr;       // AUDIO: wat de firmware kan (setAudioModes), de keuze, en wat er al is ingesteld
+  uint8_t audN_ = 0;
+  uint16_t audLo_ = 0, audHi_ = 0, audBlock_ = 0, setBlock_ = 0;
+  uint32_t audRate_ = 0, setRate_ = 0;
+  uint32_t tickEvery_ = 1, tickIn_ = 0, tickSamps_ = 0;   // een tick om de zoveel blokken; blokken tot de volgende; samples per tick
   volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..4
   volatile uint8_t active_ = 0;
   // idle.skip: zoveel ticks draaien de bediening, de MIDI-waarden en wat daarvan afhangt nog. Elke gebeurtenis (MIDI, MEM_WRITE, een ander
   // programma) zet hem op 2, na de wijziging zelf: komt process() er net tussen, dan ziet de tick erna hem. De tweede tick zet de puls van
   // een trigger terug. evRun_: de keuze voor deze tick; evProg_: het programma van de vorige tick.
+  void startTick();
   void wake() {
 #if defined(__GNUC__)
     __asm__ volatile("" ::: "memory");     // de compiler laat de wijziging zelf voor deze schrijfactie staan
