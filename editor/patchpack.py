@@ -11,11 +11,11 @@ from patchfile import decode, encode
 
 # ---- de complete patch in de meta-ruimte ------------------------------------------------------------
 # Meta: [posities 2 x out_cells][mc-tabel ... tot PATCH_OFF][NGP3][lengte u32][zlib(JSON)]. Alleen als de meta-ruimte groot
-# genoeg is (16 kB); anders alleen posities en de mc-tabel. Verwijzingen in de mc-tabel zijn u16: een cel, of VREF + i voor de i-de virtuele box.
+# genoeg is (24 kB); anders alleen posities en de mc-tabel. Verwijzingen in de mc-tabel zijn u16: een cel, of VREF + i voor de i-de virtuele box.
 PATCH_MAGIC = b"NGP3"                                  # de patch zoals in een .direk-bestand (patchfile.encode)
 
 
-PATCH_OFF = 4096
+PATCH_OFF = 8192
 
 
 VREF = 0x8000

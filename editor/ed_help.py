@@ -1,12 +1,14 @@
 """Editor-deel: de uitleg bij de box onder de muis en het hulpvenster."""
+import struct
 import time
 import dearpygui.dearpygui as dpg
 
+import protocol as proto
 import subfiles
 from nodespec import grid_words
 from compiler import BANK, IF, LEARN_WIDGETS, LOOKUP_NODE, SYSEX_TEXT, TYPES, arg_names
 from protocol import SPEC
-from ui_style import HELP_KEYS, OK_GREEN, TIP_DELAY, WARN_AMBER, WHITE, use_palette
+from ui_style import HELP_KEYS, OK_GREEN, PROBE_S, TIP_DELAY, WIRE_TIP_CHANNELS, WIRE_TIP_DELAY, WARN_AMBER, WHITE, usb_label, use_palette
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
@@ -17,6 +19,8 @@ class EditorHelp:
     def tip_lines(self, hit):
         """Regels uitleg bij wat onder de muis ligt: ('box'|'slider'|'inlet'|'outlet', uid, slot) -> [str]."""
         kind, uid, slot = hit
+        if kind == "link":
+            return self.wire_tip(uid)
         if isinstance(uid, tuple):
             return self.item_tip(uid)
         n = self.cv.graph.nodes.get(uid)
@@ -67,6 +71,9 @@ class EditorHelp:
             lines += self.value_tip(uid)
         if spec.get("imm"):
             lines.append(f"vast nummer: {spec['imm']['name']}")
+            if spec["name"] in ("usb.in", "usb.out"):
+                k = self.usb[spec["name"] == "usb.out"]
+                lines.append(f"nu gekozen: {usb_label(self.usb)}" + ("" if n["args"] and n["args"][0] in range(k) else "; dit kanaal doet dan niets"))
         if spec["outs"]:
             lines.append("uitgangen: " + ", ".join(o["name"] for o in spec["outs"]))
         label = self.cv.midi_label(uid) if spec["name"].startswith("midi.") or self.cv.widget(uid) in LEARN_WIDGETS else ""
@@ -84,6 +91,53 @@ class EditorHelp:
             lines.append(f"* niet synchroon met subpatchers/{self.cv.sub_label(uid)}.direk: {subfiles.TEXT[st]} "
                          f"(rechtsklik: opnieuw laden of opslaan naar bestand)")
         return lines
+
+    # ---- de waarde op een draad: de editor leest de cel van de bron uit de MCU ---------------------------
+    def wire_tip(self, link):
+        """Wat er door een draad gaat, en van waar naar waar hij loopt."""
+        cv, g = self.cv, self.cv.graph
+        if link not in g.links:
+            return []
+        s, d, slot = link
+
+        def end(u, k, pins):
+            return cv.text_of(u).replace("\n", " ")[:40] + (f" ({k + 1})" if pins > 1 else "")
+        lines = [f"{end(s, g.outlet_of(link), cv.n_outlets(s))} -> {end(d, slot, len(cv.pins(d)))}"]
+        cells = self.wire_cells(link)
+        if not self.link:
+            return lines
+        vals = [self.probed.get(c) for c in cells[:WIRE_TIP_CHANNELS]]
+        shown = "  ".join("?" if v is None else f"{v:.4g}" for v in vals) or "?"
+        more = len(cells) - len(vals)
+        return [f"nu: {shown}" + (f"  (+{more} kanalen)" if more > 0 else "")] + lines
+
+    def wire_cells(self, link):
+        c = self.compiled
+        return c.wire(id(self.cv.graph), link) if c and c.wire else []
+
+    def probe(self, hit, now):
+        """Zolang de muis op een draad staat: vraag de waarde ervan op (DUMP van alleen die cellen)."""
+        if hit is None or hit[0] != "link":
+            self.probed = {}
+            return
+        if not self.link or self.pong is None or self.sync_state or self.dirty or now - self._probe_t < PROBE_S:
+            return
+        cells = sorted({c for c in self.wire_cells(hit[1])[:WIRE_TIP_CHANNELS] if c is not None})
+        if not cells:
+            return
+        first = cells[0] if cells[-1] - cells[0] < 64 else cells[self._probe_n % len(cells)]     # ver uit elkaar: om de beurt
+        last = cells[-1] if cells[-1] - cells[0] < 64 else first
+        self._probe_t, self._probe_n = now, self._probe_n + 1
+        try:
+            self.link.send_frames([proto.msg_dump(proto.DUMP_CELLS, 4 * first, 4 * (last - first + 1))])
+        except Exception as e:
+            self.disconnect(f"versturen mislukt: {e}", lost=True)
+
+    def on_probe(self, kind, data):
+        if kind == proto.DUMP_CELLS:
+            at, b = data
+            for k, (v,) in enumerate(struct.iter_unpack("<f", b)):
+                self.probed[at // 4 + k] = v
 
     def value_tip(self, p):
         """De regel met bereik en waarde van een bedieningsbox of onderdeel ([] als er niets bekend is)."""
@@ -120,13 +174,14 @@ class EditorHelp:
             hit = cv.hit(mx, my)
             if hit and hit[0] == "box" and (p := cv.item_at(hit[1], mx, my)) is not None:   # ook wat niet te bedienen is (meter)
                 hit = ("box", p, 0)
-            if hit and hit[0] == "link":
-                hit = None
         self._tip_hit = ((mx, my, hovered), self._scene, hit)
         key = tuple(hit) if hit else None
         if key != self._tip_key:                                # ander ding onder de muis: de wachttijd begint opnieuw
             self._tip_key, self._tip_since = key, now
-        self._tip = self.tip_lines(hit) if hit and now - self._tip_since >= TIP_DELAY else None
+            self.probed = {}
+        self.probe(hit, now)
+        delay = WIRE_TIP_DELAY if hit and hit[0] == "link" else TIP_DELAY
+        self._tip = self.tip_lines(hit) if hit and now - self._tip_since >= delay else None
 
     def build_help(self):
         with dpg.window(tag="help_win", label="Hulp", show=False, width=700, height=540, pos=[140, 70]):

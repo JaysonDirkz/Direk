@@ -32,7 +32,8 @@ MAX_ZOOM = 6.0                         # een patch met een enkele knop vult niet
 MIN_TOUCH = 44                         # kleiner is met een vinger lastig te raken (4,3 inch: ~5 mm)
 FIRST_NRPN = 8192                      # automatische nummers beginnen hier: ver van wat een patch zelf gebruikt
 MAX_NRPN = 240                         # de MCU onthoudt 256 NRPN's
-SHOWN = ("slider", "knob", "num", "toggle", "trigger")
+PUSH = ("trigger", "momentary")         # drukknoppen: aan zolang je drukt, zonder stand om te melden
+SHOWN = ("slider", "knob", "num", "toggle") + PUSH
 
 
 class TouchError(Exception):
@@ -116,7 +117,7 @@ def assign(root) -> int:
         spec = cv.kind_of(p)
         if cv.is_cell(p):
             continue
-        if (spec.get("grid") or spec.get("widget")) not in SHOWN or "trigger" in (spec.get("grid"), spec.get("widget")):
+        if (spec.get("grid") or spec.get("widget")) not in SHOWN or (spec.get("grid") or spec.get("widget")) in PUSH:
             n.pop("fb", None)                              # een trigger heeft geen stand om te melden
             continue
         rows, cols = grid_shape(n) if cv.is_grid(p) else (1, 1)
@@ -138,7 +139,7 @@ def assign(root) -> int:
         lr = n.get("learn")
         if lr and not lr.get("auto") and midi_bind(n, TYPES[n["type"]]) is not None:
             continue
-        if w == "trigger" or w == "toggle" and not is_stepped(n, TYPES[n["type"]]):
+        if w in PUSH or w == "toggle" and not is_stepped(n, TYPES[n["type"]]):
             if lr and lr.get("auto") and lr["kind"] == "note" and (lr["ch"], lr["num"]) not in notes:
                 notes.add((lr["ch"], lr["num"]))
             else:
@@ -191,7 +192,9 @@ def _item(cv, p, r, fb, warn):
         it["v"] = state_index(n.get("val") or 0.0, max(2, len(states)))
         if states:
             it["states"] = [_num(s) for s in states]
-    elif w != "trigger":
+    elif w in PUSH:
+        it["t"] = "trigger"                                # op het scherm is een momentary gewoon een trigger die je kunt vasthouden
+    else:
         lims = widget_limits(n, spec)
         lo, hi = fb_range(n, spec)
         it["lo"], it["hi"], it["v"] = _num(lo), _num(hi), _num(const_value(n, spec))
@@ -202,9 +205,9 @@ def _item(cv, p, r, fb, warn):
         it.pop("v", None)
     else:
         it["tx"] = _send(cv.node(p), spec)
-        if it["tx"] and it["tx"][0] not in ("nrpn", "cc") and w not in ("toggle", "trigger"):
+        if it["tx"] and it["tx"][0] not in ("nrpn", "cc") and w != "toggle" and w not in PUSH:
             warn.add("een slider, knob of num met MIDI-learn op iets anders dan een CC of NRPN is op het scherm minder precies")
-    if fb is not None and w != "trigger":
+    if fb is not None and w not in PUSH:
         it["rx"] = fb
     if min(r[2], r[3]) < MIN_TOUCH and not level:
         warn.add(f"sommige bediening is kleiner dan {MIN_TOUCH} pixels en lastig te raken; verdeel hem over meer pagina's (touch.a, touch.b)")
@@ -234,7 +237,7 @@ def layout(root, name="", screen=SCREEN):
                 items.append({"t": "text", "x": x, "y": y, "w": w, "h": h, "s": text})
                 continue
             if cv.is_grid(p):
-                if spec["grid"] != "trigger":
+                if spec["grid"] not in PUSH:
                     cells = max(cells, len(grid_cells(n)))
                 title_h = cv.title_h(n)
                 if title_h:

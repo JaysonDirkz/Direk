@@ -1,6 +1,8 @@
 // PC-testharnas rond de Daisy-bibliotheek (Engine). Leest regels van stdin:
 //   F <hex>          voer bytes in (seriele ontvangst)
 //   ADC <ch> <v..>   zet het ingangssignaal van kanaal ch (patroon, herhaalt zich over het blok)
+//   UIN <ch> <v..>   idem voor kanaal ch van USB-audio;  USBDECL 1/0   USB-audio kan (host.setUsbAudio) of niet: dan ook OUT 10..17, voor
+//                    de kanalen van de gekozen indeling (host.loop print "USB <in> <uit>" bij een andere)
 //   RUN <n>          draai n samples (alle 10 ingangen/uitgangen); print OUT <ch> <v..> voor elk kanaal
 //   MIDI <s> <d1> <d2>   midiIn;  MIDIRAW <hex>   ruwe stroom;  MOUT   haal alle uitgaande MIDI op ("MO s d1 d2")
 //   POLL <ms>        poll(ms);  SER <0|1>  verzendbuffer vol (0) of vrij (1)
@@ -12,9 +14,15 @@
 //   REBOOT           nieuwe Engine, deserialize uit het opgeslagen beeld ("BOOT 1/0")
 //   V                print "VAL <cellen>" en "PLEN <n>" (afsluiter)
 // direk::Host en direk::FlashStore (Host.h):
-//   HRUN <n> <us>    host.audio over n samples, het blok "kost" us microseconden (nepklok); uitgangen beginnen op 777 (= niet
+//   SPAN <n>         RUN rekent voortaan voor de tijd van n samples (process() met span; 0 = gewoon)
+//   HRUN <n> <us> [c]  host.audio over n samples, het blok "kost" us microseconden (nepklok) + c/100 per gerekende sample; uitgangen beginnen op 777 (= niet
 //                    aangeraakt); print OUT-regels en "HP <hex>" (wat er naar de MIDI-poort ging, ook leeg)
+//   AUDDECL 1/0      samplerates 16/32/48/96 kHz en blokken 8..128 instelbaar (host.setAudioModes) of niet; host.loop print dan
+//                    "AUDIO <rate> <blok>" als er iets anders gekozen is, en zet het om (host.setAudio)
+//   HLEN             "HLEN <n>": zoveel samples rekent het volgende blok in modus 4 (0 = allemaal)
 //   HCLOCK 0/1       klok uit/aan (setClock);  HMIN <hex>  bytes in de ontvangst van de MIDI-poort;  HROOM <n>  ruimte in de zendbuffer
+//   HIRQ <us>        host.audioIrq: de audio-interrupt duurde in totaal us (na HRUN)
+//   HWRITER          host.setWriter (berichten verzamelen);  HHOLD 0/1   setRxHold uit/aan (print dan "HOLD 0/1")
 //   HRX <hex>        host.rx (editorbytes);  HLOOP <ms>   host.loop
 //   FSBEGIN <base>   FlashStore (sectoren van 256 bytes, 64 kB nepflash) aansluiten en laden: "FSB 0/1"
 //   FSSTAT           "FSSTAT <wissen> <schrijven>" sinds de vorige FSSTAT;  FSPOKE <off> <v>  een byte in de nepflash zetten
@@ -25,13 +33,14 @@
 #include <vector>
 #include <new>
 #include "Engine.h"
+#define DIREK_HOST_BLOCK_MAX 128
 #include "Host.h"
 
 static bool serOk = true;
 static std::vector<uint8_t> flash;
 static float sr = 48000.f;
-static float adc[10][64];
-static int adcLen[10];
+static float adc[direk::kAllIn][64];
+static int adcLen[direk::kAllIn];
 
 static bool wr(const uint8_t* d, size_t n, void*) {
   if (!serOk) return false;
@@ -44,6 +53,9 @@ static void fakeTimer(bool on) { printf("TIMER %d\n", on ? 1 : 0); }
 static bool sv(const uint8_t* d, size_t n, void*) { flash.assign(d, d + n); printf("FLASH %zu\n", n); return true; }
 
 // ---- Host/FlashStore ----
+static constexpr int IN = direk::kAllIn, OUT = direk::kAllOut;
+static bool usb = false;
+static int span = 0;
 static uint32_t hcost = 0, hclock = 0;
 static uint32_t fakeTicks() { hclock += hcost; return hclock; }     // t0 en t1: het verschil is hcost
 struct FakePort : direk::MidiPort {
@@ -57,6 +69,7 @@ struct FakePort : direk::MidiPort {
   void write(const uint8_t* b, size_t n) override { sent.insert(sent.end(), b, b + n); roomLeft -= n; }
 };
 static FakePort port;
+static void fakeHold(bool on) { printf("HOLD %d\n", on ? 1 : 0); }
 struct FakeFlash : direk::Flash {
   uint8_t m[65536];
   int erases = 0, writes = 0;
@@ -69,6 +82,12 @@ struct FakeFlash : direk::Flash {
     writes++; return true;
   }
 };
+static direk::Host* hostp = nullptr;
+static const uint32_t kRates[] = {16000, 32000, 48000, 96000};
+static direk::Engine* gp = nullptr;
+static void setAudio(uint32_t r, uint16_t b) {
+  if (gp->usbAudio()) printf("USB %d %d\n", gp->usbIn(), gp->usbOut());
+  printf("AUDIO %u %u\n", (unsigned)r, (unsigned)b); hostp->setAudio(r, b); }
 static FakeFlash fflash;
 static direk::FlashStore<256>* store = nullptr;
 static std::vector<uint8_t> unhex(const char* rest) {
@@ -97,9 +116,10 @@ int main() {
         for (size_t i = 0; hex[i] && hex[i + 1]; i += 2) { unsigned v; sscanf(hex + i, "%2x", &v); b.push_back((uint8_t)v); }
         g->feed(b.data(), b.size());
       }
-    } else if (!strcmp(cmd, "ADC")) {
+    } else if (!strcmp(cmd, "ADC") || !strcmp(cmd, "UIN")) {
       int ch, n = 0, k;
       if (sscanf(rest, "%d%n", &ch, &k) == 1) {
+        if (cmd[0] == 'U') ch += direk::kAudioIn;
         rest += k;
         float v;
         while (n < 64 && sscanf(rest, "%f%n", &v, &k) == 1) { adc[ch][n++] = v; rest += k; }
@@ -107,19 +127,28 @@ int main() {
       }
     } else if (!strcmp(cmd, "RUN")) {
       int n = 1; sscanf(rest, "%d", &n);
-      std::vector<std::vector<float>> in(10, std::vector<float>(n, 0.f)), out(10, std::vector<float>(n, 0.f));
-      const float* ip[10]; float* op[10];
-      for (int c = 0; c < 10; c++) {
+      std::vector<std::vector<float>> in(IN, std::vector<float>(n, 0.f)), out(OUT, std::vector<float>(n, 0.f));
+      const float* ip[IN]; float* op[OUT];
+      for (int c = 0; c < IN; c++) {
         for (int i = 0; i < n; i++) in[c][i] = adcLen[c] ? adc[c][i % adcLen[c]] : 0.f;
         ip[c] = in[c].data(); op[c] = out[c].data();
+        if (c >= 10 + g->usbIn()) ip[c] = nullptr;
+        if (c >= 10 + g->usbOut()) op[c] = nullptr;
       }
-      g->process(ip, op, n);
-      for (int c = 0; c < 10; c++) {
+      g->process(ip, op, n, span);
+      for (int c = 0; c < (g->usbAudio() ? OUT : 10); c++) {
+        if (!op[c]) { printf("OUT %d\n", c); continue; }
         printf("OUT %d", c);
         for (int i = 0; i < n; i++) printf(" %.9g", out[c][i]);
         printf("\n");
       }
     } else if (!strcmp(cmd, "MIDI")) { int s, a, b; if (sscanf(rest, "%d %d %d", &s, &a, &b) == 3) g->midiIn((uint8_t)s, (uint8_t)a, (uint8_t)b); }
+    else if (!strcmp(cmd, "SPAN")) sscanf(rest, "%d", &span);
+    else if (!strcmp(cmd, "AUDDECL")) {
+      int v; if (sscanf(rest, "%d", &v) == 1) { hostp = host; gp = g; host->setAudioModes(setAudio, kRates, v ? 4 : 0, 8, 128, 48000, 48); }
+    }
+    else if (!strcmp(cmd, "USBDECL")) { int v; if (sscanf(rest, "%d", &v) == 1) { usb = v != 0; host->setUsbAudio(usb); } }
+    else if (!strcmp(cmd, "HLEN")) printf("HLEN %d\n", (int)host->reduced());
     else if (!strcmp(cmd, "MIDIRAW")) {
       static char hex[8000]; std::vector<uint8_t> b;
       if (sscanf(rest, "%7999s", hex) == 1) {
@@ -143,18 +172,23 @@ int main() {
       delete host; delete g; g = new direk::Engine();
       g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true); g->cellsDivMs = 0xFFFF;
       host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+      hostp = host; gp = g; host->setAudioModes(setAudio, kRates, 4, 8, 128, 48000, 48); host->setUsbAudio(usb);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
-      int n = 1; unsigned us = 0; sscanf(rest, "%d %u", &n, &us); hcost = us;
-      std::vector<std::vector<float>> in(10, std::vector<float>(n, 0.f)), out(10, std::vector<float>(n, 777.f));
-      const float* ip[10]; float* op[10];
-      for (int c = 0; c < 10; c++) {
+      int n = 1; unsigned us = 0, per = 0; sscanf(rest, "%d %u %u", &n, &us, &per);
+      hcost = us + per * (unsigned)(host->reduced() ? host->reduced() : n) / 100;
+      std::vector<std::vector<float>> in(IN, std::vector<float>(n, 0.f)), out(OUT, std::vector<float>(n, 777.f));
+      const float* ip[IN]; float* op[OUT];
+      for (int c = 0; c < IN; c++) {
         for (int i = 0; i < n; i++) in[c][i] = adcLen[c] ? adc[c][i % adcLen[c]] : 0.f;
         ip[c] = in[c].data(); op[c] = out[c].data();
+        if (c >= 10 + g->usbIn()) ip[c] = nullptr;
+        if (c >= 10 + g->usbOut()) op[c] = nullptr;
       }
       port.sent.clear();
       host->audio(ip, op, n);
-      for (int c = 0; c < 10; c++) {
+      for (int c = 0; c < (g->usbAudio() ? OUT : 10); c++) {
+        if (!op[c]) { printf("OUT %d\n", c); continue; }
         printf("OUT %d", c);
         for (int i = 0; i < n; i++) printf(" %.9g", out[c][i]);
         printf("\n");
@@ -162,6 +196,9 @@ int main() {
       printf("HP "); for (uint8_t b : port.sent) printf("%02x", b); printf("\n");
     } else if (!strcmp(cmd, "HCLOCK")) { int v; if (sscanf(rest, "%d", &v) == 1) host->setClock(v ? fakeTicks : nullptr, 1); }
     else if (!strcmp(cmd, "HMIN")) { auto b = unhex(rest); port.in.insert(port.in.end(), b.begin(), b.end()); }
+    else if (!strcmp(cmd, "HIRQ")) { unsigned v; if (sscanf(rest, "%u", &v) == 1) host->audioIrq(v); }
+    else if (!strcmp(cmd, "HWRITER")) host->setWriter(wr);
+    else if (!strcmp(cmd, "HHOLD")) { int v; if (sscanf(rest, "%d", &v) == 1) host->setRxHold(v ? fakeHold : nullptr); }
     else if (!strcmp(cmd, "HROOM")) { unsigned v; if (sscanf(rest, "%u", &v) == 1) port.roomLeft = v; }
     else if (!strcmp(cmd, "HRX")) { auto b = unhex(rest); host->rx(b.data(), b.size()); }
     else if (!strcmp(cmd, "HLOOP")) { unsigned ms; if (sscanf(rest, "%u", &ms) == 1) host->loop(ms); }

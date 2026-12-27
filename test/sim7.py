@@ -85,6 +85,8 @@ class Harness7:
                     self.events.append((c, pl))
             elif o.startswith("OUT "):
                 parts = o.split()
+                while len(self.out) <= int(parts[1]):       # 10..17: alleen met USB-audio (USBDECL 1)
+                    self.out.append([])
                 self.out[int(parts[1])] = [float(x) for x in parts[2:]]
             elif o.startswith("MO "):
                 self.midi_out.append(tuple(int(x) for x in o.split()[1:]))
@@ -115,6 +117,9 @@ class Harness7:
 
     def adc(self, ch, vals):
         self.cmd(f"ADC {ch} " + " ".join(f"{v:.9g}" for v in vals))
+
+    def usb(self, ch, vals):
+        self.cmd(f"UIN {ch} " + " ".join(f"{v:.9g}" for v in vals))
 
     def run(self, n=1):
         self.cmd(f"RUN {n}")
@@ -257,7 +262,10 @@ def ref_op7(cname, v, st):
     if cname in ("PHASOR", "LFO"):
         t = st[0] + a / SR
         t -= math.floor(t)
-        return (t if cname == "PHASOR" else (t * 2 if t < 0.5 else (1 - t) * 2)), [t, 0.0]
+        if cname == "PHASOR":
+            t = 0.0 if v[2] > 0 else t
+            return t + v[1] - math.floor(t + v[1]), [t, 0.0]
+        return (t * 2 if t < 0.5 else (1 - t) * 2), [t, 0.0]
     if cname == "SIN": return math.sin(2 * math.pi * (a - math.floor(a))), st
     if cname == "MTOF": return 440.0 * 2 ** ((a - 69) / 12), st
     raise KeyError(cname)

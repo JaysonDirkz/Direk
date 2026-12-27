@@ -17,8 +17,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `*` | `mul` | a, b = 0 | a * b, verzadigend |
 | `/` | `div` | a, b = 0 | a / b; delen door 0 geeft 0 |
 | `%` | `mod` | a, b = 0 | rest van a / b (teken van a, zoals fmod); b = 0 geeft 0 |
-| `neg` |  | a | -a |
-| `abs` |  | a | absolute waarde |
+| `neg` |  | a = 0 | -a |
+| `abs` |  | a = 0 | absolute waarde |
 | `==` | `eq` | a, b = 0 | a == b |
 | `!=` | `ne` | a, b = 0 | a != b |
 | `<` | `lt` | a, b = 0 | a < b |
@@ -27,11 +27,11 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `>=` | `ge` | a, b = 0 | a >= b |
 | `&&` | `and` | a, b = 0 | a && b (ongelijk aan 0 is waar) |
 | `||` | `or` | a, b = 0 | a || b |
-| `!` | `not` | a | !a |
+| `!` | `not` | a = 0 | !a |
 | `&` | `band` | a, b = 0 | a & b op de gehele delen |
 | `|` | `bor` | a, b = 0 | a | b op de gehele delen |
 | `^` | `xor` | a, b = 0 | a ^ b op de gehele delen |
-| `~` | `bnot` | a | ~a op het gehele deel |
+| `~` | `bnot` | a = 0 | ~a op het gehele deel |
 | `<<` | `shl` | a, b = 1 | gehele deel van a << b (b begrensd op 0..15) |
 | `>>` | `shr` | a, b = 1 | gehele deel van a >> b (b begrensd op 0..15) |
 | `?` |  | c, a = 1, b = 0 | c ? a : b: kiest een van twee waarden (in de notatie met haakjes: if(c, a, b)); een deel van de patch aan- en uitzetten doe je met de box if |
@@ -49,9 +49,9 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `counter` |  | inc, min = 0, max = 16, reset | telt per sample inc op (op block-rate: per tick) en geeft meteen de nieuwe stand; begint op min, blijft binnen min..max (max exclusief) en begint dan opnieuw bij min; reset > 0 zet hem op min |
 | `acc` |  | in, lo = 0, hi = 1 | telt in op bij de som (per sample, op block-rate per tick), begrensd op lo..hi |
 | `latch` |  | in, trig | neemt in over bij een stijgende flank van trig, en houdt die vast |
-| `phasor` |  | freq = 0 | ramp 0..1 met freq Hz |
+| `phasor` |  | freq = 0, phase = 0, reset | ramp 0..1 met freq Hz, verschoven met phase; reset > 0 zet hem op 0 |
 | `lfo` |  | freq = 1 | driehoek 0..1 met freq Hz |
-| `sin` |  | phase | sinus van fase 0..1 (een periode), geeft -1..1 |
+| `sin` |  | phase = 0 | sinus van fase 0..1 (een periode), geeft -1..1 |
 | `bus.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7 |
 | `bus.join` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3 |
 | `bus.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2 |
@@ -65,20 +65,20 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `midi.bend` |  | ch = 1 | pitch bend op kanaal ch, -1..1 |
 | `midi.ccout` |  | v, ch = 1, cc = 1 | stuurt controller cc (waarde v*127, 0..1) op kanaal ch als de waarde, het kanaal of het nummer verandert; geeft v door |
 | `midi.noteout` |  | note, gate, ch = 1, vel = 1 | stuurt een noot, letterlijk: gate > 0 geeft een note-on, anders een note-off, met noot, vel en kanaal zoals ze binnenkomen. Verstuurt bij het laden en als een van de ingangen verandert. Geeft gate door |
-| `mtof` |  | note | MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz) |
+| `mtof` |  | note = 0 | MIDI-nootnummer naar frequentie in Hz (69 = 440 Hz) |
 | `noise` |  |  | ruisgenerator: een nieuwe willekeurige waarde -1..1 per sample |
 | `sah` |  | ctrl, sig | sample and hold: zolang ctrl niet 0 is volgt de uitgang sig, bij ctrl 0 blijft de laatste waarde staan |
 | `posdelta` |  | in, min = 0, max = 1 | verschil met de vorige waarde van in; een negatief verschil telt als positief verschil dat om min..max (max exclusief) heen loopt |
 | `negdelta` |  | in, min = 0, max = 1 | verschil met de vorige waarde van in; een positief verschil telt als negatief verschil dat om min..max (max exclusief) heen loopt |
 | `samplerate` |  |  | systeemconstante: de samplerate in Hz |
-| `blocksize` |  |  | systeemconstante: het aantal samples per audioblok |
+| `blocksize` |  |  | systeemconstante: het aantal samples per audioblok (instelbaar in het menu Device) |
 | `uptime` |  |  | systeemconstante: samples sinds het opstarten (telt tot 16777215 en begint dan opnieuw, vanwege float-precisie) |
-| `s2ms` |  | in | samples naar milliseconden |
-| `ms2s` |  | in | milliseconden naar samples |
-| `ms2hz` |  | in | periode in milliseconden naar frequentie in Hz (0 geeft 0) |
-| `hz2ms` |  | in | frequentie in Hz naar periode in milliseconden (0 geeft 0) |
-| `s2hz` |  | in | periode in samples naar frequentie in Hz (0 geeft 0) |
-| `hz2s` |  | in | frequentie in Hz naar periode in samples (0 geeft 0) |
+| `s2ms` |  | in = 0 | samples naar milliseconden |
+| `ms2s` |  | in = 0 | milliseconden naar samples |
+| `ms2hz` |  | in = 0 | periode in milliseconden naar frequentie in Hz (0 geeft 0) |
+| `hz2ms` |  | in = 0 | frequentie in Hz naar periode in milliseconden (0 geeft 0) |
+| `s2hz` |  | in = 0 | periode in samples naar frequentie in Hz (0 geeft 0) |
+| `hz2s` |  | in = 0 | frequentie in Hz naar periode in samples (0 geeft 0) |
 | `buffer` |  |  | declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte |
 | `write` |  | index, waarde | schrijft waarde op plek index van de buffer; modus voor index buiten de buffer: clip (vastzetten), wrap (omlopen), fold (heen en weer) of zero (niet schrijven). Uitgang = grootte van de buffer. De naam mag ook die van een matrix zijn (knobs steps 4 2): dan is index het nummer van de cel, en schrijft hij alleen als index of waarde verandert (binnen min en max, bij toggles de dichtstbijzijnde stand); dat kan niet als er aan de matrix een draad op waarde of stand zit |
 | `read` |  | index | leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0). De naam mag ook die van een matrix zijn (knobs steps 4 2): dan is index het nummer van de cel |
@@ -94,6 +94,7 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `knob` | `potmeter`, `dial` | min = 0, max = 1 | draaiknop (potmeter) met eigen grenzen: een constante die je instelt door verticaal over de knop te slepen (Shift = fijn); de kop verplaatst de box. Ingang: met een draad toont de knop de waarde van het signaal in zijn bereik en is hij niet te bedienen; de uitgang geeft die waarde door |
 | `toggle` |  | in, index | schakelaar: een klik of een flank op de ingang zet hem aan (1) of uit (0); slepen verplaatst de box. toggle 5 10 wisselt tussen 5 en 10. Met drie of meer waarden (toggle 0 5 7) is het een schuifregelaar met die standen, en komt er een ingang index bij |
 | `trigger` | `bang`, `button` | in | knop: een klik of een flank op de ingang geeft een puls van een tick (block-rate, ~1 ms; met een sample-rate ingang een sample); slepen verplaatst de box |
+| `momentary` | `mom` | in | drukknop die aan is zolang je hem ingedrukt houdt, met de muis, met een geleerde noot of via de ingang; aan de linker- of bovenrand (of met Ctrl) versleep je de box |
 | `meter` | `vu` | in | VU-meter: verticale balk met de piek van het signaal (valt in ongeveer 0,3 s terug); geen uitgang |
 | `midi.sysexoutbuf` |  | gate | stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0..127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door. |
 | `midi.sysexout` |  | "tekst", bytes en lege plekken (ingangen) door elkaar | stuurt sysex F0 ... F7 als een ingang verandert (en bij het laden): midi.sysexout("abc", , 65, ) geeft F0 'a' 'b' 'c' <in1> 65 <in2> F7. Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een ingang wordt een byte (afgerond, begrensd op 0..127). Hoogstens 254 bytes *(editor)* |
@@ -106,7 +107,10 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `nums` |  | naam (woord, mag weg), row|col (woord, mag weg), row, col, waarde, index, rijen = 1 (vast), kolommen = 4 (vast), min = 0 (vast), max = 0 (vast) | getalboxen in rijen en kolommen: nums 2 4 geeft 2 rijen en 4 kolommen, nums 2 4 0 127 met bereik 0 tot 127 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. Een woord vooraan is een naam (nums steps 4 2): dan leest en schrijft [read steps] en [write steps] de cellen op index. row of col (nums steps col 4 2) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag. Uitgangen: 1 `row`: de gekozen rij; 2 `col`: de gekozen kolom; 3 `waarde`: het gekozen getal; 4 `index`: het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col) |
 | `toggles` |  | naam (woord, mag weg), row|col (woord, mag weg), row, col, waarde, index, stand, rijen = 1 (vast), kolommen = 4 (vast) | schakelaars in rijen en kolommen: toggles 4 16 geeft 4 rijen en 16 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Getallen daarachter zijn de standen, voor elke cel dezelfde: toggles 4 2 10 20 30 (drie of meer: schuifregelaars, met een ingang stand). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. Een woord vooraan is een naam (toggles steps 4 2): dan leest en schrijft [read steps] en [write steps] de cellen op index. row of col (toggles steps col 4 2) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag. Uitgangen: 1 `row`: de gekozen rij; 2 `col`: de gekozen kolom; 3 `waarde`: 1 als de gekozen schakelaar aan staat, anders 0; met standen: de waarde van zijn stand; 4 `index`: het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col) |
 | `triggers` |  | naam (woord, mag weg), row|col (woord, mag weg), row, col, waarde, index, rijen = 1 (vast), kolommen = 4 (vast) | drukknoppen in rijen en kolommen: triggers 4 4 geeft 4 rijen en 4 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. row of col vooraan (triggers col 4 4) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag. Uitgangen: 1 `row`: de gekozen rij; 2 `col`: de gekozen kolom; 3 `waarde`: een puls van een tick (1) als de gekozen knop ingedrukt wordt, anders 0; 4 `index`: het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col) |
+| `momentaries` | `moms` | naam (woord, mag weg), row|col (woord, mag weg), row, col, waarde, index, rijen = 1 (vast), kolommen = 4 (vast) | drukknoppen in rijen en kolommen die aan zijn zolang je ze ingedrukt houdt (zoals momentary): momentaries 4 4 geeft 4 rijen en 4 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem in te drukken (muis of MIDI). Block-rate. Een woord vooraan is een naam (momentaries pads 4 4): dan leest [read pads] de cellen op index, ook als je er meer tegelijk indrukt. row of col (momentaries col 4 4) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag. Uitgangen: 1 `row`: de gekozen rij; 2 `col`: de gekozen kolom; 3 `waarde`: 1 zolang de gekozen knop ingedrukt is, anders 0; 4 `index`: het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col) |
 | `midi.clock` |  | div = 1 | MIDI-clock in (block-rate): clock met deler, start, stop en continue; song position zet de plek waar continue verdergaat. Uitgangen: 1 `clock`: een tick 1 bij elke div-de clock, geteld vanaf start (de eerste clock na start geeft een puls); loopt ook door als er na stop nog clock binnenkomt; 2 `run`: 1 na start of continue, 0 na stop; 3 `start`: een tick 1 bij start (het tellen begint opnieuw); 4 `continue`: een tick 1 bij continue (het tellen gaat verder waar stop het liet, of op de plek van song position) |
+| `usb.in` |  | n = 0 (vast nummer) | geluid van de computer, kanaal n (0..7), -1..1; kies eerst een indeling onder Options (usb audio), anders 0 |
+| `usb.out` |  | v, n = 0 (vast nummer) | v naar de computer, kanaal n (0..7); geeft v door; bij twee op hetzelfde kanaal wint de laatste; kies eerst een indeling onder Options (usb audio) |
 
 Alle waarden zijn float32; de graph draait per sample (samplerate, standaard 48 kHz), dus `z` is een sample vertraging en `phasor`/`lfo`/`sin` werken in Hz van het audiosignaal. Audio-ingangen `adc` en -uitgangen `dac` zijn -1..1. Waar = 1, onwaar = 0; elke waarde ongelijk aan 0 is waar. MIDI-kanalen zijn 1..16, de pitch van `midi.note` is een nootnummer (gebruik `mtof` voor Hz), `midi.cc` en de vel van `midi.note` zijn 0..1, `midi.bend` is -1..1.
 

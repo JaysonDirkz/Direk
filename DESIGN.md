@@ -10,7 +10,7 @@ oriëntatie en verwijst naar de bron.
 |---|---|
 | MCU | Electrosmith Daisy Seed: STM32H750, Cortex-M7 op 480 MHz, enkele kern, FPU enkelvoudige precisie |
 | Geheugen | intern RAM (budget voor de kern: 128 kB, zie 3), 64 MB SDRAM, QSPI-flash voor opslag |
-| Audio | 48 kHz, blokgrootte 48 (1 ms per blok); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
+| Audio | standaard 48 kHz, blokgrootte 48 (1 ms per blok); per patch te kiezen uit wat de firmware kan (`AUDIO`); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
 | Bibliotheken | de originele libDaisy en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
 | Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `core/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
@@ -41,10 +41,20 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Een pool** van woorden van 4 bytes, in twee stukken achter elkaar in een adresruimte:
   - **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard `limits.pool_fast_bytes` = 48 kB): eerst de cellen (`limits.cells`), daarna kleine objecten (tot 4 kB);
   - **groot** (SDRAM met `-DDIREK_POOL_SDRAM`, `DIREK_POOL_BIG_BYTES`): grote objecten en buffers. Standaard de hele SDRAM min 4 MB voor de gebruiker
-    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld.
+    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld en de meta.
+- **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
+  staat met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
+  de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
+  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
+  (`add500` 130456 -> 136418 cycli per blok; oorzaak niet uitgezocht). `add1000` kost 53 % cpu: het programma raakt eerder vol dan de cpu.
+  Protocol 37 (programma 16 kB): `dec_` heeft `kDecWords` = 11/16 woord per byte bytecode in plaats van 1 (patches gebruiken er 0,59 a 0,64), en de
+  profilertellers zijn `u16` in het gewone SRAM. `validate()` telt de woorden na (`TOO_BIG`), de compiler ook (`prep_cap`). Gelinkt (`examples/seed_basic`):
+  SRAM 419132, DTCM 91672 bytes, dus 39 kB voor de stack; zonder `-DDIREK_DTCM` past het niet meer in het SRAM. Gemeten: even snel als met 8 kB
+  (`add1000` 253902 -> 253006, sequencer 66526 -> 66488 cycli per blok, zelfde uitvoer); `add2000` kost 101 % cpu, dus nu is de cpu de grens.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
-  - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB;
+  - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
+  - het voorbereide programma ≤ 90 kB DTCM;
   - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB.
 - **Vrijgeven:** geheugen dat bij een compilatie vrijkomt wordt pas bij de **volgende** compilatie weer uitgedeeld: het oude programma
   draait door tot de wissel, en de MCU start nieuwe objecten en wist nieuwe buffers vóór de wissel. De MCU weigert (`BAD_ADDR`) een
@@ -69,7 +79,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   (`control_rate()` in de compiler, `clen_`/`dctl_` in de kern). Een box in het blokdeel rekent een keer per tick, met de regels van
   die rate: een puls duurt een tick, `counter`/`acc` tellen een keer per tick op, `delta`/`change` vergelijken met de vorige tick,
   `z` is een tick vertraging. Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
-  - **Bronnen:** bedieningsboxen (`toggle` en `trigger` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
+  - **Bronnen:** bedieningsboxen (`toggle`, `trigger` en `momentary` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
   - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.clock`, en `midi.in`: een bericht per
     tick, meer berichten in een tick wachten in de ring van 64) en de MIDI-uit-boxen. Een MIDI-uit-box met een audio-ingang leest de
     laatste sample van de vorige tick (het blokdeel rekent voor het sampledeel): een tick (1 ms) later dan per sample.
@@ -82,6 +92,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     krijgt een audio-rate ingang of wordt geforceerd.
   - **Automatisch sample-rate** (tenzij geforceerd, zie hieronder): wat op samples loopt of audio maakt: `adc`, `dac`, `phasor`, `lfo`,
     `noise`, `uptime`, `slide` (de smoother van block naar audio), `meter`, delays, en alle DaisySP-nodes (gestart op de audio-samplerate).
+  - **Achter een `dac`:** de uitgang van een `dac` is dezelfde draad als zijn ingang (keuze van de gebruiker, 2026-12-25). De compiler legt
+    zulke draden vooraf om naar de bron (`through_dacs`), dus een `dac` kost geen tick, verandert de rate niet en breekt geen lus. Eerst was
+    alles erachter sample-rate en zag een block-rate box het een tick later (een sysex met het nieuwe nummer en de oude waarde). Een `dac`
+    zonder draad erin geeft 0; `bus.dac` geeft zijn kanalen nog zelf door.
   - **Block → audio:** de waarde blijft de hele tick staan (trapjes); smoothing is een box (`slide`).
   - **Forceren** (protocol 26): per box `"rate": "block"` of `"sample"` in de patch (editor: rechtsklik of R, een `b`/`s` rechtsboven in de
     box). Geforceerd sample-rate: nooit in het blokdeel, en wat erop volgt dus ook niet. Geforceerd block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert de laatste
@@ -90,10 +104,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - **Tijd per rate:** een box rekent in de samples van zijn eigen rate. Hz is overal gelijk: een geforceerde `phasor`/`lfo` stapt met de
     tickduur (`oscInv_` in de kern, `n / samplerate` tijdens het blokdeel), dus 100 Hz blijft 100 Hz. Tijden in samples (`slide`,
     `counter`-stappen) tellen in het blokdeel in ticks; `ms2s` e.d. geven altijd audio-samples, `ticks2samps`/`samps2ticks` rekenen om
-    (een tick = nu een blok, `blocksize` samples). `samplerate` blijft de audio-samplerate.
-  - **Gepland:** een tick van ~1 ms los van de blokgrootte (elk blok als het blok >= 1 ms is, anders elke k blokken), zie
-    `projects/seed_mch_node` en de control routine.
-  - **Editor:** block-rate boxen en draden hebben een eigen kleur.
+    (een tick = een blok, bij korte blokken een paar: zie hieronder). `samplerate` blijft de audio-samplerate.
+  - **Tick bij korte blokken:** duurt een blok korter dan 1 ms, dan is een tick k blokken, met k = de blokken per ms afgerond
+    (`Host::setAudio`, `Engine::setBlocksPerTick`). Zo kost een blok van 8 niet zes keer zoveel bediening als een van 48. Het blokdeel
+    valt dan wel in een blok van de k: de piek per blok blijft, en die telt voor het budget. Vanaf 1 ms: een tick per blok.
+  - **Editor:** sample-rate boxen hebben een dikke rand, block-rate boxen een gewone (en in de gewone kleurmodi een eigen kleur); hun draden zijn dunner.
   - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
@@ -111,13 +126,77 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   de tellers zonder dat de interrupt ertussen schrijft, stuurt ze en zet de meting weer aan. Een programmawissel in de meting (`profDirty_`)
   gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een patcher
   alles erin op. De tests bouwen met `DIREK_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
+- **Samplerate en blokgrootte (`AUDIO`):** horen bij de patch: in het bestand (alleen als ze anders zijn dan 48000 en 48) en in het
+  opslagbeeld. De firmware meldt wat ze kan (`setAudioModes`, in PONG), de kern bewaart de keuze, en de firmware zet hem in de hoofdlus om
+  (`Host::loop` -> `AudioFn`): audio stil, codec om, `Engine::init` met de nieuwe samplerate, audio aan. `init` begint alle DaisySP-boxen
+  opnieuw en maakt de buffers leeg: hun coefficienten en tijden hangen van de samplerate af. De editor rekent `samplerate` en `blocksize` in uitdrukkingen
+  zelf uit (`SYSTEM_CONSTS`), dus na een keuze compileert hij opnieuw. Kan een apparaat de keuze van een patch niet, dan neemt de editor de
+  dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken; `Host` heeft voor
+  de overbelastingsmodi wel een heel blok nodig (`DIREK_HOST_BLOCK_MAX`, 136 bytes per sample).
+- **USB-audio (`USB_AUDIO`, `usb.in`/`usb.out`):** de verdeling van de kanalen hoort bij de patch, net als de samplerate, en gewoon staat het uit: aan
+  kost het intern geheugen, en de computer ziet een geluidskaart. Voor de kern zijn het gewoon ingang en uitgang 10 t/m 17 van `process()`
+  (`kAllIn`/`kAllOut`); een firmware die `setUsbAudio` niet aanroept geeft er 10 en krijgt nooit een programma met deze boxen.
+  - **Samen 8 kanalen van 16 bits:** USB van de Seed is full speed. 6 heen en 6 terug op 48 kHz is met de verpakking ongeveer 1% meer dan er in een ms
+    past (berekend); 4x4 laat ruimte voor de editor en het schijfje. Op 96 kHz past 8 kanalen niet, dus daar staat het uit.
+    Achter twee hubs achter elkaar viel op 48 kHz de opname stil zodra er ook afgespeeld werd (32 kHz ging wel); rechtstreeks in de computer liep het
+    een kwartier zonder gaten, samen met de sequencer (gemeten 2026-12-27).
+  - **Open: 8x0 op Windows.** Kanaal 7 en 8 kwamen de ene keer goed aan, en op een andere USB-poort als 0,707 keer kanaal 1 en 2: Windows behandelt 8 kanalen
+    als 7.1-surround. Andere luidsprekerplaatsen (`0xFF`) hielpen niet, en zonder plaatsen opent Windows de uitgang niet.
+  - **De klok van de Daisy volgt de computer** (PLL3, bijgesteld op het ms-signaal van USB): dan gaan er precies evenveel samples in als uit en
+    hoeft er niets omgerekend te worden. Alleen als USB-audio aan staat; anders blijft PLL3 zoals libDaisy hem zet. De breuk van PLL3 gaat pas bij het
+    eerste audioblok aan: de HAL van ST rekent de deler van de SAI verkeerd uit als hij al aan staat (48 kHz werd 32 kHz).
+  - **Andere verdeling = opnieuw aanmelden,** met een eigen serienummer per verdeling: Windows onthoudt per serienummer welk apparaat het was. De editor zoekt
+    het apparaat daarna op het deel van het nummer dat van de chip is. Pakketten die nog klaarstaan gaan eerst weg
+    (`cancelIn`), ook als de kabel eruit gaat terwijl de synth de Daisy aan houdt: anders bezetten ze de buffer van endpoint 0 en ziet Windows een
+    onbekend apparaat.
+  - **Luistert of speelt de computer niet, dan kost die richting niets.** Het rekenwerk (`UsbAudioParts.h`) staat los van de hardware, zodat de pc-test
+    klok, ringen en descriptors kan nagaan.
+  - Met de gewone libDaisy bouwt alles, maar zonder USB-audio: `USBD_MAX_NUM_INTERFACES` moet minstens 5 zijn (`DaisyUsb::kAudio`).
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
-  herstart overleeft. Zie `projects/seed_mch_node/main.cpp` (`AudioCallback`) voor de vier modi.
-- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
+  herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vijf modi.
+  Of een blok te laat is, hoort over de hele audio-interrupt te gaan, niet alleen over `process()`: de driver zet er de samples omheen om
+  (libDaisy met 10 in en 10 uit: ~38 us per blok van 1 ms). Anders is er een gebied net onder 100% waarin Host niets overslaat en de
+  hoofdlus nul rondes krijgt: de editor krijgt dan geen antwoord meer (gemeten op de Daisy). De firmware meldt de volledige duur met
+  `Host::audioIrq()`; op een Daisy doet `platform/daisy/DaisyAudioTime.h` dat.
+  Dat alleen is niet genoeg: precies op de grens zijn blokken om en om wel en niet te laat en blijft er gemiddeld toch niets over. De
+  hoofdlus heeft daarom recht op 2% van de tijd (`kMainShare`); Host telt op wat hij tekortkomt en slaat dan een blok over (ongeveer
+  een per 50 ms, alleen boven ~98%). Omdat die tijd kort is, gaan berichten verzameld naar USB (`Host::setWriter`, stukken tot 1 kB):
+  een dump op de grens ging van 14 s naar hooguit 2 s. Ontvangen gaat met tegendruk (`Host::setRxHold`, NAK op USB): eerder viel weg wat
+  niet in de ring paste (`BAD_CRC`). Draait de hoofdlus 250 blokken niet, dan laat Host de pc weer door, zodat een commando naar de
+  bootloader nog aankomt.
+- **Uitlezen (`DUMP`, `editor/dumpread.py`):** de editor vraagt de graph in stukken van 4 kB, een tegelijk, en controleert elk stuk (alle bytes binnen,
+  CRC-32). Reden: op Windows kunnen bytes wegvallen die de Daisy al bevestigd kreeg. Staat er zo'n 13 kB ongelezen klaar (de pc hoeft bij een dump maar
+  ~15 ms te haperen), dan annuleert `usbser.sys` zijn lopende leesopdracht van 4096 bytes en geeft het de 1 tot 5 pakketten die er al in zaten niet door
+  (gezien in een USB-logboek van Windows, 2026-12-26; met en zonder hub, ook met een kale testfirmware). Een grotere ontvangstbuffer hielp niet, en de
+  firmware kan het niet zien. Met stukken van 4 kB staat er nooit genoeg klaar om die grens met een dump te halen, en valt er toch iets weg, dan komt het opnieuw.
+  Eerst laadde de editor een onvolledige dump soms zonder melding als platte patch. Lukt het ophalen niet, dan verbreekt hij nu de verbinding: anders zou de
+  eerste wijziging de patch op de MCU overschrijven. Zendingen van een USB-pakket (geen half gevulde opdracht mogelijk) zijn ook gemeten: geen verschil in
+  verlies of tijd bovenop de stukken, dus weggelaten.
+- **Overbelastingsmodus 4 (lagere samplerate):** Host rekent `n` in plaats van 48 samples per blok, elk blok een minder tot het onder 97% komt,
+  en na 100 blokken terug naar het volgende viervoud als dat onder 94% blijft (per vier, want de rekenlussen gaan per vier samples: op de Daisy
+  kostte een sample boven een viervoud bij een lange `+`-keten onevenredig veel). Was langer toch te zwaar, dan wacht de volgende poging twee keer zo lang, tot 3,2 s. `Engine::process(in, out, n, span)` weet dat de `n` samples voor de tijd van `span`
+  zijn. De patch merkt er niets van: `samplerate`, `blocksize`, `ms2s` enz. geven de gewone waarden (de editor vult die namen ook als vast
+  getal in), en de boxen rekenen intern om met `rate_` = n / span en `up_` = span / n (phasor, lfo, slide, uptime). Het blokdeel telt in ticks
+  en verandert dus niet. Host rekent de ingangen terug naar `n` en legt tussen de uitgangssamples rechte lijnen, vanaf de laatste sample van het vorige blok.
+  - **DaisySP zonder fork en zonder `Init()`:** `Init()` wist de toestand, dus dat zou elk blok tikken. Frequentie telt in DaisySP als
+    f / samplerate en tijd als t x samplerate, dus de wrappers geven f x `gUp` en t x `gRate` door (`kRate` per wrapper zegt welke ingangen
+    opnieuw gezet moeten worden als de samplerate verandert; op de gewone samplerate kost dat een vergelijking per blok).
+  - **Delay:** wat al in de lijn staat is met de oude samplerate geschreven. De vertraging schuift daarom in precies een vertragingstijd naar zijn
+    nieuwe lengte: dan klinkt de oude inhoud op toon en blijft de echo in de maat. Verandert de samplerate steeds opnieuw binnen een lange
+    vertraging, dan is dat een benadering: de toonhoogte klopt, de echo loopt tijdelijk wat uit de pas (0,5 s delay tijdens het teruggroeien:
+    berekend ~25 ms) en komt weer goed.
+  - **Wat niet meeschuift:** wat al in de eigen lijn van `chorus`, `flanger`, `string`, `pitchshift` en `looper` staat (even een andere toonhoogte
+    tijdens het schuiven; een opname in `looper` blijft zo zolang de samplerate anders is dan bij de opname), vaste tijden en ruis binnen DaisySP (zie de lijst hieronder), en alles wat een patch zelf per sample telt of terugkoppelt:
+    `counter` en `acc` op audiosnelheid, `z`-lussen (een zelfgemaakt filter), `delta`.
+  - **Gemeten (elke DaisySP-box op zijn standaardwaarden, 48 tegen 40 samples, 40 Hz .. 5 kHz per halve octaaf):** toonhoogte overal gelijk, en
+    op deze na binnen ~2 dB per band: `phaser` (volgt zijn eigen lfo in vaste samples: tot 7 dB verschil in de filterdalen), `autowah`
+    (vaste volgtijden: tot 6 dB), `hihat` en `hihat.ring` (ruis met een vaste klok: tot 5 en 3 dB), `dust`, `drip` en `stringvoice` (toeval en
+    ruis per sample: tot 3 a 5 dB). Bij 24 samples wijken ook `snare`, `synthsd` en `bassdrum` hoorbaar af (vaste pulsen: 2 dB harder, 5 tot 8 dB in een band).
+    Alleen voor deze zou een wijziging in DaisySP iets opleveren.- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
-  elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. Elke byte
-  bytecode wordt hooguit een woord, dus `dec_` past altijd. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per
+  elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
+  telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per
   instructie per sample, voor en na deze indeling: `+` 27,5 -> 20,5; `phasor` 68 -> 58; DaisySP `ladder` 729 -> 690; patch.json 31 -> 27.
   Een grote `switch` tegenover computed goto scheelde in een prototype niets (13,2 tegen 12,9): wat per sample overblijft is de
   pointer per ingang (ook voor een constante) en de sprong. Blokuitvoering (een box rekent een heel blok) kwam in hetzelfde prototype op
@@ -128,7 +207,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   uitgang gaat naar de cel en, als de kop bit 30 heeft, naar de buffer `ob`. Een reeks instructies met eilandbit (bit 31) draait samen
   sample voor sample (`runIsland`, `step<false>`), zodat een draad terug in een lus de vorige sample leest, net als vroeger; een
   eiland leest alleen cellen. Ruwe MIDI (`midi.in`) wordt per stuk vooraf per sample uitgepakt (`rawSt_`...), zodat beide manieren
-  hetzelfde zien. De kop is `op | nummer << 8 (12 bits) | stap << 20 (10 bits) | ob << 30 | eiland << 31`; het nummer is voor
+  hetzelfde zien. De kop is `op | nummer << 8 (14 bits) | stap << 22 (8 bits) | ob << 30 | eiland << 31`; het nummer is voor
   de profiler, die alleen een pointer naar de draaiende kop krijgt (`curW_`), geen teller per instructie. `noise` krijgt zijn
   pc-afhankelijke optelling in het extra-woord.
   Stap 1: de compiler zet nog alles in een eiland (zelfde gedrag als ervoor). Gemeten (bench, cycli per instructie per sample):
@@ -219,6 +298,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     Zonder if-box verandert het programma niet.
   - **Vasthouden:** een overgeslagen box laat zijn cel staan, dus wie een cel leest krijgt vanzelf de laatste waarde. Leest iets buiten de if
     een tijdelijke buffer, dan volgt een `if.hold` die hem vult (ook audio houdt vast: keuze van de gebruiker, geen nul).
+    Een `z` in een lus draait na zijn lezers: gaat de if uit, dan staat in zijn cel al de *volgende* sample. Lezers buiten de if krijgen
+    daarom een kopie (`hold_z`): een `sah` aan het begin van het eiland die volgt zolang de poort aan is, zodat de laatst gehoorde waarde
+    blijft staan (keuze van de gebruiker, 2026-12-25). Dat kost per zo'n `z` een instructie per sample en een uitgangscel, en alleen als iets
+    buiten de if hem leest; een `z` buiten een lus (`z.blk`) houdt zelf al de goede waarde en kost niets extra. De kopie (te herkennen aan
+    toestand = uitgang) staat niet in de patch; `recall` neemt zijn cel over (`seen_holds`).
   - **Kern:** `decode()` rekent het sprongdoel uit (`w[-2]`), dus uit kost een test en een sprong per reeks, hoeveel boxen er ook in zitten.
     `validate()` eist dat een sprong op een instructie eindigt, binnen het blokdeel/sampledeel en (in een eiland) in het eiland blijft.
     `if.skip` staat als eigen geval in de twee uitvoerlussen; de andere typen krijgen er geen test bij.
@@ -286,12 +370,16 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Een toggle of trigger met een draad blijft wel te bedienen: een flank op de ingang werkt als een klik. De MCU zet de stand van zo'n
   toggle, dus hij staat in `views` en de editor neemt hem over (zoals bij MIDI-learn). Een puls van een trigger is te kort om terug te melden:
   `flatten()` zet er een `meter` aan (`lamp_fid`), waaraan de editor ziet dat hij afging; `adopt()` laat die meter weer weg.
+  Een **momentary** heeft wel een stand in zijn eigen cel, zoals een toggle, maar die telt alleen zolang je drukt: de editor schrijft 1 bij indrukken en 0 bij
+  loslaten, `midi.bind` volgt de noot (bron 3, actie 3), en de node schrijft alleen bij een wisseling op zijn ingang. Zo is er een plek waar alles samenkomt en
+  hoeft de MCU niets bij te houden. `kept_val` laat de stand weg uit bestand en kopie, en een net geladen node zet zijn cel op 0 (toestand 0), zodat
+  een knop die bij SAVE ingedrukt was niet blijft hangen. `momentaries` doet hetzelfde per cel.
   Een toggle met standen (`toggle 0 5 7`, `states` in `nodes.json`) is dezelfde node: achter zijn uitgang staan een cel met het nummer van de stand
   (`STATE_OUT`; `val` in de editor, en waar `midi.bind` in schrijft) en een cel per waarde. Zo kost het geen extra instructie, en een andere waarde stuurt
   alleen die cel. Vanaf drie standen (`is_stepped`) is hij voor het canvas een slider (`Canvas.widget`, `stepped`). MIDI schrijft bij een regelaar een
   waarde van 0 t/m n in die cel; de MCU en de editor (`state_index`) ronden die naar beneden af, zodat elke stand een even groot deel krijgt.
-  Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
-  `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles en triggers). De uitgangscellen zijn rij, kolom,
+  Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`, `momentaries`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
+  `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles, triggers en momentaries). De uitgangscellen zijn rij, kolom,
   waarde, index en daarachter een cel per stand; `draden` zegt welke van rij, kolom, waarde en index (en stand, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
   toestandscel schrijft de editor: volgnummer x 128 + cel + 1 van de cel die je aanraakte; de derde schrijft `midi.bindc`. Zo is een veld van
   64 cellen een instructie in plaats van tientallen boxes.
@@ -343,7 +431,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     `content_hash` van een subpatch is de md5 van zijn bestandstekst zonder standen;
   - `patchfile.write` schrijft naast het bestand en wisselt dan om: een mislukte opslag laat het oude bestand heel. Lezen controleert de
     vorm en geeft een `PatchFileError` met de box erbij, geen halve patch. Een bestand van een nieuwere versie wordt geweigerd.
-  - De patch op de MCU (`patchpack`, in de meta vanaf byte 4096) is dezelfde inhoud: `NGP3` + lengte + zlib(JSON `{"patch", "cells",
+  - De patch op de MCU (`patchpack`, in de meta vanaf byte 8192) is dezelfde inhoud: `NGP3` + lengte + zlib(JSON `{"patch", "cells",
     "bufs", "file"}`). De firmware ziet de meta als ondoorzichtige bytes, dus geen protocolwijziging. Een patch die nog als NGP2 (Pd-tekst)
     op de MCU staat komt terug als platte graph; opnieuw opslaan vanuit het bestand zet hem goed.
   - Waarom geen Pd-tekst meer (versie 3 en 4, 2026-12-21): die moest ook in Pd te openen zijn. Dat kostte `@`-attributen, boxen in draden,
@@ -362,16 +450,20 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   in `editor/boxtext.py`. `pd/` blijft zoals het was en wordt niet meegegenereerd.
 - **Interne nodes** (`"internal": true`, nu alleen `midi.bind`) maakt de compiler zelf; ze zijn niet te typen en staan niet in de hulp of `NODES.md`.
   `midi.bind` (MIDI-learn op een bedieningsbox) staat vooraan in het programma en schrijft via een ingang-pointer in de cel van de box;
-  zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. De MCU houdt daarvoor per kanaal
+  zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. Bij velocity (0 na noot uit) wisselt een bit per bericht
+  (`nvel`, bit 7), anders deed een pad dat altijd even hard slaat niets. De MCU houdt daarvoor per kanaal
   velocity en polyfone aftertouch per noot, kanaal-aftertouch en program change bij (≈ 4 kB).
 - **Instructie:** `[op][dst u16][toestand u16?][ingangen u16...][imm u8?][ruwe bytes]`; DaisySP: ruwe bytes `[adres u24][buffer-id?]`;
   `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `DIREK_ILEN` (≤ 255).
 - **Frames:** `COBS(cmd | payload | crc8) 0x00`, CRC-8 poly 0x07, little-endian, payload ≤ 200 bytes.
+- **Opnieuw sturen:** noemt STATS (1x per seconde) een andere programmalengte dan de editor stuurde, dan is de MCU herstart of ging er een
+  frame verloren, en stuurt de editor RESET en alles opnieuw. Pas bij twee keer op rij sinds de laatste wijziging: een enkele STATS kan van
+  vlak voor die wijziging zijn, en een onnodige RESET zet alle toestand terug (een sequencer begint dan hoorbaar opnieuw).
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een
   andere versie wordt bij het opstarten geweigerd.
-- **Limieten** (`limits` in `nodes.json`): 2048 cellen waarvan 1024 boxcellen, programma 4096 bytes, meta 16384 bytes (posities en mc-tabel
-  tot byte 4096, daarna de complete patch), 16 buffers.
+- **Limieten** (`limits` in `nodes.json`): 4096 cellen waarvan 2048 boxcellen, programma 16384 bytes, meta 24576 bytes (posities en mc-tabel
+  tot byte 8192, daarna de complete patch), 16 buffers.
 
 - **Touchscreen** (`editor/touch.py`, `touch/README.md`): de layout staat bij de patch in de meta-ruimte van de Daisy (na NGP3, als
   `NGT1` + lengte + CRC + zlib(JSON)), en het scherm haalt hem op met een sysex-verzoek om een stuk meta (`Engine::metaOut`: 16 bytes RAM, ~0,4 kB code,
@@ -390,6 +482,9 @@ python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (
 python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
 python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
+python3 test/test_usb_image.py    # het schijfbeeld voor de editor op de Daisy, teruggelezen als FAT12
+python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
+python3 test/test_update.py       # nieuwe versies: kijken, downloaden, vervangen (met een webserver op localhost)
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI
 python3 test/test_touch.py        # het touchscreen: adressen, layout, terugmelding tegen de kern, versturen (g++)

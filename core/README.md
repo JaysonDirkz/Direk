@@ -27,11 +27,17 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
                                          // graph.profileSample() ~20000x/s aanroept, met een hogere interruptprioriteit dan de audio
                                          // (zie projects/seed_mch_node/main.cpp: TIM5 op 19997 Hz)
    graph.setOverloadModes(true);         // optioneel: de editor kiest wat jouw audio-callback bij overbelasting doet;
-                                         // lees het met graph.overloadMode() (0..3; direk::Host doet het al, zie stap 4)
+                                         // lees het met graph.overloadMode() (0..4; direk::Host doet het al, zie stap 4)
+   graph.setAudioModes(rates, n, 8, 128, 48000, 48);   // optioneel: de editor kiest samplerate en blokgrootte uit deze; vraag dan in de
+                                         // hoofdlus graph.takeAudio(&rate, &blok) en zet je codec om (direk::Host vraagt het voor je)
+   graph.setUsbAudio(true);              // optioneel: usb.in en usb.out; process() krijgt dan 18 in- en uitgangen (kAllIn/kAllOut): 10..17 zijn
+                                         // de USB-kanalen, nullptr = dat kanaal is er niet. usbIn()/usbOut(): de gekozen verdeling; takeAudio
+                                         // meldt ook als die verandert (dus samen met setAudioModes)
    graph.deserialize(blob, len);         // optioneel: de bewaarde graph terugladen, voor de audio start
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
-   graph.process(in10, out10, n);
+   graph.process(in10, out10, n);        // met een vierde argument, span: n samples voor de tijd van span samples (lagere samplerate,
+                                         // zelfde toonhoogte en tempo; direk::Host gebruikt het voor overbelastingsmodus 4)
 
    // hoofdlus
    graph.feed(byte);                     // alles wat uit USB/UART van de editor komt
@@ -53,9 +59,14 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    MijnFlash flash;                                   // : direk::Flash
    direk::FlashStore<4096> store(flash, 0);              // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes
 
-   graph.init(sr); graph.setWriter(MijnUsbWrite);
+   graph.init(sr); host.setWriter(MijnUsbWrite);      // verzamelt berichten; de bytes blijven geldig tot de volgende geslaagde aanroep
+   host.setRxHold(MijnUsbHold);                       // optioneel: de pc laten wachten als de ontvangstring bijna vol is
    host.setClock(MijnTeller, tikkenPerUs);            // vrijlopende teller; zet ook de overbelastingsmodi aan
    host.setMidi(&mijnPoort);                          // optioneel: MIDI in voor en uit na elk blok, in de audio-callback
+   host.setAudioModes(ZetAudio, rates, n, 8, 128, 48000, 48);   // optioneel: samplerate en blokgrootte uit de editor; ZetAudio(rate, blok) stopt
+                                                      // de audio, zet de codec om, roept host.setAudio(rate, blok) aan en start weer
+   host.setUsbAudio(true);                            // optioneel: 8 kanalen USB-audio, 18 in- en uitgangen voor host.audio (zie graph.setUsbAudio);
+                                                      // op een Daisy doet platform/daisy/DaisyUsb.h de geluidskaart (direk::DaisyUsb::kAudio)
    store.begin(graph);                                // SAVE aansluiten en de bewaarde patch laden, voor de audio start
 
    audio-callback:      host.audio(in10, out10, n);
@@ -65,6 +76,14 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    Met MIDI per blok loopt MIDI in de maat door, ook als de hoofdlus stilstaat (flash schrijven, overbelasting). Je MIDI-poort mag dan
    niet blokkerend versturen (bijv. de bytes in de UART-FIFO zetten in `flush()`). Op een Daisy: `platform/daisy/DaisyMidiUart.h`
    (gewone libDaisy; start de ontvangst zelf opnieuw na een ontvangstfout, bijv. een kabel in- of uitpluggen).
+
+   Host meet zelf alleen `process()`. Het werk eromheen (samples omzetten in de audiodriver, MIDI) moet ook in het blok passen: meld aan
+   het eind van elke audio-interrupt de volledige duur met `host.audioIrq(tikken)`, dan telt het mee in het cpu-percentage en de
+   overbelasting. Anders kan een patch net te zwaar zijn zonder dat Host ingrijpt, en dan krijgt de editor geen antwoord meer. Op een
+   Daisy: `direk::DaisyAudioTime::begin(host, Ticks)` uit `platform/daisy/DaisyAudioTime.h` (alleen bij `BOOT_SRAM`).
+   De hoofdlus houdt altijd 2% van de tijd: vlak onder de 100% slaat Host daarvoor af en toe een blok over. `host.setWriter()` verstuurt
+   de berichten per ronde in een keer, zodat de editor ook dan vlot antwoord krijgt. Zonder `setRxHold()` vallen bytes weg als de
+   ontvangstring (4 kB) volloopt; op een Daisy: `direk::daisyUsbHold` uit `platform/daisy/DaisyUsbFlow.h`.
 
    `FlashStore` bewaart in twee vakken, elk met een kop (volgnummer, lengte, CRC32): opslaan gaat in het andere vak en de kop komt als
    laatste, dus valt de stroom weg tijdens een SAVE, dan laadt de vorige patch. Alleen sectoren die anders zijn worden gewist en
@@ -115,6 +134,7 @@ zonder `dsy.` werken nog bij het laden, zodat oude patches blijven werken. De vo
 Aanzetten in je firmware (zonder deze stappen meldt de firmware de nodes niet en weigert de editor ze):
 ```make
 CPP_SOURCES += Direk/core/EngineDaisySP.cpp
+C_DEFS      += -DDIREK_DTCM                          # voorbereid programma in het DTCM (scheelt 88 kB SRAM)
 C_DEFS      += -DDIREK_DAISYSP -DDIREK_POOL_SDRAM   # optioneel: -DDIREK_POOL_FAST_BYTES=... -DDIREK_POOL_BIG_BYTES=...
 DAISYSP_DIR ?= pad/naar/DaisySP          # libDaisy-stijl; bouw DaisySP eerst (make in DAISYSP_DIR)
 C_INCLUDES  += -I$(DAISYSP_DIR)/Source
@@ -132,17 +152,17 @@ Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
   (`APP_TYPE = BOOT_SRAM`, uit de originele libDaisy): flash eenmalig de bootloader met `make program-boot`, daarna je firmware met
   `make program-dfu` (de bootloader staat bij het opstarten even open voor DFU). `make program` (ST-Link naar de interne flash) werkt dan niet.
 - **Linkerscript:** libDaisy's eigen `STM32H750IB_sram.lds` zet `.bss` in het DTCM (128 kB), maar de statische data van een firmware met
-  Direk is groter (`sizeof(direk::Engine)` ca. 80 kB, het snelle deel van de pool 48 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
-  Het voorbeeld komt uit op ca. 423 kB SRAM (86%).
+  Direk is groter (`sizeof(direk::Engine)` ca. 51 kB, het snelle deel van de pool 56 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
+  Het voorbeeld komt met `-DDIREK_DTCM` (voorbereid programma in het DTCM) uit op ca. 409 kB SRAM (85%); zonder past het niet.
 - **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `direk::FlashStore` op offset 0
-  (twee vakken van 32 kB) past daar.
+  (twee vakken van 60 kB) past daar.
 
 Hoe het werkt:
 - **Een geheugenpool voor alles**, ingedeeld door de editor: de cellen (in- en uitgangen van de boxes, parameters, constanten, toestand), de DaisySP-objecten en de buffers.
   De MCU meldt in PONG hoe groot de pool is en hoeveel bytes elk DaisySP-object op deze firmware inneemt (`sizeof`); de editor kiest het adres van elk object en elke
   buffer en zet het in de instructie. De MCU deelt zelf niets uit en heeft geen allocator of heap: hij controleert alleen de indeling (binnen de pool, uitgelijnd,
   niets overlapt; anders `BAD_ADDR` en blijft het oude programma). Past iets niet, dan meldt de editor dat bij de box, voordat er iets verstuurd wordt.
-- De pool heeft twee stukken: **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard 48 kB, begint met de 2048 cellen = 8 kB) voor kleine objecten (tot 4 kB: oscillatoren,
+- De pool heeft twee stukken: **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard 56 kB, begint met de 4096 cellen = 16 kB) voor kleine objecten (tot 4 kB: oscillatoren,
   filters, envelopes, drums, ...) en **groot** (`DIREK_POOL_BIG_BYTES`) voor grote objecten en buffers; is het ene vol, dan kiest de editor het andere. Met `-DDIREK_POOL_SDRAM`
   staat het grote stuk in de SDRAM en krijgt het standaard **alles van de 64 MB SDRAM van de Seed** op `DIREK_SDRAM_RESERVE` na (4 MB voor je eigen `DSY_SDRAM_BSS`) = 60 MB.
   Eigen geheugen: `graph.setPool(fast, n, big, m)` (voor de eerste commit). Ter indicatie (Cortex-M7): een `delay` kost 384 kB, `pitchshift` 128 kB, `phaser` 75 kB,
@@ -171,13 +191,13 @@ Hoe het werkt:
   `graph.setPool(...)`. Laad je de graph uit de Daisy terug in de editor, dan komen buffers met hun naam terug als de editor de patch in de Daisy bewaard had;
   anders als `b0`, `b1`, ... en `bus.read` als losse `read`-boxes.
 - **Meters in de editor:** de bibliotheek meldt 20 keer per seconde de piek van alle 10 ingangen en uitgangen, het aantal MIDI-berichten in/uit en het laatst ontvangen en verzonden MIDI-bericht; de editor toont dat bovenin, samen met samplerate, blokgrootte en cpu%.
-  Voor het cpu-percentage meet jij de duur van `process()` en zet je `graph.stats.max_load_us` (zie het voorbeeld); zonder meting toont de editor `cpu ?`.
+  Voor het cpu-percentage meet jij de duur van een blok (`process()` en het werk eromheen) en zet je `graph.stats.max_load_us` (zie het voorbeeld); zonder meting toont de editor `cpu ?`.
 
 ## Limieten (shared/nodes.json, sectie `daisy`)
-2048 cellen waarvan 1024 boxcellen (celadressen zijn `u16`), programma 4096 bytes (twee keer: de programmawissel), meta 16384 bytes (posities en mc-tabel tot byte 4096,
-daarna de complete patch van de editor), 16-bit offsets in het protocol. De kern zelf (`sizeof(direk::Engine)`) is ca. 80 kB (waarvan 32 kB het voorbereide programma, twee keer, en 6 kB tijdelijke buffers voor de blokuitvoering), plus 48 kB voor het snelle deel van de pool.
-Opslagbeeld: hooguit `direk::kBlobMax` (ca. 29 kB), meestal een paar kB: het programma, alleen de cellen die de editor beheert (een bitmap
-van 256 bytes en hun waarden; toestand begint na een herstart op 0) en de meta tot de laatste gebruikte byte. De kern bouwt het in de SDRAM
+4096 cellen waarvan 2048 boxcellen (celadressen zijn `u16`), programma 16384 bytes (twee keer: de programmawissel), meta 24576 bytes (posities en mc-tabel tot byte 8192,
+daarna de complete patch van de editor), 16-bit offsets in het protocol. De kern zelf (`sizeof(direk::Engine)`) is ca. 51 kB, plus 56 kB voor het snelle deel van de pool, 88 kB voor het voorbereide programma (twee keer; met `-DDIREK_DTCM` in het DTCM) en 24 kB meta (met `-DDIREK_POOL_SDRAM` in de SDRAM). Die laatste twee staan statisch in `Engine.cpp`: een `Engine` per firmware.
+Opslagbeeld: hooguit `direk::kBlobMax` (ca. 57 kB), meestal een paar kB: het programma, alleen de cellen die de editor beheert (een bitmap
+van 512 bytes en hun waarden; toestand begint na een herstart op 0) en de meta tot de laatste gebruikte byte. De kern bouwt het in de SDRAM
 op, in `blobBuffer()`, die `direk::FlashStore` ook gebruikt om te laden (geen extra kopie in het RAM). Een beeld van een oudere versie wordt
 bij het opstarten geweigerd: de Daisy start dan een keer leeg.
 Alle waarden zijn float32; delen door 0 geeft 0, `%` is `fmodf`, bit-nodes werken op het gehele deel (naar beneden afgerond).

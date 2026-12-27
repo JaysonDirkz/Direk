@@ -1,6 +1,8 @@
 """Een compilatie naar het MCU-programma, stap voor stap (Device._compile in device.py): controle, de pool, de celindeling,
 de volgorde, de blokplanning en de bytes van het programma."""
-from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len
+import copy
+
+from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len, prep_cap, prep_words
 from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
 from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
@@ -40,11 +42,41 @@ def _inpos(x):
     return range(first, first + len(sp["inputs"]))
 
 
+def through_dacs(g):
+    """De uitgang van een dac is dezelfde draad als zijn ingang: wie een dac leest, leest de bron ervan. (graph, omgelegde draad -> de
+    getekende draad.) Een dac zonder draad erin geeft zijn eigen waarde; een draad met een vaste vertraging erin houdt de dac als bron."""
+    dacs = {u for u, n in g.nodes.items() if TYPES[n["type"]]["name"] in ("dac", "usb.out")}
+    into = {l[1]: l for l in g.links if l[1] in dacs and l not in g.block_delays and l not in g.fixed_delays}
+    h, drawn = copy.copy(g), {}
+    h.links, h.outlets = [], dict(g.outlets)
+    h.block_delays, h.fixed_delays = set(g.block_delays), set(g.fixed_delays)
+    for l in g.links:
+        src, o, seen = l[0], g.outlet_of(l), set()
+        while src in into and src not in seen:           # (dacs achter elkaar)
+            seen.add(src)
+            src, o = into[src][0], g.outlet_of(into[src])
+        new = (src, l[1], l[2])
+        if src in seen or new == l or l in g.block_delays and g.block_delay_ok(new):
+            h.links.append(l)
+            continue
+        h.links.append(new)
+        drawn[new] = l
+        h.outlets.pop(l, None)
+        if o:
+            h.outlets[new] = o
+        for d in (h.block_delays, h.fixed_delays):
+            if l in d:
+                d.discard(l)
+                d.add(new)
+    return (h, drawn) if drawn else (g, {})
+
+
 class Compilation:
     """Een compilatie van de opengeklapte graph `g` voor Device `dev`, met de indeling `s` (die hij bijwerkt). run() doet de
     stappen in volgorde; elke stap legt zijn resultaat vast als attributen voor de volgende."""
 
     def __init__(self, dev, g: Graph, s):
+        g, self.drawn = through_dacs(g)
         self.dev, self.g, self.s = dev, g, s
         self.nodes = g.nodes
         self.spec_of = {u: TYPES[n["type"]] for u, n in g.nodes.items()}
@@ -397,10 +429,10 @@ class Compilation:
         n, spec = self.nodes[m], self.spec_of[m]
         first = ("a", self.s.out[m][0] + GRID_OUT)
         tail = [buf_mode(self.spec_of[uid], split_args(self.nodes[uid]["args"])[0]), len(grid_cells(n)),
-                (len(states_of(n, spec)) or 1) if spec["grid"] == "toggle" else 0]
+                (len(states_of(n, spec)) or 1) if spec["grid"] in ("toggle", "momentary") else 0]
         if base["name"] == "read":
             return [GRID_READ["id"], ("a", cell), OB] + ins + [first] + tail
-        lims = [("c", 0), ("c", 0)] if spec["grid"] == "toggle" else [("c", r) for r in self.resolved[m][0][GRID_IN:GRID_IN + 2]]
+        lims = [("c", 0), ("c", 0)] if spec["grid"] in ("toggle", "momentary") else [("c", r) for r in self.resolved[m][0][GRID_IN:GRID_IN + 2]]
         return [GRID_WRITE["id"], ("a", cell), OB, ("a", self.state_of(uid, GRID_WRITE["state"]))] + ins + [first] + lims + tail
 
     def emit(self, uid, zs=False):
@@ -656,6 +688,9 @@ class Compilation:
             ctrl_len = pos
         if pos > self.dev.prog_bytes:
             raise GraphError(f"programma te groot: {pos} bytes (max {self.dev.prog_bytes})")
+        words, cap = sum(prep_words(TYPES[x["b"][0]]) for x in plan), prep_cap(self.dev.prog_bytes)
+        if words > cap:                                    # zeldzaam: heel veel boxes met weinig ingangen (adc, read, ...)
+            raise GraphError(f"programma te groot: voorbereid {4 * words} bytes op de MCU (max {4 * cap})")
         self.plan, self.offsets, self.ctrl_len = plan, offsets, ctrl_len
 
     def layout(self, segs):
@@ -686,7 +721,36 @@ class Compilation:
                 zs = not isl and uid > 0 and spec_of[uid]["kind"] == "delay"
                 box = (bw_of[uid][0][1] if bw_of[uid][1] == "rd" else bw_of[uid][0][0]) if uid in bw_of else (-uid if uid < 0 else uid)
                 L += [{"b": b, "uid": box, "mode": "isl" if isl else "blk", "seg": k, "cond": self.cond_of(uid), "whole": whole} for b in self.emit(uid, zs)]
-        return L
+        return self.hold_z(L)
+
+    def hold_z(self, L):
+        """Een if die uit is houdt de laatst gehoorde waarde vast. Bij een z per sample (in een eiland) staat in zijn cel dan al de volgende:
+        hij draait na zijn lezers. Lezers buiten de if krijgen daarom een kopie: een sah aan het begin van het eiland, die volgt zolang de
+        poort aan is. (Een z per blok, z.blk, houdt zelf al de goede waarde.)"""
+        zs = {x["b"][1][1]: x for x in L if x["mode"] == "isl" and x["b"][0] == LOOKUP["z"]["id"] and x["cond"] is not None} if self.gates else {}
+        copies, held = {}, set()                         # eiland -> [sah];  de boxen met een kopie
+        for cell, z in zs.items():
+            readers = [(x, k) for x in L if not self.inside(x.get("cond"), z["cond"]) for k in _inpos(x) if x["b"][k] == ("a", cell)]
+            if not readers:
+                continue
+            u = z["uid"]
+            if u not in self.s.holds:
+                self.s.holds[u] = self.lowest_cell("een z in een if", u)
+            held.add(u)
+            c = ("a", self.s.holds[u])                   # uitgang en toestand in een: daaraan herkent recall hem
+            for x, k in readers:
+                x["b"][k] = c
+            copies.setdefault(z["seg"], []).append(
+                {**z, "b": [LOOKUP["sah"]["id"], c, OB, c, ("a", self.cells_of(z["cond"])[0]), ("a", cell)], "cond": z["cond"] if z["whole"] else None})
+        for u in set(self.s.holds) - held:               # niet meer nodig
+            c = self.s.holds.pop(u)
+            self.s.pend.add(c)
+            self.s.shadow.pop(c, None)
+        out = []
+        for x in L:
+            out += copies.pop(x.get("seg"), []) if x["mode"] == "isl" else []
+            out.append(x)
+        return out
 
     def skip_idle(self, L):
         """Zet idle.skip voor de instructies die er nu staan (MIDI-learn en self.idle)."""
@@ -888,6 +952,12 @@ class Compilation:
             if s.shadow.get(cell) != raw:
                 self.writes[cell] = s.shadow[cell] = raw
 
+    def wire_cells(self, l):
+        """De cellen met wat er door de platte draad l gaat, een per kanaal."""
+        l = next((new for new, old in self.drawn.items() if old == l), l)     # (uit een dac: de bron ervan)
+        src = self.by_dst.get(l[1:])
+        return [c if isinstance(c, int) else self.s.consts.get(c[1]) for c in self.chan(*src)] if src else []
+
     def result(self) -> Compiled:
         """De bytes van het programma en wat de editor erbij moet weten."""
         s, real, spec_of = self.s, self.real, self.spec_of
@@ -919,10 +989,10 @@ class Compilation:
                 if (u, 2) in wired or (u, 4) in wired or u in self.grid_written or f in s.binds:
                     views[f] = out_cell[u] + GRID_OUT + k
                     mcu_sets.add(f)
-        for u in real:                                   # een toggle met een draad zet de MCU ook zelf om
-            if spec_of[u].get("widget") == "toggle" and any(l[1] == u for l in self.eg.links):
+        for u in real:                                   # een toggle of momentary met een draad zet de MCU ook zelf om
+            if spec_of[u].get("widget") in ("toggle", "momentary") and any(l[1] == u for l in self.eg.links):
                 views[u] = self.value_cell(u)
                 mcu_sets.add(u)
         watch_n = max(c + (2 if spec_of.get(u, {}).get("grid") else 1) for u, c in views.items()) if views else 0
-        return Compiled(bytes(prog), self.seq, out_cell, watch_n, set(self.an.broken), sorted(self.writes.items()), self.fresh,
-                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl, mcu_sets=mcu_sets)
+        return Compiled(bytes(prog), self.seq, out_cell, watch_n, {self.drawn.get(l, l) for l in self.an.broken}, sorted(self.writes.items()), self.fresh,
+                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl, mcu_sets=mcu_sets, wire=self.wire_cells)

@@ -9,21 +9,21 @@ Bediening
   dubbelklik        tekst van een box bewerken ("clip 0 0.5": naam gevolgd door argumenten voor de ingangen); ook Enter of F2
   slepen            box verplaatsen; vanaf de uitgang (onderrand) naar een ingang (bovenrand) = draad
   klik op een draad selecteren; Delete verwijdert de selectie (boxes en/of draad)
-  slepen op leeg    selectiekader (Shift voegt toe)
+  slepen op leeg    selectiekader voor boxes, met Alt voor draden (Shift voegt toe)
   Shift+loslaten    na het slepen van een box (of groep) over een draad: de box wordt in die draad geplaatst
   Alt+slepen        kopie van de box (of van de hele selectie, met de draden ertussen) wegslepen
   Ctrl+C / Ctrl+V   selectie kopieren en plakken op de muispositie (zonder muis: iets verschoven)
   scrollwiel        verticaal schuiven; Shift+scrollwiel horizontaal; Ctrl+scrollwiel zoomen (rond de muis)
                     de schuifbalken groeien mee met de boxes
   een getal typen   maakt een constante (bijv. "0.5"); "slider 0 10" is een verticale schuif, "num" een getalbox, "knobs 3 4 0 10" een matrix van 3 x 4 knoppen
-  bedieningsboxen   "knob 0 1", "toggle", "trigger", "num" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
+  bedieningsboxen   "knob 0 1", "toggle", "trigger", "momentary" (aan zolang je drukt), "num" (sleep over het getal, of kies hem en typ een getal + Enter), "meter" (VU-meter); een klik
                     bedient toggle/trigger, slepen verplaatst ze; bij slider/knob/num sleep je de box aan de linker- of bovenrand of met Ctrl
   tekstveld         muis (cursor, selectie), Ctrl+A = alles selecteren; de box houdt zijn grootte
 De vernieuwsnelheid van de getalboxen staat in het menu Device (values/s; hij gaat als SETTINGS naar de MCU).
 Bij het verbinden vraagt de editor, als er zowel in de MCU als hier een graph staat, welke je wilt houden. De graph
 wordt (na 10 s rust) in het geheugen van de MCU bewaard en start weer bij een herstart, ook als de editor dicht is.
 Draden mogen terug naar eerdere boxes of naar de box zelf (feedback). Zo'n draad leest de waarde van de vorige sample
-en is oranje gestippeld; met een z-box maak je de vertraging zelf zichtbaar. Elke wijziging gaat na 50 ms naar de MCU
+en heeft dikke streepjes; met een z-box maak je de vertraging zelf zichtbaar. Elke wijziging gaat na 50 ms naar de MCU
 als verschil met wat daar al staat; de toestand van ongewijzigde boxes (slide, counter, ...) blijft behouden.
 
 De klasse Editor staat hier (opbouw, invoer, zoomen, meldingen, hoofdlus); de rest in: ed_draw.py (tekenen), ed_files.py
@@ -42,27 +42,29 @@ import dearpygui.dearpygui as dpg
 
 import dropfiles
 import subfiles
+import update
 from canvas import ALIGN_MENU, Canvas, box_width, suggestions
 from compiler import Device
 from link import list_port_names
-from protocol import SPEC
+from nodespec import AUDIO_DEFAULT, set_audio
 from ed_device import EditorDevice
 from ed_draw import EditorDraw
 from ed_files import EditorFiles
 from ed_touch import EditorTouch
 from ed_help import EditorHelp
+from ed_update import EditorUpdate
 from patchfile import EXT, is_patch_text
 from ui_style import (
-    ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
-    ERROR_WORDS, ERR_RED, FONT, FONT_PX, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
+    ALIGN_KEYS, ALIGN_LABELS, AUDIO_BLOCKS, AUDIO_RATES, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
+    ERROR_WORDS, ERR_RED, FONT, FONT_PX, PIXEL_FONT, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
     KEY_DELETE, KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER,
     KEY_R, KEY_RIGHT, KEY_T, KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS,
-    OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
-    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, load_prefs, save_prefs, set_palette, use_palette, _any_down, _press_end)
+    OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, USB_LAYOUTS, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
+    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, block_label, load_prefs, rate_label, save_prefs, set_palette, usb_label, use_palette, _any_down, _press_end)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
-class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
+class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp, EditorUpdate):
     def __init__(self):
         self.cv = Canvas()
         self.link = None
@@ -72,9 +74,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         self.pong = None
         self.ping_tries = 0
         self._last_resync = 0.0
+        self.odd_stats = 0                                      # STATS op rij met een andere programmalengte (zie poll_events)
         self.sync_state = None          # None | 'ask' (popup open) | 'dump' (graph wordt uit de MCU gelezen)
         self.dump = None
-        self.dump_deadline = 0.0
         self.autosave = True
         self.save_at = None
         self.save_inflight = False
@@ -104,6 +106,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         self._edit_tag_alive = False
         self.err_until = {}             # uid -> tijdstip tot wanneer de box rood is
         self.prof_on = False            # profiler aan (vinkje 'cpu per box')
+        self.rate, self.block = AUDIO_DEFAULT   # samplerate en blokgrootte van de patch (AUDIO)
+        set_audio(*AUDIO_DEFAULT)
+        self.usb = (0, 0)               # USB-audio van de patch (USB_AUDIO): kanalen usb.in, usb.out
         self.ovl = 0                    # overbelastingsmodus (OVERLOAD), zie OVL_LABELS
         self.prof = {}                  # box in de platte graph -> % van een blok, uit de laatste PROFILE-meting
         self._prof_buf = None           # cycli van de meting die nog binnenkomt (meerdere frames)
@@ -123,6 +128,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         self.reconnect_port = None      # poort weggevallen: deze opnieuw proberen (tot het lukt of de gebruiker iets kiest)
         self.reconnect_pong, self.reconnect_at, self.reconnect_tries = None, None, 0   # PONG van voor het wegvallen
         self.auto_connect_at = None
+        self.init_update()
         self._mc_warned = False
         self._canvas_size = (2000, 1200)
         self._focus_in = 0
@@ -131,9 +137,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         self._scene, self._drawn = None, None                     # sleutel van de patch in dit frame, en van alles wat er nu getekend staat
         self._live, self._live_drawn, self._parts = [], None, None   # boxen met waarden en hun lagen, sleutel daarvan, opname (put)
         self._tip_hit = (None, None, None)                        # (muis, scene, wat eronder ligt)
+        self.probed, self._probe_t, self._probe_n = {}, 0.0, 0     # cel -> waarde op de draad onder de muis; wanneer gevraagd, teller
         self._mouse, self._tip_key, self._tip_since, self._tip = (0, 0, False), None, 0.0, None
         self.help_open = False
         self._edit_theme = None
+        self.fonts, self._tiles = {}, {}                          # lettertypen; rasters van de kleurmodi (zie ed_draw.draw_tiles)
         self.prefs = load_prefs()
         self.mode = self.prefs.get("mode")
         if self.mode not in PALETTES:                   # oude voorkeuren hadden alleen "dark": true/false
@@ -151,7 +159,10 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         dpg.configure_app(manual_callback_management=True)   # callbacks in de hoofdlus, zie run_callbacks()
         if FONT.is_file():
             with dpg.font_registry():
-                dpg.bind_font(dpg.add_font(str(FONT), FONT_PX))
+                self.fonts["text"] = dpg.add_font(str(FONT), FONT_PX)
+                if PIXEL_FONT.is_file():
+                    self.fonts["pixel"] = dpg.add_font(str(PIXEL_FONT), FONT_PX)
+                dpg.bind_font(self.fonts["text"])
         self.build_help()
         self.build_log()
         self.build_touch()
@@ -168,6 +179,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                 dpg.add_button(label="Opslaan en laden", callback=lambda *_: self.load_answer("save"))
                 dpg.add_button(label="Laden zonder opslaan", callback=lambda *_: self.load_answer("discard"))
                 dpg.add_button(label="Annuleren", callback=lambda *_: self.load_answer("cancel"))
+        with dpg.window(tag="update_modal", modal=True, show=False, label="Nieuwe versie", pos=[220, 180], width=480, autosize=False):
+            self.upd_text = dpg.add_text("", wrap=450)
+            with dpg.group(horizontal=True):
+                self.upd_go = dpg.add_button(label="Downloaden en opnieuw starten", callback=lambda *_: self.run_update())
+                dpg.add_button(label="Later", callback=lambda *_: dpg.configure_item("update_modal", show=False))
         with dpg.window(tag="wire_menu", popup=True, show=False, no_title_bar=True, autosize=True):   # rechtsklik op een draad
             dpg.add_button(tag="wire_menu_blk", label="Block Delay On (B)", callback=lambda *_: self.wire_menu_do("blk"))
             dpg.add_button(label="Delete Wire (Delete)", callback=lambda *_: self.wire_menu_do("del"))
@@ -203,9 +219,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                     dpg.add_menu_item(label="Fit All", shortcut="F", callback=lambda *_: self.fit_view())
                     dpg.add_menu_item(label="Back", shortcut="Esc", callback=lambda *_: self.do_leave())
                     dpg.add_separator()
-                    self.mode_items = {m: dpg.add_menu_item(label=lab, check=True, default_value=m == self.mode,
-                                                            callback=lambda s, a, u: self.set_mode(u), user_data=m)
-                                       for m, lab in COLOR_MODES}
+                    mode_item = lambda m, lab: dpg.add_menu_item(label=lab, check=True, default_value=m == self.mode,
+                                                                 callback=lambda s, a, u: self.set_mode(u), user_data=m)
+                    self.mode_items = {m: mode_item(m, lab) for m, lab in COLOR_MODES}
                     dpg.add_separator()
                     self.prof_chk = dpg.add_menu_item(label="CPU per Box", check=True, default_value=False,
                                                       callback=lambda s, v: self.set_profile(bool(v)))
@@ -219,6 +235,12 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                     self.update_input = dpg.add_input_int(label="values/s", default_value=self.update_hz, width=70, step=0,
                                                           min_value=1, max_value=100, min_clamped=True, max_clamped=True,
                                                           callback=self.on_settings)
+                    self.rate_combo = dpg.add_combo([rate_label(r) for r in AUDIO_RATES], default_value=rate_label(self.rate), width=190,
+                                                    callback=lambda s, v: self.set_audio(rate=round(float(v.split()[2]) * 1000)))
+                    self.block_combo = dpg.add_combo([block_label(b) for b in AUDIO_BLOCKS], default_value=block_label(self.block), width=190,
+                                                     callback=lambda s, v: self.set_audio(block=int(v.split()[-1])))
+                    self.usb_combo = dpg.add_combo([usb_label(u) for u in USB_LAYOUTS], default_value=usb_label(self.usb), width=190,
+                                                   callback=lambda s, v: self.set_usb([usb_label(u) for u in USB_LAYOUTS].index(v)))
                     self.ovl_combo = dpg.add_combo(OVL_LABELS, default_value=OVL_LABELS[0], width=190, show=False,
                                                    callback=lambda s, v: self.set_overload(OVL_LABELS.index(v)))
                 with dpg.menu(label="Help"):
@@ -232,6 +254,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                 dpg.add_spacer(width=8)
                 self.port_combo = dpg.add_combo(list_port_names(), width=170, callback=self.on_port_combo)
                 self.connect_btn = dpg.add_button(label="Connect", callback=self.toggle_connect)
+                self.upd_btn = dpg.add_button(label="", show=False, callback=lambda *_: self.show_update())   # alleen als er een nieuwe versie is
                 self.status = dpg.add_text("o niet verbonden", color=ERR_RED)
                 try:                                       # in de menubalk hebben invoervelden geen kader: geef ze er een
                     with dpg.theme() as field_theme:
@@ -267,6 +290,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
             with dpg.child_window(tag="area", border=False, no_scroll_with_mouse=True, horizontal_scrollbar=True,
                                   width=-1, height=-1):
                 dpg.add_drawlist(2000, 1200, tag="canvas")
+            self.set_canvas_font("area")
         with dpg.handler_registry():
             dpg.add_mouse_wheel_handler(callback=lambda s, d: setattr(self, "wheel", self.wheel + (d if isinstance(d, (int, float)) else 0)))
 
@@ -295,7 +319,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                 return
             if KEY_BACKSPACE is not None and dpg.is_key_pressed(KEY_BACKSPACE):
                 cv.type_num_back()
-        if cv.edit is None and self.learn and esc:
+        if cv.hanging:                                    # een draad aan de muis (klik - beweeg - klik): geen andere toetsen
+            if esc or dpg.is_mouse_button_clicked(MOUSE_RIGHT):
+                cv.cancel_wire()
+            typing = True
+        elif cv.edit is None and self.learn and esc:
             self.stop_learn("MIDI-learn gestopt")
         elif cv.edit is None and esc and not was_editing and not cv.drag:
             if cv.sel or cv.sel_links:
@@ -372,6 +400,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         down = bool(dpg.is_mouse_button_down(MOUSE_LEFT))
         pressed, released = down and not self._prev_down, self._prev_down and not down
         self._prev_down = down
+        if pressed and not hovered:
+            cv.cancel_wire()                                 # een klik buiten het canvas (menu, knop)
         if pressed and hovered:
             if cv.edit is not None:
                 r = self._edit_rect
@@ -388,7 +418,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                       and abs(my - self._p_click[1]) < 6)
             self._t_click, self._p_click = (0.0, (0, 0)) if double else (now, (mx, my))
             cv.mouse_down(mx, my, shift=_any_down(KEYS_SHIFT), double=double, alt=_any_down(KEYS_ALT), ctrl=_any_down(KEYS_CTRL))
-        elif down and cv.drag:
+        elif cv.drag and (down or cv.hanging):
             cv.mouse_move(mx, my, shift=_any_down(KEYS_SHIFT), alt=_any_down(KEYS_ALT))
         if released:
             cv.mouse_up(mx, my, shift=_any_down(KEYS_SHIFT))
@@ -579,7 +609,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         return EDIT_H + text.count("\n") * EDIT_LINE
 
     def set_mode(self, mode):
-        """Kleurmodus van het canvas (licht, donker, geel, groen); onthouden in de voorkeuren (PREFS_PATH)."""
+        """Kleurmodus van het canvas (een naam uit COLOR_MODES); onthouden in de voorkeuren (PREFS_PATH)."""
         self.mode = mode
         set_palette(mode)
         for m, item in getattr(self, "mode_items", {}).items():   # een vinkje, ook als de gekozen modus opnieuw is aangeklikt
@@ -593,9 +623,16 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
             except Exception:
                 pass
             self._edit_theme = None
+        self.set_canvas_font("area")
         self.prefs.pop("dark", None)
         self.prefs["mode"] = mode
         save_prefs(self.prefs)
+
+    def set_canvas_font(self, item):
+        """Het lettertype van het canvas (item "area") of het tekstveld van een box: displayletters bij een kleurmodus met beeldpunten."""
+        font = self.fonts.get("pixel" if LOOK and LOOK.get("pixel") else "text") or self.fonts.get("text")
+        if font is not None:
+            dpg.bind_item_font(item, font)
 
     def style_edit_input(self):
         """Het tekstveld krijgt de kleuren van een Max-box (licht met een blauwe rand); mislukt dat, dan blijft het standaardthema."""
@@ -616,6 +653,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                         dpg.add_theme_style(dpg.mvStyleVar_FrameBorderSize, 1)
                 self._edit_theme = th
             dpg.bind_item_theme("edit_win", self._edit_theme)
+            self.set_canvas_font("edit_win")
         except Exception:
             self._edit_theme = False
 
@@ -695,12 +733,12 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
                     dash.append(b)
                 phase += step
                 if phase >= on and dash:
-                    dpg.draw_polyline(dash, color=col, thickness=thick, parent="canvas")
+                    self.ink("draw_polyline", dash, color=col, thickness=thick, parent="canvas")
                     dash = []
                 if phase >= on + off - 1e-9:
                     phase = 0.0
         if len(dash) > 1:
-            dpg.draw_polyline(dash, color=col, thickness=thick, parent="canvas")
+            self.ink("draw_polyline", dash, color=col, thickness=thick, parent="canvas")
 
     def set_msg(self, text, error=None):
         """Melding onder de werkbalk; meldingen over een fout blijven rood staan tot er iets nieuws te melden is."""
@@ -761,7 +799,9 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         parts = ["* MCU", f"{s['prog_len']} B"]
         color = OK_GREEN
         self.blocksize = s.get("blocksize", 0)
-        sr = self.pong["sample_rate"] if self.pong else SPEC["sample_rate"]
+        sr = s["sample_rate"]
+        if self.pong:
+            self.pong["sample_rate"] = sr                        # de IO-balk toont wat de MCU echt doet
         self.cpu = round(100 * s["max_load_us"] * sr / (self.blocksize * 1e6)) if s["max_load_us"] and self.blocksize else None
         if self.cpu is not None:
             parts.append(f"{s['max_load_us']} us/blok")
@@ -839,7 +879,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
         for step in (self.run_callbacks, self.auto_connect, self.maybe_reconnect, self.take_dropped, self.show_load_modal, self.check_sub_files,
                      self.handle_input, self.process_canvas_events, self.sync_edit_widget,
-                     self.update_suggestions, self.poll_events, self.poll_touch, self.maybe_save, self.maybe_push, self.draw_changes,
+                     self.update_suggestions, self.poll_events, self.poll_touch, self.poll_update, self.maybe_save, self.maybe_push, self.draw_changes,
                      self.update_log, self.cv.mark_good):
             self.guarded(step)
         self._was_editing = self.cv.edit is not None         # stond er aan het eind van dit frame een bewerking open?
@@ -921,6 +961,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         dpg.render_dearpygui_frame()                                # het venster moet bestaan voordat we het slepen aanzetten
         dropfiles.install(VIEWPORT_TITLE)
         dpg.set_primary_window("main", True)
+        self.start_update_check()
         self.guarded(self.auto_select_port)                        # precies een poort: die kiezen en verbinden
         while dpg.is_dearpygui_running():
             self.frame()
@@ -929,6 +970,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         if self.link:
             self.link.close()
         dpg.destroy_context()
+        if self.upd_done:
+            update.start(self.upd_done)
 
 
 def _call_job(job):
@@ -943,7 +986,23 @@ def _call_job(job):
     fn(*args)
 
 
+def leave_readonly_dir():
+    """De app start in de map waar hij staat, en daar komen ook de patches. Kan daar niets bewaard worden (het schijfje van de Daisy, of
+    "/" bij een macOS-app), ga dan naar Documenten of anders de thuismap."""
+    probe = os.path.join(os.getcwd(), f".direk-{os.getpid()}")
+    try:
+        with open(probe, "x"):
+            pass
+        os.remove(probe)
+        return
+    except OSError:
+        pass
+    home = os.path.expanduser("~")
+    docs = os.path.join(home, "Documents")
+    os.chdir(docs if os.path.isdir(docs) else home)
+
+
 if __name__ == "__main__":
-    if getattr(sys, "frozen", False) and os.getcwd() in ("/", ""):
-        os.chdir(os.path.expanduser("~"))   # een macOS-app start in "/": dan openen de bestandsvensters in de thuismap
+    if getattr(sys, "frozen", False):
+        leave_readonly_dir()
     Editor().run()

@@ -7,7 +7,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from nodespec import (GRID_IN, GRID_INDEX_OUT, GRID_VALUE_OUT, grid_nums, grid_shape, grid_words, states_of, widget_limits, renumber_cells, cells_dict, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
+from nodespec import (GRID_IN, GRID_INDEX_OUT, GRID_VALUE_OUT, grid_nums, grid_shape, grid_words, states_of, widget_limits, renumber_cells, cells_dict, kept_val, grid_cells, grid_limits, is_level, BUF_MAX, GraphError, IO, LOOKUP, LOOKUP_NODE, LOOP_MUL, MAX_LOOP, SYSEX_MAX, SYSEX_TEXT,
     SYSTEM_CONSTS, TYPES, arg_slots, arg_value, bank_size, clear_arg, delay_late, drop_wired_args, is_expr,
     lookup, macro_error, max_args, mc_args_error, mc_role, count_error, n_inputs_of, n_outlets_of, n_outs, number_ports, port_name,
     port_problem, ports_of, split_args, strs_error, to_raw, visible_inputs)
@@ -117,26 +117,36 @@ def _tarjan(nodes, edges):
     index, low, on, stack, out = {}, {}, set(), [], []
     counter = [0]
 
-    def visit(v):
+    def enter(v):
         index[v] = low[v] = counter[0]
         counter[0] += 1
         stack.append(v)
         on.add(v)
-        for w in succ[v]:
-            if w not in index:
-                visit(w)
-                low[v] = min(low[v], low[w])
-            elif w in on:
-                low[v] = min(low[v], index[w])
-        if low[v] == index[v]:
-            comp = []
-            while True:
-                w = stack.pop()
-                on.discard(w)
-                comp.append(w)
-                if w == v:
+        return v, iter(succ[v])
+
+    def visit(root):                         # met een eigen stapel: een keten van 1000 boxen past niet in Pythons recursielimiet
+        todo = [enter(root)]
+        while todo:
+            v, it = todo[-1]
+            for w in it:
+                if w not in index:
+                    todo.append(enter(w))
                     break
-            out.append(comp)
+                if w in on:
+                    low[v] = min(low[v], index[w])
+            else:
+                todo.pop()
+                if todo:
+                    low[todo[-1][0]] = min(low[todo[-1][0]], low[v])
+                if low[v] == index[v]:
+                    comp = []
+                    while True:
+                        w = stack.pop()
+                        on.discard(w)
+                        comp.append(w)
+                        if w == v:
+                            break
+                    out.append(comp)
 
     for v in sorted(nodes):
         if v not in index:
@@ -486,7 +496,7 @@ class Graph:
         return {
             "version": 2,
             "nodes": [dict({"uid": u, "type": TYPES[n["type"]]["name"], "args": list(n["args"]), "pos": list(n["pos"])},
-                           **({"val": n["val"]} if n.get("val") is not None else {}),
+                           **({"val": v} if (v := kept_val(n, TYPES[n["type"]])) is not None else {}),
                            **{k: n[k] for k in ("w", "h") if n.get(k) is not None},
                            **({"flip": True} if n.get("flip") else {}),           # ingangen links, uitgangen rechts
                            **({"learn": dict(n["learn"])} if n.get("learn") else {}),
@@ -1049,6 +1059,7 @@ class Compiled:
     owner: dict = field(default_factory=dict)     # box in een subpatch -> patcher-box op het hoogste niveau
     delay_wires: dict = field(default_factory=dict)   # id(graph) -> draden in die (sub)graph die bij een vertraagde draad horen
     mcu_sets: set = field(default_factory=set)    # bediening waarvan de MCU de stand zelf kan zetten (MIDI-learn, een draad): die stand gaat terug naar de editor
+    wire: object = field(default=None, repr=False, compare=False)     # (id(graph), draad) -> de cellen met wat er door die draad gaat, een per kanaal (zie Device.compile)
     boxes_used: int = 0                           # bezette uitgangscellen (boxes) na dit programma
     cells_used: int = 0                           # bezette cellen in totaal
 

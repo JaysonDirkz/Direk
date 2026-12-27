@@ -5,7 +5,8 @@ CRC-8: polynoom 0x07, startwaarde 0, over cmd+payload. Alle getallen little-endi
 Celwaarden zijn float32; celadressen, programma-/meta-offsets en -lengtes u16.
 
 PC -> MCU:  PING, RESET, SETTINGS(report_hz, cells_div), MEM_WRITE(addr, n, n x float32), PROG_WRITE(offset, bytes), PROG_COMMIT(len, watch_n),
-            SAVE, META_WRITE(offset, bytes) (ondoorzichtige PC-gegevens: posities, de complete patch), DUMP, LEARN(aan)
+            SAVE, META_WRITE(offset, bytes) (ondoorzichtige PC-gegevens: posities, de complete patch), DUMP(kind, first, count),
+            LEARN(aan)
 MCU -> PC:  PONG, ERROR(code, detail), STATS, CELLS(first, n, n x float32), COMMITTED(len), SAVED, DUMP(kind, ...), LEARNED, ACTIVITY
 """
 import json
@@ -193,8 +194,9 @@ def msg_settings(cells_div: int) -> bytes:
     return encode_frame(CMD["SETTINGS"], struct.pack("<HH", SPEC["report_hz"], cells_div))
 
 
-def msg_dump() -> bytes:
-    return encode_frame(CMD["DUMP"])
+def msg_dump(kind: int, first: int = 0, count: int = 0) -> bytes:
+    """Vraagt een stuk van de graph op de MCU: DUMP_HEAD, of `count` bytes vanaf `first` van DUMP_PROG, _CELLS (4 per cel) of _META."""
+    return encode_frame(CMD["DUMP"], struct.pack("<BHH", kind, first, count))
 
 
 def msg_reset() -> bytes:
@@ -217,11 +219,9 @@ def decode_error(payload: bytes):
 
 
 def decode_stats(payload: bytes):
-    blocksize = 0
-    ver, overruns, max_load_us, prog_len = struct.unpack("<BHHH", payload[:7])
-    if len(payload) >= 9:
-        blocksize = struct.unpack("<H", payload[7:9])[0]
-    return {"version": ver, "overruns": overruns, "max_load_us": max_load_us, "prog_len": prog_len, "blocksize": blocksize}
+    ver, overruns, max_load_us, prog_len, blocksize, rate = struct.unpack_from("<BHHHHI", payload)
+    return {"version": ver, "overruns": overruns, "max_load_us": max_load_us, "prog_len": prog_len, "blocksize": blocksize,
+            "sample_rate": rate}
 
 
 def decode_activity(payload: bytes):
@@ -240,7 +240,8 @@ def decode_activity(payload: bytes):
 
 def decode_pong(payload: bytes):
     """ver, cells u16, out_cells u16, ntypes | prog_bytes u16, meta_bytes u16 | bitmap | prog_len u16, report_hz u16, cells_div u16, sample_rate u32, flags
-    | pool_fast u32, pool_big u32 (bytes) | dsp_first, n | n x u16: grootte van elk DaisySP-object in eenheden van 8 bytes (0 = niet ingebouwd).
+    | pool_fast u32, pool_big u32 (bytes) | dsp_first, n | n x u16: grootte van elk DaisySP-object in eenheden van 8 bytes (0 = niet ingebouwd)
+    | gekozen, kleinste en grootste blok (u16) | n | n x u32: de samplerates die de editor kan kiezen (geen: niet instelbaar).
     Alleen de versie is zeker: een andere versie geeft alleen {"version": ...} (de editor meldt dat)."""
     ver = payload[0]
     if ver != SPEC["protocol_version"]:
@@ -253,15 +254,28 @@ def decode_pong(payload: bytes):
     at += 11
     fast, big, first, n = struct.unpack_from("<IIBB", payload, at)
     sizes = struct.unpack_from(f"<{n}H", payload, at + 10)
-    return {"version": ver, "cells": cells, "out_cells": out_cells, "prog_bytes": prog_bytes, "meta_bytes": meta_bytes,
+    at += 10 + 2 * n
+    block, lo, hi, k = struct.unpack_from("<HHHB", payload, at)
+    rates = list(struct.unpack_from(f"<{k}I", payload, at + 7))
+    return {"version": ver, "block": block, "blocks": (lo, hi), "rates": rates, "cells": cells, "out_cells": out_cells, "prog_bytes": prog_bytes, "meta_bytes": meta_bytes,
             "ntypes": ntypes, "supported": caps, "prog_len": prog_len, "report_hz": hz, "cells_div": div,
             "sample_rate": sr, "flags": flags, "pool_fast": fast, "pool_big": big,
             "dsp_size": {first + k: 8 * v for k, v in enumerate(sizes) if v}}
 
 
 def msg_overload(mode: int) -> bytes:
-    """Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte, 2 herhalen, 3 halve snelheid (PONG-vlag bit 2)."""
+    """Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte, 2 herhalen, 3 halve snelheid, 4 lagere samplerate (PONG-vlag bit 2)."""
     return encode_frame(CMD["OVERLOAD"], bytes([mode & 0xFF]))
+
+
+def msg_audio(rate: int, block: int) -> bytes:
+    """Samplerate en blokgrootte (PONG-vlag bit 3; wat er kan staat in PONG)."""
+    return encode_frame(CMD["AUDIO"], struct.pack("<IH", int(rate), int(block)))
+
+
+def msg_usb_audio(n_in: int, n_out: int) -> bytes:
+    """Kanalen USB-audio naar de patch (usb.in) en terug (usb.out): samen 8, of 0 en 0 (PONG-vlag bit 4)."""
+    return encode_frame(CMD["USB_AUDIO"], bytes([n_in, n_out]))
 
 
 def msg_profile(on: bool) -> bytes:
@@ -292,14 +306,13 @@ DUMP_HEAD, DUMP_PROG, DUMP_CELLS, DUMP_META, DUMP_END = range(5)
 
 
 def decode_dump(payload: bytes):
-    """-> (soort, gegevens). HEAD: (plen, watch, blokdeel, overbelasting); PROG/META: (offset, bytes); CELLS: (eerste, [waarden]); END: None."""
+    """-> (soort, gegevens). HEAD: (plen, watch, blokdeel, overbelasting, meta_len, samplerate, blok, usb in, usb uit); PROG/CELLS/META: (offset in bytes, bytes);
+    END: (soort, eerste, aantal, crc32) van het gevraagde stuk."""
     kind = payload[0]
     if kind == DUMP_HEAD:
-        return kind, (u16_at(payload, 1), u16_at(payload, 3), u16_at(payload, 5) if len(payload) >= 7 else 0,
-                      payload[7] if len(payload) >= 8 else 0)
-    if kind in (DUMP_PROG, DUMP_META):
+        return kind, struct.unpack_from("<HHHBHIHBB", payload, 1)
+    if kind in (DUMP_PROG, DUMP_CELLS, DUMP_META):
         return kind, (u16_at(payload, 1), bytes(payload[3:]))
-    if kind == DUMP_CELLS:
-        n = payload[3]
-        return kind, (u16_at(payload, 1), list(struct.unpack_from(f"<{n}f", payload, 4)))
-    return kind, None
+    if kind == DUMP_END:
+        return kind, struct.unpack_from("<BHHI", payload, 1)
+    raise ValueError(f"onbekende dump-soort {kind}")

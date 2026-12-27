@@ -54,6 +54,11 @@ static inline float rdf(const uint8_t* p) { float f; memcpy(&f, p, 4); return f;
 static inline void wrf(uint8_t* p, float f) { memcpy(p, &f, 4); }
 
 static inline float b2f(bool b) { return b ? 1.0f : 0.0f; }
+static inline float phaseShift(float t, float shift) {   // fase t (0..1) verschoven, weer in [0, 1): afronding kan precies 1 geven
+  float x = t + shift;
+  x -= floorf(x);
+  return x < 1.0f ? x : 0.0f;
+}
 static inline int32_t toInt(float x) {           // het gehele deel (naar beneden) voor de bit-nodes
   if (!(x > -1e9f)) return -1000000000;
   if (x > 1e9f) return 1000000000;
@@ -71,6 +76,8 @@ static unsigned countBits(const uint8_t* bits) {
   return n;
 }
 
+static inline uint32_t rd32(const uint8_t* p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static inline void wr32(uint8_t* p, uint32_t v) { for (int k = 0; k < 4; k++) p[k] = (uint8_t)(v >> (8 * k)); }
 static inline uint32_t rd24(const uint8_t* p) { return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2]; }
 
 // Instructie: [op][dst u16][toestand u16?][ingangen u16...][imm?][ruwe bytes]. Celadressen zijn u16 (little-endian);
@@ -85,7 +92,7 @@ static inline uint32_t zbAhead(float x) { return x >= 0.0f ? (x <= (float)kZbRin
 
 // het soort object: delay en delay.rd (een delay in een lus) zijn hetzelfde object, dus een delay die in of uit een lus gaat houdt zijn inhoud
 static inline uint8_t objType(uint8_t op) { return op == DIREK_DSP_DELAY_RD ? (uint8_t)DIREK_DSP_DELAY : op; }
-static_assert(DIREK_MAX_PROG / 3 + 1 < 0xFFF, "de kop van een voorbereide instructie heeft 12 bits voor haar nummer (0xFFF = geen)");
+static_assert(DIREK_MAX_PROG / 4 + 1 < 0x3FFF, "de kop van een voorbereide instructie heeft 14 bits voor haar nummer (0x3FFF = geen)");
 
 // ---- de geheugenpool ------------------------------------------------------------------------------------------------
 // Snel deel (intern RAM): de cellen en kleine objecten. Groot deel: met -DDIREK_POOL_SDRAM in de Daisy SDRAM (zelfde sectie als
@@ -105,7 +112,7 @@ static_assert(DIREK_MAX_PROG / 3 + 1 < 0xFFF, "de kop van een voorbereide instru
 #ifndef DIREK_SDRAM_RESERVE
 #define DIREK_SDRAM_RESERVE (4u * 1024u * 1024u)
 #endif
-#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8))   // het opslagbeeld staat er ook
+#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8) - DIREK_META_BYTES)   // het opslagbeeld en de meta staan er ook
 #else
 #define DIREK_POOL_BIG_BYTES (4u * 1024u * 1024u)
 #endif
@@ -116,7 +123,20 @@ alignas(8) static uint8_t g_poolFast[DIREK_POOL_FAST_BYTES];
 // het opslagbeeld voor SAVE: alleen in de hoofdlus gebruikt, dus mag het in de (tragere) SDRAM
 static uint8_t g_blob[kBlobMax] DIREK_POOL_ATTR;
 uint8_t* Engine::blobBuffer() { return g_blob; }
+alignas(8) static uint8_t g_meta[DIREK_META_BYTES] DIREK_POOL_ATTR;     // alleen in de hoofdlus gebruikt
 alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG_BYTES) : 8] DIREK_POOL_ATTR;
+
+// Het voorbereide programma: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
+// libDaisy), zonder wachttijd en buiten het SRAM. Die sectie wordt bij het opstarten niet gewist: dat hoeft niet, want dec_ wordt
+// alleen gelezen tot dlen_ (0 tot de eerste decode()). De tellers van de profiler staan in het gewone geheugen.
+#if defined(DIREK_DTCM) && !defined(DIREK_FAST_ATTR)
+#define DIREK_FAST_ATTR __attribute__((section(".dtcmram_bss")))
+#endif
+#ifndef DIREK_FAST_ATTR
+#define DIREK_FAST_ATTR
+#endif
+static Engine::DWord g_dec[2][kDecWords] DIREK_FAST_ATTR;
+static uint16_t g_profAcc[DIREK_MAX_PROG / 4 + 1];
 
 // De velden hebben hun beginwaarde in Engine.h; hier de pool en de grote tabellen.
 Engine::Engine() {
@@ -125,7 +145,9 @@ Engine::Engine() {
   m_ = (float*)mem_[0];
   memset(m_, 0, DIREK_MAX_CELLS * sizeof(float));
   memset(prog_, 0, sizeof prog_);
-  memset(meta_, 0, sizeof meta_);
+  dec_[0] = g_dec[0]; dec_[1] = g_dec[1];
+  profAcc_ = g_profAcc;
+  meta_ = g_meta;                                        // niet hier wissen: de SDRAM werkt pas na hw.Init()
   memset(chan_, 0, sizeof chan_);
   memset((void*)nrpn_, 0, sizeof nrpn_);
   memset(bufs_, 0, sizeof bufs_);
@@ -136,12 +158,35 @@ void Engine::init(float sampleRate) {
   invSr_ = 1.0f / sr_;
   oscInv_ = invSr_;
   meterK_ = expf(-1.0f / (0.3f * sr_));
+  if (!metaInit_) { memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
+  if (plen_[active_]) startNew(active_);                 // andere samplerate: alles wat ervan afhangt opnieuw
+  tickIn_ = 0;
   wake();
+}
+
+void Engine::setAudioModes(const uint32_t* rates, uint8_t n, uint16_t lo, uint16_t hi, uint32_t rate, uint16_t block) {
+  audRates_ = rates; audN_ = n < kAudioRates ? n : kAudioRates;
+  audLo_ = lo; audHi_ = hi;
+  audRate_ = setRate_ = rate; audBlock_ = setBlock_ = block;
+}
+
+bool Engine::audioOk(uint32_t rate, uint16_t block) const {
+  if (block < audLo_ || block > audHi_) return false;
+  for (uint8_t k = 0; k < audN_; k++) if (audRates_[k] == rate) return true;
+  return false;
+}
+
+bool Engine::takeAudio(uint32_t* rate, uint16_t* block) {
+  if (audRate_ == setRate_ && audBlock_ == setBlock_ && usbIn_ == setUsbIn_ && usbOut_ == setUsbOut_) return false;
+  setUsbIn_ = usbIn_; setUsbOut_ = usbOut_;
+  *rate = setRate_ = audRate_; *block = setBlock_ = audBlock_;
+  return true;
 }
 
 // ---- DaisySP-instanties --------------------------------------------------------------------
 static inline bool isDsp(uint8_t op) { return op >= DIREK_DSP_FIRST && op < DIREK_NTYPES; }
 
+static inline bool usbOp(uint8_t op) { return op == DIREK_USB_IN || op == DIREK_USB_OUT; }   // alleen met setUsbAudio
 static inline bool supported(uint8_t op) {
 #ifdef DIREK_DAISYSP
   if (DIREK_SUPPORTED_DSP[op >> 3] & (1u << (op & 7))) return true;
@@ -286,19 +331,34 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
     case DIREK_CMD_SAVE:
       if (!save_) sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_SAVE); else saveReq_ = true;
       break;
-    case DIREK_CMD_DUMP:        dumpStage_ = 1; dumpIdx_ = 0; break;
-    case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0..3), zie setOverloadModes
+    case DIREK_CMD_DUMP:        cmdDump(p, plen); break;
+    case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0..4), zie setOverloadModes
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!ovlOn_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_OVERLOAD); break; }
-      if (p[0] > 3) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
+      if (p[0] > 4) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
       ovl_ = p[0];
+      break;
+    case DIREK_CMD_AUDIO: {                     // samplerate (u32) en blokgrootte (u16), zie setAudioModes
+      if (plen != 6) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
+      if (!audN_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_AUDIO); break; }
+      const uint32_t rate = rd32(p);
+      const uint16_t block = rd16(p + 4);
+      if (!audioOk(rate, block)) { sendError(DIREK_ERR_BAD_VALUE, block); break; }
+      audRate_ = rate; audBlock_ = block;
+      break;
+    }
+    case DIREK_CMD_USB_AUDIO:                   // kanalen naar de patch, kanalen terug, zie setUsbAudio
+      if (plen != 2) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
+      if (!usbCan_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_USB_AUDIO); break; }
+      if (!usbOk(p[0], p[1])) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
+      usbIn_ = p[0]; usbOut_ = p[1];
       break;
     case DIREK_CMD_PROFILE:                     // 1 = rekentijd per box meten en elke seconde sturen, 0 = uit
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!profiler_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_PROFILE); break; }
       if (p[0]) {
         if (profState_ == kProfOff) {
-          memset(profAcc_, 0, sizeof profAcc_);
+          memset(profAcc_, 0, sizeof g_profAcc);
           profTotal_ = profRest_ = 0; profDirty_ = false; profSend_ = -1; lastProf_ = lastStats_;
           profState_ = kProfRun;
           profiler_(true);
@@ -320,7 +380,7 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
 
 void Engine::cmdPing() {
   constexpr int kNdsp = DIREK_NTYPES - DIREK_DSP_FIRST;
-  uint8_t b[10 + DIREK_BITMAP_BYTES + 11 + 10 + 2 * kNdsp];
+  uint8_t b[10 + DIREK_BITMAP_BYTES + 11 + 10 + 2 * kNdsp + 7 + 4 * kAudioRates];
   b[0] = DIREK_PROTOCOL_VERSION; wr16(b + 1, DIREK_MAX_CELLS); wr16(b + 3, DIREK_OUT_CELLS); b[5] = DIREK_NTYPES;
   wr16(b + 6, DIREK_MAX_PROG); wr16(b + 8, DIREK_META_BYTES);
   for (int i = 0; i < DIREK_BITMAP_BYTES; i++) {
@@ -329,11 +389,12 @@ void Engine::cmdPing() {
     b[10 + i] |= DIREK_SUPPORTED_DSP[i];
 #endif
   }
+  if (!usbCan_)
+    for (int t = 0; t < DIREK_NTYPES; t++) if (usbOp((uint8_t)t)) b[10 + t / 8] &= (uint8_t)~(1u << (t & 7));
   uint8_t* q = b + 10 + DIREK_BITMAP_BYTES;
   wr16(q, plen_[active_]); wr16(q + 2, DIREK_REPORT_HZ); wr16(q + 4, cellsDivMs);
-  uint32_t sr = (uint32_t)(sr_ + 0.5f);
-  q[6] = (uint8_t)sr; q[7] = (uint8_t)(sr >> 8); q[8] = (uint8_t)(sr >> 16); q[9] = (uint8_t)(sr >> 24);
-  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0));   // bit 0: MIDI (+ learn), bit 1: profiler, bit 2: OVERLOAD
+  wr32(q + 6, (uint32_t)(sr_ + 0.5f));
+  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0) | (audN_ ? 8 : 0) | (usbCan_ ? 16 : 0));   // bit 0: MIDI (+ learn), 1: profiler, 2: OVERLOAD, 3: AUDIO, 4: USB_AUDIO
   // de pool (bytes, snel en groot) en de grootte van elk DaisySP-object op deze firmware (in eenheden van 8 bytes; 0 = niet ingebouwd)
   q += 11;
   const uint32_t fb = memW_[0] * 4, bb = memW_[1] * 4;
@@ -346,7 +407,11 @@ void Engine::cmdPing() {
     wr16(q + 10 + 2 * k, 0);
 #endif
   }
-  if (!send(DIREK_EVT_PONG, b, sizeof b)) pongReq_ = true;
+  // AUDIO: de gekozen blokgrootte, kleinste en grootste blok, en de samplerates
+  q += 10 + 2 * kNdsp;
+  wr16(q, audBlock_); wr16(q + 2, audLo_); wr16(q + 4, audHi_); q[6] = audN_;
+  for (uint8_t k = 0; k < audN_; k++) wr32(q + 7 + 4 * k, audRates_[k]);
+  if (!send(DIREK_EVT_PONG, b, (size_t)(q - b) + 7 + 4 * audN_)) pongReq_ = true;
 }
 
 void Engine::cmdMemWrite(const uint8_t* p, size_t len) {
@@ -399,13 +464,14 @@ static bool hasReader(const uint8_t* p, size_t len, uint8_t rdOp, uint32_t a) {
   return false;
 }
 
-// een matrix (sliders, knobs, nums, toggles, triggers)
-static constexpr bool gridOp(uint8_t op) { return op >= DIREK_SLIDERS && op <= DIREK_TRIGGERS; }
+// een matrix (sliders, knobs, nums, toggles, triggers, momentaries)
+static constexpr bool gridOp(uint8_t op) { return op >= DIREK_SLIDERS && op <= DIREK_MOMENTARIES; }
 static constexpr unsigned kMaxStates = 64;                 // standen van een toggle (toggle 0 5 7)
 
 // ctl: het blokdeel (bytes); daar geen tijdelijke buffers en geen eiland (het draait een keer, op sample 0)
 bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const {
 #define FAIL(c) do { *code = (c); return false; } while (0)
+  size_t words = 0;                                      // van het voorbereide programma (zelfde telling als decode())
   size_t pc = 0, skipEnd = 0;                            // skipEnd: het einde van wat de laatste if.skip overslaat
   bool skipIsl = false;
   while (pc < len) {
@@ -413,7 +479,9 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     uint8_t op = p[pc];
     if (op >= DIREK_NTYPES) FAIL(DIREK_ERR_BAD_OP);
     uint8_t il = DIREK_ILEN[op];
-    if (il == 0 || pc + il > len || !supported(op)) FAIL(DIREK_ERR_BAD_OP);
+    if (il == 0 || pc + il > len || !supported(op) || (usbOp(op) && !usbCan_)) FAIL(DIREK_ERR_BAD_OP);
+    words += 3u + DIREK_NIN[op] + (il > immAt(op) || op == DIREK_NOISE ? 2u : (DIREK_NSTATE[op] ? 1u : 0u));
+    if (words > kDecWords) FAIL(DIREK_ERR_TOO_BIG);
     if ((unsigned)rd16(p + pc + 1) + DIREK_NOUT[op] > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);   // alle uitgangscellen (midi.in: 4)
     const uint8_t ob = p[pc + 3], obuf = ob & DIREK_OB_NONE;    // [op][dst][ob]: bit 7 eiland, bit 0..6 uitgangsbuffer
     if (obuf != DIREK_OB_NONE && obuf + DIREK_NOUT[op] > DIREK_TMP_BUFS) FAIL(DIREK_ERR_BAD_ADDR);
@@ -598,55 +666,59 @@ bool Engine::sendCells() {
 }
 
 bool Engine::sendStats() {
-  uint8_t b[9];
-  b[0] = DIREK_PROTOCOL_VERSION; wr16(b + 1, stats.overruns); wr16(b + 3, stats.max_load_us); wr16(b + 5, plen_[active_]); wr16(b + 7, (uint16_t)blk_);
-  if (!send(DIREK_EVT_STATS, b, 9)) return false;
+  uint8_t b[13];
+  b[0] = DIREK_PROTOCOL_VERSION; wr32(b + 9, (uint32_t)(sr_ + 0.5f)); wr16(b + 1, stats.overruns); wr16(b + 3, stats.max_load_us); wr16(b + 5, plen_[active_]); wr16(b + 7, (uint16_t)blk_);
+  if (!send(DIREK_EVT_STATS, b, 13)) return false;
   stats.max_load_us = 0; stats.overruns = 0;               // beide per STATS-periode
   return true;
 }
 
-// Dump van de huidige graph naar de PC: een bericht per aanroep waar de verzendbuffer ruimte voor heeft.
+// DUMP(soort, eerste, aantal): de editor haalt de graph op in stukken en vraagt het volgende pas als hij het vorige heeft. Zo staat er
+// nooit meer onderweg dan een stuk, en merkt hij het als er iets ontbreekt (zie DESIGN.md, "Uitlezen"). Offsets in bytes, ook bij cellen.
+// Een nieuwe vraag vervangt een lopende.
+void Engine::cmdDump(const uint8_t* p, size_t len) {
+  if (len != 5) { sendError(DIREK_ERR_BAD_LEN, 0); return; }
+  if (p[0] > 3) { sendError(DIREK_ERR_BAD_VALUE, p[0]); return; }
+  const uint32_t size[4] = {0, plen_[active_], 4 * DIREK_MAX_CELLS, DIREK_META_BYTES};
+  dumpKind_ = p[0];
+  uint32_t first = rd16(p + 1), end = first + rd16(p + 3);
+  if (dumpKind_ == 2) { first &= ~3u; end = (end + 3) & ~3u; }
+  if (end > size[dumpKind_]) end = size[dumpKind_];
+  if (first > end) first = end;
+  dumpFirst_ = dumpAt_ = first; dumpEnd_ = end;
+  dumpCrc_ = kCrc32Init;
+  dumpOn_ = true;
+}
+
+// Het gevraagde stuk: berichten zolang de verzendbuffer ruimte heeft, en dan END(soort, eerste, aantal, crc32) over wat er gestuurd is.
 void Engine::stepDump() {
-  uint8_t b[4 + 4 * 16 + 70];
+  uint8_t b[3 + 64];
   const uint8_t a = active_;
-  while (dumpStage_) {
-    const uint16_t plen = plen_[a];
-    if (dumpStage_ == 1) {
-      b[0] = 0; wr16(b + 1, plen); wr16(b + 3, watch_); wr16(b + 5, clen_[a]); b[7] = ovl_;
-      if (!send(DIREK_EVT_DUMP, b, 8)) return;
-      dumpStage_ = 2; dumpIdx_ = 0;
-    } else if (dumpStage_ == 2) {
-      if (dumpIdx_ >= plen) { dumpStage_ = 3; dumpIdx_ = 0; continue; }
-      unsigned n = plen - dumpIdx_;
-      if (n > 64) n = 64;
-      b[0] = 1; wr16(b + 1, dumpIdx_); memcpy(b + 3, prog_[a] + dumpIdx_, n);
-      if (!send(DIREK_EVT_DUMP, b, 3 + n)) return;
-      dumpIdx_ += n;
-    } else if (dumpStage_ == 3) {
-      if (dumpIdx_ >= DIREK_MAX_CELLS) { dumpStage_ = 4; dumpIdx_ = 0; continue; }
-      unsigned n = DIREK_MAX_CELLS - dumpIdx_;
-      if (n > 16) n = 16;
-      b[0] = 2; wr16(b + 1, dumpIdx_); b[3] = (uint8_t)n;
-      for (unsigned i = 0; i < n; i++) wrf(b + 4 + 4 * i, m_[dumpIdx_ + i]);
-      if (!send(DIREK_EVT_DUMP, b, 4 + 4 * n)) return;
-      dumpIdx_ += n;
-    } else if (dumpStage_ == 4) {
-      if (dumpIdx_ == 0) {                               // de meta is groot (16 kB) maar meestal grotendeels leeg: alleen tot de laatste gebruikte byte
-        unsigned e = DIREK_META_BYTES;
-        while (e > 0 && meta_[e - 1] == 0) e--;
-        dumpMetaEnd_ = (uint16_t)e;
-      }
-      if (dumpIdx_ >= dumpMetaEnd_) { dumpStage_ = 5; continue; }
-      unsigned n = dumpMetaEnd_ - dumpIdx_;
-      if (n > 64) n = 64;
-      b[0] = 3; wr16(b + 1, dumpIdx_); memcpy(b + 3, meta_ + dumpIdx_, n);
-      if (!send(DIREK_EVT_DUMP, b, 3 + n)) return;
-      dumpIdx_ += n;
-    } else {
-      b[0] = 4;
-      if (send(DIREK_EVT_DUMP, b, 1)) dumpStage_ = 0;
+  if (dumpOn_ && dumpKind_ == 0) {
+    unsigned e = DIREK_META_BYTES;                         // de meta is groot (24 kB) maar meestal grotendeels leeg: de editor vraagt hem
+    while (e > 0 && meta_[e - 1] == 0) e--;                // tot de laatste byte die niet 0 is
+    b[0] = 0; wr16(b + 1, plen_[a]); wr16(b + 3, watch_); wr16(b + 5, clen_[a]); b[7] = ovl_; wr16(b + 8, (uint16_t)e);
+    wr32(b + 10, audRate_); wr16(b + 14, audBlock_);
+    b[16] = usbIn_; b[17] = usbOut_;
+    if (send(DIREK_EVT_DUMP, b, 18)) dumpOn_ = false;
+    return;
+  }
+  while (dumpOn_) {
+    if (dumpAt_ >= dumpEnd_) {
+      const uint32_t crc = ~dumpCrc_;
+      b[0] = 4; b[1] = dumpKind_; wr16(b + 2, (uint16_t)dumpFirst_); wr16(b + 4, (uint16_t)(dumpEnd_ - dumpFirst_));
+      wr16(b + 6, (uint16_t)crc); wr16(b + 8, (uint16_t)(crc >> 16));
+      if (send(DIREK_EVT_DUMP, b, 10)) dumpOn_ = false;
       return;
     }
+    const unsigned n = dumpEnd_ - dumpAt_ > 64 ? 64 : (unsigned)(dumpEnd_ - dumpAt_);
+    b[0] = dumpKind_; wr16(b + 1, (uint16_t)dumpAt_);
+    if (dumpKind_ == 1) memcpy(b + 3, prog_[a] + dumpAt_, n);
+    else if (dumpKind_ == 3) memcpy(b + 3, meta_ + dumpAt_, n);
+    else for (unsigned i = 0; i < n; i += 4) wrf(b + 3 + i, m_[(dumpAt_ + i) / 4]);
+    if (!send(DIREK_EVT_DUMP, b, 3 + n)) return;           // vol: straks hetzelfde stukje opnieuw
+    dumpCrc_ = crc32Add(dumpCrc_, b + 3, n);
+    dumpAt_ += n;
   }
 }
 
@@ -712,8 +784,8 @@ void Engine::profileSample() {
   profTotal_ = profTotal_ + 1;
   const DWord* const c = curW_;
   if (!c) return;                                        // buiten process()
-  const uint32_t i = ((uint32_t)c->u >> 8) & 0xFFFu;     // het nummer staat in de kop
-  if (i < (uint32_t)kMaxInstr) profAcc_[i]++;
+  const uint32_t i = ((uint32_t)c->u >> 8) & 0x3FFFu;    // het nummer staat in de kop
+  if (i < (uint32_t)kMaxInstr) { if (profAcc_[i] != 0xFFFFu) profAcc_[i]++; }
   else profRest_ = profRest_ + 1;
 }
 
@@ -743,13 +815,13 @@ void Engine::stepProfile(uint32_t now) {
     if (!send(DIREK_EVT_PROFILE, b, 13 + 4 * k)) return;    // verzendbuffer vol: straks verder
     profSend_ += k;
   }
-  memset(profAcc_, 0, sizeof profAcc_);
+  memset(profAcc_, 0, sizeof g_profAcc);
   profTotal_ = profRest_ = 0; profDirty_ = false; profSend_ = -1; lastProf_ = now;
   profState_ = kProfRun;
 }
 
 // ---- permanent geheugen --------------------------------------------------------------
-// Beeld: [0xB9][versie][ntypes][plen u16][watch u16][div u16][blokdeel u16][overbelasting u8][metalengte u16][aantal cellen u16]
+// Beeld: [0xB9][versie][ntypes][plen u16][watch u16][div u16][blokdeel u16][overbelasting u8][metalengte u16][aantal cellen u16][samplerate u32][blokgrootte u16][usb in][usb uit]
 //        [programma][bitmap van de bewaarde cellen, 256 bytes][hun waarden x4][meta tot de laatste gebruikte byte][crc8]
 // Alleen de cellen die de editor beheert (keep_) en alleen de gebruikte meta: meestal een paar kB in plaats van 29 kB, en een
 // sequencer die loopt verandert het beeld niet (zijn toestand gaat er niet in).
@@ -759,13 +831,14 @@ size_t Engine::serialize(uint8_t* buf, size_t cap) const {
   const unsigned ncell = countBits(keep_);
   unsigned mlen = DIREK_META_BYTES;
   while (mlen > 0 && meta_[mlen - 1] == 0) mlen--;
-  const size_t total = 16 + plen + sizeof keep_ + 4 * ncell + mlen + 1;
+  const size_t total = kBlobHead + plen + sizeof keep_ + 4 * ncell + mlen + 1;
   if (cap < total) return 0;
-  memset(buf, 0, 16);
+  memset(buf, 0, kBlobHead);
   buf[0] = 0xB9; buf[1] = DIREK_PROTOCOL_VERSION; buf[2] = DIREK_NTYPES;
   wr16(buf + 3, (uint16_t)plen); wr16(buf + 5, watch_); wr16(buf + 7, cellsDivMs); wr16(buf + 9, clen_[a]); buf[11] = ovl_;
   wr16(buf + 12, (uint16_t)mlen); wr16(buf + 14, (uint16_t)ncell);
-  uint8_t* q = buf + 16;
+  wr32(buf + 16, audRate_); wr16(buf + 20, audBlock_); buf[22] = usbIn_; buf[23] = usbOut_;
+  uint8_t* q = buf + kBlobHead;
   memcpy(q, prog_[a], plen); q += plen;
   memcpy(q, keep_, sizeof keep_); q += sizeof keep_;
   for (int i = 0; i < DIREK_MAX_CELLS; i++)
@@ -776,18 +849,18 @@ size_t Engine::serialize(uint8_t* buf, size_t cap) const {
 }
 
 bool Engine::deserialize(const uint8_t* buf, size_t len) {
-  if (len < 16 + 1 || buf[0] != 0xB9 || buf[1] != DIREK_PROTOCOL_VERSION || buf[2] != DIREK_NTYPES) return false;
+  if (len < kBlobHead + 1 || buf[0] != 0xB9 || buf[1] != DIREK_PROTOCOL_VERSION || buf[2] != DIREK_NTYPES) return false;
   size_t plen = rd16(buf + 3), mlen = rd16(buf + 12), ncell = rd16(buf + 14);
   if (plen > DIREK_MAX_PROG || rd16(buf + 5) > DIREK_OUT_CELLS || mlen > DIREK_META_BYTES || ncell > DIREK_MAX_CELLS) return false;
-  size_t total = 16 + plen + sizeof keep_ + 4 * ncell + mlen + 1;
+  size_t total = kBlobHead + plen + sizeof keep_ + 4 * ncell + mlen + 1;
   if (len < total || crc8(buf, total - 1) != buf[total - 1]) return false;
-  if (countBits(buf + 16 + plen) != ncell) return false;
+  if (countBits(buf + kBlobHead + plen) != ncell) return false;
   uint16_t div = rd16(buf + 7);
   uint8_t other = active_ ^ 1;
-  memcpy(prog_[other], buf + 16, plen);
+  memcpy(prog_[other], buf + kBlobHead, plen);
   uint16_t at; uint8_t code;
   if (!install(other, (uint16_t)plen, rd16(buf + 9), &at, &code)) return false;
-  const uint8_t* q = buf + 16 + plen;
+  const uint8_t* q = buf + kBlobHead + plen;
   memcpy(keep_, q, sizeof keep_); q += sizeof keep_;
   for (int i = 0; i < DIREK_MAX_CELLS; i++)                 // bewaarde cellen terug, de rest (toestand) begint op 0
     if ((keep_[i >> 3] >> (i & 7)) & 1) { m_[i] = rdf(q); q += 4; } else m_[i] = 0.0f;
@@ -795,7 +868,9 @@ bool Engine::deserialize(const uint8_t* buf, size_t len) {
   memcpy(meta_, q, mlen);
   watch_ = rd16(buf + 5); sweep_ = 0; patching_ = false;
   if (div) cellsDivMs = div;
-  ovl_ = buf[11] <= 3 ? buf[11] : 0;
+  ovl_ = buf[11] <= 4 ? buf[11] : 0;
+  if (audioOk(rd32(buf + 16), rd16(buf + 20))) { audRate_ = rd32(buf + 16); audBlock_ = rd16(buf + 20); }
+  if (usbCan_ && usbOk(buf[22], buf[23])) { usbIn_ = buf[22]; usbOut_ = buf[23]; }
   active_ = other;
   wake();
   return true;
@@ -868,10 +943,10 @@ size_t Engine::sysexOut(uint8_t* buf, size_t cap) {
 size_t Engine::metaOut(uint8_t* buf, size_t cap) {
   const uint8_t n = metaN_;
   metaN_ = 0;
-  if (cap < (size_t)(8 + n + (n + 6) / 7)) return 0;
-  const uint8_t head[7] = {0xF0, 0x7D, 0x44, 2, (uint8_t)(metaOff_ >> 7), (uint8_t)(metaOff_ & 127), n};
-  memcpy(buf, head, 7);
-  size_t at = 7, top = 0;
+  if (cap < (size_t)(9 + n + (n + 6) / 7)) return 0;
+  const uint8_t head[8] = {0xF0, 0x7D, 0x44, 2, (uint8_t)(metaOff_ >> 14), (uint8_t)(metaOff_ >> 7 & 127), (uint8_t)(metaOff_ & 127), n};
+  memcpy(buf, head, 8);
+  size_t at = 8, top = 0;
   for (uint32_t k = 0; k < n; k++) {
     if (k % 7 == 0) { top = at++; buf[top] = 0; }
     const uint8_t b = metaOff_ + k < DIREK_META_BYTES ? meta_[metaOff_ + k] : 0;
@@ -888,14 +963,14 @@ void Engine::midiIn(const uint8_t* bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
     uint8_t b = bytes[i];
     if (b >= 0xF8) { midiMsg(b, 0, 0); continue; }        // realtime (clock, start, ...): mag midden in een bericht zitten
-    if (b == 0xF7 && msysex_ && maskN_ == 6 && mask_[0] == 0x7D && mask_[1] == 0x44 && mask_[2] == 1 && mask_[5] >= 1 && mask_[5] <= kMetaAskMax) {
-      metaOff_ = (uint16_t)(mask_[3] << 7 | mask_[4]); metaN_ = mask_[5];
+    if (b == 0xF7 && msysex_ && maskN_ == 7 && mask_[0] == 0x7D && mask_[1] == 0x44 && mask_[2] == 1 && mask_[6] >= 1 && mask_[6] <= kMetaAskMax) {
+      metaOff_ = (uint32_t)mask_[3] << 14 | (uint32_t)mask_[4] << 7 | mask_[5]; metaN_ = mask_[6];
     }
     if (b >= 0xF0) { maskN_ = 0; msysex_ = (b == 0xF0); mstatus_ = b == 0xF2 ? b : 0; mcount_ = 0; continue; }   // F2: song position, twee databytes
     if (b & 0x80) { mstatus_ = b; mcount_ = 0; msysex_ = false; continue; }
     if (msysex_) {
-      if (maskN_ < 6) mask_[maskN_] = b;
-      if (maskN_ < 7) maskN_++;
+      if (maskN_ < 7) mask_[maskN_] = b;
+      if (maskN_ < 8) maskN_++;
       continue;
     }
     if (!mstatus_) continue;
@@ -953,7 +1028,8 @@ void Engine::midiMsg(uint8_t status, uint8_t d1, uint8_t d2) {
     c.prog = d1;
   } else if (kind == 0x90 || kind == 0x80) {
     const uint8_t bit = (uint8_t)(1u << (d1 & 7));       // voor MIDI-learn
-    if (kind == 0x90) { c.held[d1 >> 3] |= bit; c.nvel[d1] = d2; } else c.held[d1 >> 3] &= (uint8_t)~bit;
+    if (kind == 0x90) c.held[d1 >> 3] |= bit; else c.held[d1 >> 3] &= (uint8_t)~bit;
+    c.nvel[d1] = (uint8_t)((kind == 0x90 ? d2 : 0) | (~c.nvel[d1] & 0x80));
   }
   wake();                                                 // na de wijziging: de volgende tick draait wat van MIDI afhangt
 }
@@ -1064,14 +1140,8 @@ void Engine::trackPeaks(const float* const* in, float* const* out, size_t n) {
   }
 }
 
-void Engine::process(const float* const* in, float* const* out, size_t n) {
-  const uint8_t a = active_;
-  const uint16_t plen = plen_[a];
-  const DWord* const dec = dec_[a];
-  const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
-  for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
-  if (blk_ != (uint32_t)n || evProg_ != a) { evProg_ = a; wake(); }   // ander programma of andere blokgrootte (blocksize)
-  blk_ = (uint32_t)n;
+// Het begin van een tick: hooguit een noten- en een ruw MIDI-bericht, de clocks sinds de vorige, en of de bediening iets te doen heeft.
+void Engine::startTick() {
   const uint8_t nr = mn_r_;                              // midi.note: hooguit een notenbericht per tick, de rest wacht
   noteNew_ = nr != mn_w_;
   if (noteNew_) {
@@ -1081,16 +1151,11 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
   }
   evRun_ = events_ != 0;                                 // idle.skip: draaien de bediening en MIDI deze tick?
   if (evRun_) events_ = (uint8_t)(events_ - 1);
-  const bool prof = profState_ != kProfOff;
-  if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
-  curBuf_ = bufs_[a];
   {                                                      // midi.clock: wat er sinds de vorige tick binnenkwam
     const uint8_t n8 = clkN_, st = clkStarts_, co = clkConts_;
     clkTick_ = (uint8_t)(n8 - clkNSeen_); clkTickStart_ = st != clkStartsSeen_; clkTickCont_ = co != clkContsSeen_;
     clkNSeen_ = n8; clkStartsSeen_ = st; clkContsSeen_ = co;
   }
-  if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + (uint32_t)n) & 0xFFFFFFu; curW_ = nullptr; return; }
-  up0_ = uptime_;
   {                                                      // ruwe MIDI (midi.in, block-rate): hooguit een bericht per tick
     const uint8_t r = mi_r_;
     if (r != mi_w_) {
@@ -1101,11 +1166,39 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
     }
     rawSt_[0] = rawLast_[0]; rawD1_[0] = rawLast_[1]; rawD2_[0] = rawLast_[2];
   }
-  // blokdeel (block-rate): een keer per tick (nu: een tick = dit blok). phasor/lfo stappen er met de tickduur (oscInv_); de rest
+}
+
+void Engine::process(const float* const* in, float* const* out, size_t n, size_t span) {
+  if (!span) span = n;
+  const uint8_t a = active_;
+  const uint16_t plen = plen_[a];
+  const DWord* const dec = dec_[a];
+  const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
+  const int nin = usbCan_ ? kAllIn : kAudioIn, nout = usbCan_ ? kAllOut : kAudioOut;
+  for (int ch = 0; ch < nout; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
+  if (nom_ != (uint32_t)span || evProg_ != a) { evProg_ = a; tickIn_ = 0; wake(); }   // ander programma of andere blokgrootte (blocksize)
+  blk_ = (uint32_t)n; nom_ = (uint32_t)span;
+  const bool prof = profState_ != kProfOff;
+  if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
+  curBuf_ = bufs_[a];
+  // een tick: het blokdeel, en wat er sinds de vorige tick aan bediening en MIDI binnenkwam (gewoon elk blok, zie setBlocksPerTick)
+  const bool tick = tickIn_ == 0;
+  if (tick) { tickIn_ = tickEvery_; tickSamps_ = (uint32_t)span * tickEvery_; startTick(); }
+  tickIn_--;
+  if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + nom_) & 0xFFFFFFu; curW_ = nullptr; return; }
+  up0_ = uptime_;
+  // blokdeel (block-rate): een keer per tick. phasor/lfo stappen er met de tickduur (oscInv_); de rest
   // (samplerate, ms2s, ...) blijft in samples, want die waarden gaan naar audio-boxen.
-  oscInv_ = invSr_ * (float)n;
-  runProg(dec + dfirst, dec + dctl, in, out, 1);
-  oscInv_ = invSr_;
+  if (tick) {
+    oscInv_ = invSr_ * (float)tickSamps_;
+    setRate(1.0f, 1.0f);
+    runProg(dec + dfirst, dec + dctl, in, out, 1);
+  }
+  if (n == span) oscInv_ = invSr_;
+  else {                                                 // lagere samplerate: elke stap duurt langer
+    setRate((float)n / (float)span, (float)span / (float)n);
+    oscInv_ = invSr_ * up_;
+  }
   // de rest in stukken van hooguit DIREK_BLOCK_MAX samples (zo groot zijn de tijdelijke buffers), en niet langer dan de kortste
   // vertraging van een delay in een lus die eerst een heel stuk leest en dan schrijft (dlim_; de time-cellen staan na het blokdeel vast)
   uint32_t lim = DIREK_BLOCK_MAX;
@@ -1117,26 +1210,33 @@ void Engine::process(const float* const* in, float* const* out, size_t n) {
       if (d < lim) lim = d;
     }
 #endif
-  const float* inC[kAudioIn];
-  float* outC[kAudioOut];
+  const float* inC[kAllIn];
+  float* outC[kAllOut];
   for (size_t base = 0, cn = 0; base < n; base += cn) {
     cn = n - base < lim ? n - base : lim;
-    for (int ch = 0; ch < kAudioIn; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
-    for (int ch = 0; ch < kAudioOut; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
-    up0_ = uptime_ + (uint32_t)base;
+    for (int ch = 0; ch < nin; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
+    for (int ch = 0; ch < nout; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
+    up0_ = uptime_ + (uint32_t)(base * span / n);
     runProg(dec + dctl, dec + dlen, inC, outC, (uint32_t)cn);
   }
   trackPeaks(in, out, n);
-  uptime_ = (uptime_ + (uint32_t)n) & 0xFFFFFFu;
+  uptime_ = (uptime_ + nom_) & 0xFFFFFFu;
   curW_ = nullptr;
+}
+
+void Engine::setRate(float rate, float up) {
+  rate_ = rate; up_ = up;
+#ifdef DIREK_DAISYSP
+  dsp::setRate(rate, up);
+#endif
 }
 
 // Het voorbereide programma (zie decode()): per instructie [extra?][toestand?][kop][dst][ob][ingangen...]; w wijst naar de kop.
 // Alles staat zo op een vaste afstand van de kop, voor elk type: geen tabel nodig om een ingang, toestand of extra te vinden.
 // Een ingang is een cel of een tijdelijke buffer (bit 0 van de pointer: dan telt sample s mee); ob is de tijdelijke uitgangsbuffer
-// (of nullptr). De kop: op | nummer van de instructie << 8 (12 bits, voor de profiler) | stap naar de volgende kop << 20 (10 bits) | heeft ob (bit 30) | eiland (bit 31).
+// (of nullptr). De kop: op | nummer van de instructie << 8 (14 bits, voor de profiler) | stap naar de volgende kop << 22 (8 bits) | heeft ob (bit 30) | eiland (bit 31).
 // Het ob-bit in de kop spaart per instructie een load en vergelijking (de kop staat al in een register).
-static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0x3FFu;
+static constexpr uint32_t kIsland = 0x80000000u, kHasOb = 0x40000000u, kStepMask = 0xFFu;
 
 // Een rij of kolom van een matrix: naar beneden afgerond en begrensd op 0..n-1 (NaN: 0)
 static inline uint32_t gridIndex(float x, uint32_t n) { return x >= (float)n ? n - 1 : (x >= 1.0f ? (uint32_t)x : 0u); }
@@ -1240,7 +1340,8 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       }
       case DIREK_SLIDE: {
         float x = IN(0), y = ST(0);
-        float sl = x > y ? IN(1) : IN(2);
+        float sl = x > y ? IN(1) : IN(2);                    // in samples
+        if (!B) sl *= rate_;                                 // lagere samplerate: minder samples voor dezelfde tijd (B: zie runGen)
         if (sl <= 1.0f || x == y) y = x; else y += (x - y) / sl;
         ST(0) = y;
         v = y;
@@ -1308,7 +1409,14 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         ST(1) = c; ST(2) = hi;
         break;
       }
-      case DIREK_SLIDERS: case DIREK_KNOBS: case DIREK_NUMS: case DIREK_TOGGLES: case DIREK_TRIGGERS: {
+      case DIREK_MOMENTARY: {                                // de pc en midi.bind schrijven 1 (ingedrukt) of 0 (los) in de eigen cel; een wisseling
+        const float hi = IN(0) > 0.0f ? 2.0f : 1.0f;         // op de ingang doet hetzelfde. ST(0) zoals bij toggle; net gemaakt of geladen: los
+        if (hi != ST(0)) *dst = hi - 1.0f;
+        ST(0) = hi;
+        v = *dst;
+        break;
+      }
+      case DIREK_SLIDERS: case DIREK_KNOBS: case DIREK_NUMS: case DIREK_TOGGLES: case DIREK_TRIGGERS: case DIREK_MOMENTARIES: {
         // Matrix: dst[0..3] = gekozen rij, kolom, waarde en celnummer, dst[4 + k] = de stand van cel k (bij triggers: een teller van pulsen).
         // Alleen de gekozen cel kost tijd. IMM: [welke ingangen een draad hebben: rij, kolom, waarde, index (bit 0..3); bit 7: de cellen
         // zijn kolom voor kolom genummerd in plaats van rij voor rij][rijen][kolommen]. Toestand: ST(0) aanraking in de editor
@@ -1316,6 +1424,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         // cel k aan, ST(3) de vorige waarde op de ingang. De eerste twee ticks alleen onthouden, zodat er bij het laden niets verandert (een
         // audio-ingang levert pas in de tweede tick zijn waarde). Toggles met standen: IMM[3] = hoeveel, een cel is dan het nummer van zijn
         // stand (vanaf 0) en de waarden staan achter de cellen; stand is ingang 4 (bit 4), ST(4) de vorige waarde daarvan.
+        // Momentaries: ST(3) is het nummer + 1 van de cel die de ingang waarde ingedrukt houdt, 0 = geen.
         const uint8_t* const g = IMM;
         const uint32_t cols = g[2], cells = (uint32_t)g[1] * cols, run = (g[0] & 0x80) ? g[1] : cols;   // run: zoveel cellen op een rij (of kolom)
         const bool made = ST(2) == 0.0f, fresh = ST(2) <= 0.0f, click = ST(0) != ST(1);
@@ -1335,7 +1444,15 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         float* const cell = dst + 4;
         bool pulse = !made && t == k;                         // (alleen voor triggers)
         if (op == DIREK_TRIGGERS && click && !made && t < cells) cell[t] += 1.0f;
-        if (g[0] & 4) {
+        if (op == DIREK_MOMENTARIES) {
+          if (made) for (uint32_t i = 0; i < cells; i++) cell[i] = 0.0f;   // ingedrukt bewaard: na het laden weer los
+          const uint32_t was = (uint32_t)ST(3), now = (g[0] & 4) && IN(2) > 0.0f ? k + 1 : 0;
+          if (now != was) {
+            if (was && was <= cells) cell[was - 1] = 0.0f;
+            if (now) cell[now - 1] = 1.0f;
+            ST(3) = (float)now;
+          }
+        } else if (g[0] & 4) {
           const float x = IN(2);
           if (op == DIREK_TRIGGERS) {
             if (!fresh && x > 0.0f && !(ST(3) > 0.0f)) { pulse = true; cell[k] += 1.0f; }
@@ -1388,7 +1505,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
           const int nt = ccOf(IN(1));
           x = b2f(c.held[nt >> 3] >> (nt & 7) & 1);       // 1 zolang de noot ingedrukt is
         } else if (src == 4) {
-          x = c.nvel[ccOf(IN(1))];                     // velocity van de laatste aanslag van deze noot
+          x = c.nvel[ccOf(IN(1))];                     // velocity van deze noot (0 = los), + 128 om en om: elke aanslag is nieuw, ook een even harde
         } else if (src == 5) {
           x = c.press;
         } else if (src == 6) {
@@ -1399,13 +1516,14 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         const float last = *dst;
         v = x + 1.0f;
         if (last == 0.0f || last == v) break;
+        if (src == 4 && x > 127.0f) x -= 128.0f;                         // de velocity zonder het wisselbit
         float* const t = INP(5);
         if (act == 0) *t = IN(3) + x / full * (IN(4) - IN(3));        // schalen naar lo..hi
         else if (act == 3) *t = x;                                      // ruwe waarde (getalbox zonder grenzen)
         else if (x > 0.0f && last <= 1.0f)                              // indrukken (van 0 naar meer)
           *t = act == 1 ? (*t + 1.0f < IN(4) ? *t + 1.0f : 0.0f) : *t + (op == DIREK_MIDI_BINDC ? 1.0f : 0.5f);   // toggle: de volgende van IN(4) standen / klikteller van een trigger
         else break;                                                     // loslaten
-        if (op == DIREK_MIDI_BINDC) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen
+        if (op == DIREK_MIDI_BINDC && !((src == 3 || src == 4) && x == 0.0f)) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen (loslaten van een noot kiest niets)
         break;
       }
       case DIREK_METER: { float a = fabsf(IN(0)), d = *dst * meterK_; v = a > d ? a : d; break; }   // piek met verval
@@ -1492,10 +1610,10 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_SAMPLERATE: v = sr_; break;
-      case DIREK_BLOCKSIZE: v = (float)blk_; break;
-      case DIREK_UPTIME: v = (float)((up0_ + s) & 0xFFFFFFu); break;
-      case DIREK_TICKS2SAMPS: v = IN(0) * (float)blk_; break;                              // een tick = een blok
-      case DIREK_SAMPS2TICKS: v = IN(0) / (float)(blk_ ? blk_ : 1u); break;
+      case DIREK_BLOCKSIZE: v = (float)nom_; break;
+      case DIREK_UPTIME: v = (float)((up0_ + (uint32_t)((float)s * up_)) & 0xFFFFFFu); break;
+      case DIREK_TICKS2SAMPS: v = IN(0) * (float)tickSamps_; break;
+      case DIREK_SAMPS2TICKS: v = IN(0) / (float)(tickSamps_ ? tickSamps_ : 1u); break;
       case DIREK_S2MS: v = IN(0) * (1000.0f * invSr_); break;
       case DIREK_MS2S: v = IN(0) * (sr_ * 0.001f); break;
       case DIREK_MS2HZ: case DIREK_HZ2MS: { float x = IN(0); v = x == 0.0f ? 0.0f : 1000.0f / x; break; }
@@ -1522,13 +1640,17 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         ST(1) = (t - ph) - y;
         t -= floorf(t);                                    // in [0, 1) verandert dit niets (alleen -0 wordt +0): zonder sprong, zie runFast
         ST(0) = t;
-        v = (op == DIREK_PHASOR) ? t : (t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f);
+        if (op == DIREK_LFO) { v = t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f; break; }
+        if (IN(2) > 0.0f) { ST(0) = 0.0f; ST(1) = 0.0f; t = 0.0f; }
+        v = phaseShift(t, IN(1));
         break;
       }
       case DIREK_SIN: { float x = IN(0); x -= floorf(x); v = sinf(6.28318530718f * x); break; }
       case DIREK_MTOF: v = 440.0f * exp2f((IN(0) - 69.0f) * (1.0f / 12.0f)); break;
       case DIREK_ADC: { const float* src = in ? in[IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
       case DIREK_DAC: { v = IN(0); float* o = out ? out[IMM[0]] : nullptr; if (o) o[s] = v; break; }
+      case DIREK_USB_IN: { const float* src = in ? in[kAudioIn + IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
+      case DIREK_USB_OUT: { v = IN(0); float* o = out ? out[kAudioOut + IMM[0]] : nullptr; if (o) o[s] = v; break; }
       case DIREK_MIDI_CC: v = chan_[chanOf(IN(0))].cc[ccOf(IN(1))] * (1.0f / 127.0f); break;
       case DIREK_MIDI_NOTE:                                   // drie uitgangscellen: gate, pitch, vel: het notenbericht van deze tick, anders blijft alles staan
         v = *dst;
@@ -1668,7 +1790,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
 static inline bool pureOp(uint8_t op) {
   if (DIREK_NSTATE[op]) return false;
   switch (op) {
-    case DIREK_WRITE: case DIREK_DAC: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
+    case DIREK_WRITE: case DIREK_DAC: case DIREK_USB_OUT: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
     case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_MIDI_CLOCK: case DIREK_MIDI_NOTE: case DIREK_IF_HOLD: return false;
     default: return true;
   }
@@ -1706,7 +1828,7 @@ static inline bool smallOp(uint8_t op) {
 // Typen met een eigen blokkernel in runFast() (een ander blokalgoritme dan een lus over step())
 static inline bool ownKernel(uint8_t op) {
   switch (op) {
-    case DIREK_PHASOR: case DIREK_LFO: case DIREK_ZS: case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_ADC: case DIREK_DAC: case DIREK_DELAY_WR: case DIREK_IF_HOLD: return true;
+    case DIREK_PHASOR: case DIREK_LFO: case DIREK_ZS: case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_ADC: case DIREK_DAC: case DIREK_USB_IN: case DIREK_USB_OUT: case DIREK_DELAY_WR: case DIREK_IF_HOLD: return true;
     default: return false;
   }
 }
@@ -1725,6 +1847,13 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
     const uintptr_t u = w[3 + k].u;
     h.P[k] = (const float*)(u & ~(uintptr_t)1); h.M[k] = 0u - (uint32_t)(u & 1u); vm |= (uint32_t)(u & 1u) << k;
   }
+  float scaled[2][OP == DIREK_SLIDE ? DIREK_BLOCK_MAX : 1];
+  if (OP == DIREK_SLIDE && rate_ != 1.0f)                // lagere samplerate: up en down zijn in samples (alleen dan kost het iets)
+    for (uint8_t k = 1; k <= 2; k++) {
+      const uint32_t m = h.M[k] ? n : 1u;
+      for (uint32_t s = 0; s < m; s++) scaled[k - 1][s] = h.P[k][s] * rate_;
+      h.P[k] = scaled[k - 1];
+    }
   float* const D = w[1].p;
   h.O = (head & kHasOb) ? w[2].p : nullptr;
   if (tinyOp(OP) && h.O) {                               // de goedkoopste typen (geen toestand, geen imm): meteen de goede lus
@@ -1800,7 +1929,23 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
           o[s] = shape(t);
         }
       };
-      if (op == DIREK_PHASOR) run([](float t) { return t; });
+      if (op == DIREK_PHASOR) {
+        const Src sh(w[4].u), rs(w[5].u);
+        if (sh.v || rs.v || *rs.p > 0.0f) {                // fase of reset per sample (of de reset staat aan)
+          const uint32_t ds = sh.v, dr = rs.v;
+          for (uint32_t s = 0; s < n; s++) {
+            float y = f.p[s * df] * isr - c;
+            float t = ph + y;
+            c = (t - ph) - y;
+            t -= floorf(t);
+            const float keep = rs.p[s * dr] > 0.0f ? 0.0f : 1.0f;
+            ph = t * keep; c *= keep;
+            o[s] = phaseShift(ph, sh.p[s * ds]);
+          }
+        }
+        else if (*sh.p != 0.0f) { const float a = *sh.p; run([a](float t) { return phaseShift(t, a); }); }
+        else run([](float t) { return t < 1.0f ? t : 0.0f; });   // het gewone geval houdt zijn eigen, snelle lus (afronding: zie phaseShift)
+      }
       else run([](float t) { return t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f; });
       st[0] = ph; st[1] = c;
       *w[1].p = o[n - 1];
@@ -1842,17 +1987,17 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
       for (uint32_t s = 0; s < n; s++) o[s] = v;
       return true;
     }
-    case DIREK_ADC: {
+    case DIREK_ADC: case DIREK_USB_IN: {
       float* const o = w[2].p;
-      const float* src = in ? in[w[-2].b[0]] : nullptr;
+      const float* src = in ? in[w[-2].b[0] + (op == DIREK_ADC ? 0 : kAudioIn)] : nullptr;
       if (!o) { *w[1].p = src ? src[n - 1] : 0.0f; return true; }
       for (uint32_t s = 0; s < n; s++) o[s] = src ? src[s] : 0.0f;
       *w[1].p = o[n - 1];
       return true;
     }
-    case DIREK_DAC: {
+    case DIREK_DAC: case DIREK_USB_OUT: {
       const Src a(w[3].u);
-      float* const d = out ? out[w[-2].b[0]] : nullptr;
+      float* const d = out ? out[w[-2].b[0] + (op == DIREK_DAC ? 0 : kAudioOut)] : nullptr;
       float* const o = w[2].p;
       if (d) a.copyTo(d, n);
       if (o) a.copyTo(o, n);
@@ -1893,7 +2038,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
     const uint32_t head = (uint32_t)w[0].u;
     if (head & kIsland) {                                // eiland: eerst het einde zoeken (een keer per stuk), dan per sample
       const DWord* e = w;
-      while (e < end && (e[0].u & kIsland)) e += (e[0].u >> 20) & kStepMask;
+      while (e < end && (e[0].u & kIsland)) e += (e[0].u >> 22) & kStepMask;
       for (uint32_t s = 0; s < n; s++) runIsland(w, e, in, out, s);
       w = e;
       continue;
@@ -1911,7 +2056,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
       case DIREK_IDLE_SKIP: if (!evRun_) { w = (const DWord*)w[-2].v; continue; } break;       // geen MIDI en niets van de editor
       default: runFast(op, w, n, in, out); break;        // alle typen buiten de kern (DaisySP)
     }
-    w += (head >> 20) & kStepMask;
+    w += (head >> 22) & kStepMask;
   }
   curW_ = &restW_;
 }
@@ -1935,15 +2080,15 @@ void Engine::runIsland(const DWord* w, const DWord* const end, const float* cons
       case DIREK_IF_SKIP: if (*w[3].p == 0.0f) { w = (const DWord*)w[-2].v; continue; } break;
       default: step<false>(op, w, s, in, out); break;
     }
-    w += (head >> 20) & kStepMask;
+    w += (head >> 22) & kStepMask;
   }
 }
 
 // Zet de (gevalideerde) bytecode van programma `slot` om naar DWords, zodat process() geen adressen meer hoeft uit te rekenen:
-// [extra?][toestand?][kop: op | nummer << 8 | stap << 20 | ob << 30 | eiland << 31][dst][ob][ingang...]. Met extra staat er altijd een
+// [extra?][toestand?][kop: op | nummer << 8 | stap << 22 | ob << 30 | eiland << 31][dst][ob][ingang...]. Met extra staat er altijd een
 // toestandsplek (eventueel leeg), zodat extra steeds op w[-2] en toestand op w[-1] staat. Een celadres wordt een float*, de bytes na de
 // celadressen een pointer erheen (imm, buffer-id), en een DaisySP-object een pointer naar het object in de pool.
-// Elke instructie heeft minstens een celadres (2 bytes) plus de opcode, dus nooit meer DWords dan bytes: DIREK_MAX_PROG is genoeg.
+// validate() heeft al nageteld dat het in kDecWords past.
 void Engine::decode(uint8_t slot) {
   const uint8_t* p = prog_[slot];
   DWord* w = dec_[slot];
@@ -1969,7 +2114,7 @@ void Engine::decode(uint8_t slot) {
     const uint8_t op = q[0];
     const uint8_t nst = DIREK_NSTATE[op], nin = DIREK_NIN[op];
     const bool extra = DIREK_ILEN[op] > immAt(op) || op == DIREK_NOISE;     // noise: de optelling van zijn LCG (hangt van pc af)
-    const uint16_t h = (uint16_t)(n + (extra ? 2 : (nst ? 1 : 0)));   // de kop; past altijd: elke byte bytecode wordt hooguit een woord
+    const uint16_t h = (uint16_t)(n + (extra ? 2 : (nst ? 1 : 0)));   // de kop; past altijd (validate())
     const uint8_t ob = q[3], obuf = ob & DIREK_OB_NONE;
     DWord* d = w + h;
     if (extra) {
@@ -1984,7 +2129,7 @@ void Engine::decode(uint8_t slot) {
     if (op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
     if (extra || nst) d[-1].p = nst ? m_ + rd16(q + 4) : nullptr;
     if (prev < 0) dfirst_[slot] = h;
-    else w[prev].u |= (uintptr_t)(h - prev) << 20;
+    else w[prev].u |= (uintptr_t)(h - prev) << 22;
     if (pc == clen_[slot]) { dctl_[slot] = h; nctl_[slot] = ni; }
     d[0].u = (uintptr_t)op | ((uintptr_t)ni << 8) | ((ob & DIREK_OB_ISLAND) ? kIsland : 0u) | (obuf == DIREK_OB_NONE ? 0u : kHasOb);
     d[1].p = m_ + rd16(q + 1);
@@ -2016,7 +2161,7 @@ void Engine::decode(uint8_t slot) {
   }
   if (skip) skip[-2].v = w + n;                          // springt naar het einde van het programma
   ndlim_[slot] = nlim;
-  if (prev >= 0) w[prev].u |= (uintptr_t)(n - prev) << 20;
+  if (prev >= 0) w[prev].u |= (uintptr_t)(n - prev) << 22;
   if (clen_[slot] >= plen_[slot]) { dctl_[slot] = n; nctl_[slot] = ni; }
   dlen_[slot] = n;
   ninstr_[slot] = ni;

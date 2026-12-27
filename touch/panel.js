@@ -11,7 +11,8 @@ const CONFIRM_MS = 500;        // zo lang wachten we op de bevestiging van een t
 const TWICE_MS = 6;            // tijd tussen de twee berichten van een waarde die de Daisy al kent (zie put)
 const ASK_MS = 600, ASK_TRIES = 5;   // zo lang op een stuk uit de Daisy wachten, en zo vaak vragen
 const CHECK_MS = 2000;         // zo vaak kijken of er een andere layout in de Daisy staat
-const META_PATCH = 4096;       // hier begint in de meta-ruimte van de Daisy de patch, met de layout erachter
+const SYNC_TRIES = 5;         // zo vaak vraagt het scherm opnieuw naar standen die niet aankwamen
+const META_PATCH = 8192, META_END = 24576;   // hier begint in de meta-ruimte van de Daisy de patch, met de layout erachter, en hier eindigt hij
 // De looks. Een onderdeel is aan (on) of uit (off), zonder tussentinten; het verschil zit in vullen, lijndikte en stippels.
 // dim: de dunne lijnen (randen, het spoor van een knop). glow: gloed om wat brandt;
 // core: de kern van wat brandt, zo fel dat hij bijna wit is (de gloed eromheen houdt de kleur van on).
@@ -67,7 +68,7 @@ class Panel {
     this.cv = canvas; this.g = canvas.getContext("2d"); this.sendBytes = send;
     this.lay = null; this.page = 0; this.touches = new Map(); this.rx = new Map();
     this.queue = []; this.values = new Map(); this.credit = 24; this.last = performance.now(); this.timers = [];
-    this.look = LOOKS.oled; this.nrpn = {}; this.status = 0; this.data = []; this.dirty = true; this.heard = false; this.syncAt = 0; this.sent = 0;
+    this.look = LOOKS.oled; this.nrpn = {}; this.status = 0; this.data = []; this.dirty = true; this.heard = false; this.syncAt = 0; this.again = 0; this.sent = 0;
     this.sysex = null; this.want = null; this.fetching = false; this.fetchAt = 0; this.daisyId = null; this.onlayout = null;
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", e => { this.capture(e); this.down(e.pointerId, ...this.at(e)); });
@@ -105,7 +106,7 @@ class Panel {
       it.held = 0; it.until = 0; it.sentVal = null;
       if (it.rx !== undefined) { if (!this.rx.has(it.rx)) this.rx.set(it.rx, []); this.rx.get(it.rx).push(it); }
     }
-    this.dirty = true; this.sync();
+    this.dirty = true; this.again = 0; this.sync();
   }
 
   resize() {
@@ -124,7 +125,7 @@ class Panel {
       const send = left => {
         if (this.want !== want) return;
         if (!left) { this.want = null; return fail(new Error("geen antwoord")); }
-        this.queue.push([0xF0, 0x7D, 0x44, 1, off >> 7, off & 127, n, 0xF7]);
+        this.queue.push([0xF0, 0x7D, 0x44, 1, off >> 14, off >> 7 & 127, off & 127, n, 0xF7]);
         this.later(ASK_MS, () => send(left - 1));
       };
       send(ASK_TRIES);
@@ -132,10 +133,10 @@ class Panel {
   }
   gotSysex(d) {
     const w = this.want;
-    if (!w || d[0] !== 0x7D || d[1] !== 0x44 || d[2] !== 2 || (d[3] << 7 | d[4]) !== w.off || d[5] !== w.n) return;
+    if (!w || d[0] !== 0x7D || d[1] !== 0x44 || d[2] !== 2 || (d[3] << 14 | d[4] << 7 | d[5]) !== w.off || d[6] !== w.n) return;
     const out = new Uint8Array(w.n);
-    if (d.length !== 6 + w.n + Math.ceil(w.n / 7)) return;
-    for (let k = 0; k < w.n; k++) { const at = 6 + 8 * Math.floor(k / 7); out[k] = d[at + 1 + k % 7] | (d[at] >> k % 7 & 1) << 7; }
+    if (d.length !== 7 + w.n + Math.ceil(w.n / 7)) return;
+    for (let k = 0; k < w.n; k++) { const at = 7 + 8 * Math.floor(k / 7); out[k] = d[at + 1 + k % 7] | (d[at] >> k % 7 & 1) << 7; }
     this.want = null; w.done(out);
   }
   async fetchLayout() {
@@ -143,10 +144,10 @@ class Panel {
     const u32 = (b, at) => new DataView(b.buffer).getUint32(at, true), magic = b => String.fromCharCode(...b.slice(0, 4));
     try {
       let at = META_PATCH, head = await this.ask(at, 12);
-      if (magic(head) === "NGP3") { at += 8 + u32(head, 4); if (at + 12 <= 16384) head = await this.ask(at, 12); }
+      if (magic(head) === "NGP3") { at += 8 + u32(head, 4); if (at + 12 <= META_END) head = await this.ask(at, 12); }
       if (magic(head) !== "NGT1") return;
-      const size = u32(head, 4), id = u32(head, 8), data = new Uint8Array(Math.min(size, 16384));
-      if (id === this.daisyId || at + 12 + size > 16384) return;
+      const size = u32(head, 4), id = u32(head, 8), data = new Uint8Array(Math.min(size, META_END));
+      if (id === this.daisyId || at + 12 + size > META_END) return;
       for (let k = 0; k < size; k += 56) data.set(await this.ask(at + 12 + k, Math.min(56, size - k)), k);
       if (crc32(data) !== id) return;                       // de editor schreef er net in: straks opnieuw
       this.daisyId = id;                                    // ook als we hem niet kunnen lezen: niet blijven proberen
@@ -158,7 +159,7 @@ class Panel {
     } finally { this.fetching = false; this.fetchAt = performance.now() + CHECK_MS; }
   }
   // Andere MIDI-poorten: misschien een andere Daisy.
-  reconnect() { this.heard = false; this.daisyId = null; this.fetchAt = 0; this.sync(); }
+  reconnect() { this.heard = false; this.again = 0; this.daisyId = null; this.fetchAt = 0; this.sync(); }
 
   // ---- MIDI naar de Daisy ----
   // Alles gaat door een wachtrij op de snelheid van een MIDI-kabel. Van een waarde die nog wacht telt alleen de nieuwste.
@@ -180,6 +181,10 @@ class Panel {
     if (!this.fetching && now > this.fetchAt && !this.touches.size) this.fetchLayout();
     // de Daisy start misschien later dan het scherm: opnieuw vragen tot er iets terugkomt
     if (this.lay && !this.heard && this.rx.size && now > this.syncAt + 2500) this.sync();
+    else if (this.heard && this.again < SYNC_TRIES && now > this.syncAt + 1000) {      // er kan een stap weggevallen zijn
+      if ([...this.rx.values()].some(its => its.some(it => it.v === undefined))) { this.again++; this.sync(); }
+      else this.again = SYNC_TRIES;
+    }
   }
   later(ms, run) { this.timers.push({at: performance.now() + ms, run}); }
   cc(ch, num, v) { this.queue.push([0xB0 | ch - 1, num, v]); }

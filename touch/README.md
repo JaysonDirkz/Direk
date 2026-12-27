@@ -48,13 +48,13 @@ Beweegt de statusbalk wel, maar springen je standen terug na *sync*, dan is dat 
 - Nieuwe bediening op een pagina krijgt vanzelf een adres. Alleen langs de tweede weg moet je de layout daarna zelf opnieuw sturen.
 
 ## Grenzen
-- Een losse slider, knob, num of toggle kost ongeveer 46 bytes programma (van de 4096). Een matrix kost per cel alleen zijn MIDI-learn (16 bytes): voor veel
+- Een losse slider, knob, num of toggle kost ongeveer 46 bytes programma (van de 16384). Een matrix kost per cel alleen zijn MIDI-learn (16 bytes): voor veel
   bediening is een matrix dus zuiniger.
 - Hoogstens 240 waarden (de MCU onthoudt 256 NRPN's).
 - MIDI haalt ongeveer 260 waarden per seconde. Een statusbalk (slider met een draad) meldt zich daarom hoogstens 25 keer per seconde.
 - Een matrix meldt de cel die het laatst gekozen is. Veranderen er meer cellen in dezelfde milliseconde, of schrijft `write` erin, dan ziet het scherm dat
   pas na *sync*.
-- Het scherm kent `meter` nog niet, en een trigger die in de patch afgaat licht niet op.
+- Het scherm kent `meter` nog niet, en een trigger of momentary die in de patch afgaat licht niet op.
 - Een num zonder boven- en ondergrens gaat op het scherm van 0 t/m 16383 in hele getallen, zoals bij MIDI-learn. Geef hem grenzen.
 
 ## MIDI
@@ -63,7 +63,7 @@ Alles op kanaal 16 (`ch`), behalve wat de gebruiker zelf met MIDI-learn koppelde
 | Richting | Bericht | Betekenis |
 |---|---|---|
 | scherm -> Daisy | NRPN `tx` (CC 99, 98, 6, 38) | stand, 0..16383 over `lo`..`hi`; bij `steps` het midden van het vak: (k + 0,5) / n |
-| scherm -> Daisy | noot `tx` aan, minstens 40 ms later uit | toggle omzetten, of een trigger |
+| scherm -> Daisy | noot `tx` aan, minstens 40 ms later uit | toggle omzetten, een trigger, of een momentary (uit bij loslaten) |
 | Daisy -> scherm | NRPN `rx` met CC 38 | de stand; bij een toggle 0..16383 tussen de laagste en hoogste van zijn waarden |
 | Daisy -> scherm | NRPN `rx` zonder CC 38 | overslaan (tussenstap van sync) |
 | scherm -> Daisy | CC 118 (`sync`) 127, wachten, 0 | stuur elke waarde opnieuw |
@@ -73,7 +73,7 @@ Regels voor het scherm (zie `panel.js`):
 1. Stuur alleen bij aanraken, nooit als antwoord op een terugmelding. Zo ontstaat er geen lus.
 2. Negeer terugmeldingen van een onderdeel dat je vasthoudt, tot 150 ms na het loslaten; neem dan de laatste over.
 3. MIDI-learn op de Daisy reageert alleen op een waarde die anders is dan de vorige langs dezelfde weg. Kan hij gelijk zijn, stuur dan eerst de waarde ernaast.
-4. Vraag alles op (`sync`, daarna `scan` 127 en 0 t/m `cells` - 1) na het starten en na een nieuwe layout, en opnieuw zolang er niets terugkomt.
+4. Vraag alles op (`sync`, daarna `scan` 127 en 0 t/m `cells` - 1) na het starten en na een nieuwe layout, en opnieuw zolang er niets terugkomt of er standen ontbreken.
 5. Komt er na een toggle geen terugmelding, vraag dan alles op.
 
 Onder het scherm kies je bij **Look** hoe het scherm eruitziet: OLED (strak of met pixels), Vacuum Fluorescent Display, beeldbuis, lcd,
@@ -88,14 +88,14 @@ toch elke layout kan tonen. De layout en de MIDI blijven gelijk; alleen het teke
 - De simulator meet de vinger nauwkeuriger dan zo'n paneel zou kunnen, en doet storing van de leds niet na.
 
 ## De layout uit de Daisy halen
-De firmware geeft op verzoek een stuk van zijn meta-ruimte (16 kB, wat de editor bij de patch bewaart) als sysex. Hij weet niet wat erin staat.
+De firmware geeft op verzoek een stuk van zijn meta-ruimte (24 kB, wat de editor bij de patch bewaart) als sysex. Hij weet niet wat erin staat.
 
 | Richting | Sysex |
 |---|---|
-| scherm -> Daisy | `F0 7D 44 01 <offset hi7> <offset lo7> <n> F7`, n = 1 t/m 56 |
-| Daisy -> scherm | `F0 7D 44 02 <offset hi7> <offset lo7> <n> <bytes> F7`; per 7 bytes eerst een byte met hun hoogste bits (bit k hoort bij byte k), dan hun lage 7 bits |
+| scherm -> Daisy | `F0 7D 44 01 <offset: 3 bytes van 7 bits, hoogste eerst> <n> F7`, n = 1 t/m 56 |
+| Daisy -> scherm | `F0 7D 44 02 <offset> <n> <bytes> F7`; per 7 bytes eerst een byte met hun hoogste bits (bit k hoort bij byte k), dan hun lage 7 bits |
 
-1. Lees 12 bytes op 4096. Staat er `NGP3`, dan is dat de patch: tel 8 + zijn lengte (u32 op +4, little-endian) erbij op en lees daar 12 bytes.
+1. Lees 12 bytes op 8192. Staat er `NGP3`, dan is dat de patch: tel 8 + zijn lengte (u32 op +4, little-endian) erbij op en lees daar 12 bytes.
 2. Staat daar `NGT1`, dan volgen de lengte (u32) en een CRC-32 (u32). Is de CRC die van de layout die je al hebt, dan ben je klaar.
 3. Lees anders de rest in stukken, een verzoek tegelijk; na 600 ms zonder antwoord vraag je het nog eens. Klopt de CRC niet, dan schreef de editor er
    net in: begin straks opnieuw.

@@ -241,6 +241,25 @@ plain.add_node("slider", [0, 1], (0, 0))
 check("zonder touchscreen verandert er niets aan de platte graph", flatten(plain)[0] is plain)
 
 
+# ---- momentary: vasthouden op het scherm ----
+g = Graph()
+mom, moms, out = g.add_node("momentary", [], (0, 0)), g.add_node("momentaries", [1, 2], (60, 0)), g.add_node("dac", [], (0, 100))
+g.connect(mom, out, 0)
+touch.assign(g)
+its = items(touch.layout(g)[0])
+check("momentary en momentaries: drukknoppen met een noot, zonder terugmelding", [i["t"] for i in its] == ["trigger"] * 3
+      and all(i["tx"][0] == "note" and "rx" not in i and "v" not in i for i in its), its)
+d, seen = Daisy(g), []
+d.run()                                                    # een noot in het allereerste blok na het laden telt niet
+for status in (0x9F, None, 0x8F):                          # noot aan, vasthouden, noot uit
+    if status:
+        d.h.cmd(f"MIDI {status} {its[0]['tx'][2]} 100")
+    d.run(20)
+    seen.append(d.value(mom))
+check("aan zolang je vinger erop ligt, daarna uit", seen == [1.0, 1.0, 0.0], seen)
+d.h.close()
+
+
 # ---- de layout in de Daisy ----
 sys.path.append(str(ROOT / "touch"))
 import sim  # noqa: E402
@@ -283,14 +302,14 @@ def sysex(raw):
 
 
 def ask(off, n):
-    return sysex([0xF0, 0x7D, 0x44, 1, off >> 7, off & 127, n, 0xF7])
+    return sysex([0xF0, 0x7D, 0x44, 1, off >> 14, off >> 7 & 127, off & 127, n, 0xF7])
 
 
 def unpack7(m, off, n):
     """De bytes uit een antwoord, of None als de kop niet klopt."""
-    if m[:7] != bytes([0xF0, 0x7D, 0x44, 2, off >> 7, off & 127, n]) or m[-1] != 0xF7 or any(b & 0x80 for b in m[1:-1]):
+    if m[:8] != bytes([0xF0, 0x7D, 0x44, 2, off >> 14, off >> 7 & 127, off & 127, n]) or m[-1] != 0xF7 or any(b & 0x80 for b in m[1:-1]):
         return None
-    d = m[7:-1]
+    d = m[8:-1]
     return bytes(d[8 * (k // 7) + 1 + k % 7] | (d[8 * (k // 7)] >> k % 7 & 1) << 7 for k in range(n))
 
 
@@ -299,13 +318,15 @@ for off in range(0, len(meta), 56):
     r = ask(off, 56)
     back += (unpack7(r[0], off, 56) or b"") if len(r) == 1 else b""
 check("de kern geeft de hele meta-ruimte terug, in stukken", back[:len(meta)] == meta and not any(back[len(meta):]), len(back))
-check("... ook met andere lengtes", all(unpack7(ask(4096, n)[0], 4096, n) == meta[4096:4096 + n] for n in range(1, 57)))
+check("... ook met andere lengtes", all(unpack7(ask(8192, n)[0], 8192, n) == meta[8192:8192 + n] for n in range(1, 57)))
 check("een onbekende of kapotte sysex: geen antwoord", not any(sysex(m) for m in (
-    [0xF0, 0x7D, 0x44, 1, 32, 0, 0, 0xF7], [0xF0, 0x7D, 0x44, 1, 32, 0, 57, 0xF7], [0xF0, 0x7D, 0x44, 1, 32, 0, 0xF7],
-    [0xF0, 0x7D, 0x44, 1, 32, 0, 12, 1, 0xF7], [0xF0, 0x7E, 0x44, 1, 32, 0, 12, 0xF7], [0xF0, 0x7D, 0x44, 2, 32, 0, 12, 0xF7],
-    [0xF0, 0x7D, 0x44, 1, 32, 0, 12, 0x90, 60, 100], [0x7D, 0x44, 1, 32, 0, 12, 0xF7])))
-check("clock midden in het verzoek mag", len(sysex([0xF0, 0x7D, 0xF8, 0x44, 1, 32, 0, 12, 0xF8, 0xF7])) == 1)
-check("elk verzoek krijgt een antwoord", not sysex([]) and len(ask(4096, 12)) == 1 and not sysex([]))
+    [0xF0, 0x7D, 0x44, 1, 0, 64, 0, 0, 0xF7], [0xF0, 0x7D, 0x44, 1, 0, 64, 0, 57, 0xF7], [0xF0, 0x7D, 0x44, 1, 0, 64, 0, 0xF7],
+    [0xF0, 0x7D, 0x44, 1, 0, 64, 0, 12, 1, 0xF7], [0xF0, 0x7E, 0x44, 1, 0, 64, 0, 12, 0xF7], [0xF0, 0x7D, 0x44, 2, 0, 64, 0, 12, 0xF7],
+    [0xF0, 0x7D, 0x44, 1, 0, 64, 0, 12, 0x90, 60, 100], [0x7D, 0x44, 1, 0, 64, 0, 12, 0xF7])))
+check("clock midden in het verzoek mag", len(sysex([0xF0, 0x7D, 0xF8, 0x44, 1, 0, 64, 0, 12, 0xF8, 0xF7])) == 1)
+js = (ROOT / "touch" / "panel.js").read_text(encoding="utf-8")
+check("het scherm zoekt op de plek waar de editor hem zet", f"META_PATCH = {patch_offset(dev.meta_bytes)}, META_END = {dev.meta_bytes};" in js)
+check("elk verzoek krijgt een antwoord", not sysex([]) and len(ask(8192, 12)) == 1 and not sysex([]))
 h.close()
 check("sysex gaat heel door de Windows-poort", winmidi.split(bytes.fromhex("f07d440120000cf7b06305904064"))
       == [bytes.fromhex("f07d440120000cf7"), bytes.fromhex("b06305"), bytes.fromhex("904064")])

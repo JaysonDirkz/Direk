@@ -46,8 +46,8 @@ int main() {
   graph.setWriter(dropTx);
   host.setMidi(&port);
   static float inBuf[direk::kAudioIn][kBlock], outBuf[direk::kAudioOut][kBlock];
-  const float* in[direk::kAudioIn];
-  float* out[direk::kAudioOut];
+  const float* in[direk::kAllIn] = {};                // de rest is USB-audio: die is er hier niet
+  float* out[direk::kAllOut] = {};
   for (int c = 0; c < direk::kAudioIn; c++) in[c] = inBuf[c];
   for (int c = 0; c < direk::kAudioOut; c++) out[c] = outBuf[c];
   uint32_t ms = 0;

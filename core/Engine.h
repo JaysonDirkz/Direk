@@ -21,10 +21,26 @@
 
 namespace direk {
 
+// CRC-32 (zoals zlib), in delen te rekenen: begin met kCrc32Init, en aan het eind ~. Voor het opslagbeeld en de stukken van een DUMP.
+constexpr uint32_t kCrc32Init = 0xFFFFFFFFu;
+inline uint32_t crc32Add(uint32_t c, const uint8_t* d, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    c ^= d[i];
+    for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return c;
+}
+
 // grootste opslagbeeld (ca. 29 kB: programma, cellen, meta met de complete patch van de editor); meestal veel kleiner, zie serialize()
-constexpr size_t kBlobMax = 16 + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
+// Woorden voor het voorbereide programma (decode()), per programma: 11/16 per byte bytecode. Gewone patches gebruiken er 0,59 a 0,64; een paar
+// types zonder ingangen meer (adc: 1). validate() weigert wat niet past (TOO_BIG); de editor rekent het zelf na (prep_cap in devcommon.py).
+constexpr size_t kDecWords = DIREK_MAX_PROG / 16 * 11;
+constexpr size_t kBlobHead = 24;                    // kop van het opslagbeeld
+constexpr size_t kBlobMax = kBlobHead + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
 constexpr int kAudioIn = DIREK_NADC;     // 10
 constexpr int kAudioOut = DIREK_NDAC;    // 10
+constexpr int kUsbCh = DIREK_NUSB;       // 8 kanalen USB-audio, in en uit samen
+constexpr int kAllIn = kAudioIn + kUsbCh, kAllOut = kAudioOut + kUsbCh;   // met USB-audio (setUsbAudio): usb.in/usb.out komen na adc/dac
 
 // Bytes naar de PC (USB-CDC of UART). Geef true terug als alles in de verzendbuffer is gekomen; false = busy, de kern probeert later opnieuw.
 typedef bool (*WriteFn)(const uint8_t* data, size_t len, void* user);
@@ -39,7 +55,7 @@ typedef void (*ProfilerFn)(bool on);
 
 struct Stats {
   uint16_t overruns = 0;       // tel zelf op (bijv. elk blok dat langer rekende dan het duurde); wordt na elk STATS-bericht gewist
-  uint16_t max_load_us = 0;    // zet zelf: de duur van de langste process() in microseconden (bijv. met de DWT-cyclusteller); wordt na elk STATS-bericht gewist.
+  uint16_t max_load_us = 0;    // zet zelf: de duur van het langste blok (process() en het werk eromheen) in microseconden (bijv. met de DWT-cyclusteller); wordt na elk STATS-bericht gewist.
                                // De editor rekent hier het cpu-percentage mee uit (t.o.v. de duur van een blok); 0 = niet gemeten
 };
 
@@ -48,7 +64,8 @@ class Engine {
   union DWord { uintptr_t u; float* p; const uint8_t* b; void* v; };   // een woord van het voorbereide programma (intern; publiek voor de blokkernels)
   Engine();
 
-  void init(float sampleRate);                       // roep voor de eerste process() aan
+  // Ook als de samplerate verandert (met de audio stil): buffers worden leeg en de DaisySP-boxen beginnen opnieuw.
+  void init(float sampleRate);                       // roep voor de eerste process(), feed() en deserialize() aan, na hw.Init() (SDRAM)
   void setWriter(WriteFn fn, void* user = nullptr) { write_ = fn; write_user_ = user; }
   void setSaver(SaveFn fn, void* user = nullptr, SaveStepFn stepFn = nullptr) { save_ = fn; save_user_ = user; saveStep_ = stepFn; }
   // Optioneel: de profiler (rekentijd per box, PROFILE). De kern roept `fn(true)` aan als de editor hem aanzet en `fn(false)` bij uit;
@@ -60,15 +77,34 @@ class Engine {
   bool profiling() const { return profState_ != kProfOff; }
   // Optioneel: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt) kiest de editor (OVERLOAD):
   // 0 = gewoon doorrekenen (rafelig), 1 = een blok overslaan met stilte, 2 = overslaan en het vorige blok herhalen,
-  // 3 = halve snelheid. De kern bewaart alleen de keuze (ook in het opslagbeeld); jouw audio-callback doet het werk
+  // 3 = halve snelheid, 4 = geleidelijk een lagere samplerate (toonhoogte en tempo blijven). De kern bewaart alleen de keuze (ook in het opslagbeeld); jouw audio-callback doet het werk
   // (direk::Host in Host.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
   void setOverloadModes(bool on) { ovlOn_ = on; }
   uint8_t overloadMode() const { return ovl_; }
+  // Optioneel: samplerate en blokgrootte kiest de editor (AUDIO), uit wat de firmware hier opgeeft: `n` samplerates (hooguit
+  // kAudioRates; de tabel moet blijven bestaan) en blokken van lo..hi samples. De kern bewaart de keuze (ook in het opslagbeeld) en
+  // zet zelf niets om: vraag in de hoofdlus takeAudio(), en zo ja: stop de audio, zet de codec om, init(rate) en start weer
+  // (direk::Host in Host.h vraagt het voor je). rate en block: waar de firmware mee begint. Zonder setAudioModes weigert de kern AUDIO.
+  static constexpr uint8_t kAudioRates = 8;
+  void setAudioModes(const uint32_t* rates, uint8_t n, uint16_t lo, uint16_t hi, uint32_t rate, uint16_t block);
+  bool takeAudio(uint32_t* rate, uint16_t* block);   // true: er is iets anders gekozen dan bij de vorige keer
+  // Optioneel, na setAudioModes: de editor kiest hoe de 8 kanalen USB-audio verdeeld zijn (USB_AUDIO): 0, 2, 4, 6 of 8 naar de patch en
+  // de rest terug, of uit (0, 0). Ook dit zit in het opslagbeeld, en een andere keuze komt mee met takeAudio(). Zodra dit aan staat
+  // hebben in[] en out[] van process() kAllIn en kAllOut pointers. Zonder setUsbAudio kent de kern usb.in en usb.out niet.
+  void setUsbAudio(bool on) { usbCan_ = on; }
+  bool usbAudio() const { return usbCan_; }
+  uint8_t usbIn() const { return usbIn_; }
+  uint8_t usbOut() const { return usbOut_; }
+  // Een tick (blokdeel, bediening, MIDI) om de zoveel process()-aanroepen: voor blokken die veel korter zijn dan 1 ms. Gewoon 1.
+  void setBlocksPerTick(uint32_t k) { tickEvery_ = k ? k : 1; tickIn_ = 0; }
 
   // ---- audio ----------------------------------------------------------------
   // in[0..9] en out[0..9]: pointers naar `n` samples; `in` zelf of een nullptr-ingang is stilte, een nullptr-uitgang wordt overgeslagen.
-  // Uitgangen die geen dac-node schrijft krijgen 0.
-  void process(const float* const* in, float* const* out, size_t n);
+  // Uitgangen die geen dac-node schrijft krijgen 0. Met setUsbAudio(true) volgen op 10..17 de kanalen van usb.in en usb.out.
+  // span: voor de tijd van zoveel samples (0 = n). Met n < span rekent de graph op een lagere samplerate, maar toonhoogte en tempo
+  // blijven gelijk: phasor/lfo, slide, delay en de DaisySP-boxen rekenen om; de patch zelf blijft de gewone samplerate en blokgrootte
+  // zien. De n samples liggen gelijk verdeeld over de span; het uitrekken naar span samples doet de aanroeper (zie Host.h, modus 4).
+  void process(const float* const* in, float* const* out, size_t n, size_t span = 0);
 
   // ---- verbinding met de editor -----------------------------------------------
   void feed(const uint8_t* data, size_t len);        // ontvangen bytes van de PC
@@ -80,8 +116,8 @@ class Engine {
   void midiIn(const uint8_t* bytes, size_t len);             // ruwe stroom (UART), ook running status en realtime-bytes
   bool midiOut(uint8_t msg[3]);                              // true als er een bericht klaarstond (3 bytes: status, d1, d2)
   size_t sysexOut(uint8_t* buf, size_t cap);                 // een compleet sysex-bericht (F0 ... F7) of 0; cap >= kSysexMax is altijd genoeg
-  // Een los scherm haalt zijn layout uit de meta-ruimte (touch/README.md): F0 7D 44 01 <offset hi7> <lo7> <n: 1..56> F7. Het antwoord
-  // komt uit sysexOut(): F0 7D 44 02 <offset hi7> <lo7> <n> <per 7 bytes: eerst hun hoogste bits (bit k: byte k), dan de bytes> F7.
+  // Een los scherm haalt zijn layout uit de meta-ruimte (touch/README.md): F0 7D 44 01 <offset, 3 x 7 bits, hoogste eerst> <n: 1..56> F7. Het antwoord
+  // komt uit sysexOut(): F0 7D 44 02 <offset> <n> <per 7 bytes: eerst hun hoogste bits (bit k: byte k), dan de bytes> F7.
   static constexpr uint8_t kMetaAskMax = 56;
   static constexpr size_t kSysexMax = 256;                   // langste sysex-bericht, met F0 en F7 (midi.sysexoutbuf, midi.sysexout)
   bool learning() const { uint8_t r = learnReq_; return r ? r > 1 : learn_; }   // een LEARN van de editor wacht op het volgende bericht
@@ -129,6 +165,7 @@ class Engine {
   bool validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, uint8_t* code) const;
   static bool onBoundary(const uint8_t* p, size_t len, size_t at);   // begint er een instructie op `at` (of is het het einde)?
   bool install(uint8_t slot, uint16_t n, uint16_t ctl, uint16_t* at, uint8_t* code);   // PROG_COMMIT en deserialize
+  void cmdDump(const uint8_t* p, size_t len);
   void stepDump();
   void stepProfile(uint32_t now);
   bool sendCells();
@@ -160,6 +197,7 @@ class Engine {
   template <uint8_t OP, int V> inline void runTiny(float* __restrict o, const DWord* w, uint32_t n, const float* const* in,
                                                    float* const* out, const Hoist* h);
   template <uint8_t OP> inline void runGen(const DWord* w, uint32_t head, uint32_t n, const float* const* in, float* const* out);
+  void setRate(float rate, float up);                      // rate_ en up_, ook voor de DaisySP-boxen
   // midi
   void midiMsg(uint8_t status, uint8_t d1, uint8_t d2);
   void pushMidiOut(uint8_t a, uint8_t b, uint8_t c);
@@ -177,7 +215,7 @@ class Engine {
     uint8_t cc[128];
     int16_t bend;            // -8192..8191
     uint8_t held[16];        // bit per noot: ingedrukt (voor MIDI-learn)
-    uint8_t nvel[128];       // velocity van de laatste note-on per noot (voor MIDI-learn)
+    uint8_t nvel[128];       // velocity per noot, 0 na het loslaten; bit 7 wisselt bij elk bericht (voor MIDI-learn)
     uint8_t pat[128];        // polyfone aftertouch per noot
     uint8_t press, prog;     // kanaal-aftertouch en het laatste program change
     uint8_t nrpnSel;         // bit 0/1: CC 99/98 ooit ontvangen, bit 2: een NRPN gekozen (en daarna geen RPN)
@@ -196,7 +234,9 @@ class Engine {
   uint8_t prog_[2][DIREK_MAX_PROG];
   uint16_t plen_[2] = {};
   uint16_t clen_[2] = {};                  // de eerste clen_ bytes: het blokdeel (een keer per blok, zie process()); de rest per sample
-  DWord dec_[2][DIREK_MAX_PROG];              // voorbereid programma: celadressen als pointers (zie decode())
+  // Drie grote tabellen staan buiten het object (Engine.cpp), zodat ze in een ander geheugen kunnen: dec_ in het DTCM
+  // (DIREK_DTCM), meta_ in de SDRAM (DIREK_POOL_SDRAM). Er is dus een Engine per firmware, net als bij de standaardpool.
+  DWord* dec_[2];                          // voorbereid programma (kDecWords woorden): celadressen als pointers (zie decode())
   uint16_t dlen_[2] = {};
   uint16_t dctl_[2] = {};                  // kop van de eerste instructie na het blokdeel (of dlen_)
   uint16_t dfirst_[2] = {};                // kop van de eerste instructie (er kan toestand/extra voor staan)
@@ -208,13 +248,13 @@ class Engine {
   uint8_t ndlim_[2] = {};
   // profiler: steekproeven per instructie over een meetvenster (ongeveer 1 s). profileSample() (timer-interrupt) telt zolang
   // profState_ = kProfRun; de hoofdlus vraagt kProfFreeze, profileSample() bevestigt met kProfFrozen, dan leest en wist alleen de hoofdlus.
-  static constexpr int kMaxInstr = DIREK_MAX_PROG / 3 + 1;   // de kortste instructie is 3 bytes
+  static constexpr int kMaxInstr = DIREK_MAX_PROG / 4 + 1;   // de kortste instructie is 4 bytes
   enum : uint8_t { kProfOff, kProfRun, kProfFreeze, kProfFrozen };
-  uint32_t profAcc_[kMaxInstr];
-  // De kop van de instructie die nu draait (bits 8..19 = haar nummer); nullptr = buiten process(), &restW_ = in process() maar
-  // tussen de instructies (nummer 0xFFF). Een pointer opslaan is goedkoper dan een teller bijhouden: dat telt per instructie.
+  uint16_t* profAcc_;                      // kMaxInstr tellers (blijven op 0xFFFF staan)
+  // De kop van de instructie die nu draait (bits 8..21 = haar nummer); nullptr = buiten process(), &restW_ = in process() maar
+  // tussen de instructies (nummer 0x3FFF). Een pointer opslaan is goedkoper dan een teller bijhouden: dat telt per instructie.
   const DWord* volatile curW_ = nullptr;
-  DWord restW_ = {(uintptr_t)0xFFFu << 8};
+  DWord restW_ = {(uintptr_t)0x3FFFu << 8};
   volatile uint32_t profTotal_ = 0, profRest_ = 0; // alle steekproeven in het venster / die in process() buiten de instructies
   volatile uint8_t profState_ = kProfOff;
   bool profDirty_ = false;                 // het programma wisselde in dit venster: niet sturen
@@ -222,11 +262,22 @@ class Engine {
   uint32_t lastProf_ = 0;
   ProfilerFn profiler_ = nullptr;
   bool ovlOn_ = false;                     // setOverloadModes: de firmware kent de overbelastingsmodi
-  volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..3
+  bool audioOk(uint32_t rate, uint16_t block) const;
+  const uint32_t* audRates_ = nullptr;       // AUDIO: wat de firmware kan (setAudioModes), de keuze, en wat er al is ingesteld
+  uint8_t audN_ = 0;
+  uint16_t audLo_ = 0, audHi_ = 0, audBlock_ = 0, setBlock_ = 0;
+  uint32_t audRate_ = 0, setRate_ = 0;
+  bool usbCan_ = false;                      // USB_AUDIO: kan het, de keuze, en wat er al is ingesteld
+  uint8_t usbIn_ = 0, usbOut_ = 0, setUsbIn_ = 0;
+  uint8_t setUsbOut_ = 0;
+  static bool usbOk(uint8_t in, uint8_t out) { return (!in && !out) || (in + out == kUsbCh && !(in & 1)); }
+  uint32_t tickEvery_ = 1, tickIn_ = 0, tickSamps_ = 0;   // een tick om de zoveel blokken; blokken tot de volgende; samples per tick
+  volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..4
   volatile uint8_t active_ = 0;
   // idle.skip: zoveel ticks draaien de bediening, de MIDI-waarden en wat daarvan afhangt nog. Elke gebeurtenis (MIDI, MEM_WRITE, een ander
   // programma) zet hem op 2, na de wijziging zelf: komt process() er net tussen, dan ziet de tick erna hem. De tweede tick zet de puls van
   // een trigger terug. evRun_: de keuze voor deze tick; evProg_: het programma van de vorige tick.
+  void startTick();
   void wake() {
 #if defined(__GNUC__)
     __asm__ volatile("" ::: "memory");     // de compiler laat de wijziging zelf voor deze schrijfactie staan
@@ -238,7 +289,8 @@ class Engine {
   uint8_t evProg_ = 0;
   bool patching_ = false;
   uint16_t watch_ = 0;
-  uint8_t meta_[DIREK_META_BYTES];
+  uint8_t* meta_;                          // DIREK_META_BYTES; pas bruikbaar na init() (SDRAM)
+  bool metaInit_ = false;                  // init() wist meta_ alleen de eerste keer
   struct BufDef { float* mem; uint32_t off, size; };
   BufDef bufs_[2][DIREK_NBUF];                // per programma: waar elke buffer ligt (size 0 = geen)
   const BufDef* curBuf_ = bufs_[0];        // tabel van het programma dat nu draait (alleen audio-kant)
@@ -253,7 +305,9 @@ class Engine {
   float oscInv_ = 1.0f / DIREK_DEFAULT_SAMPLE_RATE;   // phasor/lfo: tijd per stap (blokdeel: een tick = het hele blok, anders een sample)
   float sr_ = DIREK_DEFAULT_SAMPLE_RATE;
   float meterK_ = 0.99993f;          // meter: verval per sample (ca. 0,3 s tot 1/e bij 48 kHz); init() rekent het uit
-  uint32_t blk_ = 0, uptime_ = 0;    // blokgrootte van de laatste process() (= samples per tick); samples sinds de start (24 bit)
+  uint32_t blk_ = 0, uptime_ = 0;    // samples van de laatste process(); samples sinds de start (24 bit, op de gewone samplerate)
+  uint32_t nom_ = 0;                 // de span van de laatste process(): wat de patch als blokgrootte ziet (= samples per tick)
+  float rate_ = 1.0f, up_ = 1.0f;    // n / span en span / n; in het blokdeel is rate_ 1 (dat telt in ticks)
 
   Chan chan_[16];
   uint8_t mo_[64][3];
@@ -298,8 +352,8 @@ class Engine {
   uint8_t learnHeldCh_ = 0;
   uint8_t mstatus_ = 0, mdata_[2] = {}, mcount_ = 0;
   bool msysex_ = false;
-  uint8_t mask_[6] = {}, maskN_ = 0;       // het begin van een binnenkomende sysex, zonder F0; maskN_ telt tot 7 (= langer dan een verzoek)
-  uint16_t metaOff_ = 0; uint8_t metaN_ = 0;   // een verzoek om een stuk meta dat nog op antwoord wacht (0 = geen); midiIn en sysexOut horen bij elkaar
+  uint8_t mask_[7] = {}, maskN_ = 0;       // het begin van een binnenkomende sysex, zonder F0; maskN_ telt tot 8 (= langer dan een verzoek)
+  uint32_t metaOff_ = 0; uint8_t metaN_ = 0;   // een verzoek om een stuk meta dat nog op antwoord wacht (0 = geen); midiIn en sysexOut horen bij elkaar
   size_t metaOut(uint8_t* buf, size_t cap);
 
   WriteFn write_ = nullptr;
@@ -311,9 +365,10 @@ class Engine {
   size_t rxLen_ = 0;
   bool rxOverflow_ = false;
   bool pongReq_ = false, saveReq_ = false;
-  uint8_t dumpStage_ = 0;
-  uint16_t dumpIdx_ = 0;
-  uint16_t dumpMetaEnd_ = 0;               // meta tot en met de laatste byte die niet 0 is (de rest stuurt de dump niet)
+  bool dumpOn_ = false;                    // er loopt een gevraagd stuk (cmdDump, stepDump)
+  uint8_t dumpKind_ = 0;                   // 0 kop, 1 programma, 2 cellen, 3 meta
+  uint32_t dumpFirst_ = 0, dumpAt_ = 0, dumpEnd_ = 0;   // in bytes
+  uint32_t dumpCrc_ = 0;                   // over wat er van dit stuk verstuurd is
   uint16_t sweep_ = 0;
   uint32_t lastCells_ = 0, lastStats_ = 0;
   bool timeInit_ = false;

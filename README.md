@@ -12,7 +12,9 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 ## Mappen
 - `core/`: de bibliotheek (`Engine.h/.cpp`; `direk_types.h` is gegenereerd). Integratie: [core/README.md](core/README.md)
 - `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
-- `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`
+- `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
+  `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is, en
+  `DaisyUsb.h`, de USB-poort als seriele poort, schijfje met de editor (`DaisyUsbDrive.h`) en geluidskaart (`DaisyUsbAudio.h`) tegelijk
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
@@ -42,12 +44,35 @@ Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel Daisy
 3. `cd editor && python editor.py`: staat er precies een COM-poort, dan kiest de editor die en verbindt hij na 100 ms; bij meerdere poorten kies je er een in het uitklapmenu (dat verbindt meteen)
 4. Bouwen zoals in Pure Data (zie Bediening); elke wijziging gaat na 50 ms live naar de MCU.
 
+### Vanaf de Daisy zelf (Windows)
+Firmware met `platform/daisy/DaisyUsb.h` toont naast de seriele poort een schijf DIREK met `Direk.exe`: Daisy inpluggen, schijf
+openen, starten. De editor staat los van de firmware in de flash (hooguit 7,25 MB); `tools/usb_image.py` maakt het schijfbeeld van `dist/Direk.exe`. In
+`projects/seed_mch_node`: eerst de app bouwen, dan `make flash-editor`. Zonder schijfbeeld is er alleen de seriele poort, zoals altijd.
+Op het schijfje kan niets bewaard worden: start de editor daarvandaan, dan komen patches standaard in Documenten.
+
+### USB-audio
+Firmware met `platform/daisy/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies onder Options hoe die verdeeld zijn:
+8, 6, 4, 2 of 0 kanalen van de computer naar de patch, en de rest terug; gewoon staat het uit. De keuze hoort bij de patch.
+- `usb.in 0` t/m `usb.in 7`: van de computer; `usb.out 0` t/m `usb.out 7`: naar de computer. Een kanaal dat er in de gekozen verdeling niet is, geeft
+  stilte of doet niets.
+- Na een andere keuze meldt de Daisy zich opnieuw aan bij de computer. De seriele poort is dan even weg en krijgt een ander COM-nummer; de editor
+  vindt hem zelf terug en stuurt de patch opnieuw.
+- Het werkt op 16, 32 en 48 kHz, niet op 96 kHz: dan is de geluidskaart er niet.
+- De audioklok van de Daisy volgt die van de computer. De vertraging is ongeveer een blok plus 1 ms heen en anderhalf blok plus 1 ms terug, en wat de computer erbij doet.
+- De gewone libDaisy laat te weinig USB-interfaces toe: zet in `src/usbd/usbd_conf.h` `USBD_MAX_NUM_INTERFACES` op minstens 5. Zonder dat bouwt en werkt de
+  rest gewoon, en toont de editor de keuze niet.
+
 ### Als losse app (zonder Python)
 De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de app neemt `shared/nodes.json` mee
 (`protocol.py` zoekt die in `sys._MEIPASS` als de app gebundeld is).
 - **Zelf bouwen**, voor het systeem waarop je bouwt: `pip install pyinstaller dearpygui pyserial` en dan
   `python packaging/build_app.py` (Windows: `py -3 packaging/build_app.py`). Uitkomst in `dist/`: `Direk.exe` (Windows, een enkel
   bestand), `Direk.app` (macOS) of `Direk` (Linux, een enkel bestand), plus een zip daarvan.
+- **Nieuwe versies (Windows)**: zet het adres van `direk.json` op je website in `editor/version.py` (`UPDATE_URL`; leeg = de editor kijkt nergens
+  naar). Voor een uitgave: `VERSION` daar ophogen, bouwen, en `dist/Direk.exe` en `dist/direk.json` samen op de website zetten ("notes" in dat bestand is de
+  tekst die de gebruiker ziet). De editor haalt bij het starten alleen `direk.json` op; is er een nieuwere versie, dan verschijnt er een knop
+  in de menubalk. Pas na een klik downloadt hij, controleert hij grootte en SHA-256, vervangt hij zichzelf en start hij opnieuw; een patch die niet
+  opgeslagen is houdt dat tegen. Kan er op zijn eigen plaats niets geschreven worden, dan komt de nieuwe versie in Documenten. Alleen https.
 - **Alle systemen**: PyInstaller kan niet cross-compileren, daarom bouwt de GitHub-workflow `.github/workflows/editor-apps.yml`
   Windows, macOS (Apple silicon en Intel) en Linux. Start hem met de hand (Actions -> *Editor apps* -> *Run workflow*; de zips staan
   dan als artifact bij de run) of push een tag `editor-v*` (bijv. `editor-v1.0`): dan komen de zips bij een release van die tag.
@@ -59,7 +84,7 @@ De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de 
 
 ## Bediening
 Nieuw: **Ctrl+Z / Ctrl+Y** (ongedaan maken, 100 stappen; een schuifstand telt niet mee), **Ctrl+A**, pijltjestoetsen (Shift = 10), uitlijnen en verdelen (menu), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden, **F1** = hulpvenster met sneltoetsen en alle nodes doorzoekbaar,
-een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst) of **Green** (zwart met groene tekst, zoals een oude terminal); de editor onthoudt die keuze in `~/.direk.json`.
+een selectiebox kiest boxes en, als er geen box in zit, de draden erdoor (met **Alt** ingedrukt altijd de draden), en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst), **Green** (zwart met groene tekst, zoals een oude terminal) of **Neon Tokyo** (nachtblauw-paars, cyaan draden, roze selectie), of een beeldscherm: **OLED**, **OLED Pixel**, **Vacuum Fluorescent**, **Green CRT**, **Amber CRT**, **Gray-Green LCD**, **Blue LCD**, **Orange Plasma**, **Red LEDs** en **Neon Tubes**, met de gloed, beeldlijnen of beeldpunten van het echte scherm (`editor/ed_look.py`; de displayletters maakt `tools/gen_pixel_font.py`); de editor onthoudt die keuze in `~/.direk.json`.
 - **N**: nieuwe box op de muispositie (is een draad geselecteerd, dan komt de box midden op die draad en wordt erin geplaatst). Typ de naam en eventueel argumenten, bijvoorbeeld `0.8` (een los getal is een constante), `clip 0 0.5`,
   `+ 3`, `map 0 1 -1 1`, `adc 1`, `dac 0`, `slider 0 10`, `num`. Enter bevestigt, Esc annuleert. Ongeldige tekst blijft open met een melding;
   klik je ernaast, dan vervalt ongeldige tekst.
@@ -109,12 +134,14 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Toggle** (`toggle`): een vierkante drukknop: een klik zet hem aan (1, gekleurd) of uit (0). **Trigger** (`trigger`, ook `bang`): een klik geeft een puls van een tick (0, 1, 0) en de bliksemschicht licht even op. Beide zijn altijd vierkant.
   Beide hebben een ingang die werkt als een druk op de knop: elke stijgende flank (van <= 0 naar > 0) zet de toggle om of geeft een puls van de trigger. Klikken en MIDI-learn blijven ernaast werken. Met een sample-rate ingang (audio) rekenen ze per sample en duurt de puls een sample. Staat de ingang al hoog bij het laden, dan telt dat niet als flank.
   Bij beide verplaatst slepen de box; alleen een klik zonder slepen bedient hem.
+- **Momentary** (`momentary`, kort `mom`): een ronde drukknop die 1 geeft zolang je hem ingedrukt houdt en 0 zodra je loslaat, met de muis of met een geleerde noot (**L**). De ingang doet hetzelfde: boven 0 is ingedrukt, daarna los.
+  Muis, noot en ingang bedienen dezelfde knop: wat het laatst gebeurt telt. Omdat klikken hem bedient, versleep je de box aan zijn linker- of bovenrand, of met Ctrl. Ingedrukt wordt niet bewaard: na het laden is hij los (of volgt hij zijn ingang).
 - **Toggle met standen** (`toggle 5 10`, `toggle 0 5 7`): de argumenten zijn de waarden die hij geeft. Met twee blijft het een knop: uit is de eerste waarde, aan de tweede. Met drie of meer (hoogstens 64) wordt het een **schuifregelaar** met een vak per stand, de eerste onderaan (of links, als de box breder is dan hoog); klik of sleep naar een stand.
   Hij heeft dan twee ingangen. **in**: elke stijgende flank geeft de volgende stand, en na de laatste weer de eerste. **index**: een *verandering* van dit signaal kiest de stand, vanaf 0 (naar beneden afgerond, begrensd); bij het laden verandert er niets, en met de muis bedienen blijft kunnen.
 - **VU-meter** (`meter`, ook `vu`): verticale balk met de piek van het aangesloten signaal, van -60 dB (leeg) tot 0 dB (vol), rood vanaf 0 dB. De MCU houdt de piek bij en laat hem
   in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *values/s* in het menu **Device**).
-- De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger heeft geen stand.
-- **Matrix van bediening** (`sliders`, `knobs`, `nums`, `toggles`, `triggers`): de argumenten zijn rijen en kolommen, en bij de eerste drie dan min en max. `sliders 3 4 0 10` is een veld van 3 rijen en 4 kolommen schuiven van 0 t/m 10; met een enkel getal is het een rij (`toggles 8`). Hoogstens 64 cellen.
+- De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger en een momentary hebben niets om te bewaren.
+- **Matrix van bediening** (`sliders`, `knobs`, `nums`, `toggles`, `triggers`, `momentaries` of kort `moms`): de argumenten zijn rijen en kolommen, en bij de eerste drie dan min en max. `sliders 3 4 0 10` is een veld van 3 rijen en 4 kolommen schuiven van 0 t/m 10; met een enkel getal is het een rij (`toggles 8`). Hoogstens 64 cellen.
   Er zijn vier in- en uitgangen: **row**, **col**, **waarde** en **index** (row, col en index tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
   - index met een draad kiest de cel op nummer, in plaats van row en col (niet samen). De box zegt hoe er geteld wordt: `knobs row 4 2` rij voor rij (standaard),
     `knobs col 4 2` kolom voor kolom omlaag. Verander je dat, dan houdt elke knop zijn stand.
@@ -122,9 +149,10 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
     `buffer` is niet nodig. De naam staat boven de cellen in de box. `write steps` zet ze, alleen als index of waarde verandert. Dat kan niet als er een draad op waarde of stand van de matrix zit.
   - row en col met een draad: die cel is gekozen (naar beneden afgerond, buiten het veld de laatste). Zonder draad: de cel die je het laatst aanraakte, met de muis of via MIDI. Je kunt ook maar een van de twee aansluiten.
   - waarde met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
+    Bij `momentaries` is de gekozen knop ingedrukt zolang waarde boven 0 is; kies je intussen een andere, dan gaat de vorige los. Loslaten kiest niets. Met een naam (`moms pads 4 4`) leest `read pads` elke knop, ook als je er meer tegelijk indrukt.
   - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vijfde ingang **stand** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
 
-  De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje, en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
+  De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje (bij de beeldschermen: een stipje), en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
   Oude patches met `bus.slider`, `bus.knob`, `bus.toggle`, `bus.trigger`, `bus.num` of `bus.meter` blijven werken: zo'n box wordt bij het laden een subpatch met losse bediening en een bus.
 - **Bediening in een subpatch** is altijd zichtbaar in de box van dat subpatch (ook die van een subpatch daar weer in, een if of een loop), op dezelfde plek ten opzichte van elkaar maar zonder lege ruimte, en je bedient hem daar direct. Ctrl+klik (of dubbelklik op de naam) opent het subpatch. Bij een loop bedien je de box die voor alle kopieen geldt.
 - **Schuiven en zoomen:** het scrollwiel schuift verticaal, Shift+scrollwiel horizontaal, Ctrl+scrollwiel zoomt rond de muis
@@ -163,7 +191,8 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Slepen:** sleep een `.direk`-patch uit de Verkenner op het venster om hem te openen (net als Laden). Op Windows getest; op Linux en
   macOS probeert de editor het via GLFW (de bibliotheek onder Dear PyGui). Dat is daar nog niet getest, en zonder OpenGL-context
   (macOS met Metal) lukt het niet; gebruik dan *File > Open...*.
-- **Draden** kun je ook van een ingang naar een uitgang slepen. **Herverbinden:** geselecteerde draden hebben een wit handvat aan beide
+- **Draden** kun je ook van een ingang naar een uitgang slepen, of maken zonder de knop vast te houden: klik op een aansluiting, beweeg en klik
+  op de andere (Esc, rechtsklik of een klik op een lege plek: toch niet). Herverbinden kan ook zo. **Herverbinden:** geselecteerde draden hebben een wit handvat aan beide
   uiteinden. Sleep een handvat naar een andere ingang of uitgang; loslaten op niets zet de draad terug. Alt+slepen vanaf een aangesloten
   ingang pakt die draad ook.
   **Meerdere draden tegelijk:** selecteer ze (Shift+klik of een selectiekader) en sleep een handvat: die kant van alle geselecteerde
@@ -216,27 +245,29 @@ een selectiebox selecteert nu ook draden, en **Shift+slepen** laat de box meteen
 - **Subpatch uitklappen:** de boxes uit het subpatch komen terug als losse boxes op de plek van de patcher-box (het omgekeerde
   van Ctrl+E). Draden via een `inlet` of `outlet` worden rechtstreekse draden, een blokvertraging blijft alleen op draden die al
   binnen het subpatch liepen (net als bij het compileren, dus de patch klinkt hetzelfde). Ctrl+Z zet het subpatch terug.
-- **Subpatches bewaren in en terughalen uit de Daisy:** bij elke opslag zet de editor de complete patch (subpatches met namen, boxformaten, MIDI-learn, buffernamen en de bestandsnaam) gecomprimeerd in de meta-ruimte van de Daisy (16 kB, vanaf byte 4096).
+- **Subpatches bewaren in en terughalen uit de Daisy:** bij elke opslag zet de editor de complete patch (subpatches met namen, boxformaten, MIDI-learn, buffernamen en de bestandsnaam) gecomprimeerd in de meta-ruimte van de Daisy (24 kB, vanaf byte 8192).
   Laad je de graph uit de Daisy (bij verbinden), dan komt die patch terug in plaats van een platte graph, zonder iets opnieuw te sturen: de toestand op de Daisy blijft. De editor controleert eerst of de bewaarde patch precies het programma geeft dat draait; zo niet (bijv. gewijzigd en nog niet bewaard),
   dan komt de platte graph terug en staat de reden in de melding. Opslaan stuurt alleen de stukken meta die veranderd zijn.
 - **Messages:** *Messages* in de menubalk opent een lijst met alle meldingen van deze sessie (nieuwste bovenaan, met tijd; fouten rood, waarschuwingen oranje). Zolang het venster dicht is telt het de nieuwe fouten, bijv. *Messages (2)*. *Wissen* maakt de lijst leeg.
-- **Ruimte op de MCU:** naast de IO-balk staat wat het programma gebruikt van wat er op de MCU past: `boxes 12/1024   programma 340/4096 B   cellen 60/2048`. Een draad kost geen box maar 2 bytes programma. Vanaf 90% van een limiet wordt de regel oranje.
+- **Ruimte op de MCU:** naast de IO-balk staat wat het programma gebruikt van wat er op de MCU past: `boxes 12/2048   programma 340/16384 B   cellen 60/4096`. Een draad kost geen box maar 2 bytes programma. Vanaf 90% van een limiet wordt de regel oranje.
 - **IO-balk bovenin** (onder de menubalk): peilmeters voor alle 10 audio-ingangen en -uitgangen, lampjes voor MIDI in/uit, samplerate, blokgrootte en cpu-belasting, en het laatst ontvangen en het laatst verzonden MIDI-bericht (leesbaar en ruw, bijv. `CC 74 = 127, kanaal 1  [B0 4A 7F]`; groen als het net binnenkwam of wegging).
-- **Kleuren van in- en uitgangen:** audio-IO (`adc`, `dac`, `bus.adc`, `bus.dac`) is groen, MIDI-boxes zijn lila en een via MIDI-learn gekoppelde box is oranje met een dikkere rand. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`: kanaal 2, CC 74). Een via MIDI-learn
+- **Kleuren van in- en uitgangen:** alle in- en uitgangen, audio (`adc`, `dac`, `bus.adc`, `bus.dac`) en MIDI, hebben dezelfde stijl: groen, of bij de beeldschermen donkere tekst op een verlicht vlak. Bediening die via MIDI-learn gekoppeld is, is oranje (beeldschermen: alleen het label, of een stipje in een cel van een matrix). **Rand:** dik = sample-rate, gewoon = block-rate. Waar een midi-box aan gekoppeld is staat al in zijn tekst (`midi.cc 2 74`: kanaal 2, CC 74). Een via MIDI-learn
   gekoppelde bedieningsbox toont kanaal en nummer in de box zelf, in een strook onderin (bij een num rechts in de regel; een cel van een matrix wordt alleen oranje), bijv.
   `CC74 k3`, `N60 k1` (noot), `PB k2` (pitch bend), `AT k1` (aftertouch), `PC k1` (program change), `NRPN1000 k5`; k = kanaal 1..16
   zoals op apparaten. De box wordt daarvoor iets hoger (of breder) en schuift opzij als hij dan een andere box raakt. De uitleg bij
   de box (muis stilhouden) noemt de koppeling voluit.
-- **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI-learn: wacht op een regelaar (CC)...` erboven en de werkbalk toont dat learn loopt. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer) en wordt oranje. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
+- **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI-learn: wacht op een regelaar (CC)...` erboven en de werkbalk toont dat learn loopt. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer), te zien in zijn tekst. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
 - **Een reeks inleren:** selecteer meer boxen en druk een keer op **L**: ze komen een voor een langs in leesvolgorde (rij voor rij, van links naar rechts), ook alle cellen van een matrix en de bediening in een subpatch. Na elk bericht knippert de volgende en de melding telt mee (`3 van 12`). Een regelaar die in de reeks al gebruikt is telt niet nog een keer, dus je kunt gerust doordraaien. **L** of **Esc** stopt; wat al geleerd is blijft.
   Rechtsklik op een cel of op bediening in een subpatch: MIDI-learn (of loskoppelen) van alleen dat onderdeel.
-- **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls.
+- **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls. Een **momentary** geeft 1 zolang de noot ingedrukt is.
   Een **toggle met drie of meer standen** neemt beide: een noot geeft de volgende stand, een regelaar (CC, NRPN, enz.) verdeelt zijn bereik gelijk over de standen.
   Een **slider**, **knob** of **num** neemt een regelaar (CC), een NRPN (14 bit als er CC 38 komt), pitch bend, kanaal- of polyfone aftertouch, program change of de
-  velocity van een noot; de waarde wordt geschaald naar de grenzen van de box (een num zonder grenzen krijgt de ruwe waarde, 0..127 of 0..16383).
+  velocity van een noot (elke aanslag zet de box, ook een even harde; noot uit zet hem op 0); de waarde wordt geschaald naar de grenzen van de box (een num zonder grenzen krijgt de ruwe waarde, 0..127 of 0..16383).
   Een noot telt pas als je hem loslaat: geef je terwijl je hem vasthoudt aftertouch, dan wordt het aftertouch. De MCU zet de stand zelf
   (ook zonder editor); de editor toont hem en bewaart hem. De box houdt zijn stand tot er een nieuw bericht komt (geen sprong bij het laden).
   **Shift+L** koppelt de geselecteerde boxen los. De koppeling gaat mee in het patchbestand, het klembord en de Daisy.
+- **Waarde op een draad:** houd de muis even stil op een draad: je ziet wat er nu doorheen gaat (bij een bus elk kanaal, tot acht) en van waar
+  naar waar hij loopt. De editor leest die cellen tien keer per seconde uit de MCU; bij audio is het dus een momentopname.
 - **Uitleg bij in- en uitgangen:** houd de muis stil boven een ingang/uitgang voor naam, beschrijving, standaardwaarde, waar de draad vandaan komt en (bij uitgangen) de actuele waarde.
 - **Pinnen:** een ingang met een getal in de box heeft geen pin (`clip 0 1`: alleen `in`). Een draad op een ingang wist het getal ervan.
 - **Expressiebox (meerdere nodes in een box):** met haakjes typ je een expressie, bijv. `wrap(adc(0) + 5, change(), 1)`.
@@ -291,29 +322,63 @@ verandert niet; elk kanaal kost wel een boxcel en een instructie (maximaal 64 ka
 
 ## Feedback
 Een draad terug naar een eerdere box (of naar de box zelf, bijvoorbeeld `+` naar zijn eigen ingang) is toegestaan.
-Zo'n draad leest de waarde van de **vorige sample** en wordt oranje gestippeld getekend. Bij een lus kiest de editor
+Zo'n draad leest de waarde van de **vorige sample** en wordt met dikke streepjes getekend. Bij een lus kiest de editor
 automatisch de laatst gemaakte draad van die lus. Wil je het zelf bepalen, zet dan een `z` in de lus: die vertraagt
 precies een sample en wordt altijd als laatste uitgevoerd. Een lus van alleen `z`'s kan niet.
 Een lus door de **in**- of **feedback**-ingang van een `delay` heeft geen vertraagde draad nodig: de delay breekt hem zelf (eerst lezen,
 later schrijven), dus de echo komt precies `time` samples later. Zo'n lus rekent per blok (zie versie 20).
 Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of rechtsklik erop. Hij levert de bron dan een blok later
-(48 samples; bij een kleinere `process()` die grootte) en wordt blauw gestreept getekend. Een lus erdoor rekent per blok in plaats van per
+(48 samples; bij een kleinere `process()` die grootte) en wordt dik gestippeld getekend. Een lus erdoor rekent per blok in plaats van per
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 34)
+## Protocol (versie 41)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
-`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
-MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, programma, alle cellen, meta, einde), `ERROR(code, detail)`, `STATS` (1 Hz),
+`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`.
+MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, of een gevraagd stuk van programma, cellen of meta met een eindbericht), `ERROR(code, detail)`, `STATS` (1 Hz),
 `CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`.
 `LEARN(2)` wacht alleen op een NRPN (CC 6, 38, 96 of 97 terwijl er een NRPN gekozen is); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
 `LEARN(3)` wacht op alles: CC (0), noot (1, pas bij het loslaten), bend (2), NRPN (3), kanaal-aftertouch (4), polyfone aftertouch (5, nummer = noot) en
 program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los.
 `ACTIVITY` (20 keer per seconde): piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
-De meta-ruimte is 16 kB; `DUMP` stuurt hem maar tot de laatste byte die niet 0 is. Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
+De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 41: **USB-audio.** `USB_AUDIO(in u8, uit u8)` verdeelt de 8 kanalen van de geluidskaart: `in` van de computer naar `usb.in`, `uit` van `usb.out`
+terug; 8/0, 6/2, 4/4, 2/6, 0/8, of 0/0 = uit (de rest geeft `BAD_VALUE`). De keuze staat ook in het opslagbeeld (byte 22 en 23) en achteraan in de dump-kop. Bit 4
+van de PONG-vlaggen zegt of de firmware het kan (`setUsbAudio`); zo niet, dan ontbreken `usb.in` en `usb.out` in de bitmap en antwoordt hij `ERROR(BAD_CMD, USB_AUDIO)`.
+Een opgeslagen beeld van versie 40 wordt bij het opstarten geweigerd.
+
+Versie 40: **samplerate en blokgrootte kiezen.** `AUDIO(samplerate u32, blok u16)` zegt waarop de audio van deze patch loopt; het staat ook in het
+opslagbeeld (na de kop van 16 bytes) en achteraan in de dump-kop. Bit 3 van de PONG-vlaggen zegt of de firmware dat kan (`setAudioModes`), en achter de
+DaisySP-groottes staat wat er kan: gekozen, kleinste en grootste blok (u16), het aantal samplerates (u8) en de samplerates (u32). Wat niet kan geeft
+`ERROR(BAD_VALUE, blok)`; een firmware zonder antwoordt `ERROR(BAD_CMD, AUDIO)`. `STATS` noemt achteraan de samplerate waarop de MCU nu echt rekent (u32).
+Een opgeslagen beeld van versie 39 wordt bij het opstarten geweigerd.
+
+Versie 39: **de graph ophalen in gecontroleerde stukken.** `DUMP(soort u8, eerste u16, aantal u16)` vraagt de kop (soort 0) of een stuk van het programma (1),
+de cellen (2) of de meta (3); `eerste` en `aantal` in bytes, ook bij de cellen. De MCU antwoordt met `DUMP(0, lengte, watch_n, blokdeel, overbelasting, meta-lengte)`, of met
+`DUMP(soort, offset, bytes)` van hooguit 64 bytes en als laatste `DUMP(4, soort, eerste, aantal, crc32)` over de gestuurde bytes. Een nieuwe vraag vervangt een
+lopende. De editor vraagt stukken van 4 kB, een tegelijk, en opnieuw als er iets ontbreekt; lukt het na 8 keer niet, dan verbreekt hij de verbinding en laadt hij niets. Dat doet hij ook als de graph wel binnenkomt maar niet te laden is; na een geslaagde keer stuurt en bewaart hij niets tot je iets wijzigt.
+Zie DESIGN.md, "Uitlezen". Een opgeslagen beeld van versie 38 wordt bij het opstarten geweigerd.
+
+Versie 38: **overbelasting: lagere samplerate.** `OVERLOAD` kent een vijfde modus, 4: is de patch te zwaar, dan rekent elk blok een sample minder dan het
+vorige tot het past (hooguit tot een kwart), en worden de samples uitgerekt tot het hele blok. Toonhoogte en tempo blijven gelijk, het klinkt alleen doffer.
+Zie DESIGN.md, "Overbelasting". De berichten veranderen verder niet. Een opgeslagen beeld van versie 37 wordt bij het opstarten geweigerd.
+
+Versie 37: **twee keer zoveel ruimte.** 4096 cellen waarvan 2048 boxcellen (was 2048/1024), programma 16384 bytes (was 8192) en meta 24576 bytes, met de complete
+patch vanaf byte 8192. Een programma dat voorbereid te groot is (heel veel boxes zonder ingangen, zoals `adc`) geeft `TOO_BIG`. De berichten en het bestandsformaat
+veranderen niet. Een opgeslagen beeld van versie 36 wordt bij het opstarten geweigerd, en de vakken van `FlashStore` zijn nu 60 kB.
+
+Versie 36: **momentary en momentaries.** `momentary` (82) is `[op][dst][ob][toestand][in]` met een toestandscel; de editor en `midi.bind` (bron 3, actie 3: ruw)
+schrijven 1 of 0 in zijn uitgangscel. `momentaries` (105) heeft de vorm van `triggers`; de vierde toestandscel is de cel (+ 1) die de ingang `waarde` ingedrukt houdt.
+De nummers na `trigger` schuiven een plek op, die na `triggers` twee. Verder zet een noot uit een geleerde num, knob of slider nu op 0 en telt een even harde aanslag ook.
+Het bestandsformaat verandert niet. Een opgeslagen beeld van versie 35 wordt bij het opstarten geweigerd.
+
+Versie 35: **phasor met fase en reset.** `phasor` heeft twee ingangen erbij: `phase` (verschuift de uitgang, 1 = een hele periode) en `reset`
+(zolang > 0 staat de fase op 0 en geeft de uitgang `phase`): `[op][dst][toestand][freq][phase][reset]`. Bestaande patches blijven gelijk
+klinken; het bestandsformaat verandert niet. Een opgeslagen beeld van versie 34 wordt bij het opstarten geweigerd.
 
 Versie 34: **matrices op nummer.** De matrices hebben een uitgangscel `index` erbij (`dst+3`, de cellen beginnen op `dst+4`) en een ingang `index` na `waarde`
 (bit 3 van `draden`; `stand` van `toggles` is nu bit 4). Bit 7 van `draden`: de cellen zijn kolom voor kolom genummerd. Nieuw: `grid.read` (105)
@@ -462,6 +527,7 @@ een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patc
 Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
 
 - `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR` of naast deze repository), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
+- `python3 test/test_usb_audio.py`: USB-audio zonder hardware: de descriptors, en een minuut geluid met verschillende klokken en blokken zonder gat of sprong
 - `python3 test/test_daisy.py`: de bibliotheek (`test/harness7.cpp`, per sample, `test/sim7.py` met float-referenties): elke node tegen de referentie, audio in/uit, bus.adc/bus.dac, MIDI in/uit, learn,
   hot-patch, ongeldige programma's, programma > 255 bytes, u16-celadressen, opslaan/herstarten, dump -> adopt, CELLS bij een volle buffer. Vereist een `g++` voor de PC (niet de ARM-g++).
 - `python3 test/test_subfiles.py` (zonder C++): projectmappen, subpatches als bestand, `[naam]` uit een bestand, synchroon of niet, opnieuw laden en overschrijven.

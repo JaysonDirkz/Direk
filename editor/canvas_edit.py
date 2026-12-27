@@ -8,7 +8,7 @@ import re
 import subfiles
 from compiler import (Graph, LEARN_WIDGETS, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, new_sub, number_ports, ports_of,
     rename_name, sub_name, subst_expr, walk_patchers)
-from nodespec import can_force, renumber_cells
+from nodespec import can_force, kept_val, renumber_cells
 from boxtext import TextError, box_from_text, code_subpatch, expr_graph
 import canvas_base
 from canvas_base import (ALIGN_MENU, BOX_H, BoxTextError, EXPR_ID, Edit, GAP, _action, _midpoint, _overlap, _seg_in_rect,
@@ -213,7 +213,7 @@ class CanvasEdit:
             n = self.graph.nodes[u]
             nodes.append((TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])))
         links = [(idx[s], idx[d], slot, self.graph.outlet_of((s, d, slot))) for s, d, slot in self.graph.links if s in idx and d in idx]
-        vals = {idx[u]: self.graph.nodes[u]["val"] for u in order if self.graph.nodes[u].get("val") is not None}
+        vals = {idx[u]: v for u in order if (v := kept_val(self.graph.nodes[u], TYPES[self.graph.nodes[u]["type"]])) is not None}
         sizes = {idx[u]: {k: self.graph.nodes[u][k] for k in ("w", "h", "flip") if self.graph.nodes[u].get(k) is not None} for u in order}
         subs = {idx[u]: self.graph.nodes[u]["sub"].to_dict() for u in order if self.graph.nodes[u].get("sub") is not None}
         learns = {idx[u]: dict(self.graph.nodes[u]["learn"]) for u in order if self.graph.nodes[u].get("learn")}
