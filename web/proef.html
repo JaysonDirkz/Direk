@@ -212,7 +212,7 @@ function graphText(p, pad) {
   return rows("nodes", p.nodes.map(node)) + ",\n" + rows("wires", p.wires.map(line));
 }
 function fileText(f) {
-  let t = "{" + ["format", "version", "update_hz", "samplerate", "blocksize"].filter((k) => k in f).map((k) => `"${k}": ${line(f[k])}`).join(", ") + ",\n" + graphText(f, " ");
+  let t = "{" + SPEC.settings.filter((k) => k in f).map((k) => `"${k}": ${line(f[k])}`).join(", ") + ",\n" + graphText(f, " ");
   if (f.subs) t += ',\n "subs": {' + Object.entries(f.subs).map(([k, s]) => `\n  ${JSON.stringify(k)}: {\n${graphText(s, "   ")}}`).join(",") + "}";
   return t + "}\n";
 }

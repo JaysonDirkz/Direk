@@ -9,6 +9,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "editor"))
+from patchfile import SETTINGS                           # noqa: E402
 from protocol import SPEC                                # noqa: E402
 
 
@@ -19,6 +20,7 @@ def build():
         font = base64.b64encode(f.read()).decode()
     spec = {k: SPEC[k] for k in ("protocol_version", "baud", "commands", "events")}
     spec["inputs"] = {n["name"]: len(n["inputs"]) for n in SPEC["nodes"]}
+    spec["settings"] = ["format", "version", *SETTINGS]      # wat bovenaan een patchbestand kan staan, in deze volgorde
     for mark, text in (("/*FONT*/", font), ("/*SPEC*/", json.dumps(spec, separators=(",", ":")))):
         assert page.count(mark) == 1, mark
         page = page.replace(mark, text)
