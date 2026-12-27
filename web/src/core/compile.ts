@@ -94,9 +94,9 @@ function throughDacs(g: Graph): [Graph, LinkMap<Link>] {
 
 /** De boxen van het blokdeel die alleen veranderen als er MIDI of iets van de editor binnenkomt. Ze komen vooraan, achter idle.skip.
  *  never: boxen die toch elke tick moeten draaien. */
-function idlePart(eg: Graph, an: Analysis, order: Uid[], name: (u: Uid) => string, cond: Map<Uid, Uid>, never: Set<Uid>): Uid[] {
+function idlePart(eg: Graph, delayed: Iterable<Link>, order: Uid[], name: (u: Uid) => string, cond: Map<Uid, Uid>, never: Set<Uid>): Uid[] {
   const late = new Set<Uid>(), ins = new Map<Uid, Link[]>(), idle = new Set<Uid>();
-  for (const l of an.broken) late.add(l[0]).add(l[1]);
+  for (const l of delayed) late.add(l[0]).add(l[1]);
   for (const l of eg.links) push(ins, l[1], l);
   for (const u of order) {
     if (IDLE_OK.has(name(u)) && !late.has(u) && !never.has(u) && !cond.has(u)
@@ -124,6 +124,7 @@ export class Compilation {
   private busy: [number, number][] = [];
   private bufid = new Map<string, number>();
   private byDst = new Map<string, [Uid, number]>();    // (doel, ingang) -> (bron, uitgang)
+  private late = new LinkSet();                        // draden met blokvertraging binnen het blokdeel: de lezer rekent voor de bron
   private eg = new Graph();                            // de graph van de echte boxen
   private an!: Analysis;
   private gridOf = new Map<Uid, Uid>();                // read of write -> de matrix waar hij op werkt
@@ -279,9 +280,14 @@ export class Compilation {
       if (why) throw new GraphError(why, l[1]);
     }
     eg.blockDelays = new LinkSet([...g.blockDelays].filter((l) => seen.has(l)));
+    this.an = eg.analyze();
+    // Een lezer in het blokdeel heeft geen ring nodig: hij rekent voor het sampledeel, dus een bron daaruit is dan nog van een blok eerder.
+    // Een bron uit het blokdeel zelf rekent na zijn lezer (late, zie orderCtrl).
+    const ctrl = (this.ctrl = controlRate(eg, this.an, this.nodes, this.specs));
+    this.late = new LinkSet([...eg.blockDelays].filter((l) => ctrl.has(l[0]) && ctrl.has(l[1])));
+    eg.blockDelays = new LinkSet([...eg.blockDelays].filter((l) => !ctrl.has(l[1])));
     if (eg.blockDelays.size && !this.knows(ZB_RD, ZB_WR))
       throw new GraphError("de MCU-firmware kent blokvertraging op een draad niet (firmware bijwerken)", [...eg.blockDelays].sort(cmpSeq)[0][1]);
-    this.an = eg.analyze();
   }
 
   /** Matrices met een naam (knobs steps 4 2) en de read- en writeboxen erop. */
@@ -528,7 +534,6 @@ export class Compilation {
   /** Blokdeel (ctrl) en sampledeel, met delays in een lus gesplitst en de delen van gesplitste delays en blokdraden erbij (sampleX). */
   private order() {
     const { eg, an, apos, split } = this, delays = [...eg.blockDelays].sort(cmpSeq);
-    this.ctrl = controlRate(eg, an, this.nodes, this.specs);
     this.sample = an.order.filter((u) => !this.ctrl.has(u));
     an.order.forEach((u, k) => apos.set(u, k));
     const sset = (this.sset = new Set(this.sample)), at = (u: Uid) => apos.get(u)!;
@@ -570,13 +575,17 @@ export class Compilation {
   private orderCtrl() {
     const { an, eg, ctrl, apos, cond } = this, base = an.order.filter((u) => ctrl.has(u));
     this.ctrlOrder = base;
-    if (!this.gates.size) return;
+    if (!this.gates.size && !this.late.size) return;
     for (const u of sorted(this.gates.keys()))
       if (!ctrl.has(u))
         throw new GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
           + "box die hem levert op block-rate (selecteer hem en druk R)", u);
     const edges = new EdgeSet(), last = new Map<string, Uid>();
-    for (const [a, b] of eg.links) if (a !== b && ctrl.has(a) && ctrl.has(b)) apos.get(a)! < apos.get(b)! ? edges.add(a, b) : edges.add(b, a);
+    for (const l of eg.links) {
+      const [a, b] = l;
+      if (a === b || !ctrl.has(a) || !ctrl.has(b) || this.late.has(l)) continue;
+      apos.get(a)! < apos.get(b)! ? edges.add(a, b) : edges.add(b, a);
+    }
     for (const u of base) {
       const sp = this.unitSpec(u), name = sp.strs.length && !this.spec(u).grid ? splitArgs(this.node(u).args)[0][0] : undefined;
       for (const key of [...(name !== undefined ? [`buf ${name}`] : []), ...(MIDI_OUTS.has(sp.name) ? ["midi"] : [])]) {
@@ -585,7 +594,12 @@ export class Compilation {
       }
     }
     for (const [u, c] of cond) if (ctrl.has(u)) edges.add(c, u);
-    const order = groupOrder(base, edges, (u) => apos.get(u)!, (u) => cond.get(u) ?? null);
+    const plan = () => groupOrder(base, edges, (u) => apos.get(u)!, (u) => cond.get(u) ?? null), plain = this.late.size ? plan() : null;
+    for (const [src, dst] of this.late) if (src !== dst) edges.add(dst, src);   // de lezer voor zijn bron: in die cel staat nog de vorige tick
+    const order = plan();
+    if (!order && plain)
+      throw new GraphError("blokvertraging: deze box rekent block-rate en krijgt de bron ook zonder vertraging binnen "
+        + "(rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z] op sample-rate", [...this.late].sort(cmpSeq)[0][1]);
     if (!order)                                        // een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
       throw new GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)", sorted(this.gates.keys())[0]);
     this.ctrlOrder = order;
@@ -594,7 +608,7 @@ export class Compilation {
   /** Het stuk van het blokdeel dat alleen draait na MIDI of een wijziging in de editor, vooraan. */
   private splitIdle() {
     if (!this.knows(IDLE_SKIP)) return;
-    const idle = idlePart(this.eg, this.an, this.ctrlOrder, (u) => this.unitSpec(u).name, this.cond, this.gridWritten), set = new Set(idle);
+    const idle = idlePart(this.eg, [...this.an.broken, ...this.late], this.ctrlOrder, (u) => this.unitSpec(u).name, this.cond, this.gridWritten), set = new Set(idle);
     if (idle.length + this.s.binds.size < 2) return;   // (overslaan kost zelf ook een instructie)
     this.idle = idle;
     this.useIdle = true;

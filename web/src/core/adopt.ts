@@ -411,10 +411,11 @@ class Adoption {
       if (virtual.has(uid)) continue;
       const c = this.first.get(uid)!, spec = typeOf(n), x = insOf.get(uid), all = x ? x.mcCells ?? range(c, this.nCells(x)) : [c];
       const keep = (at: number) => { const v = this.cell(at); s.shadow.set(at, v); return v; };
+      if (Math.max(...all) >= this.dev.outCells) throw new GraphError("adres buiten het geheugen");
       s.out.set(uid, { cell: c, type: n.type });
       for (const y of all) s.free.delete(y);
       if (x?.mcCells || all.length > 1) s.chs.set(uid, all);
-      if (isValueWidget(spec.grid)) gridCells(n).forEach((y, k) => { y.val = keep(c + GRID_OUT + k); });
+      if (spec.grid) gridCells(n).forEach((y, k) => { if (isValueWidget(spec.grid)) y.val = keep(c + GRID_OUT + k); });
       const k = statesOf(n, spec).length;
       if (k) all.slice(-k).forEach(keep);
       if (!holdsValue(n, spec) || isLevel(this.g, uid)) continue;
@@ -526,5 +527,8 @@ function boxArgs(x: Ins, vals: (number | null)[]): Arg[] {
   if (!spec.immlen) return out;
   const name = `${x.buf ?? "b"}${raw[0]}`;             // buffers: de namen zijn niet op de MCU bewaard, b<id> neemt hun plaats in
   if (spec.name === "buffer") return [name, u24(raw, 4)];
-  return raw.length > 1 && raw[1] ? [name, must(spec.strs[1].choices![raw[1]])] : [name];
+  if (raw.length < 2 || !raw[1]) return [name];
+  const mode = spec.strs[1].choices![raw[1]];
+  if (mode === undefined) throw new GraphError(`${spec.name}: onbekende modus in het programma op de MCU`);
+  return [name, mode];
 }

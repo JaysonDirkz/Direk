@@ -284,6 +284,9 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   adopt en recall; validatie; blok == per sample; ring wissen; telt als box) en canvas-tests (B, undo, herverbinden, samennemen).
   Gemeten (bench, lus van 20 `*` terug naar `+`): met blokdraad 26401 cycli per blok van 48 (cpu 5,5 %), met een gewone vertraagde
   draad (eiland) 43647 (9,0 %): 1,65 keer zo snel. Bij bs4 is D = 4 en is het voordeel weg (56732 tegen 57837).
+  **Lezer in het blokdeel** (geforceerd block-rate, of MIDI-uit): geen ring en geen `zb.rd`/`zb.wr`, want het blokdeel rekent voor het
+  sampledeel en leest dus vanzelf de vorige tick. Zit de bron ook in het blokdeel, dan zet `order_ctrl` de lezer voor zijn bron. Kan dat niet
+  (de bron komt ook zonder vertraging bij de lezer), dan een melding. Kost de MCU niets. Test: `test_block_wire_ctrl`.
 - **If-box (protocol 27).** De inhoud van een `[if]` wordt overgeslagen als zijn voorwaarde 0 is. Gekozen boven een apart "berichten"-domein:
   elke bestaande box is zo voorwaardelijk te gebruiken, met een extra begrip in plaats van een tweede set boxen.
   - **Editor:** `flatten()` maakt van de box een *poort*: een gewone `&&` (voorwaarde, poort van de if eromheen) met het uid van de box

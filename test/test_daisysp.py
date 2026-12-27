@@ -646,6 +646,108 @@ def _bw_loop(g, fb=0.5):
     return (m, p, 1), msg
 
 
+def test_block_wire_ctrl(h):
+    """Een blokdraad naar een box in het blokdeel (hier crashte de compiler): de bron van een blok eerder, zonder ring."""
+    from compiler import PATCH_OFF, pack_patch, unpack_patch
+    from test_daisy import full_meta_flat, send_meta
+    N = 16
+
+    def build(src, rate, delayed, reader="+", extra=None):
+        """src -> reader (rate) -> dac 0, en de bron zelf op dac 1; met een teller of de adc als bron."""
+        g = Graph()
+        if src == "adc":
+            a = g.add_node("adc", [0])
+        else:                                            # telt elke tick een op
+            a = g.add_node("counter", [0, 1000]);
+            one = g.add_node("const", [1]); g.connect(one, a, 0)
+            g.nodes[a]["rate"] = "block"
+        r = g.add_node(reader, []); g.nodes[r]["rate"] = rate
+        g.connect(a, r, 0)
+        if delayed:
+            g.toggle_block_delay((a, r, 0))
+        if extra:
+            extra(g, a, r)
+        g.connect(r, g.add_node("dac", [0]), 0); g.connect(a, g.add_node("dac", [1]), 0)
+        return g, a, r
+
+    def play(g, blocks=6):
+        dev, c = load(h, g)
+        out = [[], []]
+        for k in range(blocks):
+            h.adc(0, [f32(100 * k + i) for i in range(N)])
+            y = h.run(N)
+            out[0].append(list(y[0])); out[1].append(list(y[1]))
+        ok("blokdraad naar blokdeel: geen fout van de MCU", not h.errors(), str(h.errors()))
+        return dev, c, out
+
+    def names(c):
+        return [x for _p, x, _o in _instrs(c.program)]
+    # bron in het blokdeel, en bron per sample: de lezer heeft het hele blok de laatste waarde van het blok ervoor
+    for src in ("counter", "adc"):
+        g, a, r = build(src, "block", True)
+        dev, c, (y, s) = play(g)
+        ok(f"blokdraad {src} -> block: een blok eerder", s[1] != s[2] and all(y[k] == [s[k - 1][-1]] * N for k in range(1, 6)), str((y, s)))
+        ok(f"blokdraad {src} -> block: geen ring", "zb.rd" not in names(c) and not dev._s.bw, str(names(c)))
+        meta = bytearray(full_meta_flat(c, dev))         # (de rate en de blokdraad staan alleen in de bewaarde patch)
+        pk = pack_patch(g, c, dev._s.bufs)
+        meta[PATCH_OFF:PATCH_OFF + len(pk)] = pk
+        send_meta(h, bytes(meta))
+        d = get_dump(h)
+        dev2, _ = connect(h)
+        prog = bytes(d["prog"][:d["plen"]])
+        dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+        g2 = dev2.recall(unpack_patch(bytes(d["meta"])), prog, d["cells"])
+        ok(f"blokdraad {src} -> block: teruggelezen met markering", g2.block_delays == {(a, r, 0)} and dev2.compile(g2).program == c.program)
+        g.nodes[r]["rate"] = "sample"                   # de lezer weer per sample: dan wel een ring
+        c = dev.compile(g)
+        ok(f"blokdraad {src} -> sample: weer een ring", "zb.rd" in names(c) and len(dev._s.bw) == 1, str(names(c)))
+    _, _, (y, s) = play(build("counter", "block", False)[0])
+    ok("zonder blokvertraging: zelfde tick", all(y[k] == [s[k][-1]] * N for k in range(6)), str((y, s)))
+
+    # de bron komt ook zonder vertraging binnen: dan kan de lezer niet voor de bron; met een z ertussen wel
+    def both(g, a, r):
+        g.connect(a, r, 1)
+    try:
+        Device().compile(build("counter", "block", True, "-", both)[0])
+        err = None
+    except GraphError as e:
+        err = e
+    ok("blokdraad naast een gewone draad: duidelijke melding", err is not None and "[z]" in str(err) and err.uid is not None, str(err))
+
+    def viaz(g, a, r):
+        z = g.add_node("z"); g.nodes[z]["rate"] = "sample"; g.connect(a, z, 0); g.connect(z, r, 1)
+    _, _, (y, s) = play(build("counter", "block", False, "-", viaz)[0])
+    ok("de [z] uit de melding: een tick verschil", all(y[k] == [s[k][-1] - s[k - 1][-1]] * N for k in range(1, 6)), str((y, s)))
+    # een draad naar zichzelf, en een box die altijd block-rate is
+    g = Graph(); t = g.add_node("toggle"); g.nodes[t]["rate"] = "block"; g.connect(t, t, 0); g.toggle_block_delay((t, t, 0))
+    load(h, g)
+    g = Graph(); a = g.add_node("s2hz"); b = g.add_node("midi.bend"); g.connect(a, b, 0); g.toggle_block_delay((a, b, 0))
+    load(h, g)
+    ok("blokdraad naar zichzelf en naar midi.bend: geen fout van de MCU", not h.errors(), str(h.errors()))
+
+
+def test_bad_input(h):
+    """Een leeg argument in een bus-box, en een uitlezing met een adres buiten de uitgangscellen: een melding, geen crash."""
+    def error(f):
+        try:
+            f()
+        except GraphError as e:
+            return str(e)
+        return "geen melding"
+    for name, args in (("bus.==", [1.0, None]), ("bus.adc", [None]), ("bus.join", [None]), ("bus.split", [1.0, None])):
+        g = Graph(); u = g.add_node("const", [1]); g.nodes[u]["type"], g.nodes[u]["args"] = LOOKUP[name]["id"], args
+        ok(f"{name} met een leeg argument", "vul elk argument in" in error(lambda: Device().compile(g)), error(lambda: Device().compile(g)))
+    g = Graph(); a = g.add_node("adc", [0]); g.connect(a, g.add_node("dac", [0]), 0)
+    dev, c = load(h, g)
+    d = get_dump(h)
+    for off in (1, 2):                                   # de laatste cellen, en ver daarbuiten
+        prog = bytearray(d["prog"][:d["plen"]])
+        prog[off:off + 1] = b"\xff"; prog[2] = max(prog[2], 0x7f)
+        dev2, _ = connect(h)
+        got = error(lambda: dev2.adopt(d["plen"], d["watch"], bytes(prog), d["cells"], bytes(d["meta"]), d.get("ctrl", 0)))
+        ok("uitlezing met een cel buiten de uitgangen: melding", "buiten het geheugen" in got, got)
+
+
 def test_block_wire(h):
     """Optie B: een draad met blokvertraging levert de bron een blok (de grootte van process(), hooguit 48) later; een lus erdoor
     rekent per blok, de ring zit in de pool en de draad telt als een box."""
@@ -941,7 +1043,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_long_chain):
+        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_bad_input, test_long_chain):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

@@ -168,13 +168,13 @@ function diff(a: Any, b: Any, at = ""): string | null {
   return null;
 }
 
-/** De soort fout die bij het werk hoort, of null (dan ging er in de Python-versie iets onverwachts mis). */
+/** De soort fout die bij het werk hoort, anders crashte de Python-versie (dat is ook een fout). */
 const KNOWN: Record<string, Any> = { GraphError: D.GraphError, TextError: D.TextError, PatchFileError: D.PatchFileError };
 const VAGUE = ["opgeslagen patch onleesbaar", "geen Direk-patch ("];     // daarachter staat de melding van Python zelf
 
 function sameError(want: Any, e: Any, t: string): string | null {
   const type = KNOWN[want.type];
-  if (!type) return null;                              // hier crashte Python zelf
+  if (!type) return `python crasht: ${want.type} "${want.msg}"`;
   if (!(e instanceof type)) return `python ${want.type} "${want.msg}", typescript ${e.stack ?? e}`;
   if (/NaN|Infinity/.test(t) && e.message.startsWith(VAGUE[1])) return null;           // JSON van JavaScript kent die getallen niet
   const vague = VAGUE.some((v) => want.msg.startsWith(v) && e.message.startsWith(v));
@@ -196,7 +196,7 @@ for (const path of process.argv.slice(2)) {
     let problem: string | null;
     try {
       const got = await OPS[r.op](r);
-      problem = r.err ? (KNOWN[r.err.type] ? `python geeft een fout (${r.err.type}: ${r.err.msg}), typescript niet` : null) : diff(r.out, got);
+      problem = r.err ? `python geeft een fout (${r.err.type}: ${r.err.msg}), typescript niet` : diff(r.out, got);
     } catch (e) {
       problem = r.err ? sameError(r.err, e, String(r.t)) ?? (r.post ? diff(r.post, (e as Any).post) : null) : `typescript geeft een fout: ${(e as Error).stack}`;
     }

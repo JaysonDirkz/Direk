@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WEB, REC = ROOT / "web", ROOT / "build" / "rec"
 SUITES = ["daisysp", "daisy", "if", "patchfile", "editor_smoke", "canvas", "boxtext", "patchstore", "subfiles"]
-RANDOM = [f"rand:{seed}" for seed in range(1, 7)]
+RANDOM = [f"rand:{seed}" for seed in (*range(1, 7), 22, 23)]   # (22 en 23: zeldzame kapotte uitlezingen)
 NODE = shutil.which("node")
 
 

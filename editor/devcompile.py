@@ -19,11 +19,11 @@ def _outs(x):
 CONST = LOOKUP["const"]["id"]
 
 
-def idle_part(eg, an, ctrl_order, names, cond, never=()) -> list:
+def idle_part(eg, late, ctrl_order, names, cond, never=()) -> list:
     """De boxen van het blokdeel die alleen veranderen als er MIDI of iets van de editor binnenkomt: een type uit IDLE_OK, niet in een if, en
-    alle ingangen los, constant of van zo'n box (zonder vertraagde draad aan een van beide kanten). Ze komen vooraan, achter idle.skip.
+    alle ingangen los, constant of van zo'n box (zonder vertraagde draad, late, aan een van beide kanten). Ze komen vooraan, achter idle.skip.
     never: boxen die toch elke tick moeten draaien (een matrix waar een [write] in schrijft)."""
-    late = {u for l in an.broken for u in l[:2]}
+    late = {u for l in late for u in l[:2]}
     ins = {}
     for l in eg.links:
         ins.setdefault(l[1], []).append(l)
@@ -194,9 +194,14 @@ class Compilation:
             if why:
                 raise GraphError(why, l[1])
         eg.block_delays = {l for l in g.block_delays if l in seen_links}
+        self.an = eg.analyze()
+        # Een lezer in het blokdeel heeft geen ring nodig: hij rekent voor het sampledeel, dus een bron daaruit is dan nog van een blok
+        # eerder. Een bron uit het blokdeel zelf rekent na zijn lezer (late, zie order_ctrl).
+        self.ctrl = control_rate(eg, self.an, nodes, self.spec_of)
+        self.late = {l for l in eg.block_delays if l[0] in self.ctrl and l[1] in self.ctrl}
+        eg.block_delays = {l for l in eg.block_delays if l[1] not in self.ctrl}
         if eg.block_delays and dev.supported is not None and not {ZB_RD["id"], ZB_WR["id"]} <= dev.supported:
             raise GraphError("de MCU-firmware kent blokvertraging op een draad niet (firmware bijwerken)", min(eg.block_delays)[1])
-        self.an = eg.analyze()
 
     def real_sources(self, u, seen):
         if u not in self.virtual:
@@ -501,7 +506,7 @@ class Compilation:
         """Blokdeel (ctrl) en sampledeel; delays in een lus gesplitst; met de lees/schrijfdelen van gesplitste delays en blokdraden
         erbij: sample_x, met hun plek in apos."""
         eg, an, spec_of, dev = self.eg, self.an, self.spec_of, self.dev
-        ctrl = self.ctrl = control_rate(eg, an, self.nodes, spec_of)
+        ctrl = self.ctrl
         sample = self.sample = [u for u in an.order if u not in ctrl]
         apos = self.apos = {u: k for k, u in enumerate(an.order)}
         sset = self.sset = set(sample)
@@ -548,17 +553,18 @@ class Compilation:
 
     def order_ctrl(self):
         """De volgorde van het blokdeel (ctrl_order). Met if-boxen: elke poort voor zijn inhoud, en de inhoud bij elkaar. Boxen met
-        een draad ertussen, een gedeelde buffer of MIDI-uit houden hun onderlinge volgorde (dus ook hun vertragingen)."""
+        een draad ertussen, een gedeelde buffer of MIDI-uit houden hun onderlinge volgorde (dus ook hun vertragingen). De lezer van een draad
+        met blokvertraging komt voor zijn bron: dan staat in die cel nog de vorige tick."""
         an, eg, ctrl, apos, cond = self.an, self.eg, self.ctrl, self.apos, self.cond
         base = self.ctrl_order = [u for u in an.order if u in ctrl]
-        if not self.gates:
+        if not self.gates and not self.late:
             return
         for u in sorted(self.gates):
             if u not in ctrl:
                 raise GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
                                  "box die hem levert op block-rate (selecteer hem en druk R)", u)
         edges = {(l[0], l[1]) if apos[l[0]] < apos[l[1]] else (l[1], l[0]) for l in eg.links
-                 if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl}
+                 if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl and l not in self.late}
         last = {}
         for u in base:
             name = self.unit_spec(u)["name"]
@@ -568,7 +574,10 @@ class Compilation:
                     edges.add((last[key], u))
                 last[key] = u
         edges |= {(c, u) for u, c in cond.items() if u in ctrl}
-        order = group_order(base, edges, apos.get, cond.get)
+        order = group_order(base, edges | {(l[1], l[0]) for l in self.late if l[0] != l[1]}, apos.get, cond.get)
+        if order is None and group_order(base, edges, apos.get, cond.get) is not None:
+            raise GraphError("blokvertraging: deze box rekent block-rate en krijgt de bron ook zonder vertraging binnen"
+                             " (rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z] op sample-rate", min(self.late)[1])
         if order is None:                                # een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
             raise GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)",
                              min(self.gates))
@@ -579,7 +588,7 @@ class Compilation:
         dev = self.dev
         self.idle, self.use_idle = [], False
         if dev.supported is None or IDLE_SKIP["id"] in dev.supported:
-            idle = idle_part(self.eg, self.an, self.ctrl_order, lambda u: self.unit_spec(u)["name"], self.cond, self.grid_written)
+            idle = idle_part(self.eg, self.an.broken | self.late, self.ctrl_order, lambda u: self.unit_spec(u)["name"], self.cond, self.grid_written)
             if len(idle) + len(self.s.binds) > 1:        # (overslaan kost zelf ook een instructie)
                 self.idle, self.use_idle = idle, True
                 self.ctrl_order = idle + [u for u in self.ctrl_order if u not in set(idle)]

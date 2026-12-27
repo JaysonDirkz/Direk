@@ -80,17 +80,15 @@ Ook probeer ik de punten onder "Nog uit te zoeken" uit.
 Lukt nul verschillen niet, dan stoppen we hier.
 
 **Uitkomst:** nul verschillen. De compiler staat in `web/src/core`, `test/test_web.py` vergelijkt hem met Python (zie `DESIGN.md`, sectie 6). Je
-sequencer is ermee gecompileerd, naar de Daisy gestuurd en teruggelezen: zelfde programma, zelfde patch. Bewust anders:
-- een patchbestand met `NaN` erin geeft een andere melding (JSON in de browser kent dat niet);
-- waar de Python-compiler zelf crasht (een kapotte dump, zie ook hieronder), hoeft TypeScript niet hetzelfde te doen.
+sequencer is ermee gecompileerd, naar de Daisy gestuurd en teruggelezen: zelfde programma, zelfde patch. Bewust anders: een patchbestand met `NaN` erin geeft een andere melding (JSON in de browser kent dat niet).
 
-Gevonden in de Python-editor, nog niet opgelost: een draad met blokvertraging naar een box die op block-rate rekent laat de compiler crashen
-(`KeyError` in `_tarjan`). TypeScript geeft daar ook een onduidelijke fout.
+De crashes die de vergelijking in de Python-compiler vond zijn in beide versies opgelost.
 
 ### Stap 2: bekijken en bedienen
 
 **Wat:** de proefpagina (`web/proef.html`) wordt een echte weergave, op de compiler van stap 1. De tekenstijl van de proef blijft de basis:
-die ziet er beter en vloeiender uit dan de Python-editor, dus die nemen we niet over. Knoppen, sliders en matrices kun je live bedienen.
+die ziet er beter en vloeiender uit dan de Python-editor, dus die nemen we niet over. De verschillende kleurthema's vervallen: er is één
+stijl, die van de proef. Knoppen, sliders en matrices kun je live bedienen.
 Boxes veranderen kan nog niet.
 
 **Test:**
@@ -159,8 +157,10 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 
 - Een klein programma met een eigen venster (WebView2, zit in Windows) kan met de seriële poort praten: het toont zelf een keuzevenster en daar
   staat de Daisy in. Een `Direk.exe` rond hetzelfde HTML-bestand kan dus.
-- Nog open: of Chrome de gekozen poort en projectmap onthoudt als de pagina een los bestand is. Dat is niet automatisch te testen, want het
-  keuzevenster moet met de hand. De poort: open de proef twee keer en kijk of hij de tweede keer vanzelf verbindt. De map volgt in stap 4.
+- De proef werkt in Chrome, Edge en Brave. Na het sluiten en opnieuw openen verbindt hij in geen van de drie vanzelf (getest door de gebruiker);
+  het kan zijn dat de poort pas na een tijdje weer zichtbaar is. De proef kijkt maar een keer, bij het openen. In stap 2: ook verbinden zodra
+  de poort er later bij komt (`connect` van Web Serial), en nagaan of de browser de toestemming bij een los bestand onthoudt.
+- Nog open: of de browser de projectmap onthoudt. Dat volgt in stap 4.
 
 ## Wat jij nog moet beslissen
 

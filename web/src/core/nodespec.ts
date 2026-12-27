@@ -615,6 +615,7 @@ export function mcArgsError(spec: Spec, all: Arg[], partial = false): string | n
     const err = strsError(spec, strs);
     if (err) return err;
   }
+  if ((args as Arg[]).includes(null)) return `${name}: vul elk argument in`;   // een leeg argument is de waarde van de ingang, en die heeft een kanaal niet
   if (mc.param === "buf") return args.length > spec.nums.length || args.some((v) => notInt(v) || v < 1 || v > MAXCH) ? `${name}: kies 1 t/m ${MAXCH} kanalen` : null;
   if (args.some(notInt) && (role !== "chan" || mc.param === "imm")) return `${name}: alleen hele getallen`;
   if (role === "combine") return args.length > 1 || (args.length && (args[0] < 1 || args[0] > MAXCH)) ? `${name}: kies 1 t/m ${MAXCH} ingangen` : null;

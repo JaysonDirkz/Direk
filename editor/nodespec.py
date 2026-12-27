@@ -951,6 +951,8 @@ def mc_args_error(spec, args, partial=False):
         err = strs_error(spec, strs)
         if err:
             return err
+    if None in args:                                 # een leeg argument is de waarde van de ingang, en die heeft een kanaal niet
+        return f"{spec['name']}: vul elk argument in"
     if spec["mc"].get("param") == "buf":
         if len(args) > len(spec["nums"]) or any(v != int(v) or not 1 <= v <= MAXCH for v in args):
             return f"{spec['name']}: kies 1 t/m {MAXCH} kanalen"

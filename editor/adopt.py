@@ -474,6 +474,8 @@ class _Adoption:
             if spec["name"] == "buffer":
                 out.append(float(int.from_bytes(bytes(raw[4:7]), "big")))
             elif len(raw) > 1 and raw[1]:
+                if raw[1] >= len(spec["strs"][1]["choices"]):
+                    raise GraphError(f"{spec['name']}: onbekende modus in het programma op de MCU")
                 out.append(spec["strs"][1]["choices"][raw[1]])
         return out
 
@@ -509,6 +511,8 @@ class _Adoption:
             elif ins_ is not None and self.n_cells(ins_) > 1:
                 s.chs[uid] = list(range(c, c + self.n_cells(ins_)))
                 s.free -= set(s.chs[uid])
+            if max(s.chs.get(uid, [c])) >= self.dev.out_cells:
+                raise GraphError("adres buiten het geheugen")
             if TYPES[n["type"]].get("grid"):
                 for k, cell in enumerate(grid_cells(n)):
                     if TYPES[cell["type"]]["widget"] in VALUE_WIDGETS:
