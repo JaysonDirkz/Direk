@@ -78,7 +78,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Block-rate (blokdeel):** een tweede samplerate naast de audio: een tick van ~1 ms (nu: elk blok van 48), voor de samples
   (`control_rate()` in de compiler, `clen_`/`dctl_` in de kern). Een box in het blokdeel rekent een keer per tick, met de regels van
   die rate: een puls duurt een tick, `counter`/`acc` tellen een keer per tick op, `delta`/`change` vergelijken met de vorige tick,
-  `z` is een tick vertraging. Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
+  `z` is een tick vertraging, voor elke lezer: hij rekent na zijn bron en voor zijn lezers (`z.blk`, met toestand), en in een lus voor
+  zijn bron, als kopie van diens cel (`order_z`; test: `test_z_ctrl`). Een wijziging van een bedieningswaarde komt zo pas bij de volgende tick aan.
   - **Bronnen:** bedieningsboxen (`toggle`, `trigger` en `momentary` volgen hun ingang, zonder draad zijn ze een bron: de puls duurt een tick), `const`, `samplerate`, `blocksize`.
   - **MIDI is altijd block-rate** (niet naar sample-rate te forceren): de MIDI-ingangen (`midi.cc`, ..., ook `midi.clock`, en `midi.in`: een bericht per
     tick, meer berichten in een tick wachten in de ring van 64) en de MIDI-uit-boxen. Een MIDI-uit-box met een audio-ingang leest de

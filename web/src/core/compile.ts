@@ -124,6 +124,7 @@ export class Compilation {
   private busy: [number, number][] = [];
   private bufid = new Map<string, number>();
   private byDst = new Map<string, [Uid, number]>();    // (doel, ingang) -> (bron, uitgang)
+  private zCopy = new Set<Uid>();                      // z's in een lus in het blokdeel: rekenen voor hun bron (zie orderZ)
   private late = new LinkSet();                        // draden met blokvertraging binnen het blokdeel: de lezer rekent voor de bron
   private eg = new Graph();                            // de graph van de echte boxen
   private an!: Analysis;
@@ -575,7 +576,8 @@ export class Compilation {
   private orderCtrl() {
     const { an, eg, ctrl, apos, cond } = this, base = an.order.filter((u) => ctrl.has(u));
     this.ctrlOrder = base;
-    if (!this.gates.size && !this.late.size) return;
+    const zs = new Set(base.filter((u) => this.spec(u).kind === "delay"));
+    if (!this.gates.size && !this.late.size && !eg.links.some((l) => zs.has(l[0]) && ctrl.has(l[1]))) return;
     for (const u of sorted(this.gates.keys()))
       if (!ctrl.has(u))
         throw new GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
@@ -583,7 +585,7 @@ export class Compilation {
     const edges = new EdgeSet(), last = new Map<string, Uid>();
     for (const l of eg.links) {
       const [a, b] = l;
-      if (a === b || !ctrl.has(a) || !ctrl.has(b) || this.late.has(l)) continue;
+      if (a === b || !ctrl.has(a) || !ctrl.has(b) || this.late.has(l) || zs.has(a) || zs.has(b)) continue;
       apos.get(a)! < apos.get(b)! ? edges.add(a, b) : edges.add(b, a);
     }
     for (const u of base) {
@@ -594,15 +596,31 @@ export class Compilation {
       }
     }
     for (const [u, c] of cond) if (ctrl.has(u)) edges.add(c, u);
-    const plan = () => groupOrder(base, edges, (u) => apos.get(u)!, (u) => cond.get(u) ?? null), plain = this.late.size ? plan() : null;
-    for (const [src, dst] of this.late) if (src !== dst) edges.add(dst, src);   // de lezer voor zijn bron: in die cel staat nog de vorige tick
-    const order = plan();
+    const rev = [...this.late].filter(([src, dst]) => src !== dst).map(([src, dst]) => [dst, src] as const);   // de lezer voor zijn bron: in die cel staat nog de vorige tick
+    const own = this.orderZ(base, [...edges], rev, zs), plan = (e: (readonly [Uid, Uid])[]) => {
+      const all = new EdgeSet();
+      for (const [a, b] of e) all.add(a, b);
+      return groupOrder(base, all, (u) => apos.get(u)!, (u) => cond.get(u) ?? null);
+    };
+    const order = plan([...own, ...rev]), plain = order ?? (rev.length ? plan(own) : null);
     if (!order && plain)
       throw new GraphError("blokvertraging: deze box rekent block-rate en krijgt de bron ook zonder vertraging binnen "
-        + "(rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z] op sample-rate", [...this.late].sort(cmpSeq)[0][1]);
+        + "(rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z]", [...this.late].sort(cmpSeq)[0][1]);
     if (!order)                                        // een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
       throw new GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)", sorted(this.gates.keys())[0]);
     this.ctrlOrder = order;
+  }
+
+  /** De volgorde rond de z's van het blokdeel, zodat elke lezer de vorige tick ziet: een z (met toestand) komt na zijn bron en voor zijn lezers.
+   *  In een lus kan dat niet: daar komt hij voor zijn bron en kopieert hij diens cel (zCopy), waar dan nog de vorige tick in staat. Hangt de
+   *  poort van zijn if van de z af, dan kijkt hij naar de poort van de vorige tick. */
+  private orderZ(base: Uid[], edges: (readonly [Uid, Uid])[], rev: (readonly [Uid, Uid])[], zs: Set<Uid>): (readonly [Uid, Uid])[] {
+    const { ctrl, cond } = this, comp = new Map<Uid, number>();
+    const links = this.eg.links.filter((l) => ctrl.has(l[0]) && ctrl.has(l[1]) && (zs.has(l[0]) || zs.has(l[1]))).map((l) => [l[0], l[1]] as const);
+    tarjan(base, [...edges, ...rev, ...links]).forEach((c, k) => { for (const u of c) comp.set(u, k); });
+    const loop = (a: Uid, b: Uid) => comp.get(a) === comp.get(b);
+    for (const [a, b] of links) if (zs.has(b) && loop(a, b)) this.zCopy.add(b);
+    return [...edges.filter(([a, b]) => !(zs.has(b) && cond.get(b) === a && loop(a, b))), ...links.map(([a, b]) => (this.zCopy.has(b) ? [b, a] as const : [a, b] as const))];
   }
 
   /** Het stuk van het blokdeel dat alleen draait na MIDI of een wijziging in de editor, vooraan. */
@@ -711,7 +729,7 @@ export class Compilation {
       out.push({ b: [(key.length > 6 ? BINDC : BIND).id, A(cell), OB, ...key.slice(0, 5).map(C), ...key.slice(5).map(A)], uid: this.bindBox.get(u)!, mode: "ctrl", cond: null });
     this.ctrlOrder.forEach((u, k) => {                 // een z in het blokdeel: met toestand, een tick vertraging
       if (k === this.idle.length) this.skipIdle(out);
-      for (const b of this.emit(u, this.spec(u).name === "z")) out.push({ b, uid: u, mode: "ctrl", cond: this.cond.get(u) ?? null });
+      for (const b of this.emit(u, this.spec(u).name === "z" && !this.zCopy.has(u))) out.push({ b, uid: u, mode: "ctrl", cond: this.cond.get(u) ?? null });
     });
     if (this.idle.length === this.ctrlOrder.length) this.skipIdle(out);
     segs.forEach(([isl, us], seg) => {

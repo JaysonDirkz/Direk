@@ -557,14 +557,16 @@ class Compilation:
         met blokvertraging komt voor zijn bron: dan staat in die cel nog de vorige tick."""
         an, eg, ctrl, apos, cond = self.an, self.eg, self.ctrl, self.apos, self.cond
         base = self.ctrl_order = [u for u in an.order if u in ctrl]
-        if not self.gates and not self.late:
+        zs = {u for u in base if self.spec_of[u]["kind"] == "delay"}
+        self.z_copy = set()
+        if not self.gates and not self.late and not any(l[0] in zs and l[1] in ctrl for l in eg.links):
             return
         for u in sorted(self.gates):
             if u not in ctrl:
                 raise GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
                                  "box die hem levert op block-rate (selecteer hem en druk R)", u)
         edges = {(l[0], l[1]) if apos[l[0]] < apos[l[1]] else (l[1], l[0]) for l in eg.links
-                 if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl and l not in self.late}
+                 if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl and l not in self.late and l[0] not in zs and l[1] not in zs}
         last = {}
         for u in base:
             name = self.unit_spec(u)["name"]
@@ -574,14 +576,27 @@ class Compilation:
                     edges.add((last[key], u))
                 last[key] = u
         edges |= {(c, u) for u, c in cond.items() if u in ctrl}
-        order = group_order(base, edges | {(l[1], l[0]) for l in self.late if l[0] != l[1]}, apos.get, cond.get)
+        rev = {(l[1], l[0]) for l in self.late if l[0] != l[1]}
+        edges = self.order_z(base, edges, rev, zs)
+        order = group_order(base, edges | rev, apos.get, cond.get)
         if order is None and group_order(base, edges, apos.get, cond.get) is not None:
             raise GraphError("blokvertraging: deze box rekent block-rate en krijgt de bron ook zonder vertraging binnen"
-                             " (rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z] op sample-rate", min(self.late)[1])
+                             " (rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z]", min(self.late)[1])
         if order is None:                                # een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
             raise GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)",
                              min(self.gates))
         self.ctrl_order = order
+
+    def order_z(self, base, edges, rev, zs):
+        """De volgorde rond de z's (zs) van het blokdeel, zodat elke lezer de vorige tick ziet: een z (met toestand) komt na zijn bron en voor
+        zijn lezers. In een lus kan dat niet: daar komt hij voor zijn bron en kopieert hij diens cel (z_copy), waar dan nog de vorige tick in
+        staat. Hangt de poort van zijn if van de z af, dan kijkt hij naar de poort van de vorige tick. Geeft edges met die van de z's erbij."""
+        ctrl, cond = self.ctrl, self.cond
+        links = {(l[0], l[1]) for l in self.eg.links if l[0] in ctrl and l[1] in ctrl and (l[0] in zs or l[1] in zs)}
+        comp = {u: k for k, c in enumerate(_tarjan(base, [(a, b, 0) for a, b in edges | rev | links])) for u in c}
+        self.z_copy = {b for a, b in links if b in zs and comp[a] == comp[b]}
+        edges = {(a, b) for a, b in edges if not (b in zs and cond.get(b) == a and comp[a] == comp[b])}
+        return edges | {(b, a) if b in self.z_copy else (a, b) for a, b in links}
 
     def split_idle(self):
         """Het stuk van het blokdeel dat alleen draait na MIDI of een wijziging in de editor (self.idle), vooraan in ctrl_order."""
@@ -720,7 +735,7 @@ class Compilation:
         for k, uid in enumerate(self.ctrl_order):        # een z in het blokdeel: met toestand, een tick vertraging
             if k == len(self.idle):
                 self.skip_idle(L)
-            L += [{"b": b, "uid": uid, "mode": "ctrl", "cond": self.cond.get(uid)} for b in self.emit(uid, spec_of[uid]["name"] == "z")]
+            L += [{"b": b, "uid": uid, "mode": "ctrl", "cond": self.cond.get(uid)} for b in self.emit(uid, spec_of[uid]["name"] == "z" and uid not in self.z_copy)]
         if len(self.idle) == len(self.ctrl_order):
             self.skip_idle(L)
         for k, (isl, us) in enumerate(segs):

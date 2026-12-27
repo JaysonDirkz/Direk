@@ -715,7 +715,7 @@ def test_block_wire_ctrl(h):
     ok("blokdraad naast een gewone draad: duidelijke melding", err is not None and "[z]" in str(err) and err.uid is not None, str(err))
 
     def viaz(g, a, r):
-        z = g.add_node("z"); g.nodes[z]["rate"] = "sample"; g.connect(a, z, 0); g.connect(z, r, 1)
+        z = g.add_node("z"); g.connect(a, z, 0); g.connect(z, r, 1)
     _, _, (y, s) = play(build("counter", "block", False, "-", viaz)[0])
     ok("de [z] uit de melding: een tick verschil", all(y[k] == [s[k][-1] - s[k - 1][-1]] * N for k in range(1, 6)), str((y, s)))
     # een draad naar zichzelf, en een box die altijd block-rate is
@@ -724,6 +724,100 @@ def test_block_wire_ctrl(h):
     g = Graph(); a = g.add_node("s2hz"); b = g.add_node("midi.bend"); g.connect(a, b, 0); g.toggle_block_delay((a, b, 0))
     load(h, g)
     ok("blokdraad naar zichzelf en naar midi.bend: geen fout van de MCU", not h.errors(), str(h.errors()))
+
+
+def test_z_ctrl(h):
+    """Een z in het blokdeel is voor elke lezer (block-rate of per sample) precies een tick: ook in een keten, in een lus en in een if."""
+    from compiler import flatten
+    N = 16
+
+    def box(g, name, *args):
+        u = g.add_node(name, list(args)); g.nodes[u]["rate"] = "block"
+        return u
+
+    def ticks(g, n=7):
+        """Per tick de waarde van elke box (uit de cellen)."""
+        dev, c = load(h, g)
+        rows = []
+        for k in range(n):
+            h.adc(0, [f32(100 * k + i) for i in range(N)])
+            h.run(N)
+            cells = get_dump(h)["cells"]
+            rows.append({u: cells[cl[0]] for u, cl in c.chan.items() if cl})
+        return rows, c
+
+    def check(label, g, rows, c):
+        """z = zijn bron van de tick ervoor; een + in het blokdeel = zijn bronnen van deze tick (een z leest hij dus vertraagd)."""
+        flat = flatten(g)[0]
+        bad = []
+        for u, n in flat.nodes.items():
+            name = TYPES[n["type"]]["name"]
+            src = {l[2]: l[0] for l in flat.links if l[1] == u}
+            if u not in c.ctrl or n.get("cond") is not None:
+                continue
+            for k in range(1, len(rows)):
+                if name == "z" and 0 in src and rows[k][u] != rows[k - 1][src[0]]:
+                    bad.append((name, u, k, rows[k][u], rows[k - 1][src[0]]))
+                if name == "+" and len(src) == 2 and rows[k][u] != f32(rows[k][src[0]] + rows[k][src[1]]):
+                    bad.append((name, u, k, rows[k][u]))
+        ok(f"z in het blokdeel, {label}", not bad and not h.errors(), str((bad[:4], h.errors())))
+
+    def start(g):
+        one = g.add_node("const", [1]); s = box(g, "counter", 0, 1000); g.connect(one, s, 0)
+        return one, s
+    g = Graph(); _, s = start(g); z1, z2, r = box(g, "z"), box(g, "z"), box(g, "+")
+    for a, b, k in ((s, z1, 0), (z1, z2, 0), (z2, r, 0), (s, r, 1)): g.connect(a, b, k)
+    d = g.add_node("dac", [0]); g.connect(z1, d, 0)
+    rows, c = ticks(g); check("keten", g, rows, c)
+    ok("z in het blokdeel, keten: getallen", [x[r] for x in rows] == [1, 2, 4, 6, 8, 10, 12], str([x[r] for x in rows]))
+    for nz in (1, 2, 3):                                 # x = x[nz ticks terug] + 1, met een lezer per sample aan elke z
+        g = Graph(); one, _ = start(g); a = box(g, "+"); g.connect(one, a, 1)
+        last = a
+        for k in range(nz):
+            z = box(g, "z"); g.connect(last, z, 0); g.connect(z, g.add_node("dac", [k]), 0); last = z
+        g.connect(last, a, 0)
+        rows, c = ticks(g); check(f"lus met {nz} z", g, rows, c)
+        ok(f"z in het blokdeel, lus met {nz} z: getallen", [x[a] for x in rows] == [k // nz + 1 for k in range(7)], str([x[a] for x in rows]))
+    # een if die van zijn eigen inhoud afhangt via een z: aan zolang de teller erin de vorige tick onder de 3 was
+    for inside in (True, False):
+        g = Graph(); one = g.add_node("const", [1]); f = g.add_node("if", []); sub = g.nodes[f]["sub"]
+        i0 = next(u for u, n in sub.nodes.items() if TYPES[n["type"]]["name"] == "inlet")
+        cnt = box(sub, "counter", 0, 1000); sub.connect(sub.add_node("const", [1]), cnt, 0)
+        o = next((u for u, n in sub.nodes.items() if TYPES[n["type"]]["name"] == "outlet"), None)
+        o = sub.add_node("outlet", [0.0]) if o is None else o
+        h_ = sub if inside else g
+        z = box(h_, "z"); lt = box(g, "<", 3)
+        if inside:
+            sub.connect(cnt, z, 0); sub.connect(z, o, 0); g.connect(f, lt, 0)
+        else:
+            sub.connect(cnt, o, 0); g.connect(f, z, 0); g.connect(z, lt, 0)
+        g.connect(lt, f, 0)
+        try:
+            rows, c = ticks(g, 9)
+        except GraphError as e:
+            ok(f"if met zijn voorwaarde via een z (binnen: {inside})", False, str(e)); continue
+        flat = flatten(g)[0]
+        cu = next(u for u, n in flat.nodes.items() if TYPES[n["type"]]["name"] == "counter")
+        ok(f"if met zijn voorwaarde via een z (binnen: {inside}): de tick na de grens uit", [x[cu] for x in rows] == [1, 2, 3, 3, 3, 3, 3, 3, 3] and not h.errors(),
+           str(([x[cu] for x in rows], h.errors())))
+    # willekeurig: tellers, + en z door elkaar, lussen alleen door een z
+    rng = __import__("random").Random(5)
+    for t in range(25):
+        g = Graph(); one, s = start(g); us = [one, s, g.add_node("adc", [0])]
+        for _ in range(rng.randint(4, 14)):
+            us.append(box(g, rng.choice(["+", "z", "z"])))
+        for u in us[3:]:
+            z = TYPES[g.nodes[u]["type"]]["name"] == "z"
+            if z:
+                src = rng.choice([x for x in us if x != 0 and (x < u or TYPES[g.nodes[x]["type"]]["name"] == "+")])   # terug alleen vanuit een +
+                if TYPES[g.nodes[src]["type"]]["name"] in ("adc", "const"): src = s
+                g.connect(src, u, 0)
+            else:
+                pool = [x for x in us[1:2] + us[3:] if x < u or TYPES[g.nodes[x]["type"]]["name"] == "z"]
+                g.connect(rng.choice(pool), u, 0); g.connect(rng.choice(pool), u, 1)
+            if rng.random() < .3:
+                g.connect(u, g.add_node("dac", [rng.randrange(4)]), 0)
+        rows, c = ticks(g, 5); check(f"willekeurig {t}", g, rows, c)
 
 
 def test_bad_input(h):
@@ -1043,7 +1137,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_bad_input, test_long_chain):
+        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001
