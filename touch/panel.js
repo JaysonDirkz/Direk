@@ -11,6 +11,9 @@ const CONFIRM_MS = 500;        // zo lang wachten we op de bevestiging van een t
 const TWICE_MS = 6;            // tijd tussen de twee berichten van een waarde die de Daisy al kent (zie put)
 const ASK_MS = 600, ASK_TRIES = 5;   // zo lang op een stuk uit de Daisy wachten, en zo vaak vragen
 const CHECK_MS = 2000;         // zo vaak kijken of er een andere layout in de Daisy staat
+// Acht eindeloze draaiknoppen naast het scherm (2 rijen van 4), elk met een eigen kleur.
+const DIAL_COLORS = ["#ff5a4f", "#ff9f2e", "#ffe14a", "#5fe36b", "#42d9e8", "#6f9bff", "#c084ff", "#ff7ac8"];
+const DETENT = 1 / 96, DETENT_FINE = 1 / 1000;   // een klik, als deel van het bereik; ingedrukt gaat het fijn
 const SYNC_TRIES = 5;         // zo vaak vraagt het scherm opnieuw naar standen die niet aankwamen
 const META_PATCH = 8192, META_END = 24576;   // hier begint in de meta-ruimte van de Daisy de patch, met de layout erachter, en hier eindigt hij
 // De looks. Een onderdeel is aan (on) of uit (off), zonder tussentinten; het verschil zit in vullen, lijndikte en stippels.
@@ -70,6 +73,7 @@ class Panel {
     this.queue = []; this.values = new Map(); this.credit = 24; this.last = performance.now(); this.timers = [];
     this.look = LOOKS.oled; this.nrpn = {}; this.status = 0; this.data = []; this.dirty = true; this.heard = false; this.syncAt = 0; this.again = 0; this.sent = 0;
     this.sysex = null; this.want = null; this.fetching = false; this.fetchAt = 0; this.daisyId = null; this.onlayout = null;
+    this.dialsOn = false; this.banks = new Map(); this.turned = null; this.ondraw = null;
     canvas.style.touchAction = "none";
     canvas.addEventListener("pointerdown", e => { this.capture(e); this.down(e.pointerId, ...this.at(e)); });
     canvas.addEventListener("pointermove", e => { if (this.touches.has(e.pointerId)) this.move(e.pointerId, ...this.at(e)); });
@@ -100,10 +104,10 @@ class Panel {
   // ---- layout ----
   load(lay) {
     for (const id of [...this.touches.keys()]) this.up(id);
-    this.lay = lay; this.page = Math.min(this.page, lay.pages.length - 1); this.rx.clear(); this.values.clear();
+    this.lay = lay; this.page = Math.min(this.page, lay.pages.length - 1); this.rx.clear(); this.values.clear(); this.banks.clear(); this.turned = null;
     this.resize();
     for (const p of lay.pages) for (const it of p.items) {
-      it.held = 0; it.until = 0; it.sentVal = null;
+      it.held = 0; it.until = 0; it.sentVal = null; it.turnAt = 0;
       if (it.rx !== undefined) { if (!this.rx.has(it.rx)) this.rx.set(it.rx, []); this.rx.get(it.rx).push(it); }
     }
     this.dirty = true; this.again = 0; this.sync();
@@ -321,6 +325,7 @@ class Panel {
     }
     if (!hit) return;
     hit.held++; this.touches.set(id, {it: hit, y, x0: hit.lo === undefined ? 0 : this.frac(hit)}); this.recent = hit; this.dirty = true;
+    this.pick(hit);
     if (hit.t === "toggle") { hit.v = hit.v ? 0 : 1; this.note(hit, true); }
     else if (hit.t === "trigger") this.note(hit, true);
     else this.move(id, x, y);
@@ -347,6 +352,48 @@ class Panel {
     if (it.t === "toggle" || it.t === "trigger" || it.t === "steps" && it.tx[0] === "note") this.note(it, false);
     if (it.wait !== undefined && !it.waiting) { it.waiting = true; this.later(HOLD_MS + 1, () => this.settle(it)); }
   }
+
+  // ---- draaiknoppen ----
+  // Alles op deze pagina wat een draaiknop kan bedienen, in leesvolgorde: rij voor rij, van links naar rechts.
+  turnable() {
+    const rows = [], all = this.items().filter(i => i.tx && (i.t === "knob" || i.t === "slider" || i.t === "num"));
+    for (const it of all.sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const row = rows[rows.length - 1];
+      if (row && it.y < row[0].y + row[0].h / 2) row.push(it); else rows.push([it]);
+    }
+    return rows.flatMap(r => r.sort((a, b) => a.x - b.x));
+  }
+  // De onderdelen onder de acht knoppen. Heeft een pagina er meer, dan kies je het achttal door er een van aan te raken.
+  dials() { const n = 8 * (this.banks.get(this.page) || 0); return this.turnable().slice(n, n + 8); }
+  pick(it) { const k = this.turnable().indexOf(it); if (k >= 0) this.banks.set(this.page, Math.floor(k / 8)); }
+  // Draaiknop k (0..7) gaat n klikken verder. Hij werkt vanaf de stand van nu, dus na een paginawissel springt er niets.
+  turn(k, n, fine = false) {
+    const it = this.lay && this.dials()[k];
+    if (!it || !n || it.v === undefined && it.rx !== undefined) return;      // stand nog niet bekend: afwachten, anders begint hij bij nul
+    const now = performance.now(), gap = (now - it.turnAt) / Math.abs(n), one = it.int ? 1 / Math.max(1, Math.abs(it.hi - it.lo)) : 0;
+    it.turnAt = now;
+    this.setFrac(it, this.frac(it) + n * Math.max(one, fine ? DETENT_FINE : DETENT * (gap < 25 ? 4 : gap < 50 ? 2 : 1)));     // snel draaien: grotere stappen
+    it.until = now + HOLD_MS;                                // de terugmelding van een vorige stap niet overnemen
+    this.turned = this.recent = it; this.dirty = true;
+    const mark = this.turnMark = {};
+    this.later(SHOW_MS, () => {
+      if (this.turnMark !== mark) return;
+      if (this.recent === this.turned && !this.touches.size) this.recent = null;
+      this.turned = null; this.dirty = true;
+    });
+  }
+  // Het nummer van de draaiknop, in zijn kleur, op de hoek van zijn onderdeel. Het ledpaneel is er te grof voor.
+  marks() {
+    if (!this.dialsOn || this.look.matrix) return;
+    this.dials().forEach((it, k) => this.badge(it.x + 1, it.y + 1, Math.min(it.w, it.h) < 40 ? 14 : 20, k));
+  }
+  badge(x, y, size, k) {
+    const g = this.g;
+    g.save(); g.fillStyle = DIAL_COLORS[k]; g.fillRect(x, y, size, size);
+    g.fillStyle = "#000"; g.font = `bold ${size * 0.75}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(k + 1, x + size / 2, y + size / 2 + 1);
+    g.restore();
+  }
+
   tabs() {
     const l = this.lay, w = this.look.matrix ? clamp(Math.floor((COLS - 3) / l.pages.length), 1, 6) * l.w / COLS : Math.min(160, (l.w - 60) / l.pages.length);
     return l.pages.map((p, k) => ({k, x: k * w, w, name: p.name}));
@@ -354,7 +401,7 @@ class Panel {
   tapTab(x) {
     if (x > this.lay.w - 64) return this.sync();
     const t = this.tabs().find(q => x >= q.x && x < q.x + q.w);
-    if (t && t.k !== this.page) { for (const id of [...this.touches.keys()]) this.up(id); this.page = t.k; this.recent = null; this.dirty = true; }
+    if (t && t.k !== this.page) { for (const id of [...this.touches.keys()]) this.up(id); this.page = t.k; this.recent = this.turned = null; this.dirty = true; }
   }
 
   // ---- tekenen ----
@@ -512,8 +559,12 @@ class Panel {
     return it.v.toFixed(span >= 100 ? 0 : span >= 10 ? 1 : 2);
   }
   draw() {
+    if (!this.lay) return;
+    this.scene(); this.marks();
+    if (this.ondraw) this.ondraw();
+  }
+  scene() {
     const g = this.g, l = this.lay;
-    if (!l) return;
     if (this.look.pixel) return this.pixels();
     if (this.look.matrix) return this.leds();
     g.fillStyle = this.look.off; g.fillRect(0, 0, l.w, l.h);
@@ -527,10 +578,14 @@ class Panel {
       this.text(t.name, t.x + t.w / 2, l.tab / 2, SMALL, "center", t.w - 12, t.k === this.page && [t.x, 0, t.w, l.tab]);
     }
     this.text("sync", l.w - 36, l.tab / 2, SMALL);
+    if (this.turned) {                                        // de naam en waarde van waar je aan draait, als er naast de tabladen plek is
+      const last = this.tabs().pop(), x = last.x + last.w + 16, room = l.w - 80 - x;
+      if (room >= 120) this.text(`${this.names().get(this.turned).trim()}  ${this.show(this.turned)}`, x, l.tab / 2, SMALL, "left", room);
+    }
     for (const it of this.items()) this.item(it);
   }
   item(it) {
-    const g = this.g, {x, y, w, h} = it, hot = it.held > 0, known = it.v !== undefined, thin = 2;
+    const g = this.g, {x, y, w, h} = it, hot = it.held > 0 || it === this.turned, known = it.v !== undefined, thin = 2;
     g.fillStyle = this.ink;
     if (it.t === "text") return this.text(it.s, x + 2, y + h / 2, SMALL, "left", w - 4);
     if (it.t === "knob") return this.knob(it, hot, known);
@@ -582,7 +637,7 @@ class Panel {
     for (let y = r; y < r + rows; y++) for (let x = c; x < c + cols; x++) this.lit[y * COLS + x] = Math.max(this.lit[y * COLS + x], v);
   }
   ledItem(it) {
-    const b = this.box(it), hot = it.held > 0, faint = hot ? 3 * FAINT : FAINT, cols = b.cols - 1, rows = b.rows - 1;
+    const b = this.box(it), hot = it.held > 0 || it === this.turned, faint = hot ? 3 * FAINT : FAINT, cols = b.cols - 1, rows = b.rows - 1;
     if (it.t === "toggle") return this.block(b.c, b.r, cols, rows, it.v ? 1 : faint);
     if (it.t === "trigger") return this.block(b.c, b.r, cols, rows, hot ? 1 : FAINT);
     const along = (k, v) => b.vert ? this.block(b.c, b.r + (it.t === "steps" ? b.rows : rows) - 1 - k, cols, 1, v) : this.block(b.c + k, b.r, 1, rows, v);
@@ -669,4 +724,4 @@ class Panel {
     if (known && label) this.text(this.show(it), cx, y + h - 9, SMALL);
   }
 }
-if (typeof module !== "undefined") module.exports = {Panel, LOOKS};
+if (typeof module !== "undefined") module.exports = {Panel, LOOKS, DIAL_COLORS};

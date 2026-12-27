@@ -35,6 +35,16 @@ niet bij de MIDI-interface van de PC. De patch moet al met *Send to Touchscreen*
 geeft een lijst van de poorten. Is de Daisy met zijn MIDI-in op een andere poort aangesloten dan met zijn MIDI-uit, geef die dan met `--midi-out`.
 Beweegt de statusbalk wel, maar springen je standen terug na *sync*, dan is dat waarschijnlijk zo.
 
+## Draaiknoppen
+Onder het scherm staan acht eindeloze draaiknoppen, een proef voor een module met echte knoppen naast een kleiner scherm. Scrollen of slepen over een
+knop draait hem; met Shift, of met de muisknop ingedrukt tijdens het scrollen, gaat hij fijn. Uitzetten kan bij **Draaiknoppen**.
+- Ze bedienen de eerste acht sliders, knobs en nums van de pagina, rij voor rij van links naar rechts. Het onderdeel krijgt het nummer en de kleur
+  van zijn knop.
+- Heeft een pagina er meer, dan verdeelt het scherm ze in achttallen. Raak een onderdeel aan om zijn achttal onder de knoppen te krijgen; elke pagina onthoudt dat.
+- Een knop gaat verder vanaf de stand van nu, dus er springt niets als je van pagina wisselt. Een klik is 1/96 van het bereik, snel gedraaid tot 4/96 en
+  fijn 1/1000; bij hele getallen minstens 1.
+- De Daisy merkt geen verschil: draaien stuurt dezelfde MIDI als vegen.
+
 ## In de editor
 *Device > Send to Touchscreen...* geeft de bediening haar adressen. Daarna zijn er twee wegen:
 - **Zet in de Daisy** (de gewone weg): de layout gaat voortaan bij elke opslag mee in de Daisy. Het scherm kijkt elke 2 seconden of hij veranderd is.
@@ -70,8 +80,8 @@ Alles op kanaal 16 (`ch`), behalve wat de gebruiker zelf met MIDI-learn koppelde
 | scherm -> Daisy | CC 119 (`scan`) k | elke matrix meldt cel k |
 
 Regels voor het scherm (zie `panel.js`):
-1. Stuur alleen bij aanraken, nooit als antwoord op een terugmelding. Zo ontstaat er geen lus.
-2. Negeer terugmeldingen van een onderdeel dat je vasthoudt, tot 150 ms na het loslaten; neem dan de laatste over.
+1. Stuur alleen bij aanraken of draaien, nooit als antwoord op een terugmelding. Zo ontstaat er geen lus.
+2. Negeer terugmeldingen van een onderdeel dat je vasthoudt, tot 150 ms na het loslaten of de laatste klik van een draaiknop; neem dan de laatste over.
 3. MIDI-learn op de Daisy reageert alleen op een waarde die anders is dan de vorige langs dezelfde weg. Kan hij gelijk zijn, stuur dan eerst de waarde ernaast.
 4. Vraag alles op (`sync`, daarna `scan` 127 en 0 t/m `cells` - 1) na het starten en na een nieuwe layout, en opnieuw zolang er niets terugkomt of er standen ontbreken.
 5. Komt er na een toggle geen terugmelding, vraag dan alles op.

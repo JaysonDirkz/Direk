@@ -12,6 +12,8 @@
   canvas { background: var(--off); outline: 2px solid var(--line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #screen { width: min(800px, 100%); aspect-ratio: 800 / 480; }
   .matrix #screen { aspect-ratio: 800 / 700; }        /* het ledpaneel: 32 x 24 leds en een strook erboven */
+  #dials { outline: none; cursor: ns-resize; }
+  #dials[hidden] { display: none; }
   #below { position: relative; }
   #below canvas { display: block; }
   /* De echte keuzelijsten liggen onzichtbaar op de getekende. */
@@ -34,11 +36,13 @@
 </head>
 <body>
 <canvas id="screen" width="800" height="480"></canvas>
+<canvas id="dials" aria-label="Acht draaiknoppen: scroll of sleep, met Shift fijn"></canvas>
 <div id="below">
   <canvas id="bar" aria-hidden="true"></canvas>
   <select id="out" aria-label="MIDI naar Daisy"></select>
   <select id="in" aria-label="MIDI van Daisy"></select>
   <select id="look" aria-label="Look"></select>
+  <select id="knobs" aria-label="Draaiknoppen"><option value="1">8 (scrollen, Shift: fijn)</option><option value="">geen</option></select>
 </div>
 <div id="msg" role="status">Wacht op een layout: kies in Direk Device &gt; Send to Touchscreen, poort socket://localhost:7433.</div>
 <script src="panel.js"></script>
@@ -79,7 +83,7 @@ class Below extends Panel {
   place() {                                         // even breed als het scherm; smal: het opschrift boven de lijst
     const w = Math.round($("screen").getBoundingClientRect().width / 2) * 2, wide = w >= 620, chars = Math.floor((w - 24) / 12);
     let y = 12;
-    this.rows = [["out", "MIDI naar Daisy"], ["in", "MIDI van Daisy"], ["look", "Look"]].map(([id, name]) => {
+    this.rows = [["out", "MIDI naar Daisy"], ["in", "MIDI van Daisy"], ["look", "Look"], ["knobs", "Draaiknoppen"]].map(([id, name]) => {
       const row = {id, name, x: 12, y: y + 18, bx: wide ? 212 : 4, by: wide ? y : y + 30, bw: wide ? 372 : w - 8, bh: 36};
       y = row.by + row.bh + (wide ? 8 : 4); return row;
     });
@@ -114,16 +118,67 @@ class Below extends Panel {
   }
 }
 const below = new Below($("bar"));
-for (const id of ["out", "in", "look"]) {
+for (const id of ["out", "in", "look", "knobs"]) {
   $(id).addEventListener("keydown", () => { below.key = id; below.dirty = true; });
   for (const n of ["pointerdown", "blur"]) $(id).addEventListener(n, () => { below.key = null; below.dirty = true; });
   $(id).addEventListener("change", () => below.place());
 }
-addEventListener("resize", () => below.place());
+// De acht draaiknoppen. Ze draaien eindeloos door, dus ze tonen geen stand: die staat op het scherm.
+class Dials extends Panel {
+  constructor(canvas) {
+    super(canvas, () => {}); this.turns = Array(8).fill(0); this.drags = new Map(); this.rest = 0;
+    canvas.addEventListener("wheel", e => {                  // een klik van het wiel is een klik van de knop; een touchpad scrolt in kleine stukjes
+      const k = this.which(...this.at(e));
+      if (k < 0) return;
+      e.preventDefault();
+      const d = e.deltaY || e.deltaX, unit = e.deltaMode ? 3 : 100;      // met Shift scrolt de browser opzij
+      if (d * this.rest < 0 || this.last !== k) this.rest = 0;
+      this.last = k; this.rest -= d / unit;
+      const n = Math.abs(d) >= unit / 2 && Math.abs(d) < unit ? -Math.sign(d) : Math.trunc(this.rest);
+      this.rest = Math.abs(d) >= unit / 2 ? 0 : this.rest - n;
+      this.step(k, n, e.shiftKey || this.drags.size > 0);       // met de muisknop erbij: ingedrukt draaien
+    }, {passive: false});
+    for (const n of ["pointerdown", "pointermove"]) canvas.addEventListener(n, e => { this.shift = e.shiftKey; }, true);
+  }
+  spot(k) { const w = this.lay.w / 4; return [w * (k % 4 + 0.5), 42 + 84 * Math.floor(k / 4)]; }
+  which(x, y) { return this.lay ? [...Array(8).keys()].findIndex(k => { const [a, b] = this.spot(k); return Math.hypot(x - a, y - b) < 42; }) : -1; }
+  step(k, n, fine) { if (n) { this.turns[k] += n; panel.turn(k, n, fine); this.dirty = true; } }
+  down(id, x, y) { const k = this.which(x, y); if (k >= 0) { this.touches.set(id, {}); this.drags.set(id, {k, x, y, n: 0}); this.dirty = true; } }
+  move(id, x, y) {                                           // omhoog of naar rechts: 8 pixels per klik
+    const d = this.drags.get(id), n = Math.trunc((x - d.x + d.y - y) / 8);
+    this.step(d.k, n - d.n, this.shift); d.n = n;
+  }
+  up(id) { this.touches.delete(id); this.drags.delete(id); this.dirty = true; }
+  place() {
+    const w = Math.round($("screen").getBoundingClientRect().width / 2) * 2;
+    if (this.lay && this.lay.w === w || !w) return;
+    this.lay = {w, h: 168, tab: 0, pages: [{name: "", items: []}]};
+    this.cv.style.width = w + "px"; this.cv.style.height = "168px"; this.resize(); this.dirty = true;
+  }
+  paint() {}
+  marks() {
+    const g = this.g, used = panel.lay ? panel.dials().length : 0;
+    for (let k = 0; k < 8; k++) {
+      const [x, y] = this.spot(k), a = (this.turns[k] * 15 - 90) * Math.PI / 180, held = [...this.drags.values()].some(d => d.k === k);
+      g.save(); g.globalAlpha = k < used ? 1 : 0.25; g.strokeStyle = g.fillStyle = DIAL_COLORS[k];
+      g.lineWidth = held ? 6 : 3; g.beginPath(); g.arc(x, y, 32, 0, 7); g.fillStyle = "#111"; g.fill(); g.stroke(); g.fillStyle = DIAL_COLORS[k];
+      g.lineWidth = 4; g.lineCap = "round"; g.beginPath(); g.moveTo(x + 18 * Math.cos(a), y + 18 * Math.sin(a)); g.lineTo(x + 26 * Math.cos(a), y + 26 * Math.sin(a)); g.stroke();
+      g.font = `bold 18px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(k + 1, x, y + 1);
+      g.restore();
+    }
+  }
+}
+const dials = new Dials($("dials"));
+panel.ondraw = () => { dials.dirty = true; };
+function knobs() { panel.dialsOn = !!$("knobs").value; $("dials").hidden = !panel.dialsOn; panel.dirty = true; dials.place(); }
+try { if (localStorage.getItem("knobs") === "") $("knobs").value = ""; } catch (_) { /* geen opslag */ }
+$("knobs").addEventListener("change", () => { knobs(); try { localStorage.setItem("knobs", $("knobs").value); } catch (_) { /* alleen nu */ } });
+knobs();
+addEventListener("resize", () => { below.place(); dials.place(); });
 function look(id) {                                 // het beeld en de pagina eromheen
   const l = LOOKS[id], b = document.body;
   b.className = ["tube", "wall", "matrix"].filter(k => l[k]).join(" ");   // eerst: de maat van het scherm hangt ervan af
-  panel.setLook(id); below.setLook(l.below || id); below.place();
+  panel.setLook(id); below.setLook(l.below || id); below.place(); dials.setLook(l.below || id); dials.place();
   b.style.setProperty("--off", l.off);
   b.style.setProperty("--ink", l.wordsCore || l.core || l.on);
   b.style.setProperty("--line", l.dim || l.on);
