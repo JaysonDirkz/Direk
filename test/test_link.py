@@ -144,5 +144,22 @@ check("close() sluit de poort", ser2.closed)
 check("geen threads blijven hangen", all(not t.name.startswith("Thread") or not t.is_alive() or t.daemon
                                          for t in threading.enumerate()))
 
+
+# ---- hetzelfde apparaat terugvinden op een andere poort ----
+import types  # noqa: E402
+import link as link_mod  # noqa: E402
+_real = link_mod.list_ports
+def ports(*p):
+    link_mod.list_ports = types.SimpleNamespace(comports=lambda: [types.SimpleNamespace(device=d, vid=v, pid=q, serial_number=s) for d, v, q, s in p])
+ports(("COM1", None, None, None), ("COM3", 0x483, 0x5740, "ABCDEF123456"), ("COM4", 0x483, 0x5740, "ABCDEF999999D"))
+me = link_mod.port_id("COM3")
+check("poort: apparaat herkend, zonder serienummer niet", me == (0x483, 0x5740, "ABCDEF123456") and link_mod.port_id("COM1") is None and link_mod.port_id("COM8") is None)
+ports(("COM4", 0x483, 0x5740, "ABCDEF999999D"), ("COM9", 0x483, 0x5740, "ABCDEF123456D44"))
+check("poort: met USB-audio op een andere poort teruggevonden", link_mod.find_port(me) == "COM9")
+ports(("COM4", 0x483, 0x5740, "ABCDEF999999D"))
+check("poort: een andere Daisy telt niet", link_mod.find_port(me) is None and link_mod.find_port(None) is None)
+link_mod.list_ports = _real
+
+
 print("\n" + ("ALLES OK" if failed == 0 else f"{failed} TEST(S) GEFAALD"))
 sys.exit(1 if failed else 0)

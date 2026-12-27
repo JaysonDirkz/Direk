@@ -542,7 +542,7 @@ MIDI_BLOCK = {"midi.in", "midi.clock", "midi.cc", "midi.note", "midi.keys", "mid
               "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
 
 # Typen die niet block-rate te forceren zijn: de audio zelf, delays in stukken, tijdelijke buffers en DaisySP (zie can_force).
-NO_BLOCK = {"adc", "dac", "delay.wr", "zb.rd", "zb.wr", "z.blk", "tmp.get", "tmp.put", "meter"}
+NO_BLOCK = {"adc", "dac", "usb.in", "usb.out", "delay.wr", "zb.rd", "zb.wr", "z.blk", "tmp.get", "tmp.put", "meter"}
 
 
 def can_force(spec, rate) -> bool:

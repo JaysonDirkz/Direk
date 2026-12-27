@@ -133,6 +133,25 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   zelf uit (`SYSTEM_CONSTS`), dus na een keuze compileert hij opnieuw. Kan een apparaat de keuze van een patch niet, dan neemt de editor de
   dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken; `Host` heeft voor
   de overbelastingsmodi wel een heel blok nodig (`DIREK_HOST_BLOCK_MAX`, 136 bytes per sample).
+- **USB-audio (`USB_AUDIO`, `usb.in`/`usb.out`):** de verdeling van de kanalen hoort bij de patch, net als de samplerate, en gewoon staat het uit: aan
+  kost het intern geheugen, en de computer ziet een geluidskaart. Voor de kern zijn het gewoon ingang en uitgang 10 t/m 17 van `process()`
+  (`kAllIn`/`kAllOut`); een firmware die `setUsbAudio` niet aanroept geeft er 10 en krijgt nooit een programma met deze boxen.
+  - **Samen 8 kanalen van 16 bits:** USB van de Seed is full speed. 6 heen en 6 terug op 48 kHz is met de verpakking ongeveer 1% meer dan er in een ms
+    past (berekend); 4x4 laat ruimte voor de editor en het schijfje. Op 96 kHz past 8 kanalen niet, dus daar staat het uit.
+    Achter twee hubs achter elkaar viel op 48 kHz de opname stil zodra er ook afgespeeld werd (32 kHz ging wel); rechtstreeks in de computer liep het
+    een kwartier zonder gaten, samen met de sequencer (gemeten 2026-12-27).
+  - **Open: 8x0 op Windows.** Kanaal 7 en 8 kwamen de ene keer goed aan, en op een andere USB-poort als 0,707 keer kanaal 1 en 2: Windows behandelt 8 kanalen
+    als 7.1-surround. Andere luidsprekerplaatsen (`0xFF`) hielpen niet, en zonder plaatsen opent Windows de uitgang niet.
+  - **De klok van de Daisy volgt de computer** (PLL3, bijgesteld op het ms-signaal van USB): dan gaan er precies evenveel samples in als uit en
+    hoeft er niets omgerekend te worden. Alleen als USB-audio aan staat; anders blijft PLL3 zoals libDaisy hem zet. De breuk van PLL3 gaat pas bij het
+    eerste audioblok aan: de HAL van ST rekent de deler van de SAI verkeerd uit als hij al aan staat (48 kHz werd 32 kHz).
+  - **Andere verdeling = opnieuw aanmelden,** met een eigen serienummer per verdeling: Windows onthoudt per serienummer welk apparaat het was. De editor zoekt
+    het apparaat daarna op het deel van het nummer dat van de chip is. Pakketten die nog klaarstaan gaan eerst weg
+    (`cancelIn`), ook als de kabel eruit gaat terwijl de synth de Daisy aan houdt: anders bezetten ze de buffer van endpoint 0 en ziet Windows een
+    onbekend apparaat.
+  - **Luistert of speelt de computer niet, dan kost die richting niets.** Het rekenwerk (`UsbAudioParts.h`) staat los van de hardware, zodat de pc-test
+    klok, ringen en descriptors kan nagaan.
+  - Met de gewone libDaisy bouwt alles, maar zonder USB-audio: `USBD_MAX_NUM_INTERFACES` moet minstens 5 zijn (`DaisyUsb::kAudio`).
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
   herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vijf modi.
@@ -458,6 +477,7 @@ python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
 python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_usb_image.py    # het schijfbeeld voor de editor op de Daisy, teruggelezen als FAT12
+python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
 python3 test/test_update.py       # nieuwe versies: kijken, downloaden, vervangen (met een webserver op localhost)
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI

@@ -58,8 +58,8 @@ from ui_style import (
     ERROR_WORDS, ERR_RED, FONT, FONT_PX, PIXEL_FONT, IOBAR_H, IOBAR_W, KEYS_ALT, KEYS_CTRL, KEYS_SHIFT, KEY_A, KEY_B, KEY_BACKSPACE, KEY_C,
     KEY_DELETE, KEY_DOWN, KEY_E, KEY_ENTER, KEY_ESCAPE, KEY_F, KEY_F1, KEY_F2, KEY_L, KEY_LEFT, KEY_N, KEY_PAD_ENTER,
     KEY_R, KEY_RIGHT, KEY_T, KEY_TAB, KEY_UP, KEY_V, KEY_Y, KEY_Z, LOAD_WARN, LOG_MAX, MOUSE_LEFT, MOUSE_RIGHT, NUM_KEYS,
-    OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
-    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, block_label, load_prefs, rate_label, save_prefs, set_palette, use_palette, _any_down, _press_end)
+    OK_GREEN, OVL_LABELS, PALETTES, ROOM_WARN, SUGG_ROW_H, TOOL_GRAY, USB_LAYOUTS, VIEWPORT_TITLE, WARN_AMBER, WHEEL_STEP, WHITE,
+    ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, block_label, load_prefs, rate_label, save_prefs, set_palette, usb_label, use_palette, _any_down, _press_end)
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
@@ -106,6 +106,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp, EditorUpdate):
         self.prof_on = False            # profiler aan (vinkje 'cpu per box')
         self.rate, self.block = AUDIO_DEFAULT   # samplerate en blokgrootte van de patch (AUDIO)
         set_audio(*AUDIO_DEFAULT)
+        self.usb = (0, 0)               # USB-audio van de patch (USB_AUDIO): kanalen usb.in, usb.out
         self.ovl = 0                    # overbelastingsmodus (OVERLOAD), zie OVL_LABELS
         self.prof = {}                  # box in de platte graph -> % van een blok, uit de laatste PROFILE-meting
         self._prof_buf = None           # cycli van de meting die nog binnenkomt (meerdere frames)
@@ -234,6 +235,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp, EditorUpdate):
                                                     callback=lambda s, v: self.set_audio(rate=round(float(v.split()[2]) * 1000)))
                     self.block_combo = dpg.add_combo([block_label(b) for b in AUDIO_BLOCKS], default_value=block_label(self.block), width=190,
                                                      callback=lambda s, v: self.set_audio(block=int(v.split()[-1])))
+                    self.usb_combo = dpg.add_combo([usb_label(u) for u in USB_LAYOUTS], default_value=usb_label(self.usb), width=190,
+                                                   callback=lambda s, v: self.set_usb([usb_label(u) for u in USB_LAYOUTS].index(v)))
                     self.ovl_combo = dpg.add_combo(OVL_LABELS, default_value=OVL_LABELS[0], width=190, show=False,
                                                    callback=lambda s, v: self.set_overload(OVL_LABELS.index(v)))
                 with dpg.menu(label="Help"):

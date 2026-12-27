@@ -14,7 +14,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
 - `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
   `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is, en
-  `DaisyUsbDrive.h`, een alleen-lezen USB-schijfje met de editor erop
+  `DaisyUsb.h`, de USB-poort als seriele poort, schijfje met de editor (`DaisyUsbDrive.h`) en geluidskaart (`DaisyUsbAudio.h`) tegelijk
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
@@ -43,10 +43,22 @@ Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel Daisy
 4. Bouwen zoals in Pure Data (zie Bediening); elke wijziging gaat na 50 ms live naar de MCU.
 
 ### Vanaf de Daisy zelf (Windows)
-Firmware met `platform/daisy/DaisyUsbDrive.h` toont naast de seriele poort een schijf DIREK met `Direk.exe`: Daisy inpluggen, schijf
+Firmware met `platform/daisy/DaisyUsb.h` toont naast de seriele poort een schijf DIREK met `Direk.exe`: Daisy inpluggen, schijf
 openen, starten. De editor staat los van de firmware in de flash (hooguit 7,25 MB); `tools/usb_image.py` maakt het schijfbeeld van `dist/Direk.exe`. In
 `projects/seed_mch_node`: eerst de app bouwen, dan `make flash-editor`. Zonder schijfbeeld is er alleen de seriele poort, zoals altijd.
 Op het schijfje kan niets bewaard worden: start de editor daarvandaan, dan komen patches standaard in Documenten.
+
+### USB-audio
+Firmware met `platform/daisy/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies onder Options hoe die verdeeld zijn:
+8, 6, 4, 2 of 0 kanalen van de computer naar de patch, en de rest terug; gewoon staat het uit. De keuze hoort bij de patch.
+- `usb.in 0` t/m `usb.in 7`: van de computer; `usb.out 0` t/m `usb.out 7`: naar de computer. Een kanaal dat er in de gekozen verdeling niet is, geeft
+  stilte of doet niets.
+- Na een andere keuze meldt de Daisy zich opnieuw aan bij de computer. De seriele poort is dan even weg en krijgt een ander COM-nummer; de editor
+  vindt hem zelf terug en stuurt de patch opnieuw.
+- Het werkt op 16, 32 en 48 kHz, niet op 96 kHz: dan is de geluidskaart er niet.
+- De audioklok van de Daisy volgt die van de computer. De vertraging is ongeveer een blok plus 1 ms heen en anderhalf blok plus 1 ms terug, en wat de computer erbij doet.
+- De gewone libDaisy laat te weinig USB-interfaces toe: zet in `src/usbd/usbd_conf.h` `USBD_MAX_NUM_INTERFACES` op minstens 5. Zonder dat bouwt en werkt de
+  rest gewoon, en toont de editor de keuze niet.
 
 ### Als losse app (zonder Python)
 De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de app neemt `shared/nodes.json` mee
@@ -318,10 +330,10 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 40)
+## Protocol (versie 41)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
-`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`.
+`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`.
 MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, of een gevraagd stuk van programma, cellen of meta met een eindbericht), `ERROR(code, detail)`, `STATS` (1 Hz),
 `CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`.
 `LEARN(2)` wacht alleen op een NRPN (CC 6, 38, 96 of 97 terwijl er een NRPN gekozen is); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
@@ -331,6 +343,11 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 41: **USB-audio.** `USB_AUDIO(in u8, uit u8)` verdeelt de 8 kanalen van de geluidskaart: `in` van de computer naar `usb.in`, `uit` van `usb.out`
+terug; 8/0, 6/2, 4/4, 2/6, 0/8, of 0/0 = uit (de rest geeft `BAD_VALUE`). De keuze staat ook in het opslagbeeld (byte 22 en 23) en achteraan in de dump-kop. Bit 4
+van de PONG-vlaggen zegt of de firmware het kan (`setUsbAudio`); zo niet, dan ontbreken `usb.in` en `usb.out` in de bitmap en antwoordt hij `ERROR(BAD_CMD, USB_AUDIO)`.
+Een opgeslagen beeld van versie 40 wordt bij het opstarten geweigerd.
 
 Versie 40: **samplerate en blokgrootte kiezen.** `AUDIO(samplerate u32, blok u16)` zegt waarop de audio van deze patch loopt; het staat ook in het
 opslagbeeld (na de kop van 16 bytes) en achteraan in de dump-kop. Bit 3 van de PONG-vlaggen zegt of de firmware dat kan (`setAudioModes`), en achter de
@@ -508,6 +525,7 @@ een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patc
 Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
 
 - `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR` of naast deze repository), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
+- `python3 test/test_usb_audio.py`: USB-audio zonder hardware: de descriptors, en een minuut geluid met verschillende klokken en blokken zonder gat of sprong
 - `python3 test/test_daisy.py`: de bibliotheek (`test/harness7.cpp`, per sample, `test/sim7.py` met float-referenties): elke node tegen de referentie, audio in/uit, bus.adc/bus.dac, MIDI in/uit, learn,
   hot-patch, ongeldige programma's, programma > 255 bytes, u16-celadressen, opslaan/herstarten, dump -> adopt, CELLS bij een volle buffer. Vereist een `g++` voor de PC (niet de ARM-g++).
 - `python3 test/test_subfiles.py` (zonder C++): projectmappen, subpatches als bestand, `[naam]` uit een bestand, synchroon of niet, opnieuw laden en overschrijven.

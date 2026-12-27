@@ -150,6 +150,7 @@ class FakeLink:
     def learn(self, on=True, nrpn=False, any_msg=False): self.batches.append([proto.msg_learn(on, nrpn, any_msg)])
     def profile(self, on=True): self.batches.append([proto.msg_profile(on)])
     def audio(self, rate, block): self.batches.append([proto.msg_audio(rate, block)])
+    def usb_audio(self, a, b): self.batches.append([proto.msg_usb_audio(a, b)])
     def overload(self, mode): self.batches.append([proto.msg_overload(mode)])
     def close(self): pass
 
@@ -160,7 +161,7 @@ PONG = {"version": proto.SPEC["protocol_version"], "prog_len": 0, "cells": _L["c
         "report_hz": proto.SPEC["report_hz"], "cells_div": 50, "sample_rate": proto.SPEC["sample_rate"], "flags": 1, "block": 48, "blocks": (8, 128), "rates": []}
 
 
-def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=(), audio=(0, 0)):
+def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=(), audio=(0, 0), usb=(0, 0)):
     """Speelt de MCU terwijl de editor de graph ophaalt. loss: nummers van vragen waarvan het eerste bericht wegvalt."""
     part = {proto.DUMP_PROG: bytes(prog), proto.DUMP_CELLS: struct.pack(f"<{proto.SPEC['limits']['cells']}f", *(list(cells) + [0.0] * (proto.SPEC['limits']['cells'] - len(cells)))), proto.DUMP_META: bytes(meta)}
     seen = len(ed.link.batches) - 1
@@ -171,7 +172,7 @@ def answer_dump(ed, prog, watch, cells=(), meta=b"", ctrl=0, ovl=0, loss=(), aud
         assert cmd == proto.CMD["DUMP"], cmd
         kind, first, count = struct.unpack("<BHH", p); q = ed.link.events
         if kind == proto.DUMP_HEAD:
-            q.put(("dump", kind, (len(prog), watch, ctrl, ovl, len(bytes(meta).rstrip(b"\0"))) + tuple(audio)))
+            q.put(("dump", kind, (len(prog), watch, ctrl, ovl, len(bytes(meta).rstrip(b"\0"))) + tuple(audio) + tuple(usb)))
         else:
             b = part[kind][first:first + count]
             for o in range(64 if nr in loss else 0, len(b), 64):
@@ -1550,6 +1551,53 @@ check("audio: een andere samplerate telt als niet opgeslagen", edb.unsaved())
 edb.use_audio(96000, 16); edb.link = FakeLink(); edb.pong = dict(PONGA, rates=[48000], blocks=(32, 64)); edb.send_audio()
 check("audio: kan het apparaat het niet, dan het dichtstbijzijnde, met een melding", aud_sent(edb.link) == [(48000, 32)] and (edb.rate, edb.block) == (48000, 32) and "kan 96 kHz" in edb.note, edb.note)
 nodespec.set_audio(*nodespec.AUDIO_DEFAULT)
+
+# ---- USB-audio (USB_AUDIO) --------------------------------------------------------------------------------------
+import ed_device
+def usb_sent(link):
+    return [tuple(d[1]) for b in link.batches for d in decode(b) if d[0] == proto.CMD["USB_AUDIO"]]
+PONGU = dict(PONGA, flags=25)
+edu = editor.Editor(); edu.build(); edu.link = FakeLink()
+gu = edu.cv.graph; ku = gu.add_node("usb.in", [5], (10, 10)); gu.connect(ku, gu.add_node("usb.out", [1], (10, 80)), 0)
+edu.link.events.put(("pong", dict(PONGA))); edu.poll_events()
+check("usb: een apparaat zonder toont geen keuze en krijgt niets", not usb_sent(edu.link) and fake.config[edu.usb_combo]["show"] is False)
+edu = editor.Editor(); edu.build(); edu.link = FakeLink()
+gu = edu.cv.graph; ku = gu.add_node("usb.in", [5], (10, 10)); gu.connect(ku, gu.add_node("usb.out", [1], (10, 80)), 0)
+check("usb: zonder apparaat wel te kiezen, begint uit", fake.config.get(edu.usb_combo, {}).get("show", True) is not False and edu.usb == (0, 0) and "usb_in" not in edu.audio_dict())
+edu.link.events.put(("pong", PONGU)); edu.poll_events()
+check("usb: een lege MCU krijgt de keuze van de patch", usb_sent(edu.link) == [(0, 0)] and fake.config[edu.usb_combo]["show"] is True, str(usb_sent(edu.link)))
+edu.push_program(); edu.link.batches.clear(); edu.save_at = None
+check("usb: de vijf indelingen en uit", editor.USB_LAYOUTS == [(0, 0), (8, 0), (6, 2), (4, 4), (2, 6), (0, 8)])
+edu.set_usb(3)
+check("usb: kiezen stuurt USB_AUDIO en plant opslaan", usb_sent(edu.link) == [(4, 4)] and edu.save_at is not None and "opnieuw aan" in edu.note, str(usb_sent(edu.link)))
+check("usb: uitleg zegt dat kanaal 5 dan niets doet", "doet dan niets" in " ".join(edu.tip_lines(("box", ku, 0))), str(edu.tip_lines(("box", ku, 0))))
+check("usb: usb.in heeft de kleur van een in- of uitgang", edu.cv.io_kind(ku) == "io")
+pu = os.path.join(tempfile.mkdtemp(), "usb.direk"); edu.write_patch(pu)
+check("usb: staat in het bestand", '"usb_in": 4, "usb_out": 4' in open(pu, encoding="utf-8").read().split("\n")[0], open(pu, encoding="utf-8").read()[:120])
+edv = editor.Editor(); edv.build(); edv.link = None; fake.values[edv.file_name] = pu; edv.load()
+check("usb: laden neemt het over", edv.usb == (4, 4) and not edv.unsaved(), str(edv.usb))
+edv.use_usb(5, 3)
+check("usb: een indeling die niet bestaat is uit", edv.usb == (0, 0) and edv.unsaved())
+edu.rate = 96000; edu.set_usb(2)
+check("usb: op 96 kHz een melding", "tot 48 kHz" in edu.note, edu.note)
+edu.rate = 48000
+# de Daisy komt terug op een andere poort
+_fp, _ct = ed_device.find_port, edu.connect_to
+tried = []
+edu.link_port, edu.link_id = "COM3", (0x483, 0x5740, "330236195116")
+edu.disconnect("weg", lost=True)
+ed_device.find_port = lambda i: "COM9" if i == (0x483, 0x5740, "330236195116") else None
+edu.connect_to = lambda port, quiet=False: tried.append(port) or False
+CLOCK[0] += 5; edu.maybe_reconnect()
+check("usb: opnieuw verbinden vindt hetzelfde apparaat op een andere poort", tried == ["COM9"] and edu.reconnect_port == "COM9", str(tried))
+ed_device.find_port = lambda i: None
+CLOCK[0] += 5; edu.maybe_reconnect()
+check("usb: is hij er nog niet, dan de laatste poort blijven proberen", tried == ["COM9", "COM9"], str(tried))
+ed_device.find_port, edu.connect_to = _fp, _ct
+edw = editor.Editor(); edw.build(); edw.link = FakeLink(); edw.link.events.put(("pong", dict(PONGU, prog_len=len(edv.device.compile(gu, dry=True).program)))); edw.poll_events()
+cu = edv.device.compile(gu, dry=True)
+answer_dump(edw, cu.program, cu.watch if hasattr(cu, "watch") else 8, ctrl=0, usb=(2, 6))
+check("usb: uitlezen neemt de indeling van de MCU over", edw.usb == (2, 6), str((edw.usb, edw.note)))
 
 # ---- overbelastingsmodus (OVERLOAD) -----------------------------------------------------------------------------
 OVL = proto.SPEC["commands"]["OVERLOAD"]
