@@ -3,7 +3,7 @@ import math
 
 from compiler import TYPES
 import canvas_base
-from canvas_base import GRAB, RESIZE_SNAP, SNAP, SNAP_D, SNAP_PIN, SQUARE, WIDGET_SIZE
+from canvas_base import CLICK_SLOP, GRAB, RESIZE_SNAP, SNAP, SNAP_D, SNAP_PIN, SQUARE, WIDGET_SIZE
 
 
 class CanvasMouse:
@@ -13,6 +13,8 @@ class CanvasMouse:
     def mouse_down(self, px, py, shift=False, double=False, alt=False, ctrl=False):
         if self.edit is not None:
             return                      # de GUI rondt eerst het bewerken af
+        if self.hanging:                # de tweede klik van klik - beweeg - klik: hier komt de draad
+            return self.drop_wire(px, py)
         self.typing = None              # een klik annuleert het typen in een getalbox
         self.msg = ""
         self._begin()
@@ -42,14 +44,14 @@ class CanvasMouse:
             self.sel = set()
             self.sel_links = ({a} | old_links) if shift else {a}
         elif kind == "outlet":
-            self.drag = {"kind": "link", "src": a, "outlet": slot, "cur": (px, py)}
+            self.drag = {"kind": "link", "src": a, "outlet": slot, "cur": (px, py), "start": (px, py)}
         elif kind == "inlet":           # ook van een ingang naar een uitgang slepen maakt een draad
             self.sel = {a}
             cur = [l for l in self.graph.links if l[1] == a and l[2] == slot]
             if alt and cur:             # Alt: de bestaande draad van deze ingang pakken en elders aansluiten
                 self.drag = self._start_rewire([cur[0]], "inlet", (px, py))
             else:
-                self.drag = {"kind": "link", "dst": a, "slot": slot, "cur": (px, py)}
+                self.drag = {"kind": "link", "dst": a, "slot": slot, "cur": (px, py), "start": (px, py)}
         elif kind == "resize":          # rand van een box: breder (of bij schuif/getalbox ook hoger) maken
             self.sel = {a}
             x, y, w, h = self.rect(a)
@@ -85,6 +87,32 @@ class CanvasMouse:
             self.drag = {"kind": "move", "start": (px, py), "toggle": toggle, "click": a if not shift and not alt else None,
                          "orig": {u: tuple(self.graph.nodes[u]["pos"]) for u in self.sel}, "alt": alt}
 
+    # ---- een draad die zonder muisknop aan de muis hangt (klik - beweeg - klik) -----------------
+    @property
+    def hanging(self):
+        return bool(self.drag and self.drag.get("hang"))
+
+    def drop_wire(self, px, py):
+        """De klik die een hangende draad aansluit. Op de plek waar hij begon: toch niet."""
+        x, y = self.drag["start"]
+        if math.hypot(px - x, py - y) <= CLICK_SLOP:
+            return self.cancel_wire()
+        self._finish_wire(px, py)
+
+    def cancel_wire(self):
+        """Een hangende draad vervalt; was hij losgehaald, dan komt hij terug."""
+        if self.hanging:
+            self._finish_wire(None, None)
+
+    def _finish_wire(self, px, py):
+        back = bool(self.drag.get("rewire"))
+        try:
+            self._mouse_up(px, py)
+        finally:
+            self._end()
+        if back and ("structure",) not in self.events:      # er kan ondertussen iets verstuurd zijn, zonder deze draad
+            self.events.append(("structure",))
+
     def _item_down(self, kind, p, px, py, shift):
         """Muisknop op een onderdeel van een box: meteen bedienen; de box wordt de selectie."""
         self.sel, self.focus = {p[0]}, p
@@ -107,9 +135,9 @@ class CanvasMouse:
             self.graph.disconnect(*link)
         o = origs[0]
         if end == "inlet":
-            return {"kind": "link", "src": o[0], "outlet": o[3], "cur": cur, "rewire": origs,
+            return {"kind": "link", "src": o[0], "outlet": o[3], "cur": cur, "start": cur, "rewire": origs,
                     "ends": [("out", r[0], r[3]) for r in origs]}
-        return {"kind": "link", "dst": o[1], "slot": o[2], "cur": cur, "rewire": origs,
+        return {"kind": "link", "dst": o[1], "slot": o[2], "cur": cur, "start": cur, "rewire": origs,
                 "ends": [("in", r[1], r[2]) for r in origs]}
 
     def wire_handles(self):
@@ -160,6 +188,8 @@ class CanvasMouse:
         d = self.drag
         if not d:
             return
+        if d["kind"] == "link" and math.hypot(px - d["start"][0], py - d["start"][1]) > CLICK_SLOP:
+            d["moved"] = True
         if d["kind"] == "resize":
             n, (mw, mh) = self.graph.nodes[d["uid"]], self.min_size(d["uid"])
             if "touching" not in d:
@@ -215,14 +245,14 @@ class CanvasMouse:
             lx, hx = sorted((d["start"][0], px))
             ly, hy = sorted((d["start"][1], py))
             self.sel, self.sel_links = set(d["base"]), set(d["base_links"])
-            if alt:                                    # Alt (ook pas tijdens het slepen): alleen de draden die door de rechthoek lopen
-                box = (lx, ly, hx - lx, hy - ly)
-                self.sel_links |= {l for l, pts in self.routes().items() if self._crosses(l, box, pts)}
-            else:                                      # anders alleen de boxes die hij raakt
+            if not alt:                                # de boxes die hij raakt
                 for uid in self.graph.nodes:
                     x, y, w, h = self.rect(uid)
                     if x <= hx and x + w >= lx and y <= hy and y + h >= ly:
                         self.sel.add(uid)
+            if alt or not self.sel:                    # geen box in de selectie, of met Alt (ook pas tijdens het slepen): de draden erdoor
+                box = (lx, ly, hx - lx, hy - ly)
+                self.sel_links |= {l for l, pts in self.routes().items() if self._crosses(l, box, pts)}
 
     def _pins(self, u, at=None):
         """In- en uitgangen van box u als [(x, y, 'in'|'out', nummer)], met de box op `at` (x, y) als dat gegeven is."""
@@ -330,15 +360,22 @@ class CanvasMouse:
         return best[1:] if best else None
 
     def mouse_up(self, px, py, shift=False):
+        d = self.drag
+        if d and d["kind"] == "link" and not d.get("moved") and math.hypot(px - d["start"][0], py - d["start"][1]) <= CLICK_SLOP:
+            d["hang"] = True                                # geklikt, niet gesleept: de draad blijft aan de muis tot de volgende klik
+            return
         try:
             self._mouse_up(px, py, shift)
         finally:
             self._end()
 
     def _mouse_up(self, px, py, shift=False):
+        """px None: nergens loslaten (cancel_wire)."""
         d, self.drag = self.drag, None
         try:
-            if d and d.get("rewire"):
+            if px is None:
+                pass
+            elif d and d.get("rewire"):
                 self._finish_rewire(d, px, py)
             else:
                 self._finish_drag(d, px, py, shift)

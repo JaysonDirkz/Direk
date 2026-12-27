@@ -179,6 +179,7 @@ SNAP_D = 6        # bij het slepen van een box: uitlijnen op andere boxes binnen
 SNAP_PIN = 10     # bij het slepen van een box: een ingang recht onder de uitgang waar zijn draad vandaan komt (en andersom)
 
 
+CLICK_SLOP = 4    # een aansluiting aanklikken zonder verder te bewegen dan dit: de draad blijft aan de muis hangen
 GRAB = 9          # een geselecteerde draad bij zijn uiteinde pakken: raakzone in pixels
 
 

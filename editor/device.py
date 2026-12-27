@@ -61,6 +61,12 @@ class Device(DeviceAdopt):
         for fl in c.delays:                           # de vertraagde draden terug naar de (sub)graphs: ook daar oranje
             for gid, l in prov.get(fl, ()):
                 c.delay_wires.setdefault(gid, set()).add(l)
+        flat_wire = c.wire
+        flat_of = {}                                  # getekende draad -> de (eerste) platte draad waar hij in zit
+        for fl, parts in prov.items():
+            for key in parts:
+                flat_of.setdefault(key, fl)
+        c.wire = lambda gid, l: flat_wire(flat_of[gid, l]) if (gid, l) in flat_of else []
         unused = s.free | s.pend                      # pend: net vrijgekomen, dit programma gebruikt ze niet meer
         c.cells_used = self.cells - len(unused)
         c.boxes_used = self.out_cells - sum(1 for x in unused if x < self.out_cells)

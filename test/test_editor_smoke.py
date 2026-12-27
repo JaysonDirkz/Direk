@@ -43,7 +43,7 @@ class FakeDPG(types.ModuleType):
     def set_clipboard_text(self, t): self.clip = t
     def get_clipboard_text(self): return getattr(self, "clip", "")
     def is_mouse_button_down(self, b): return self.down
-    def is_mouse_button_clicked(self, b): return getattr(self, "mouse_clicked", False)
+    def is_mouse_button_clicked(self, b): return self.__dict__.get("mouse_clicked", False)
     def is_key_pressed(self, k): return k in self.pressed
     def is_key_down(self, k): return k in self.keys_down
     def is_item_hovered(self, i): return False if i == "edit_input" else self.hovered
@@ -1109,6 +1109,51 @@ ed2.push_program()
 check("rode box verdwijnt bij een geslaagde compilatie", 1 not in ed2.err_until, ed2.err_until)
 fake.hovered = True
 
+
+# 15b. de waarde op een draad, en een draad met klik - beweeg - klik
+edp = editor.Editor(); edp.build(); cp = edp.cv
+gp = cp.graph
+kp = gp.add_node("const", [0.5], (20, 20)); ap = gp.add_node("abs", [], (20, 220)); np_ = gp.add_node("neg", [], (220, 220))
+jp = gp.add_node("bus.join", [2], (20, 320)); tp = gp.add_node("bus.dac", [1, 2], (20, 420))
+for l_ in ((kp, ap, 0), (ap, jp, 0), (np_, jp, 1), (jp, tp, 0), (kp, np_, 0)): gp.connect(*l_)
+edp.link, edp.pong = FakeLink(), dict(PONG); edp.push_program()
+out_ = edp.compiled.out_cell
+check("draad -> cel van zijn bron", edp.wire_cells((ap, jp, 0)) == [out_[ap]], edp.wire_cells((ap, jp, 0)))
+check("bus-draad: een cel per kanaal", edp.wire_cells((jp, tp, 0)) == [out_[ap], out_[np_]], edp.wire_cells((jp, tp, 0)))
+pp_ = cp.link_points((ap, jp, 0)); fake.pos = [(pp_[0][0] + pp_[1][0]) / 2, (pp_[0][1] + pp_[1][1]) / 2]; fake.hovered = True
+edp.link.batches.clear(); edp.handle_input(); edp.draw()
+ask_ = decode(edp.link.batches[-1])
+check("muis op een draad: de editor vraagt alleen die cel", ask_ == [(proto.CMD["DUMP"], struct.pack("<BHH", proto.DUMP_CELLS, 4 * out_[ap], 4))], ask_)
+edp.handle_input(); edp.draw()
+check("... niet elk frame", len(edp.link.batches) == 1 and edp._tip is None)
+edp.link.events.put(("dump", proto.DUMP_CELLS, (4 * out_[ap], struct.pack("<f", 0.25)))); edp.poll_events()
+CLOCK[0] += 0.5
+edp.handle_input(); edp.draw()
+check("... en toont na even stilhouden de waarde", edp._tip == ["nu: 0.25", "abs -> bus.join 2 (1)"], edp._tip)
+check("... en vraagt hem opnieuw", len(edp.link.batches) == 2)
+edp.link.events.put(("dump", proto.DUMP_CELLS, (4 * out_[ap], struct.pack("<2f", -1, 3)))); edp.poll_events()
+check("bus-draad: alle kanalen", edp.wire_tip((jp, tp, 0))[0] == ("nu: -1  3" if out_[np_] == out_[ap] + 1 else edp.wire_tip((jp, tp, 0))[0]), edp.wire_tip((jp, tp, 0)))
+fake.pos = [1900, 1100]; edp.handle_input(); edp.draw()
+check("weg van de draad: niets meer te vragen", edp._tip is None and edp.probed == {} and len(edp.link.batches) == 2)
+cp.sel = {ap, np_}; sub_ = cp.encapsulate(); edp.push_program()
+in_ = [l for l in cp.graph.links if cp.graph.nodes[l[1]]["type"] == cp.graph.nodes[jp]["type"]]
+cells_ = {edp.wire_cells(l)[0] for l in in_}
+check("draad uit een subpatch: de box erin", len(cells_) == 2 and all(edp.wire_cells(l) for l in cp.graph.links), cells_)
+edh = editor.Editor(); edh.build(); edh.link = None; ch = edh.cv
+k1 = ch.graph.add_node("const", [0.5], (20, 20)); a_1 = ch.graph.add_node("abs", [], (20, 220))
+def gui(ed_, at, down=False, press=()):
+    fake.pos, fake.down, fake.pressed = list(at), down, set(press); ed_.handle_input(); ed_.draw(); fake.pressed = set()
+at0, at1 = ch.outlet_anchor(k1), ch.inlet_anchor(a_1, 0)
+CLOCK[0] += 1.0
+gui(edh, at0, True); gui(edh, at0); gui(edh, (70, 100))
+check("klik - beweeg: de draad volgt de muis zonder knop", ch.hanging and ch.drag["cur"] == (70, 100), ch.drag)
+gui(edh, (70, 100), press={ui_style.KEY_N, ui_style.KEY_DELETE})
+check("... andere toetsen doen dan niets", ch.hanging and ch.edit is None and len(ch.graph.nodes) == 2)
+gui(edh, (70, 100), press={editor.KEY_ESCAPE})
+check("... Esc: toch niet", ch.drag is None and ch.graph.links == [])
+CLOCK[0] += 1.0
+gui(edh, at0, True); gui(edh, at0); gui(edh, (70, 100)); gui(edh, at1); gui(edh, at1, True); gui(edh, at1)
+check("... tweede klik sluit aan", ch.drag is None and ch.graph.links == [(k1, a_1, 0)], ch.graph.links)
 
 # 16. IO-uitleg en uitlijngeleiders
 edt = editor.Editor(); edt.build(); edt.link = None

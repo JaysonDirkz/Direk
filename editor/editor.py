@@ -129,6 +129,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self._scene, self._drawn = None, None                     # sleutel van de patch in dit frame, en van alles wat er nu getekend staat
         self._live, self._live_drawn, self._parts = [], None, None   # boxen met waarden en hun lagen, sleutel daarvan, opname (put)
         self._tip_hit = (None, None, None)                        # (muis, scene, wat eronder ligt)
+        self.probed, self._probe_t, self._probe_n = {}, 0.0, 0     # cel -> waarde op de draad onder de muis; wanneer gevraagd, teller
         self._mouse, self._tip_key, self._tip_since, self._tip = (0, 0, False), None, 0.0, None
         self.help_open = False
         self._edit_theme = None
@@ -296,7 +297,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                 return
             if KEY_BACKSPACE is not None and dpg.is_key_pressed(KEY_BACKSPACE):
                 cv.type_num_back()
-        if cv.edit is None and self.learn and esc:
+        if cv.hanging:                                    # een draad aan de muis (klik - beweeg - klik): geen andere toetsen
+            if esc or dpg.is_mouse_button_clicked(MOUSE_RIGHT):
+                cv.cancel_wire()
+            typing = True
+        elif cv.edit is None and self.learn and esc:
             self.stop_learn("MIDI-learn gestopt")
         elif cv.edit is None and esc and not was_editing and not cv.drag:
             if cv.sel or cv.sel_links:
@@ -373,6 +378,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         down = bool(dpg.is_mouse_button_down(MOUSE_LEFT))
         pressed, released = down and not self._prev_down, self._prev_down and not down
         self._prev_down = down
+        if pressed and not hovered:
+            cv.cancel_wire()                                 # een klik buiten het canvas (menu, knop)
         if pressed and hovered:
             if cv.edit is not None:
                 r = self._edit_rect
@@ -389,7 +396,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                       and abs(my - self._p_click[1]) < 6)
             self._t_click, self._p_click = (0.0, (0, 0)) if double else (now, (mx, my))
             cv.mouse_down(mx, my, shift=_any_down(KEYS_SHIFT), double=double, alt=_any_down(KEYS_ALT), ctrl=_any_down(KEYS_CTRL))
-        elif down and cv.drag:
+        elif cv.drag and (down or cv.hanging):
             cv.mouse_move(mx, my, shift=_any_down(KEYS_SHIFT), alt=_any_down(KEYS_ALT))
         if released:
             cv.mouse_up(mx, my, shift=_any_down(KEYS_SHIFT))

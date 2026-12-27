@@ -966,6 +966,7 @@ class Compiled:
     owner: dict = field(default_factory=dict)     # box in een subpatch -> patcher-box op het hoogste niveau
     delay_wires: dict = field(default_factory=dict)   # id(graph) -> draden in die (sub)graph die bij een vertraagde draad horen
     mcu_sets: set = field(default_factory=set)    # bediening waarvan de MCU de stand zelf kan zetten (MIDI-learn, een draad): die stand gaat terug naar de editor
+    wire: object = field(default=None, repr=False, compare=False)     # (id(graph), draad) -> de cellen met wat er door die draad gaat, een per kanaal (zie Device.compile)
     boxes_used: int = 0                           # bezette uitgangscellen (boxes) na dit programma
     cells_used: int = 0                           # bezette cellen in totaal
 
