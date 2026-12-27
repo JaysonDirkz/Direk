@@ -80,6 +80,9 @@ class Engine {
   void midiIn(const uint8_t* bytes, size_t len);             // ruwe stroom (UART), ook running status en realtime-bytes
   bool midiOut(uint8_t msg[3]);                              // true als er een bericht klaarstond (3 bytes: status, d1, d2)
   size_t sysexOut(uint8_t* buf, size_t cap);                 // een compleet sysex-bericht (F0 ... F7) of 0; cap >= kSysexMax is altijd genoeg
+  // Een los scherm haalt zijn layout uit de meta-ruimte (touch/README.md): F0 7D 44 01 <offset hi7> <lo7> <n: 1..56> F7. Het antwoord
+  // komt uit sysexOut(): F0 7D 44 02 <offset hi7> <lo7> <n> <per 7 bytes: eerst hun hoogste bits (bit k: byte k), dan de bytes> F7.
+  static constexpr uint8_t kMetaAskMax = 56;
   static constexpr size_t kSysexMax = 256;                   // langste sysex-bericht, met F0 en F7 (midi.sysexoutbuf, midi.sysexout)
   bool learning() const { uint8_t r = learnReq_; return r ? r > 1 : learn_; }   // een LEARN van de editor wacht op het volgende bericht
 
@@ -295,6 +298,9 @@ class Engine {
   uint8_t learnHeldCh_ = 0;
   uint8_t mstatus_ = 0, mdata_[2] = {}, mcount_ = 0;
   bool msysex_ = false;
+  uint8_t mask_[6] = {}, maskN_ = 0;       // het begin van een binnenkomende sysex, zonder F0; maskN_ telt tot 7 (= langer dan een verzoek)
+  uint16_t metaOff_ = 0; uint8_t metaN_ = 0;   // een verzoek om een stuk meta dat nog op antwoord wacht (0 = geen); midiIn en sysexOut horen bij elkaar
+  size_t metaOut(uint8_t* buf, size_t cap);
 
   WriteFn write_ = nullptr;
   void* write_user_ = nullptr;

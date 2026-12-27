@@ -1,10 +1,11 @@
 # Direk-touchscreen
 
 De bediening van een patch (sliders, knobs, toggles, triggers, nums en hun matrices) op een los scherm van 800 x 480, dat alleen via MIDI met
-de Daisy praat. De layout komt vanaf de PC; het scherm bewaart hem en werkt daarna zonder PC.
+de Daisy praat. De layout staat bij de patch in de Daisy; het scherm haalt hem daar zelf op en heeft geen PC nodig.
 
 ```
-Direk op de PC  -- USB -->  touchscreen    de layout, eenmalig
+Direk op de PC  -- USB -->  Daisy          de patch, met de layout erbij
+Daisy           -- MIDI ->  touchscreen    de layout, na het starten en als hij verandert
 touchscreen     <- MIDI ->  Daisy          de waarden
 ```
 
@@ -15,7 +16,7 @@ niet; `panel.js` is het voorbeeld ervoor en de simulator draait het in de browse
 ```sh
 python touch/sim.py touch/demo.direk
 ```
-Op Windows: `py -3 touch/sim.py touch/demo.direk`. Opent http://localhost:8733 met de layout van de patch. De patch draait op een nagebootste Daisy: de echte kern uit `core/`, met een MIDI-poort op
+Op Windows: `py -3 touch/sim.py touch/demo.direk`. Opent http://localhost:8733 met de layout van de patch, die het scherm uit de Daisy haalt. De patch draait op een nagebootste Daisy: de echte kern uit `core/`, met een MIDI-poort op
 de echte snelheid (hiervoor is `g++` of `clang++` nodig; die van de
 DaisyToolchain bouwt alleen voor de Daisy zelf. Windows met MSYS2: `pacman -S mingw-w64-ucrt-x86_64-gcc`). Een tweede tabblad is een tweede scherm op dezelfde Daisy.
 
@@ -35,12 +36,16 @@ geeft een lijst van de poorten. Is de Daisy met zijn MIDI-in op een andere poort
 Beweegt de statusbalk wel, maar springen je standen terug na *sync*, dan is dat waarschijnlijk zo.
 
 ## In de editor
-*Device > Send to Touchscreen...* geeft de bediening haar adressen, stuurt de patch naar de Daisy en de layout naar het scherm.
+*Device > Send to Touchscreen...* geeft de bediening haar adressen. Daarna zijn er twee wegen:
+- **Zet in de Daisy** (de gewone weg): de layout gaat voortaan bij elke opslag mee in de Daisy. Het scherm kijkt elke 2 seconden of hij veranderd is.
+  Hiervoor moet de firmware met deze versie van `core/` gebouwd zijn; met een oudere blijft het scherm zonder antwoord en houdt het de layout die het heeft.
+- **Stuur naar touchscreen**: rechtstreeks over USB naar het scherm (of de simulator). Voor een Daisy met oudere firmware.
+
 - **Pagina's:** elke subpatch op het hoogste niveau met een naam die met `touch` begint; `touch.mixer` heet op het scherm *mixer*. Volgorde: van
   boven naar onder. Zijn ze er niet, dan komt alle bediening op een pagina. Commentaar in zo'n subpatch is tekst op de pagina.
 - De indeling volgt die in de patch; de richting van een slider ook.
 - De adressen staan in de patch (`learn` met `"auto": 1`, en `fb`) en gaan mee in het bestand en de Daisy. *Koppeling uit de patch halen* haalt ze weg.
-- Stuur de layout opnieuw als je bediening toevoegt, weghaalt, verplaatst of andere grenzen geeft.
+- Nieuwe bediening op een pagina krijgt vanzelf een adres. Alleen langs de tweede weg moet je de layout daarna zelf opnieuw sturen.
 
 ## Grenzen
 - Een losse slider, knob, num of toggle kost ongeveer 46 bytes programma (van de 4096). Een matrix kost per cel alleen zijn MIDI-learn (16 bytes): voor veel
@@ -82,13 +87,30 @@ toch elke layout kan tonen. De layout en de MIDI blijven gelijk; alleen het teke
 - Een getal om af te lezen zonder grenzen is een aantal leds. Links- en rechtsboven zitten de tabladen en *sync*.
 - De simulator meet de vinger nauwkeuriger dan zo'n paneel zou kunnen, en doet storing van de leds niet na.
 
+## De layout uit de Daisy halen
+De firmware geeft op verzoek een stuk van zijn meta-ruimte (16 kB, wat de editor bij de patch bewaart) als sysex. Hij weet niet wat erin staat.
+
+| Richting | Sysex |
+|---|---|
+| scherm -> Daisy | `F0 7D 44 01 <offset hi7> <offset lo7> <n> F7`, n = 1 t/m 56 |
+| Daisy -> scherm | `F0 7D 44 02 <offset hi7> <offset lo7> <n> <bytes> F7`; per 7 bytes eerst een byte met hun hoogste bits (bit k hoort bij byte k), dan hun lage 7 bits |
+
+1. Lees 12 bytes op 4096. Staat er `NGP3`, dan is dat de patch: tel 8 + zijn lengte (u32 op +4, little-endian) erbij op en lees daar 12 bytes.
+2. Staat daar `NGT1`, dan volgen de lengte (u32) en een CRC-32 (u32). Is de CRC die van de layout die je al hebt, dan ben je klaar.
+3. Lees anders de rest in stukken, een verzoek tegelijk; na 600 ms zonder antwoord vraag je het nog eens. Klopt de CRC niet, dan schreef de editor er
+   net in: begin straks opnieuw.
+4. Pak uit met zlib. Het is de layout hieronder, zonder `v`: de standen vraag je op met `sync`.
+
+De demo (38 onderdelen) is ingepakt ongeveer 700 bytes en is in ongeveer 0,4 s binnen. Een antwoord houdt de MIDI-uitgang hoogstens 23 ms bezet; een noot die de
+patch dan stuurt komt zoveel later. Dat gebeurt alleen tijdens het ophalen; het kijken zelf zijn korte berichten.
+
 ## Layout
 JSON: `{"format": "direk-touch", "version": 1, "name", "w", "h", "tab", "ch", "sync", "scan", "cells", "pages": [{"name", "items": [...]}]}`.
 Elk onderdeel heeft `t` (`slider`, `knob`, `num`, `toggle`, `steps`, `trigger` of `text`) en een plek in pixels (`x`, `y`, `w`, `h`). Verder, waar het geldt:
 `lo` `hi` `v` (grenzen en stand; bij toggle en steps is `v` het nummer van de stand), `states`, `vert`, `int` (hele getallen), `level` (alleen tonen),
 `rx` (nummer van de terugmelding), `tx` (`[soort, kanaal 1..16, nummer]`, eventueel met `"raw"`) en `s` (de tekst).
 
-## Upload
+## Upload over USB
 Over USB-serieel, met dezelfde frames als naar de Daisy (COBS en CRC-8, zie `editor/protocol.py`); getallen little-endian. `touch.Receiver` is een
 werkend voorbeeld van de ontvanger.
 

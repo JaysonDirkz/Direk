@@ -73,6 +73,9 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    Getest op de PC (`test_host`, `test_flashstore`, ook stroomuitval en een beschadigd vak) en in `projects/seed_mch_node`
    (DaisyMultichannel) op de Daisy.
 
+Een los scherm kan stukken van de meta-ruimte opvragen met sysex (`F0 7D 44 01 ... F7`, zie `touch/README.md`). `midiIn(bytes, n)` herkent het
+verzoek en `sysexOut()` geeft het antwoord; verwerk je losse berichten met `midiIn(status, d1, d2)`, dan komt het niet binnen.
+
 Threads: `process()` mag in de audio-interrupt, `feed`, `poll` en `serialize` in je hoofdlus. `midiIn`, `midiOut` en `sysexOut` horen bij elkaar:
 allemaal in de hoofdlus, of allemaal in de audio-callback (`midiIn` voor `process()`, de andere erna; zo doet `direk::Host` het). Een nieuw programma wordt in de ongebruikte
 buffer opgebouwd en tussen twee audioblokken omgezet; cellen schrijven (sliders, constanten) gebeurt direct. Een patch kost dus geen stilte en de toestand (fases, filters) blijft behouden.

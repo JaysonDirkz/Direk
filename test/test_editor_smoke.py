@@ -1764,6 +1764,7 @@ check("elke kleurmodus heeft een palet en een menu-item", [m for m, _ in editor.
 # ---- het touchscreen (menu Device) ----
 import touch  # noqa: E402
 import ed_touch  # noqa: E402
+import compiler as edcomp  # noqa: E402
 edt = editor.Editor()
 edt.build()
 ed_touch.save_prefs = lambda prefs: None
@@ -1795,6 +1796,25 @@ with tempfile.TemporaryDirectory() as td:
     check("de layout als bestand naast de patch", json.load(open(os.path.join(td, "proef.touch.json"), encoding="utf-8"))["name"] == "proef")
 edt.touch_clear()
 check("koppeling uit de patch halen", "fb" not in edt.cv.root.nodes[1])
+edt.push_program()
+check("zonder koppeling geen layout in de Daisy", edt.compiled is not None and touch.find_in_meta(edt.meta_bytes()) is None)
+edt.touch_store()
+edt.push_program()
+lay = touch.find_in_meta(edt.meta_bytes())
+check("Zet in de Daisy: de layout gaat mee in de meta", lay is not None and len(lay["pages"][0]["items"]) == 1 and lay["name"] == "proef", edt.note)
+check("... met de patch ervoor", edcomp.unpack_patch(edt.meta_bytes()) is not None)
+old = touch.pack(lay)
+edt.cv.root.nodes[1]["val"] = 4.0
+check("een andere stand verandert de layout niet", touch.pack(touch.find_in_meta(edt.meta_bytes())) == old)
+new = edt.cv.root.add_node("knob", [0, 1], (200, 40))
+undo = len(edt.cv.undo_stack)
+edt.push_program()
+lay = touch.find_in_meta(edt.meta_bytes())
+check("nieuwe bediening krijgt vanzelf een adres, zonder eigen ongedaan-maakstap", len(lay["pages"][0]["items"]) == 2
+      and all("rx" in i and i.get("tx") for i in lay["pages"][0]["items"]) and len(edt.cv.undo_stack) == undo, lay)
+edt.touch_clear()
+edt.push_program()
+check("koppeling weg: ook de layout uit de Daisy", touch.find_in_meta(edt.meta_bytes()) is None)
 
 print("\n" + ("ALLES OK" if failed == 0 else f"{failed} TEST(S) GEFAALD"))
 sys.exit(1 if failed else 0)

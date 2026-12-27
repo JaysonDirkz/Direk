@@ -2,7 +2,8 @@
 
   assign(root)        geeft elke bedieningsbox op een pagina een MIDI-adres (in de patch, dus ongedaan te maken en bewaard)
   layout(root)        de layout: een dict die als JSON naar het scherm gaat (of in een bestand)
-  upload(link, data)  stuurt hem naar het scherm, over USB-serieel (of socket://localhost:7433 voor de simulator)
+  pack(layout)        ingepakt voor de meta-ruimte van de Daisy (add_to_meta): het scherm haalt hem daar zelf op, via MIDI
+  upload(port, root)  stuurt hem rechtstreeks naar het scherm, over USB-serieel (of socket://localhost:7433 voor de simulator)
 
 Pagina's: elke subpatch op het hoogste niveau met een naam die met "touch" begint (touch.mixer heet daar "mixer"), van boven naar onder.
 Zijn die er niet, dan is alle bediening van de hoofdpatch (met die van zijn subpatches) een pagina.
@@ -19,6 +20,7 @@ import zlib
 import protocol as proto
 from canvas import Canvas
 from graph import TOUCH_CH, TOUCH_SCAN, TOUCH_SYNC, fb_range, sub_name
+from patchpack import PATCH_MAGIC, patch_offset
 from nodespec import (LEARN_WIDGETS, TYPES, const_value, grid_cells, grid_shape, grid_words, is_stepped, midi_bind,
                       state_index, states_of, widget_limits)
 
@@ -69,6 +71,11 @@ def _all_nodes(g):
             yield from grid_cells(n)
         if n.get("sub") is not None:
             yield from _all_nodes(n["sub"])
+
+
+def linked(root) -> bool:
+    """Heeft de patch adressen voor het touchscreen (van assign)?"""
+    return any(n.get("fb") is not None or (n.get("learn") or {}).get("auto") for n in _all_nodes(root))
 
 
 def clear(root) -> int:
@@ -255,6 +262,46 @@ def layout(root, name="", screen=SCREEN):
 
 def dumps(lay) -> bytes:
     return json.dumps(lay, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+# ---- in de Daisy ------------------------------------------------------------------------------------------------------------
+# Achter de complete patch in de meta-ruimte (patchpack.py), of op zijn plek als die er niet in past: [NGT1][lengte u32][crc32 u32][zlib(JSON)].
+# De firmware kent dit niet: het scherm leest stukken meta met een sysex-verzoek (Engine::metaOut) en zoekt hem zelf, zie find_in_meta.
+LAYOUT_MAGIC = b"NGT1"
+
+
+def pack(lay) -> bytes:
+    """Zonder de standen: die vraagt het scherm toch op, en anders was de layout bij elke beweging van een slider een andere."""
+    pgs = [dict(p, items=[{k: v for k, v in i.items() if k != "v"} for i in p["items"]]) for p in lay["pages"]]
+    z = zlib.compress(dumps(dict(lay, pages=pgs)), 9)
+    return LAYOUT_MAGIC + struct.pack("<II", len(z), zlib.crc32(z)) + z
+
+
+def _meta_at(meta):
+    """Waar de layout staat of hoort, of None als de meta-ruimte te klein is."""
+    at = patch_offset(len(meta))
+    if at is not None and bytes(meta[at:at + 4]) == PATCH_MAGIC:
+        at += 8 + struct.unpack_from("<I", meta, at + 4)[0]
+    return at
+
+
+def add_to_meta(meta: bytearray, packed: bytes) -> bool:
+    """Zet een ingepakte layout achter de patch in `meta`; False als hij er niet bij past."""
+    at = _meta_at(meta)
+    if at is None or at + len(packed) > len(meta):
+        return False
+    meta[at:at + len(packed)] = packed
+    return True
+
+
+def find_in_meta(meta):
+    """De layout uit de meta-ruimte, of None. Zo doet het scherm het ook (panel.js), maar dan in stukken van 56 bytes."""
+    at = _meta_at(meta)
+    if at is None or at + 12 > len(meta) or bytes(meta[at:at + 4]) != LAYOUT_MAGIC:
+        return None
+    n, crc = struct.unpack_from("<II", meta, at + 4)
+    z = bytes(meta[at + 12:at + 12 + n])
+    return json.loads(zlib.decompress(z)) if len(z) == n and zlib.crc32(z) == crc else None
 
 
 # ---- versturen ---------------------------------------------------------------------------------------------------------------

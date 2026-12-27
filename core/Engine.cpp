@@ -852,7 +852,7 @@ bool Engine::pushSysex(const float* m, uint32_t n, float* copy) {
 size_t Engine::sysexOut(uint8_t* buf, size_t cap) {
   const uint16_t mask = sizeof(so_) - 1, w = so_w_;
   uint16_t r = so_r_;
-  if (r == w) return 0;
+  if (r == w) return metaN_ ? metaOut(buf, cap) : 0;        // eerst wat de patch te sturen heeft
   size_t n = 0;
   while (r != w) {
     uint8_t b = so_[r]; r = (uint16_t)((r + 1) & mask);
@@ -864,15 +864,41 @@ size_t Engine::sysexOut(uint8_t* buf, size_t cap) {
   return n <= cap ? n : 0;                                // te kleine buf: het bericht vervalt
 }
 
+// Een stuk van de meta-ruimte als sysex (zie Engine.h). De hoofdlus kan er net in schrijven: de lezer controleert een CRC over het geheel.
+size_t Engine::metaOut(uint8_t* buf, size_t cap) {
+  const uint8_t n = metaN_;
+  metaN_ = 0;
+  if (cap < (size_t)(8 + n + (n + 6) / 7)) return 0;
+  const uint8_t head[7] = {0xF0, 0x7D, 0x44, 2, (uint8_t)(metaOff_ >> 7), (uint8_t)(metaOff_ & 127), n};
+  memcpy(buf, head, 7);
+  size_t at = 7, top = 0;
+  for (uint32_t k = 0; k < n; k++) {
+    if (k % 7 == 0) { top = at++; buf[top] = 0; }
+    const uint8_t b = metaOff_ + k < DIREK_META_BYTES ? meta_[metaOff_ + k] : 0;
+    buf[top] |= (uint8_t)((b >> 7) << (k % 7));
+    buf[at++] = b & 127;
+  }
+  buf[at++] = 0xF7;
+  return at;
+}
+
 void Engine::midiIn(uint8_t status, uint8_t d1, uint8_t d2) { midiMsg(status, d1 & 127, d2 & 127); }
 
 void Engine::midiIn(const uint8_t* bytes, size_t len) {
   for (size_t i = 0; i < len; i++) {
     uint8_t b = bytes[i];
     if (b >= 0xF8) { midiMsg(b, 0, 0); continue; }        // realtime (clock, start, ...): mag midden in een bericht zitten
-    if (b >= 0xF0) { msysex_ = (b == 0xF0); mstatus_ = b == 0xF2 ? b : 0; mcount_ = 0; continue; }   // F2: song position, twee databytes
+    if (b == 0xF7 && msysex_ && maskN_ == 6 && mask_[0] == 0x7D && mask_[1] == 0x44 && mask_[2] == 1 && mask_[5] >= 1 && mask_[5] <= kMetaAskMax) {
+      metaOff_ = (uint16_t)(mask_[3] << 7 | mask_[4]); metaN_ = mask_[5];
+    }
+    if (b >= 0xF0) { maskN_ = 0; msysex_ = (b == 0xF0); mstatus_ = b == 0xF2 ? b : 0; mcount_ = 0; continue; }   // F2: song position, twee databytes
     if (b & 0x80) { mstatus_ = b; mcount_ = 0; msysex_ = false; continue; }
-    if (msysex_ || !mstatus_) continue;
+    if (msysex_) {
+      if (maskN_ < 6) mask_[maskN_] = b;
+      if (maskN_ < 7) maskN_++;
+      continue;
+    }
+    if (!mstatus_) continue;
     mdata_[mcount_++] = b;
     uint8_t need = ((mstatus_ & 0xF0) == 0xC0 || (mstatus_ & 0xF0) == 0xD0) ? 1 : 2;
     if (mcount_ >= need) {

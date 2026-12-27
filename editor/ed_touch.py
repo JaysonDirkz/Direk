@@ -1,4 +1,4 @@
-"""Editor-deel: de bediening van de patch naar het touchscreen sturen (menu Device), of als bestand bewaren. Zie touch.py."""
+"""Editor-deel: de bediening van de patch naar het touchscreen (menu Device): via de Daisy, rechtstreeks, of als bestand. Zie touch.py."""
 import os
 import queue
 import threading
@@ -22,6 +22,8 @@ class EditorTouch:
         self.touch_busy, self.touch_done, self._touch_ports = False, queue.Queue(), {}
         with dpg.window(tag="touch_win", show=False, label="Touchscreen", pos=[220, 180], width=480, autosize=False):
             self.touch_text = dpg.add_text("", wrap=450)
+            dpg.add_button(label="Zet in de Daisy", callback=self.touch_store)
+            dpg.add_text("Of rechtstreeks, met een USB-kabel naar het scherm:", wrap=450)
             self.touch_combo = dpg.add_combo([], label="poort", width=320)
             with dpg.group(horizontal=True):
                 dpg.add_button(label="Stuur naar touchscreen", callback=self.touch_send)
@@ -38,7 +40,8 @@ class EditorTouch:
         names = [name for name, at, _ in touch.pages(self.cv.root) if at]
         dpg.set_value(self.touch_text, "Pagina's: " + (", ".join(names) if names else
                       "alle bediening van de patch op een pagina. Voor meer pagina's: subpatches met een naam als touch.mixer")
-                      + ".\n\nElke box op een pagina krijgt een MIDI-adres (kanaal 16) en meldt zijn waarde terug aan het scherm.")
+                      + ".\n\nElke box op een pagina krijgt een MIDI-adres (kanaal 16) en meldt zijn waarde terug aan het scherm.\n\n"
+                      "Zet in de Daisy: de layout gaat voortaan bij elke opslag mee in de Daisy, en het scherm haalt hem daar zelf op via MIDI.")
         dpg.configure_item("touch_win", show=True)
 
     def touch_ready(self):
@@ -54,6 +57,41 @@ class EditorTouch:
         self.cv.touch_links(touch.assign)
         self.touch_room = f"programma {len(c.program)} van {self.device.prog_bytes} bytes"
         return True
+
+    def touch_store(self, *_):
+        """De layout voortaan bij de patch in de Daisy bewaren: vanaf nu heeft de patch adressen, en dan doet meta_bytes() de rest."""
+        if not self.touch_ready():
+            return
+        self.schedule_save()
+        warn = touch.layout(self.cv.root)[1]
+        self.set_msg(("de layout gaat bij de patch in de Daisy" if self.link else "de layout gaat bij de patch in de Daisy zodra die verbonden is")
+                     + ("" if self.autosave else ", bij de volgende opslag") + f" ({self.touch_room})" + "".join(f"; let op: {w}" for w in warn))
+
+    def touch_refresh(self):
+        """Voor het compileren: heeft de patch adressen voor het touchscreen, dan krijgt nieuwe bediening er ook een. Geen eigen
+        ongedaan-maakstap: hij hoort bij de bewerking die net gedaan is."""
+        root = self.cv.root
+        if not touch.linked(root):
+            return
+        test = Graph.from_dict(root.to_dict())
+        try:
+            touch.assign(test)
+        except (GraphError, touch.TouchError) as e:
+            return self.set_msg(f"touchscreen: {e}")
+        if test.to_dict() != root.to_dict():
+            touch.assign(root)
+
+    def touch_packed(self):
+        """De layout ingepakt voor de meta-ruimte, of None; onthouden zolang de patch niet verandert."""
+        key = (self._snapshot(), self.touch_name())
+        if key != self._touch_key:
+            self._touch_key, self._touch_pk = key, None
+            if touch.linked(self.cv.root):
+                try:
+                    self._touch_pk = touch.pack(touch.layout(self.cv.root, self.touch_name())[0])
+                except (GraphError, touch.TouchError):       # geen bediening meer
+                    pass
+        return self._touch_pk
 
     def touch_name(self):
         return os.path.splitext(os.path.basename(self.cur_path))[0] if self.cur_path else ""

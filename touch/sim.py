@@ -1,7 +1,8 @@
 """Simulator van het Direk-touchscreen, in de browser. Alleen de standaardbibliotheek van Python (en g++ voor de nagebootste Daisy).
 
     python touch/sim.py                       wacht op een layout uit de editor (Device > Send to Touchscreen, socket://localhost:7433)
-    python touch/sim.py patch.direk           idem, en draait deze patch op een nagebootste Daisy (de echte kern uit core/)
+    python touch/sim.py patch.direk           idem, en draait deze patch op een nagebootste Daisy (de echte kern uit core/). De layout staat
+                                              dan in die Daisy, en het scherm haalt hem er via MIDI uit
 
     python touch/sim.py patch.direk --midi "naam van de poort" --lan
                                               de patch draait op een echte Daisy aan die MIDI-poort van deze PC (Windows), en het scherm is
@@ -31,7 +32,8 @@ sys.path[:0] = [str(ROOT / "editor"), str(HERE)]
 import patchfile  # noqa: E402
 import touch  # noqa: E402
 import winmidi  # noqa: E402
-from compiler import Device, Graph, GraphError  # noqa: E402
+import protocol as proto  # noqa: E402
+from compiler import Device, Graph, GraphError, pack_patch, patch_offset  # noqa: E402
 
 NOTE_S = 0.04                 # een noot duurt minstens zo lang: de Daisy kijkt een keer per blok en mist een kortere (ook NOTE_MS in panel.js)
 FILES = {"/": ("sim.html", "text/html"), "/panel.js": ("panel.js", "text/javascript")}
@@ -76,6 +78,18 @@ def build_engine():
     return exe, cxx
 
 
+def meta_frames(dev, c, root, name):
+    """De meta-ruimte zoals de editor hem opslaat (Editor.meta_bytes, zonder de posities): de patch met de layout erachter."""
+    meta, at = bytearray(dev.meta_bytes), patch_offset(dev.meta_bytes)
+    pk = pack_patch(root, c, dev._s.bufs, {"file": name})
+    if at + len(pk) <= len(meta):
+        meta[at:at + len(pk)] = pk
+    if not touch.add_to_meta(meta, touch.pack(touch.layout(root, name)[0])):
+        raise touch.TouchError("de layout past niet bij de patch in de Daisy")
+    C = proto.META_CHUNK
+    return [proto.msg_meta_write(o, bytes(meta[o:o + C])) for o in range(0, len(meta), C) if any(meta[o:o + C])]
+
+
 class Sim:
     def __init__(self):
         self.lock = threading.Lock()
@@ -98,13 +112,14 @@ class Sim:
         print(f"layout ontvangen: {sum(len(p['items']) for p in lay['pages'])} onderdelen op {len(lay['pages'])} pagina('s)", flush=True)
 
     # ---- de nagebootste Daisy ----
-    def start_engine(self, root):
+    def start_engine(self, root, name=""):
         built = build_engine()
         if built is None:
             raise SystemExit(NO_COMPILER)
         exe, cxx = built
         dev = Device()
-        frames = dev.frames(dev.compile(root))
+        c = dev.compile(root)
+        frames = dev.frames(c) + meta_frames(dev, c, root, name)
         env = dict(os.environ, PATH=os.path.dirname(cxx) + os.pathsep + os.environ.get("PATH", ""))   # Windows: de DLL's van de compiler
         self.engine = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
         for f in frames:
@@ -299,9 +314,10 @@ def serve(patch=None, web=8733, port=7433, midi=None, lan=None, midi_out=None):
     if patch:
         root = Graph.from_dict(patchfile.read(patch))
         touch.assign(root)
-        sim.set_layout(touch.layout(root, Path(patch).stem)[0])
-        if not midi:
-            sim.start_engine(root)
+        if midi:                                            # (of er een layout in die Daisy staat weten we niet: dit is dan de eerste)
+            sim.set_layout(touch.layout(root, Path(patch).stem)[0])
+        else:
+            sim.start_engine(root, Path(patch).stem)
     servers = Http(("127.0.0.1", web), web_handler(sim)), Tcp(("127.0.0.1", port), upload_handler(sim))
     extra = (Http((lan, servers[0].server_address[1]), web_handler(sim)),) if lan else ()
     if midi:

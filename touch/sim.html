@@ -59,13 +59,13 @@ function toSim(bytes) {
 }
 function split(bytes) {                             // Web MIDI wil hele berichten
   const out = [];
-  for (const b of bytes) { if (b & 0x80) out.push([b]); else out[out.length - 1].push(b); }
+  for (const b of bytes) { if (b & 0x80 && b !== 0xF7) out.push([b]); else out[out.length - 1].push(b); }
   return out;
 }
 const panel = new Panel($("screen"), bytes => {
   const id = $("out").value;
   if (id === "sim") toSim(bytes);
-  else if (access && access.outputs.get(id)) for (const m of split(bytes)) access.outputs.get(id).send(m);
+  else if (access && access.outputs.get(id)) for (const m of split(bytes)) try { access.outputs.get(id).send(m); } catch (_) { /* geen toestemming voor sysex: dan geen layout uit de Daisy */ }
 });
 window.panel = panel;
 for (const pixel of [false, true])                  // eerst de looks met gewone letters, dan die met pixelletters
@@ -146,22 +146,23 @@ function ports() {
 }
 async function choose(e) {
   if (e.target.value === "ask") {
-    try { access = await navigator.requestMIDIAccess(); access.onstatechange = ports; msg("Kies de poorten van je MIDI-interface."); }
+    try { access = await navigator.requestMIDIAccess({sysex: true}).catch(() => navigator.requestMIDIAccess()); access.onstatechange = ports; msg("Kies de poorten van je MIDI-interface."); }
     catch (_) { msg("De browser geeft geen toegang tot MIDI."); }
     ports();
   }
   if (access) for (const p of access.inputs.values()) p.onmidimessage = p.id === $("in").value ? ev => got([...ev.data]) : null;
-  panel.heard = false; panel.sync();
+  panel.reconnect();
 }
 $("out").onchange = $("in").onchange = choose;
 
+const loaded = (l, from) => msg(`Layout ${l.name ? `"${l.name}" ` : ""}${from}geladen: ${l.pages.map(p => p.name).join(", ")}.`);
+panel.onlayout = l => loaded(l, "uit de Daisy ");
 async function load() {
   const r = await (await fetch("/layout")).json();
   daisy = r.daisy; ports();
-  if (!r.layout) return;
+  if (!r.layout) return panel.sync();                // niet via USB gestuurd: het scherm haalt hem zelf uit de Daisy
   if (r.rev === rev) return panel.sync();            // opnieuw verbonden (telefoon was uit): standen kunnen gemist zijn
-  rev = r.rev; panel.heard = false; panel.load(r.layout);
-  msg(`Layout ${r.layout.name ? `"${r.layout.name}" ` : ""}geladen: ${r.layout.pages.map(p => p.name).join(", ")}.`);
+  rev = r.rev; panel.heard = false; panel.load(r.layout); loaded(r.layout, "");
 }
 const ev = new EventSource("/events");
 ev.addEventListener("layout", load);

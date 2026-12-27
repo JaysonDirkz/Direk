@@ -7,6 +7,7 @@ import dearpygui.dearpygui as dpg
 
 import canvas_base
 import protocol as proto
+import touch
 from nodespec import state_index, states_of
 from compiler import (GraphError, LEARN_WIDGETS, TYPES, VALUE_WIDGETS, build_mc_table, flatten, macro_sub, pack_patch,
     patch_offset, to_raw, unpack_patch, walk_fids)
@@ -180,6 +181,7 @@ class EditorDevice:
             self.ping_tries += 1
             self.link.ping()
             return self.mark_dirty(0.5)
+        self.touch_refresh()                                    # nieuwe bediening op een touchscreen-pagina krijgt ook een adres
         try:
             c = self.device.compile(self.cv.root, dry=self.link is None)
         except GraphError as e:
@@ -317,6 +319,11 @@ class EditorDevice:
                     self._patch_warned = True
                     self.set_msg(f"patch te groot om compleet in de MCU te bewaren ({len(pk)} bytes); "
                                  "laden uit de MCU geeft dan een platte graph")
+                lay = self.touch_packed()                       # erachter: de layout voor een touchscreen
+                fits = not lay or touch.add_to_meta(meta, lay)
+                if not fits and not self._touch_warned:
+                    self.set_msg("de layout voor het touchscreen past niet meer bij de patch in de MCU; stuur hem rechtstreeks naar het scherm")
+                self._touch_warned = not fits
         return bytes(meta)
 
     def packed_patch(self):

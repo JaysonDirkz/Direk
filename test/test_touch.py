@@ -241,6 +241,76 @@ plain.add_node("slider", [0, 1], (0, 0))
 check("zonder touchscreen verandert er niets aan de platte graph", flatten(plain)[0] is plain)
 
 
+# ---- de layout in de Daisy ----
+sys.path.append(str(ROOT / "touch"))
+import sim  # noqa: E402
+import winmidi  # noqa: E402
+
+g, u = patch()
+touch.assign(g)
+lay = touch.layout(g, "proef")[0]
+dev = Device()
+c = dev.compile(g)
+raw = proto.FrameParser().feed(b"".join(sim.meta_frames(dev, c, g, "proef")))
+meta = bytearray(dev.meta_bytes)
+for _, pl in raw:
+    off = int.from_bytes(pl[:2], "little")
+    meta[off:off + len(pl) - 2] = pl[2:]
+bare = touch.find_in_meta(meta)
+check("de layout staat achter de patch, zonder standen", bare is not None and [dict(i, v=0) for i in items(bare)] == [dict(i, v=0) for i in items(lay)]
+      and not any("v" in i for i in items(bare)))
+check("... en de patch zelf is nog te lezen", unpack_patch(bytes(meta)) is not None)
+g.nodes[u["s"]]["val"] = 7.5
+check("een andere stand geeft dezelfde layout", touch.pack(touch.layout(g, "proef")[0]) == touch.pack(lay))
+check("past hij niet, dan blijft de meta zoals hij was", not touch.add_to_meta(meta, bytes(len(meta))) and touch.find_in_meta(meta) == bare)
+alone = bytearray(dev.meta_bytes)
+check("zonder patch staat hij op diens plek", touch.add_to_meta(alone, touch.pack(lay)) and touch.find_in_meta(alone) == bare and unpack_patch(bytes(alone)) is None)
+broken = bytearray(meta)
+broken[broken.rindex(touch.LAYOUT_MAGIC) + 20] ^= 1
+check("een kapotte layout wordt niet gelezen", touch.find_in_meta(broken) is None)
+check("linked: alleen een patch met adressen", touch.linked(g) and touch.clear(g) and not touch.linked(g))
+
+h = Harness7()
+h.send_all([proto.msg_meta_write(o, bytes(meta[o:o + 64])) for o in range(0, len(meta), 64)])
+
+
+def sysex(raw):
+    """Stuurt ruwe MIDI-bytes; geeft de sysex-antwoorden."""
+    h.sysex_out.clear()
+    h.cmd("MIDIRAW " + bytes(raw).hex())
+    h.cmd("SXOUT")
+    return [bytes(m) for m in h.sysex_out]
+
+
+def ask(off, n):
+    return sysex([0xF0, 0x7D, 0x44, 1, off >> 7, off & 127, n, 0xF7])
+
+
+def unpack7(m, off, n):
+    """De bytes uit een antwoord, of None als de kop niet klopt."""
+    if m[:7] != bytes([0xF0, 0x7D, 0x44, 2, off >> 7, off & 127, n]) or m[-1] != 0xF7 or any(b & 0x80 for b in m[1:-1]):
+        return None
+    d = m[7:-1]
+    return bytes(d[8 * (k // 7) + 1 + k % 7] | (d[8 * (k // 7)] >> k % 7 & 1) << 7 for k in range(n))
+
+
+back = bytearray()
+for off in range(0, len(meta), 56):
+    r = ask(off, 56)
+    back += (unpack7(r[0], off, 56) or b"") if len(r) == 1 else b""
+check("de kern geeft de hele meta-ruimte terug, in stukken", back[:len(meta)] == meta and not any(back[len(meta):]), len(back))
+check("... ook met andere lengtes", all(unpack7(ask(4096, n)[0], 4096, n) == meta[4096:4096 + n] for n in range(1, 57)))
+check("een onbekende of kapotte sysex: geen antwoord", not any(sysex(m) for m in (
+    [0xF0, 0x7D, 0x44, 1, 32, 0, 0, 0xF7], [0xF0, 0x7D, 0x44, 1, 32, 0, 57, 0xF7], [0xF0, 0x7D, 0x44, 1, 32, 0, 0xF7],
+    [0xF0, 0x7D, 0x44, 1, 32, 0, 12, 1, 0xF7], [0xF0, 0x7E, 0x44, 1, 32, 0, 12, 0xF7], [0xF0, 0x7D, 0x44, 2, 32, 0, 12, 0xF7],
+    [0xF0, 0x7D, 0x44, 1, 32, 0, 12, 0x90, 60, 100], [0x7D, 0x44, 1, 32, 0, 12, 0xF7])))
+check("clock midden in het verzoek mag", len(sysex([0xF0, 0x7D, 0xF8, 0x44, 1, 32, 0, 12, 0xF8, 0xF7])) == 1)
+check("elk verzoek krijgt een antwoord", not sysex([]) and len(ask(4096, 12)) == 1 and not sysex([]))
+h.close()
+check("sysex gaat heel door de Windows-poort", winmidi.split(bytes.fromhex("f07d440120000cf7b06305904064"))
+      == [bytes.fromhex("f07d440120000cf7"), bytes.fromhex("b06305"), bytes.fromhex("904064")])
+
+
 # ---- versturen ----
 class Pipe:
     """Een seriele poort met het scherm erachter; `spoil` verknoeit een byte in frame nummer zoveel."""

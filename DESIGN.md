@@ -373,9 +373,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Limieten** (`limits` in `nodes.json`): 2048 cellen waarvan 1024 boxcellen, programma 4096 bytes, meta 16384 bytes (posities en mc-tabel
   tot byte 4096, daarna de complete patch), 16 buffers.
 
-- **Touchscreen** (`editor/touch.py`, `touch/README.md`): de layout gaat van de PC naar het scherm, de waarden lopen via MIDI. De firmware weet er
-  niets van: `flatten` zet bij een box met `fb` gewone nodes (`*` of `map`, `midi.nrpnout`) die de stand terugmelden, zoals de meter aan een trigger. Geen nieuw
-  protocol dus, maar wel ~46 bytes programma per losse box; een matrix deelt een paar nodes voor al zijn cellen. Het veld `fb` is per subpatch-box
+- **Touchscreen** (`editor/touch.py`, `touch/README.md`): de layout staat bij de patch in de meta-ruimte van de Daisy (na NGP3, als
+  `NGT1` + lengte + CRC + zlib(JSON)), en het scherm haalt hem op met een sysex-verzoek om een stuk meta (`Engine::metaOut`: 16 bytes RAM, ~0,4 kB code,
+  geen toestand per scherm). Verder lopen alleen de waarden via MIDI, en daar weet de firmware niets van: `flatten` zet bij een box met `fb` gewone nodes (`*` of `map`, `midi.nrpnout`) die de stand terugmelden, zoals de meter aan een trigger. Geen nieuw
+  editorprotocol dus, maar wel ~46 bytes programma per losse box; een matrix deelt een paar nodes voor al zijn cellen. Het veld `fb` is per subpatch-box
   eigen (`INSTANCE_KEYS`). De bestandsversie blijft 6: een oudere editor slaat het veld over.
 
 ## 6. Tests (moeten allemaal slagen voor een commit)

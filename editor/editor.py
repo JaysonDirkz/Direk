@@ -88,6 +88,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorTouch, EditorHelp):
         self.last_midi, self._last_seq = None, None   # laatst ontvangen MIDI-bericht: ((status, d1, d2), tijd)
         self.last_midi_out, self._last_out_seq = None, None   # laatst verzonden MIDI-bericht (protocol 22)
         self.learn = None               # MIDI-learn loopt: {'todo': paden van wat nog moet, 'used': wat al geleerd is, 't': begintijd}
+        self._touch_key, self._touch_pk, self._touch_warned = None, None, False   # idem, van de layout voor het touchscreen
         self._pk_key, self._pk = None, b""            # cache van de ingepakte patch (meta-ruimte)
         self._patch_warned = False
         self._recalled_file = None      # bestandsnaam uit een patch die uit de MCU is teruggehaald
