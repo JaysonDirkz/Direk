@@ -12,7 +12,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECTOR, CLUSTER = 512, 8                     # bytes per sector, sectoren per cluster (4 kB)
-ROOM = 0x740000                              # zoveel past er in de QSPI vanaf 0x900C0000 (8 MB in totaal)
+ROOM = 0x73F000                              # zoveel past er in de QSPI vanaf 0x900C0000 (8 MB in totaal, zonder de laatste 4 kB: DaisyUsbDrive.h)
 ROOT_ENTRIES = 64
 
 

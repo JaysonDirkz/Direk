@@ -5,7 +5,10 @@
 // geen beeld, dan meldt de Daisy zich precies zoals altijd: alleen de seriele poort.
 //
 // Gebruik, in plaats van usb_handle.Init(UsbHandle::FS_INTERNAL):
-//   direk::DaisyUsbDrive::begin(hw.seed.usb_handle, (const uint8_t*)0x900C0000, 0x740000);
+//   direk::DaisyUsbDrive::begin(hw.seed.usb_handle, (const uint8_t*)0x900C0000, 0x73F000);
+// Laat de laatste 4 kB van de QSPI altijd vrij: wie de laatste 64 bytes via het geheugenvenster leest, zet de processor vast tot een RESET
+// (gemeten 2026-12-27; ST-foutenblad: "Memory-mapped read of last memory byte fails").
+//
 // en om elke keer dat je de QSPI wist of schrijft (het lezen gaat via hetzelfde geheugenvenster, dat dan even weg is):
 //   direk::DaisyUsbDrive::Pause p;
 //
@@ -70,7 +73,7 @@ class DaisyUsbDrive {
   };
 
   // Zolang dit bestaat leest de schijf niet uit de QSPI (de pc wacht dan even). Alleen in de hoofdlus, niet genest.
-  // Het geheugenvenster van de QSPI gaat ook dicht voor de processor zelf: die leest gewoon geheugen soms vast vooruit (ook na een
+  // Uit voorzorg gaat het geheugenvenster van de QSPI ook dicht voor de processor zelf: die leest gewoon geheugen soms vast vooruit (ook na een
   // sprong die hij niet neemt, zoals hier in readNext), en zolang de QSPI schrijft kan zo'n leesopdracht de bus laten vastlopen.
   struct Pause {
     Pause() { st().paused = true; window(false); }

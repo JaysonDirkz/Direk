@@ -53,6 +53,7 @@ def main():
     img = usb_image.build([("Direk.exe", big, now), ("Lees mij over de editor.txt", b"hallo", now), ("Lees mij ook.txt", b"", now), ("exact.bin", b"x" * 8192, now)])
     files, label, total = read(img)
     ok("kop: zoals DaisyUsbDrive.h hem zoekt", img[3:11] == b"DIREK   " and img[510:512] == b"\x55\xaa" and struct.unpack_from("<H", img, 19)[0] * 512 == total)
+    ok("de laatste 4 kB van de 8 MB flash blijft vrij (lezen zet de chip vast)", 0xC0000 + usb_image.ROOM <= 0x7FF000)
     ok("label en grootte", label == "DIREK" and total == usb_image.ROOM, str((label, total)))
     ok("alle bestanden, met lange naam", list(files) == ["Direk.exe", "Lees mij over de editor.txt", "Lees mij ook.txt", "exact.bin"], str(list(files)))
     ok("inhoud gelijk", files["Direk.exe"][0] == big and files["Lees mij over de editor.txt"][0] == b"hallo" and files["Lees mij ook.txt"][0] == b"" and files["exact.bin"][0] == b"x" * 8192)
