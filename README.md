@@ -58,7 +58,7 @@ De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de 
 
 ## Bediening
 Nieuw: **Ctrl+Z / Ctrl+Y** (ongedaan maken, 100 stappen; een schuifstand telt niet mee), **Ctrl+A**, pijltjestoetsen (Shift = 10), uitlijnen en verdelen (menu), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden, **F1** = hulpvenster met sneltoetsen en alle nodes doorzoekbaar,
-een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst), **Green** (zwart met groene tekst, zoals een oude terminal) of **Neon Tokyo** (nachtblauw-paars, cyaan draden, roze selectie), of een beeldscherm: **OLED**, **OLED Pixel**, **Vacuum Fluorescent**, **Green CRT**, **Amber CRT**, **Gray-Green LCD**, **Blue LCD**, **Orange Plasma**, **Red LEDs** en **Neon Tubes**, met de gloed, beeldlijnen of beeldpunten van het echte scherm (`editor/ed_look.py`; de displayletters maakt `tools/gen_pixel_font.py`); de editor onthoudt die keuze in `~/.direk.json`.
+een selectiebox kiest boxes en, als er geen box in zit, de draden erdoor (met **Alt** ingedrukt altijd de draden), en **Shift+slepen** laat de box meteen los van zijn draden. De statusregel toont verbonden/niet verbonden, de belasting van de MCU en overruns; foutmeldingen blijven rood staan tot de fout weg is. Kleuren volgen Cycling '74 Max (licht patcher-vlak, lichte boxen, donkere draden, blauwe selectie, zwarte typcursor). In **View** kies je de kleurmodus van het canvas: **Light**, **Dark** (donker, typcursor licht), **Yellow** (crèmekleurig papier, donkerbruine tekst), **Green** (zwart met groene tekst, zoals een oude terminal) of **Neon Tokyo** (nachtblauw-paars, cyaan draden, roze selectie), of een beeldscherm: **OLED**, **OLED Pixel**, **Vacuum Fluorescent**, **Green CRT**, **Amber CRT**, **Gray-Green LCD**, **Blue LCD**, **Orange Plasma**, **Red LEDs** en **Neon Tubes**, met de gloed, beeldlijnen of beeldpunten van het echte scherm (`editor/ed_look.py`; de displayletters maakt `tools/gen_pixel_font.py`); de editor onthoudt die keuze in `~/.direk.json`.
 - **N**: nieuwe box op de muispositie (is een draad geselecteerd, dan komt de box midden op die draad en wordt erin geplaatst). Typ de naam en eventueel argumenten, bijvoorbeeld `0.8` (een los getal is een constante), `clip 0 0.5`,
   `+ 3`, `map 0 1 -1 1`, `adc 1`, `dac 0`, `slider 0 10`, `num`. Enter bevestigt, Esc annuleert. Ongeldige tekst blijft open met een melding;
   klik je ernaast, dan vervalt ongeldige tekst.
@@ -165,7 +165,8 @@ een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slep
 - **Slepen:** sleep een `.direk`-patch uit de Verkenner op het venster om hem te openen (net als Laden). Op Windows getest; op Linux en
   macOS probeert de editor het via GLFW (de bibliotheek onder Dear PyGui). Dat is daar nog niet getest, en zonder OpenGL-context
   (macOS met Metal) lukt het niet; gebruik dan *File > Open...*.
-- **Draden** kun je ook van een ingang naar een uitgang slepen. **Herverbinden:** geselecteerde draden hebben een wit handvat aan beide
+- **Draden** kun je ook van een ingang naar een uitgang slepen, of maken zonder de knop vast te houden: klik op een aansluiting, beweeg en klik
+  op de andere (Esc, rechtsklik of een klik op een lege plek: toch niet). Herverbinden kan ook zo. **Herverbinden:** geselecteerde draden hebben een wit handvat aan beide
   uiteinden. Sleep een handvat naar een andere ingang of uitgang; loslaten op niets zet de draad terug. Alt+slepen vanaf een aangesloten
   ingang pakt die draad ook.
   **Meerdere draden tegelijk:** selecteer ze (Shift+klik of een selectiekader) en sleep een handvat: die kant van alle geselecteerde
@@ -239,6 +240,8 @@ een selectiebox kiest boxes, met **Alt** ingedrukt juist draden, en **Shift+slep
   Een noot telt pas als je hem loslaat: geef je terwijl je hem vasthoudt aftertouch, dan wordt het aftertouch. De MCU zet de stand zelf
   (ook zonder editor); de editor toont hem en bewaart hem. De box houdt zijn stand tot er een nieuw bericht komt (geen sprong bij het laden).
   **Shift+L** koppelt de geselecteerde boxen los. De koppeling gaat mee in het patchbestand, het klembord en de Daisy.
+- **Waarde op een draad:** houd de muis even stil op een draad: je ziet wat er nu doorheen gaat (bij een bus elk kanaal, tot acht) en van waar
+  naar waar hij loopt. De editor leest die cellen tien keer per seconde uit de MCU; bij audio is het dus een momentopname.
 - **Uitleg bij in- en uitgangen:** houd de muis stil boven een ingang/uitgang voor naam, beschrijving, standaardwaarde, waar de draad vandaan komt en (bij uitgangen) de actuele waarde.
 - **Pinnen:** een ingang met een getal in de box heeft geen pin (`clip 0 1`: alleen `in`). Een draad op een ingang wist het getal ervan.
 - **Expressiebox (meerdere nodes in een box):** met haakjes typ je een expressie, bijv. `wrap(adc(0) + 5, change(), 1)`.

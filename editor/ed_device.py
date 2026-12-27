@@ -170,8 +170,8 @@ class EditorDevice:
             self._settings_sent = cur
 
     def push_program(self):
-        if self.sync_state:
-            return self.mark_dirty(0.3)                        # eerst afmaken welke graph we houden
+        if self.sync_state or self.cv.hanging and self.cv.drag.get("rewire"):
+            return self.mark_dirty(0.3)                        # eerst afmaken welke graph we houden, of waar de losgehaalde draad heen gaat
         self.dirty = False
         if self.link and self.pong is None:                     # eerst weten wat de firmware kan
             if self.ping_tries >= PING_TRIES:
@@ -254,6 +254,7 @@ class EditorDevice:
     def on_dump(self, kind, data):
         d = self.dump
         if d is None or self.sync_state != "dump":
+            self.on_probe(kind, data)
             return
         frame = d.feed(kind, data, time.time())
         if not d.done:

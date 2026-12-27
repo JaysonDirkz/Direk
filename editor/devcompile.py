@@ -952,6 +952,12 @@ class Compilation:
             if s.shadow.get(cell) != raw:
                 self.writes[cell] = s.shadow[cell] = raw
 
+    def wire_cells(self, l):
+        """De cellen met wat er door de platte draad l gaat, een per kanaal."""
+        l = next((new for new, old in self.drawn.items() if old == l), l)     # (uit een dac: de bron ervan)
+        src = self.by_dst.get(l[1:])
+        return [c if isinstance(c, int) else self.s.consts.get(c[1]) for c in self.chan(*src)] if src else []
+
     def result(self) -> Compiled:
         """De bytes van het programma en wat de editor erbij moet weten."""
         s, real, spec_of = self.s, self.real, self.spec_of
@@ -989,4 +995,4 @@ class Compilation:
                 mcu_sets.add(u)
         watch_n = max(c + (2 if spec_of.get(u, {}).get("grid") else 1) for u, c in views.items()) if views else 0
         return Compiled(bytes(prog), self.seq, out_cell, watch_n, {self.drawn.get(l, l) for l in self.an.broken}, sorted(self.writes.items()), self.fresh,
-                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl, mcu_sets=mcu_sets)
+                        self.offsets, views, {u: list(self.cells_of(u)) for u in real}, self.ctrl_len, self.ctrl, mcu_sets=mcu_sets, wire=self.wire_cells)

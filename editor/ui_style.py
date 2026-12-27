@@ -43,6 +43,9 @@ DOUBLE_CLICK_S = 0.4
 ERR_SHOW_S = 3.0
 
 
+WIRE_TIP_DELAY = 0.4                  # idem op een draad, voor de waarde
+WIRE_TIP_CHANNELS = 8                 # zoveel kanalen van een bus-draad staan er hooguit in
+PROBE_S = 0.1                         # zo vaak vraagt de editor de waarde onder de muis aan de MCU
 TIP_DELAY = 0.7                       # seconden stilhouden boven een box voor de uitleg
 
 
@@ -79,6 +82,9 @@ HELP_KEYS = [
     ("matrix: sliders 3 4 0 10", "rijen, kolommen, min, max; ook knobs, nums, toggles, triggers en momentaries (moms). Een getal = een rij. Vooraan mag een naam (dan lezen en schrijven read en write de cellen) en row of col (hoe index telt: rij voor rij of kolom voor kolom). Row en col, of index, kiezen een cel, waarde geeft of zet zijn stand; een ingang zonder draad verandert niets (de cel is dan die je het laatst aanraakte). De rand of Ctrl+slepen versleept hem"),
     ("bediening in een subpatch", "staat ook in de box van het subpatch en werkt daar meteen; Ctrl+klik opent het subpatch"),
     ("rechterkant van een box slepen", "box breder of smaller maken (de lichtere zijkant is de greep, bij een gedraaide box de onderkant; bediening en getalbox schaal je aan de rechter- en onderrand). Smaller dan de tekst: die loopt over meer regels. De aansluitingen verdelen zich over de breedte"),
+    ("draad maken", "sleep van een uitgang naar een ingang (of andersom), of klik, beweeg en klik; Esc of een klik op een lege plek: toch niet"),
+    ("selectiekader", "sleep op een lege plek: kiest de boxes die hij raakt; raakt hij alleen draden, dan die. Met Alt altijd de draden"),
+    ("muis op een draad", "de waarde die er nu doorheen gaat, en van waar naar waar hij loopt"),
     ("draadeinde slepen", "geselecteerde draden hebben handvatten: sleep er een naar een andere ingang/uitgang; met meerdere draden geselecteerd gaat die kant van allemaal mee (Alt + sleep vanaf een aangesloten ingang kan ook)"),
     ("rechtsklik op een box", "menu: subpatch maken, naam wijzigen, verwijderen, rate forceren; bij een subpatch ook uitklappen en openen"),
     ("R", "rate van de geselecteerde boxen forceren: automatisch -> block -> sample -> automatisch. Automatisch volgt de ingangen "

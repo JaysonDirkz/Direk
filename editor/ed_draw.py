@@ -71,7 +71,7 @@ class EditorDraw:
         gelijk aan die van het vorige frame, dan hoeft het canvas niet opnieuw getekend te worden. (Elke halve seconde gebeurt dat toch, voor
         als er iets aan ontbreekt.)"""
         cv, now, c, hit = self.cv, time.time(), self.compiled, self._tip_hit[2]
-        mouse = self._mouse if self._tip or cv.drag or hit and isinstance(hit[1], (int, tuple)) and cv.has(hit[1]) and cv.widget(hit[1]) == "num" else None
+        mouse = self._mouse if self._tip or cv.drag or hit and hit[0] != "link" and isinstance(hit[1], (int, tuple)) and cv.has(hit[1]) and cv.widget(hit[1]) == "num" else None
         flash = [u for u, t in self.err_until.items() if t > now]
         d = cv.drag                                             # de waarde die je versleept staat naast de box (draw_slider_value)
         held = cv.widget_value(d["uid"]) if d and d["kind"] in ("slider", "value") and cv.has(d.get("uid")) else None
