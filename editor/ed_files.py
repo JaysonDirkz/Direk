@@ -8,6 +8,7 @@ import patchfile
 import subfiles
 from canvas import try_patch
 from compiler import Graph, GraphError
+from nodespec import AUDIO_DEFAULT
 from patchfile import EXT, OLD_EXT
 
 
@@ -16,7 +17,7 @@ class EditorFiles:
 
     # ---- opslaan / laden ------------------------------------------------------------------
     def _snapshot(self):
-        return json.dumps(self.cv.root.to_dict(), sort_keys=True)
+        return json.dumps(dict(self.cv.root.to_dict(), **self.audio_dict()), sort_keys=True)
 
     def unsaved(self):
         """Is er in de editor iets dat niet in een bestand staat? (Een lege, nooit opgeslagen patch telt niet.)"""
@@ -30,7 +31,7 @@ class EditorFiles:
         try:
             if subfiles.is_project(path):
                 left = subfiles.save_all(self.cv.root, subfiles.sub_dir(path))   # eerst: zet "synced" in de patch
-            patchfile.write(path, dict(self.cv.root.to_dict(), update_hz=self.update_hz))
+            patchfile.write(path, dict(self.cv.root.to_dict(), update_hz=self.update_hz, **self.audio_dict()))
         except OSError as e:
             self.set_msg(f"opslaan mislukt: {e}")
             return False
@@ -152,10 +153,12 @@ class EditorFiles:
             return self.set_msg(f"laden mislukt: een argument in {path} klopt niet ({e})")
         self.update_hz = max(1, min(100, int(data.get("update_hz", self.update_hz))))
         dpg.set_value(self.update_input, self.update_hz)
+        self.use_audio(data.get("samplerate", AUDIO_DEFAULT[0]), data.get("blocksize", AUDIO_DEFAULT[1]))
         self.cv.set_graph(g)
         self.cur_path, self._saved_snapshot = path, self._snapshot()
         self.set_project(path)
         self.cv.fix_overlaps()                  # na de momentopname: verschoven boxes tellen als niet opgeslagen (Ctrl+Z zet terug)
         self.cellvals.clear()
         self.set_msg(f"geladen: {path}" + self.sync_note({k: v for k, v in self.sub_status.items() if v in subfiles.OUT_OF_SYNC}))
+        self.send_audio()
         self.mark_dirty()

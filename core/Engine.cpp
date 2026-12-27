@@ -76,6 +76,8 @@ static unsigned countBits(const uint8_t* bits) {
   return n;
 }
 
+static inline uint32_t rd32(const uint8_t* p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static inline void wr32(uint8_t* p, uint32_t v) { for (int k = 0; k < 4; k++) p[k] = (uint8_t)(v >> (8 * k)); }
 static inline uint32_t rd24(const uint8_t* p) { return ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2]; }
 
 // Instructie: [op][dst u16][toestand u16?][ingangen u16...][imm?][ruwe bytes]. Celadressen zijn u16 (little-endian);
@@ -157,7 +159,27 @@ void Engine::init(float sampleRate) {
   oscInv_ = invSr_;
   meterK_ = expf(-1.0f / (0.3f * sr_));
   if (!metaInit_) { memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
+  if (plen_[active_]) startNew(active_);                 // andere samplerate: alles wat ervan afhangt opnieuw
+  tickIn_ = 0;
   wake();
+}
+
+void Engine::setAudioModes(const uint32_t* rates, uint8_t n, uint16_t lo, uint16_t hi, uint32_t rate, uint16_t block) {
+  audRates_ = rates; audN_ = n < kAudioRates ? n : kAudioRates;
+  audLo_ = lo; audHi_ = hi;
+  audRate_ = setRate_ = rate; audBlock_ = setBlock_ = block;
+}
+
+bool Engine::audioOk(uint32_t rate, uint16_t block) const {
+  if (block < audLo_ || block > audHi_) return false;
+  for (uint8_t k = 0; k < audN_; k++) if (audRates_[k] == rate) return true;
+  return false;
+}
+
+bool Engine::takeAudio(uint32_t* rate, uint16_t* block) {
+  if (audRate_ == setRate_ && audBlock_ == setBlock_) return false;
+  *rate = setRate_ = audRate_; *block = setBlock_ = audBlock_;
+  return true;
 }
 
 // ---- DaisySP-instanties --------------------------------------------------------------------
@@ -314,6 +336,15 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       if (p[0] > 4) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
       ovl_ = p[0];
       break;
+    case DIREK_CMD_AUDIO: {                     // samplerate (u32) en blokgrootte (u16), zie setAudioModes
+      if (plen != 6) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
+      if (!audN_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_AUDIO); break; }
+      const uint32_t rate = rd32(p);
+      const uint16_t block = rd16(p + 4);
+      if (!audioOk(rate, block)) { sendError(DIREK_ERR_BAD_VALUE, block); break; }
+      audRate_ = rate; audBlock_ = block;
+      break;
+    }
     case DIREK_CMD_PROFILE:                     // 1 = rekentijd per box meten en elke seconde sturen, 0 = uit
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!profiler_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_PROFILE); break; }
@@ -341,7 +372,7 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
 
 void Engine::cmdPing() {
   constexpr int kNdsp = DIREK_NTYPES - DIREK_DSP_FIRST;
-  uint8_t b[10 + DIREK_BITMAP_BYTES + 11 + 10 + 2 * kNdsp];
+  uint8_t b[10 + DIREK_BITMAP_BYTES + 11 + 10 + 2 * kNdsp + 7 + 4 * kAudioRates];
   b[0] = DIREK_PROTOCOL_VERSION; wr16(b + 1, DIREK_MAX_CELLS); wr16(b + 3, DIREK_OUT_CELLS); b[5] = DIREK_NTYPES;
   wr16(b + 6, DIREK_MAX_PROG); wr16(b + 8, DIREK_META_BYTES);
   for (int i = 0; i < DIREK_BITMAP_BYTES; i++) {
@@ -352,9 +383,8 @@ void Engine::cmdPing() {
   }
   uint8_t* q = b + 10 + DIREK_BITMAP_BYTES;
   wr16(q, plen_[active_]); wr16(q + 2, DIREK_REPORT_HZ); wr16(q + 4, cellsDivMs);
-  uint32_t sr = (uint32_t)(sr_ + 0.5f);
-  q[6] = (uint8_t)sr; q[7] = (uint8_t)(sr >> 8); q[8] = (uint8_t)(sr >> 16); q[9] = (uint8_t)(sr >> 24);
-  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0));   // bit 0: MIDI (+ learn), bit 1: profiler, bit 2: OVERLOAD
+  wr32(q + 6, (uint32_t)(sr_ + 0.5f));
+  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0) | (audN_ ? 8 : 0));   // bit 0: MIDI (+ learn), bit 1: profiler, bit 2: OVERLOAD, bit 3: AUDIO
   // de pool (bytes, snel en groot) en de grootte van elk DaisySP-object op deze firmware (in eenheden van 8 bytes; 0 = niet ingebouwd)
   q += 11;
   const uint32_t fb = memW_[0] * 4, bb = memW_[1] * 4;
@@ -367,7 +397,11 @@ void Engine::cmdPing() {
     wr16(q + 10 + 2 * k, 0);
 #endif
   }
-  if (!send(DIREK_EVT_PONG, b, sizeof b)) pongReq_ = true;
+  // AUDIO: de gekozen blokgrootte, kleinste en grootste blok, en de samplerates
+  q += 10 + 2 * kNdsp;
+  wr16(q, audBlock_); wr16(q + 2, audLo_); wr16(q + 4, audHi_); q[6] = audN_;
+  for (uint8_t k = 0; k < audN_; k++) wr32(q + 7 + 4 * k, audRates_[k]);
+  if (!send(DIREK_EVT_PONG, b, (size_t)(q - b) + 7 + 4 * audN_)) pongReq_ = true;
 }
 
 void Engine::cmdMemWrite(const uint8_t* p, size_t len) {
@@ -622,9 +656,9 @@ bool Engine::sendCells() {
 }
 
 bool Engine::sendStats() {
-  uint8_t b[9];
-  b[0] = DIREK_PROTOCOL_VERSION; wr16(b + 1, stats.overruns); wr16(b + 3, stats.max_load_us); wr16(b + 5, plen_[active_]); wr16(b + 7, (uint16_t)blk_);
-  if (!send(DIREK_EVT_STATS, b, 9)) return false;
+  uint8_t b[13];
+  b[0] = DIREK_PROTOCOL_VERSION; wr32(b + 9, (uint32_t)(sr_ + 0.5f)); wr16(b + 1, stats.overruns); wr16(b + 3, stats.max_load_us); wr16(b + 5, plen_[active_]); wr16(b + 7, (uint16_t)blk_);
+  if (!send(DIREK_EVT_STATS, b, 13)) return false;
   stats.max_load_us = 0; stats.overruns = 0;               // beide per STATS-periode
   return true;
 }
@@ -654,7 +688,8 @@ void Engine::stepDump() {
     unsigned e = DIREK_META_BYTES;                         // de meta is groot (24 kB) maar meestal grotendeels leeg: de editor vraagt hem
     while (e > 0 && meta_[e - 1] == 0) e--;                // tot de laatste byte die niet 0 is
     b[0] = 0; wr16(b + 1, plen_[a]); wr16(b + 3, watch_); wr16(b + 5, clen_[a]); b[7] = ovl_; wr16(b + 8, (uint16_t)e);
-    if (send(DIREK_EVT_DUMP, b, 10)) dumpOn_ = false;
+    wr32(b + 10, audRate_); wr16(b + 14, audBlock_);
+    if (send(DIREK_EVT_DUMP, b, 16)) dumpOn_ = false;
     return;
   }
   while (dumpOn_) {
@@ -775,7 +810,7 @@ void Engine::stepProfile(uint32_t now) {
 }
 
 // ---- permanent geheugen --------------------------------------------------------------
-// Beeld: [0xB9][versie][ntypes][plen u16][watch u16][div u16][blokdeel u16][overbelasting u8][metalengte u16][aantal cellen u16]
+// Beeld: [0xB9][versie][ntypes][plen u16][watch u16][div u16][blokdeel u16][overbelasting u8][metalengte u16][aantal cellen u16][samplerate u32][blokgrootte u16]
 //        [programma][bitmap van de bewaarde cellen, 256 bytes][hun waarden x4][meta tot de laatste gebruikte byte][crc8]
 // Alleen de cellen die de editor beheert (keep_) en alleen de gebruikte meta: meestal een paar kB in plaats van 29 kB, en een
 // sequencer die loopt verandert het beeld niet (zijn toestand gaat er niet in).
@@ -785,13 +820,14 @@ size_t Engine::serialize(uint8_t* buf, size_t cap) const {
   const unsigned ncell = countBits(keep_);
   unsigned mlen = DIREK_META_BYTES;
   while (mlen > 0 && meta_[mlen - 1] == 0) mlen--;
-  const size_t total = 16 + plen + sizeof keep_ + 4 * ncell + mlen + 1;
+  const size_t total = kBlobHead + plen + sizeof keep_ + 4 * ncell + mlen + 1;
   if (cap < total) return 0;
-  memset(buf, 0, 16);
+  memset(buf, 0, kBlobHead);
   buf[0] = 0xB9; buf[1] = DIREK_PROTOCOL_VERSION; buf[2] = DIREK_NTYPES;
   wr16(buf + 3, (uint16_t)plen); wr16(buf + 5, watch_); wr16(buf + 7, cellsDivMs); wr16(buf + 9, clen_[a]); buf[11] = ovl_;
   wr16(buf + 12, (uint16_t)mlen); wr16(buf + 14, (uint16_t)ncell);
-  uint8_t* q = buf + 16;
+  wr32(buf + 16, audRate_); wr16(buf + 20, audBlock_);
+  uint8_t* q = buf + kBlobHead;
   memcpy(q, prog_[a], plen); q += plen;
   memcpy(q, keep_, sizeof keep_); q += sizeof keep_;
   for (int i = 0; i < DIREK_MAX_CELLS; i++)
@@ -802,18 +838,18 @@ size_t Engine::serialize(uint8_t* buf, size_t cap) const {
 }
 
 bool Engine::deserialize(const uint8_t* buf, size_t len) {
-  if (len < 16 + 1 || buf[0] != 0xB9 || buf[1] != DIREK_PROTOCOL_VERSION || buf[2] != DIREK_NTYPES) return false;
+  if (len < kBlobHead + 1 || buf[0] != 0xB9 || buf[1] != DIREK_PROTOCOL_VERSION || buf[2] != DIREK_NTYPES) return false;
   size_t plen = rd16(buf + 3), mlen = rd16(buf + 12), ncell = rd16(buf + 14);
   if (plen > DIREK_MAX_PROG || rd16(buf + 5) > DIREK_OUT_CELLS || mlen > DIREK_META_BYTES || ncell > DIREK_MAX_CELLS) return false;
-  size_t total = 16 + plen + sizeof keep_ + 4 * ncell + mlen + 1;
+  size_t total = kBlobHead + plen + sizeof keep_ + 4 * ncell + mlen + 1;
   if (len < total || crc8(buf, total - 1) != buf[total - 1]) return false;
-  if (countBits(buf + 16 + plen) != ncell) return false;
+  if (countBits(buf + kBlobHead + plen) != ncell) return false;
   uint16_t div = rd16(buf + 7);
   uint8_t other = active_ ^ 1;
-  memcpy(prog_[other], buf + 16, plen);
+  memcpy(prog_[other], buf + kBlobHead, plen);
   uint16_t at; uint8_t code;
   if (!install(other, (uint16_t)plen, rd16(buf + 9), &at, &code)) return false;
-  const uint8_t* q = buf + 16 + plen;
+  const uint8_t* q = buf + kBlobHead + plen;
   memcpy(keep_, q, sizeof keep_); q += sizeof keep_;
   for (int i = 0; i < DIREK_MAX_CELLS; i++)                 // bewaarde cellen terug, de rest (toestand) begint op 0
     if ((keep_[i >> 3] >> (i & 7)) & 1) { m_[i] = rdf(q); q += 4; } else m_[i] = 0.0f;
@@ -822,6 +858,7 @@ bool Engine::deserialize(const uint8_t* buf, size_t len) {
   watch_ = rd16(buf + 5); sweep_ = 0; patching_ = false;
   if (div) cellsDivMs = div;
   ovl_ = buf[11] <= 4 ? buf[11] : 0;
+  if (audioOk(rd32(buf + 16), rd16(buf + 20))) { audRate_ = rd32(buf + 16); audBlock_ = rd16(buf + 20); }
   active_ = other;
   wake();
   return true;
@@ -1065,15 +1102,8 @@ void Engine::trackPeaks(const float* const* in, float* const* out, size_t n) {
   }
 }
 
-void Engine::process(const float* const* in, float* const* out, size_t n, size_t span) {
-  if (!span) span = n;
-  const uint8_t a = active_;
-  const uint16_t plen = plen_[a];
-  const DWord* const dec = dec_[a];
-  const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
-  for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
-  if (nom_ != (uint32_t)span || evProg_ != a) { evProg_ = a; wake(); }   // ander programma of andere blokgrootte (blocksize)
-  blk_ = (uint32_t)n; nom_ = (uint32_t)span;
+// Het begin van een tick: hooguit een noten- en een ruw MIDI-bericht, de clocks sinds de vorige, en of de bediening iets te doen heeft.
+void Engine::startTick() {
   const uint8_t nr = mn_r_;                              // midi.note: hooguit een notenbericht per tick, de rest wacht
   noteNew_ = nr != mn_w_;
   if (noteNew_) {
@@ -1083,16 +1113,11 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
   }
   evRun_ = events_ != 0;                                 // idle.skip: draaien de bediening en MIDI deze tick?
   if (evRun_) events_ = (uint8_t)(events_ - 1);
-  const bool prof = profState_ != kProfOff;
-  if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
-  curBuf_ = bufs_[a];
   {                                                      // midi.clock: wat er sinds de vorige tick binnenkwam
     const uint8_t n8 = clkN_, st = clkStarts_, co = clkConts_;
     clkTick_ = (uint8_t)(n8 - clkNSeen_); clkTickStart_ = st != clkStartsSeen_; clkTickCont_ = co != clkContsSeen_;
     clkNSeen_ = n8; clkStartsSeen_ = st; clkContsSeen_ = co;
   }
-  if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + nom_) & 0xFFFFFFu; curW_ = nullptr; return; }
-  up0_ = uptime_;
   {                                                      // ruwe MIDI (midi.in, block-rate): hooguit een bericht per tick
     const uint8_t r = mi_r_;
     if (r != mi_w_) {
@@ -1103,11 +1128,33 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
     }
     rawSt_[0] = rawLast_[0]; rawD1_[0] = rawLast_[1]; rawD2_[0] = rawLast_[2];
   }
-  // blokdeel (block-rate): een keer per tick (nu: een tick = dit blok). phasor/lfo stappen er met de tickduur (oscInv_); de rest
+}
+
+void Engine::process(const float* const* in, float* const* out, size_t n, size_t span) {
+  if (!span) span = n;
+  const uint8_t a = active_;
+  const uint16_t plen = plen_[a];
+  const DWord* const dec = dec_[a];
+  const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
+  for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
+  if (nom_ != (uint32_t)span || evProg_ != a) { evProg_ = a; tickIn_ = 0; wake(); }   // ander programma of andere blokgrootte (blocksize)
+  blk_ = (uint32_t)n; nom_ = (uint32_t)span;
+  const bool prof = profState_ != kProfOff;
+  if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
+  curBuf_ = bufs_[a];
+  // een tick: het blokdeel, en wat er sinds de vorige tick aan bediening en MIDI binnenkwam (gewoon elk blok, zie setBlocksPerTick)
+  const bool tick = tickIn_ == 0;
+  if (tick) { tickIn_ = tickEvery_; tickSamps_ = (uint32_t)span * tickEvery_; startTick(); }
+  tickIn_--;
+  if (!plen) { mi_r_ = mi_w_; trackPeaks(in, nullptr, n); uptime_ = (uptime_ + nom_) & 0xFFFFFFu; curW_ = nullptr; return; }
+  up0_ = uptime_;
+  // blokdeel (block-rate): een keer per tick. phasor/lfo stappen er met de tickduur (oscInv_); de rest
   // (samplerate, ms2s, ...) blijft in samples, want die waarden gaan naar audio-boxen.
-  oscInv_ = invSr_ * (float)span;
-  setRate(1.0f, 1.0f);
-  runProg(dec + dfirst, dec + dctl, in, out, 1);
+  if (tick) {
+    oscInv_ = invSr_ * (float)tickSamps_;
+    setRate(1.0f, 1.0f);
+    runProg(dec + dfirst, dec + dctl, in, out, 1);
+  }
   if (n == span) oscInv_ = invSr_;
   else {                                                 // lagere samplerate: elke stap duurt langer
     setRate((float)n / (float)span, (float)span / (float)n);
@@ -1526,8 +1573,8 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_SAMPLERATE: v = sr_; break;
       case DIREK_BLOCKSIZE: v = (float)nom_; break;
       case DIREK_UPTIME: v = (float)((up0_ + (uint32_t)((float)s * up_)) & 0xFFFFFFu); break;
-      case DIREK_TICKS2SAMPS: v = IN(0) * (float)nom_; break;                              // een tick = een blok
-      case DIREK_SAMPS2TICKS: v = IN(0) / (float)(nom_ ? nom_ : 1u); break;
+      case DIREK_TICKS2SAMPS: v = IN(0) * (float)tickSamps_; break;
+      case DIREK_SAMPS2TICKS: v = IN(0) / (float)(tickSamps_ ? tickSamps_ : 1u); break;
       case DIREK_S2MS: v = IN(0) * (1000.0f * invSr_); break;
       case DIREK_MS2S: v = IN(0) * (sr_ * 0.001f); break;
       case DIREK_MS2HZ: case DIREK_HZ2MS: { float x = IN(0); v = x == 0.0f ? 0.0f : 1000.0f / x; break; }

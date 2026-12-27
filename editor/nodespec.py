@@ -284,6 +284,14 @@ IF_FREE = {"buffer", "samplerate", "blocksize"}    # vaste waarden: die staan er
 SYSTEM_CONSTS = {"samplerate": 48000.0, "blocksize": 48.0}   # namen die in een parameter of argument altijd bestaan
 
 
+AUDIO_DEFAULT = (48000, 48)                        # samplerate en blokgrootte van een patch waar niets anders bij staat
+
+
+def set_audio(rate, block):
+    """Samplerate en blokgrootte van de open patch: daarmee rekent alles wat deze namen gebruikt (SYSTEM_CONSTS is gedeeld)."""
+    SYSTEM_CONSTS["samplerate"], SYSTEM_CONSTS["blocksize"] = float(rate), float(block)
+
+
 MAX_LOOP = 256                                     # hoogstens zoveel kopieen per loop-box
 
 

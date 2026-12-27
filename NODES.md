@@ -71,7 +71,7 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `posdelta` |  | in, min = 0, max = 1 | verschil met de vorige waarde van in; een negatief verschil telt als positief verschil dat om min..max (max exclusief) heen loopt |
 | `negdelta` |  | in, min = 0, max = 1 | verschil met de vorige waarde van in; een positief verschil telt als negatief verschil dat om min..max (max exclusief) heen loopt |
 | `samplerate` |  |  | systeemconstante: de samplerate in Hz |
-| `blocksize` |  |  | systeemconstante: het aantal samples per audioblok |
+| `blocksize` |  |  | systeemconstante: het aantal samples per audioblok (instelbaar in het menu Device) |
 | `uptime` |  |  | systeemconstante: samples sinds het opstarten (telt tot 16777215 en begint dan opnieuw, vanwege float-precisie) |
 | `s2ms` |  | in = 0 | samples naar milliseconden |
 | `ms2s` |  | in = 0 | milliseconden naar samples |

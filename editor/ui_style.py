@@ -52,6 +52,18 @@ TIP_DELAY = 0.7                       # seconden stilhouden boven een box voor d
 LOAD_WARN = 85                        # % belasting waarbij de statusregel rood wordt
 
 
+AUDIO_RATES = [16000, 32000, 48000, 96000]      # keuzes zonder verbonden apparaat; anders wat dat meldt
+AUDIO_BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128]
+
+
+def rate_label(rate):
+    return f"sample rate: {rate / 1000:g} kHz"
+
+
+def block_label(block):
+    return f"block size: {block}"
+
+
 OVL_LABELS = ["overload: ragged", "overload: silence", "overload: repeat", "overload: half speed", "overload: lower rate"]
 
 
@@ -99,6 +111,9 @@ HELP_KEYS = [
     ("B / rechtsklik op een draad", "blokvertraging aan/uit: de draad levert de bron een blok (48 samples) later, dik gestippeld; "
                                     "een lus erdoor rekent per blok (veel sneller dan per sample) en de draad telt als een box"),
     ("CPU per Box", "vinkje in het menu View: de MCU meet elke seconde hoeveel van een blok elke box kost en zet dat boven de box (een patcher telt zijn inhoud op); steekproeven, dus de getallen schommelen wat; kost bijna niets"),
+    ("sample rate / block size", "in het menu Device, bewaard met de patch: wat het apparaat kan. De audio valt even stil en delays en DaisySP-boxen beginnen opnieuw. "
+                                 "Een hoge samplerate kost evenredig meer cpu; een kort blok geeft minder vertraging maar kost ook meer. Bediening en MIDI rekenen een keer per blok, "
+                                 "bij blokken korter dan 1 ms ongeveer een keer per ms"),
     ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen, een blok stilte, het vorige blok herhalen of op halve snelheid (octaaf lager), of geleidelijk een lagere samplerate (toonhoogte en tempo blijven gelijk, het klinkt alleen doffer); de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
     ("L", "MIDI-learn: alle geselecteerde midi-boxen en bediening (ook cellen van een matrix en in subpatches) een voor een; wat knippert wacht op een bericht. Nog eens L of Esc stopt"),
     ("Shift+L", "MIDI-learn van de geselecteerde bedieningsboxen loskoppelen"),

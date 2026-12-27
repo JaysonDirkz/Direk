@@ -10,7 +10,7 @@ oriëntatie en verwijst naar de bron.
 |---|---|
 | MCU | Electrosmith Daisy Seed: STM32H750, Cortex-M7 op 480 MHz, enkele kern, FPU enkelvoudige precisie |
 | Geheugen | intern RAM (budget voor de kern: 128 kB, zie 3), 64 MB SDRAM, QSPI-flash voor opslag |
-| Audio | 48 kHz, blokgrootte 48 (1 ms per blok); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
+| Audio | standaard 48 kHz, blokgrootte 48 (1 ms per blok); per patch te kiezen uit wat de firmware kan (`AUDIO`); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
 | Bibliotheken | de originele libDaisy en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
 | Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `core/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
@@ -104,9 +104,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - **Tijd per rate:** een box rekent in de samples van zijn eigen rate. Hz is overal gelijk: een geforceerde `phasor`/`lfo` stapt met de
     tickduur (`oscInv_` in de kern, `n / samplerate` tijdens het blokdeel), dus 100 Hz blijft 100 Hz. Tijden in samples (`slide`,
     `counter`-stappen) tellen in het blokdeel in ticks; `ms2s` e.d. geven altijd audio-samples, `ticks2samps`/`samps2ticks` rekenen om
-    (een tick = nu een blok, `blocksize` samples). `samplerate` blijft de audio-samplerate.
-  - **Gepland:** een tick van ~1 ms los van de blokgrootte (elk blok als het blok >= 1 ms is, anders elke k blokken), zie
-    `projects/seed_mch_node` en de control routine.
+    (een tick = een blok, bij korte blokken een paar: zie hieronder). `samplerate` blijft de audio-samplerate.
+  - **Tick bij korte blokken:** duurt een blok korter dan 1 ms, dan is een tick k blokken, met k = de blokken per ms afgerond
+    (`Host::setAudio`, `Engine::setBlocksPerTick`). Zo kost een blok van 8 niet zes keer zoveel bediening als een van 48. Het blokdeel
+    valt dan wel in een blok van de k: de piek per blok blijft, en die telt voor het budget. Vanaf 1 ms: een tick per blok.
   - **Editor:** sample-rate boxen hebben een dikke rand, block-rate boxen een gewone (en in de gewone kleurmodi een eigen kleur); hun draden zijn dunner.
   - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
@@ -125,6 +126,13 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   de tellers zonder dat de interrupt ertussen schrijft, stuurt ze en zet de meting weer aan. Een programmawissel in de meting (`profDirty_`)
   gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een patcher
   alles erin op. De tests bouwen met `DIREK_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
+- **Samplerate en blokgrootte (`AUDIO`):** horen bij de patch: in het bestand (alleen als ze anders zijn dan 48000 en 48) en in het
+  opslagbeeld. De firmware meldt wat ze kan (`setAudioModes`, in PONG), de kern bewaart de keuze, en de firmware zet hem in de hoofdlus om
+  (`Host::loop` -> `AudioFn`): audio stil, codec om, `Engine::init` met de nieuwe samplerate, audio aan. `init` begint alle DaisySP-boxen
+  opnieuw en maakt de buffers leeg: hun coefficienten en tijden hangen van de samplerate af. De editor rekent `samplerate` en `blocksize` in uitdrukkingen
+  zelf uit (`SYSTEM_CONSTS`), dus na een keuze compileert hij opnieuw. Kan een apparaat de keuze van een patch niet, dan neemt de editor de
+  dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken; `Host` heeft voor
+  de overbelastingsmodi wel een heel blok nodig (`DIREK_HOST_BLOCK_MAX`, 136 bytes per sample).
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
   herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vijf modi.

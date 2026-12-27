@@ -15,6 +15,8 @@
 //   SPAN <n>         RUN rekent voortaan voor de tijd van n samples (process() met span; 0 = gewoon)
 //   HRUN <n> <us> [c]  host.audio over n samples, het blok "kost" us microseconden (nepklok) + c/100 per gerekende sample; uitgangen beginnen op 777 (= niet
 //                    aangeraakt); print OUT-regels en "HP <hex>" (wat er naar de MIDI-poort ging, ook leeg)
+//   AUDDECL 1/0      samplerates 16/32/48/96 kHz en blokken 8..128 instelbaar (host.setAudioModes) of niet; host.loop print dan
+//                    "AUDIO <rate> <blok>" als er iets anders gekozen is, en zet het om (host.setAudio)
 //   HLEN             "HLEN <n>": zoveel samples rekent het volgende blok in modus 4 (0 = allemaal)
 //   HCLOCK 0/1       klok uit/aan (setClock);  HMIN <hex>  bytes in de ontvangst van de MIDI-poort;  HROOM <n>  ruimte in de zendbuffer
 //   HIRQ <us>        host.audioIrq: de audio-interrupt duurde in totaal us (na HRUN)
@@ -29,6 +31,7 @@
 #include <vector>
 #include <new>
 #include "Engine.h"
+#define DIREK_HOST_BLOCK_MAX 128
 #include "Host.h"
 
 static bool serOk = true;
@@ -75,6 +78,9 @@ struct FakeFlash : direk::Flash {
     writes++; return true;
   }
 };
+static direk::Host* hostp = nullptr;
+static const uint32_t kRates[] = {16000, 32000, 48000, 96000};
+static void setAudio(uint32_t r, uint16_t b) { printf("AUDIO %u %u\n", (unsigned)r, (unsigned)b); hostp->setAudio(r, b); }
 static FakeFlash fflash;
 static direk::FlashStore<256>* store = nullptr;
 static std::vector<uint8_t> unhex(const char* rest) {
@@ -127,6 +133,9 @@ int main() {
       }
     } else if (!strcmp(cmd, "MIDI")) { int s, a, b; if (sscanf(rest, "%d %d %d", &s, &a, &b) == 3) g->midiIn((uint8_t)s, (uint8_t)a, (uint8_t)b); }
     else if (!strcmp(cmd, "SPAN")) sscanf(rest, "%d", &span);
+    else if (!strcmp(cmd, "AUDDECL")) {
+      int v; if (sscanf(rest, "%d", &v) == 1) { hostp = host; host->setAudioModes(setAudio, kRates, v ? 4 : 0, 8, 128, 48000, 48); }
+    }
     else if (!strcmp(cmd, "HLEN")) printf("HLEN %d\n", (int)host->reduced());
     else if (!strcmp(cmd, "MIDIRAW")) {
       static char hex[8000]; std::vector<uint8_t> b;
@@ -151,6 +160,7 @@ int main() {
       delete host; delete g; g = new direk::Engine();
       g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true); g->cellsDivMs = 0xFFFF;
       host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+      hostp = host; host->setAudioModes(setAudio, kRates, 4, 8, 128, 48000, 48);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
       int n = 1; unsigned us = 0, per = 0; sscanf(rest, "%d %u %u", &n, &us, &per);

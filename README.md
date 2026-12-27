@@ -306,10 +306,10 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 39)
+## Protocol (versie 40)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
-`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`.
+`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`.
 MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, of een gevraagd stuk van programma, cellen of meta met een eindbericht), `ERROR(code, detail)`, `STATS` (1 Hz),
 `CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`.
 `LEARN(2)` wacht alleen op een NRPN (CC 6, 38, 96 of 97 terwijl er een NRPN gekozen is); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
@@ -319,6 +319,12 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 40: **samplerate en blokgrootte kiezen.** `AUDIO(samplerate u32, blok u16)` zegt waarop de audio van deze patch loopt; het staat ook in het
+opslagbeeld (na de kop van 16 bytes) en achteraan in de dump-kop. Bit 3 van de PONG-vlaggen zegt of de firmware dat kan (`setAudioModes`), en achter de
+DaisySP-groottes staat wat er kan: gekozen, kleinste en grootste blok (u16), het aantal samplerates (u8) en de samplerates (u32). Wat niet kan geeft
+`ERROR(BAD_VALUE, blok)`; een firmware zonder antwoordt `ERROR(BAD_CMD, AUDIO)`. `STATS` noemt achteraan de samplerate waarop de MCU nu echt rekent (u32).
+Een opgeslagen beeld van versie 39 wordt bij het opstarten geweigerd.
 
 Versie 39: **de graph ophalen in gecontroleerde stukken.** `DUMP(soort u8, eerste u16, aantal u16)` vraagt de kop (soort 0) of een stuk van het programma (1),
 de cellen (2) of de meta (3); `eerste` en `aantal` in bytes, ook bij de cellen. De MCU antwoordt met `DUMP(0, lengte, watch_n, blokdeel, overbelasting, meta-lengte)`, of met

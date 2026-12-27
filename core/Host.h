@@ -21,6 +21,12 @@
 
 #include "Engine.h"
 
+// Het langste blok waarvoor de overbelastingsmodi 2, 3 en 4 werken (geheugen: 34 floats per sample). Een blok dat langer is mag, dan
+// telt modus 0.
+#ifndef DIREK_HOST_BLOCK_MAX
+#define DIREK_HOST_BLOCK_MAX DIREK_BLOCK_MAX
+#endif
+
 namespace direk {
 
 // MIDI als ruwe bytes. Host roept alles aan vanuit de audio-callback, een keer per blok.
@@ -63,6 +69,20 @@ class Host {
   // MIDI per blok in de audio-callback. Zonder poort (nullptr) doe je MIDI zelf, dan alles in de hoofdlus (zie Engine.h).
   void setMidi(MidiPort* p) { midi_ = p; }
 
+  // Optioneel: samplerate en blokgrootte uit de editor (zie Engine::setAudioModes). loop() roept `fn` aan als er iets anders gekozen is;
+  // die stopt de audio, zet de codec om, roept setAudio() aan en start de audio weer. rate, block: waar je mee begint.
+  using AudioFn = void (*)(uint32_t rate, uint16_t block);
+  void setAudioModes(AudioFn fn, const uint32_t* rates, uint8_t n, uint16_t lo, uint16_t hi, uint32_t rate, uint16_t block) {
+    audioFn_ = fn;
+    g_.setAudioModes(rates, n, lo, hi, rate, block);
+  }
+  // Met de audio stil: de graph op deze samplerate, en bij blokken die veel korter zijn dan 1 ms de bediening en MIDI niet vaker dan
+  // ongeveer een keer per ms (per blok zou dat vooral cpu kosten).
+  void setAudio(uint32_t rate, uint16_t block) {
+    if ((float)rate != g_.sampleRate()) g_.init((float)rate);
+    g_.setBlocksPerTick((rate + 500u * block) / (1000u * block));
+  }
+
   // De audio-callback: MIDI in (een bericht gaat mee in dit blok), het blok, MIDI uit. MIDI draait ook in een blok dat wordt
   // overgeslagen, dus het loopt in de maat door, ook als de hoofdlus stilstaat (flash schrijven) of de patch te zwaar is.
   // Een ingang mag nullptr zijn (stilte), een uitgang niet.
@@ -86,7 +106,7 @@ class Host {
   // interrupt, en dat is vaak bijna niets. Zo blijft de editor in alle modi werken en herstelt alles als je een box weghaalt.
   void audio(const float* const* in, float* const* out, size_t n) {
     calls_++;
-    if (held_ && !holdOff_ && ++heldBlocks_ > kHoldMax) { holdOff_ = true; rxHold_(false); }
+    if (held_ && !holdOff_ && ++heldBlocks_ > kHoldMax * perMs_) { holdOff_ = true; rxHold_(false); }
     if (midi_) midiIn();
     block(in, out, n);
     if (midi_) midiOut();
@@ -112,20 +132,23 @@ class Host {
     while (rxR_ != rxW_) { g_.feed(rxBuf_[rxR_]); rxR_ = (rxR_ + 1) % kRx; }
     heldBlocks_ = 0; holdOff_ = false;
     if (held_) { held_ = false; rxHold_(false); }
+    uint32_t rate; uint16_t block;
+    if (audioFn_ && g_.takeAudio(&rate, &block)) audioFn_(rate, block);
     g_.poll(nowMs);
     txFlush();
     mainTick_ = true;                    // voor de overbelasting: de lus heeft een ronde gedraaid
   }
 
  private:
+  static constexpr size_t kBlockMax = DIREK_HOST_BLOCK_MAX;
   static constexpr size_t kRx = 4096;   // ontvangstring: ruim een vol USB-pakket per ms
   static constexpr size_t kRxSpare = 1024;  // zoveel ruimte over: laat de afzender wachten (er kan nog iets onderweg zijn)
-  static constexpr uint32_t kHoldMax = 250; // zoveel blokken zonder hoofdlus: laat hem weer door (bijv. een commando naar de bootloader)
+  static constexpr uint32_t kHoldMax = 250; // zoveel ms (blokken, als die langer zijn) zonder hoofdlus: laat hem weer door (bijv. een commando naar de bootloader)
   static constexpr size_t kTx = 1024;       // zendbuffer, twee keer: een in gebruik bij USB, een om te vullen
   static constexpr uint32_t kMainShare = 50;   // de hoofdlus heeft recht op 1/50 = 2% van de tijd
   static constexpr uint32_t kShrinkPct = 97;   // modus 4: boven dit deel van het blok een sample korter (de hoofdlus houdt zijn 2%)
   static constexpr uint32_t kGrowPct = 94;     // en pas langer als het dan hier onder blijft
-  static constexpr int kGrowBlocks = 100;      // zoveel blokken op rij; was de vorige keer langer te zwaar, dan telkens twee keer zo lang
+  static constexpr int kGrowBlocks = 100;      // zoveel blokken op rij (bij korte: ms); was de vorige keer langer te zwaar, dan telkens twee keer zo lang
   static constexpr int kGrowMax = 3200;        // tot dit: een patch met af en toe een duur blok springt zo niet heen en weer
   static constexpr int kLateRun = 4;    // modus 0/3/4: zoveel te late blokken op rij, dan een overslaan
 
@@ -179,8 +202,9 @@ class Host {
 
   void block(const float* const* in, float* const* out, size_t n) {
     if (!ticks_) { g_.process(in, out, n); return; }
-    const uint8_t mode = n <= DIREK_BLOCK_MAX ? g_.overloadMode() : 0;   // langere blokken: geen opslag voor modus 2/3/4
+    const uint8_t mode = n <= kBlockMax ? g_.overloadMode() : 0;   // langere blokken: geen opslag voor modus 2/3/4
     const uint32_t blockUs = (uint32_t)(n * 1000000.0f / g_.sampleRate());
+    perMs_ = blockUs && blockUs < 1000 ? 1000 / blockUs : 1;
     if (!skipping_ && ((late_ && (mode == 1 || mode == 2)) || lateRun_ >= kLateRun)) { skipping_ = true; mainTick_ = false; }
     if (skipping_) {
       if (!mainTick_) {
@@ -239,7 +263,7 @@ class Host {
         const size_t to = len_ / 4 * 4 + 4 < n ? len_ / 4 * 4 + 4 : n;
         const uint32_t more = overUs + (us - overUs) * (uint32_t)to / (uint32_t)len_;   // zo lang duurt het dan
         if (more >= blockUs * kGrowPct / 100) grow_ = 0;
-        else if (++grow_ >= wait_) {
+        else if (++grow_ >= wait_ * (int)perMs_) {
           if (grew_) wait_ = kGrowBlocks;                              // de vorige keer langer ging goed
           grow_ = 0; grew_ = true; len_ = to;
         }
@@ -273,7 +297,7 @@ class Host {
       }
     }
     for (int c = 0; c < kAudioOut; c++) {
-      float y[DIREK_BLOCK_MAX + 1];
+      float y[kBlockMax + 1];
       y[0] = last_[c];
       memcpy(y + 1, halfOut_[c], m * sizeof(float));
       float* const o = out[c];
@@ -284,6 +308,8 @@ class Host {
   Engine& g_;
   MidiPort* midi_ = nullptr;
   uint32_t (*ticks_)() = nullptr;
+  AudioFn audioFn_ = nullptr;
+  uint32_t perMs_ = 1;                                               // blokken per ms (1 als een blok langer is)
   uint32_t tpu_ = 1;
   uint32_t irq_ = 0, work_ = 0, calls_ = 0;                          // sinds de vorige audioIrq(): interrupt, process(), blokken
   uint32_t over_ = 0;                                                // tikken per blok buiten process()
@@ -300,15 +326,15 @@ class Host {
   uint32_t lag_ = 0;                                                 // zoveel us loopt de audio achter
   uint32_t owed_ = 0;                                                // tijd die de hoofdlus tegoed heeft (1/16 us)
   uint8_t sysex_[Engine::kSysexMax];
-  float hold_[kAudioOut][DIREK_BLOCK_MAX];                              // modus 2: het laatste blok
-  float halfIn_[kAudioIn][DIREK_BLOCK_MAX], halfOut_[kAudioOut][DIREK_BLOCK_MAX];   // modus 3 en 4
+  float hold_[kAudioOut][kBlockMax];                              // modus 2: het laatste blok
+  float halfIn_[kAudioIn][kBlockMax], halfOut_[kAudioOut][kBlockMax];   // modus 3 en 4
   size_t full_ = 0, len_ = 0;                                        // modus 4: de bloklengte en hoeveel samples daarvan gerekend worden
   int grow_ = 0, wait_ = kGrowBlocks;                                // zoveel blokken op rij kon het langer; zoveel moeten het er zijn
   bool grew_ = false;                                                // de laatste verandering was langer
   float last_[kAudioOut] = {};                                       // de laatste sample van het vorige blok
   size_t tabM_ = 0, tabN_ = 0;                                       // voor deze lengtes gelden tabK_ en tabF_
-  uint8_t tabK_[DIREK_BLOCK_MAX];
-  float tabF_[DIREK_BLOCK_MAX];
+  uint8_t tabK_[kBlockMax];
+  float tabF_[kBlockMax];
   bool late_ = false, half_ = false, skipping_ = false;
   int lateRun_ = 0;                                                  // te late blokken op rij
   volatile bool mainTick_ = true;                                    // de hoofdlus heeft een ronde gedraaid

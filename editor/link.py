@@ -136,6 +136,9 @@ class SerialLink:
     def profile(self, on=True):
         self._send(proto.msg_profile(on))
 
+    def audio(self, rate, block):
+        self._send(proto.msg_audio(rate, block))
+
     def overload(self, mode):
         self._send(proto.msg_overload(mode))
 

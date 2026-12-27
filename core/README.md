@@ -28,6 +28,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
                                          // (zie projects/seed_mch_node/main.cpp: TIM5 op 19997 Hz)
    graph.setOverloadModes(true);         // optioneel: de editor kiest wat jouw audio-callback bij overbelasting doet;
                                          // lees het met graph.overloadMode() (0..4; direk::Host doet het al, zie stap 4)
+   graph.setAudioModes(rates, n, 8, 128, 48000, 48);   // optioneel: de editor kiest samplerate en blokgrootte uit deze; vraag dan in de
+                                         // hoofdlus graph.takeAudio(&rate, &blok) en zet je codec om (direk::Host vraagt het voor je)
    graph.deserialize(blob, len);         // optioneel: de bewaarde graph terugladen, voor de audio start
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
@@ -58,6 +60,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    host.setRxHold(MijnUsbHold);                       // optioneel: de pc laten wachten als de ontvangstring bijna vol is
    host.setClock(MijnTeller, tikkenPerUs);            // vrijlopende teller; zet ook de overbelastingsmodi aan
    host.setMidi(&mijnPoort);                          // optioneel: MIDI in voor en uit na elk blok, in de audio-callback
+   host.setAudioModes(ZetAudio, rates, n, 8, 128, 48000, 48);   // optioneel: samplerate en blokgrootte uit de editor; ZetAudio(rate, blok) stopt
+                                                      // de audio, zet de codec om, roept host.setAudio(rate, blok) aan en start weer
    store.begin(graph);                                // SAVE aansluiten en de bewaarde patch laden, voor de audio start
 
    audio-callback:      host.audio(in10, out10, n);
