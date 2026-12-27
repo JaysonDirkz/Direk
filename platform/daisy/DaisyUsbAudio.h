@@ -36,6 +36,7 @@ class DaisyUsbAudio {
     const uint32_t mask = __get_PRIMASK();       // de twee horen bij elkaar: de USB-interrupt leest ze
     __disable_irq();
     s.frames = s.frames + n; s.stamp = DWT->CYCCNT;
+    if (s.frac == kNoFrac) trim(kFrac);          // eerste blok na het instellen, zie pll()
     __set_PRIMASK(mask);
     if (!s.playing) s.in.drop();
     else if (s.in.ready(n)) {
@@ -193,6 +194,7 @@ class DaisyUsbAudio {
   // ---- PLL3: 16 MHz / 6 x (N + FRACN / 8192) / 16 = 49,152 MHz (libDaisy: N = 295, dus 48014 Hz) ----
   static constexpr uint32_t kN = 294;
   static constexpr int32_t kFrac = 7471;
+  static constexpr uint32_t kNoFrac = 0xFFFFFFFF;   // de breuk staat uit
   static constexpr float kPpmPerStep = 1e6f / (8192.0f * 294.912f);
   static void trim(int32_t f) {
     S& s = st();
@@ -203,8 +205,12 @@ class DaisyUsbAudio {
     RCC->PLL3FRACR = s.frac << RCC_PLL3FRACR_FRACN3_Pos;
     RCC->PLLCFGR |= RCC_PLLCFGR_PLL3FRACEN;
   }
-  static void pll(bool ours) {                   // N wisselt alleen met de PLL uit, dus met de audio stil
+  // N wisselt alleen met de PLL uit, dus met de audio stil. Hierna stelt libDaisy de SAI's in, en de HAL van ST kiest hun deler op de frequentie van
+  // PLL3. Die rekent hij fout uit als de breuk aan staat (HAL_RCCEx_GetPLL3ClockFreq telt het bit FRACEN als 256): 48 kHz werd 32 kHz. Dus
+  // blijft de breuk uit tot het eerste audioblok.
+  static void pll(bool ours) {
     S& s = st();
+    if (ours) { RCC->PLLCFGR &= ~RCC_PLLCFGR_PLL3FRACEN; s.frac = kNoFrac; }
     if (ours == s.pllOurs) return;
     if (ours) {
       s.pllN = RCC->PLL3DIVR & RCC_PLL3DIVR_N3; s.pllFrac = RCC->PLL3FRACR >> RCC_PLL3FRACR_FRACN3_Pos;
@@ -214,8 +220,7 @@ class DaisyUsbAudio {
     RCC->CR &= ~RCC_CR_PLL3ON;
     while (RCC->CR & RCC_CR_PLL3RDY) {}
     RCC->PLL3DIVR = (RCC->PLL3DIVR & ~RCC_PLL3DIVR_N3) | (ours ? (kN - 1) << RCC_PLL3DIVR_N3_Pos : s.pllN);
-    s.frac = 0xFFFFFFFF;
-    trim(ours ? kFrac : (int32_t)s.pllFrac);
+    if (!ours) { s.frac = kNoFrac; trim((int32_t)s.pllFrac); }
     RCC->CR |= RCC_CR_PLL3ON;
     while (!(RCC->CR & RCC_CR_PLL3RDY)) {}
     s.pllOurs = ours;
