@@ -485,12 +485,15 @@ python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeli
 python3 test/test_update.py       # nieuwe versies: kijken, downloaden, vervangen (met een webserver op localhost)
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI
-python3 test/test_web.py          # de compiler in TypeScript (web/src/core) geeft hetzelfde als die in Python
+python3 test/test_web.py          # de webpagina: compiler en weergave gelijk aan die in Python, en bedienen in een browser
 ```
 
-`test_web.py` heeft Node nodig, en een keer `npm ci --ignore-scripts` in `web/`. `tools/record.py` neemt op wat de Python-compiler doet in de andere
+`test_web.py` heeft Node en Chrome (of Edge) nodig, en een keer `npm ci --ignore-scripts` in `web/`. `tools/record.py` neemt op wat de Python-compiler doet in de andere
 suites en in willekeurige patches, boxteksten en berichten; `web/test/compare.ts` doet dezelfde aanroepen in TypeScript. Verandert er iets aan de
 compiler, boxtekst, het bestandsformaat of protocol, dan moet dat dus in `editor/` en in `web/src/core` gebeuren.
+Hetzelfde geldt voor de maten en plaatsen van boxen: `editor/canvas*.py` en `web/src/view/layout.ts` (`test/layout_cases.py` vergelijkt ze).
+De pagina (`web/src/main.ts`, gebouwd door `tools/build_web.py`) stuurt bij bedienen alleen de cellen die veranderen (`Device.turn`) en nooit
+SAVE of RESET. Het stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten.
 
 DaisySP staat in `$DAISYSP_DIR` of naast deze repository. Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

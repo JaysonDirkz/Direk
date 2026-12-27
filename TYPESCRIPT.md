@@ -1,6 +1,7 @@
 # Stappenplan: de editor naar TypeScript
 
-Voorstel van 2026-12-27. **Stand: stap 0 en 1 zijn af** (branch `typescript`). Over stap 2 en verder is nog niet besloten.
+Voorstel van 2026-12-27. **Stand: stap 0 en 1 zijn af, stap 2 is gebouwd en wacht op jouw proef met de sequencer** (branch
+`typescript`). Over stap 3 en verder is nog niet besloten.
 
 ## Wat het oplevert
 
@@ -102,6 +103,22 @@ Boxes veranderen kan nog niet.
 **Stopmoment:** ook als je hier stopt heb je iets bruikbaars: een bedieningspaneel voor je website en op de Daisy. De Python-editor blijft dan
 de plek om te bewerken.
 
+**Gebouwd (2026-12-28):** `py -3 tools/build_web.py` maakt `dist/Direk.html`, één bestand van 745 kB dat zonder internet werkt.
+
+| Controle | Uitkomst |
+|---|---|
+| Plaats, maat, tekst en aansluitingen van elke box, vergeleken met de Python-editor | 79.289 controles gelijk; ook je sequencer |
+| Elke soort bediening met de muis (los, in matrices, subpatches, if en loop) op een nagemaakte Daisy | 255 keer bediend, stand op de Daisy klopt steeds |
+| Een stand sturen zonder te compileren, vergeleken met compileren | dezelfde bytes |
+| 2048 boxes en 3000 draden: schuiven, zoomen, van dichtbij schuiven | 60 beelden per seconde in Chrome en Edge, minder dan 1 ms rekenwerk per beeld |
+| Je sequencer op de echte Daisy (gegevens doorgegeven via een hulpprogramma) | gelezen in 0,3 s, een knop gedraaid en teruggezet, daarna ongewijzigd |
+| Tabblad op de achtergrond | even veel waarden per seconde (334), uitlezen even snel |
+
+- De stilstaande delen worden in tegels getekend door een eigen thread; per beeld komen alleen de standen en waarden eroverheen.
+- De pagina bewaart niets op de Daisy: na uitzetten gelden weer de standen van de laatste keer bewaren.
+- Een geopend bestand bekijk en bedien je alleen op het scherm. Een patch naar de Daisy sturen hoort bij stap 3.
+- Overlappende boxes schuift de pagina niet uit elkaar, de Python-editor wel zodra je de patch opent.
+
 ### Stap 3: bewerken
 
 **Wat:** boxes en draden maken, verplaatsen en verwijderen, tekst typen met suggesties, subpatches, loops, kopiëren en plakken, uitlijnen,
@@ -150,16 +167,17 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 | Python en JavaScript rekenen en ordenen op details anders (afronden, deling bij negatieve getallen, `1` en `1.0`, volgorde van verzamelingen). | De vergelijking op bytes in stap 1 vindt dit. Waar Python een toevallige volgorde gebruikt, maak ik die eerst in Python vast. |
 | Expressies worden nu gelezen door Python zelf (`ast`). | Een eigen kleine lezer, met dezelfde goede en foute teksten getest. |
 | De patch op de Daisy wordt door de browser net anders ingepakt: je sequencer werd 4.440 in plaats van 4.421 bytes. | Ik vergelijk de uitgepakte inhoud. Een patch die de ruimte helemaal vult, past dan misschien net niet meer. |
-| De browser pakt sneltoetsen af (Ctrl+N en Ctrl+W bijvoorbeeld). | In stap 2 nagaan welke, en daarvoor met jou iets anders kiezen. |
-| Een tabblad op de achtergrond wordt door de browser afgeremd. | In stap 2 meten of uitlezen en verbinden dan goed blijven gaan. |
+| De browser pakt sneltoetsen af (Ctrl+N en Ctrl+W bijvoorbeeld). | Chrome houdt Ctrl+N, Ctrl+T, Ctrl+W en die drie met Shift voor zichzelf (volgens de broncode van Chromium, niet zelf getest). Voor stap 3 andere toetsen kiezen. |
+| Een tabblad op de achtergrond wordt door de browser afgeremd. | Gemeten in stap 2: uitlezen en waarden gaan gewoon door. |
 
 ## Uitgezocht in stap 0
 
 - Een klein programma met een eigen venster (WebView2, zit in Windows) kan met de seriële poort praten: het toont zelf een keuzevenster en daar
   staat de Daisy in. Een `Direk.exe` rond hetzelfde HTML-bestand kan dus.
 - De proef werkt in Chrome, Edge en Brave. Na het sluiten en opnieuw openen verbindt hij in geen van de drie vanzelf (getest door de gebruiker);
-  het kan zijn dat de poort pas na een tijdje weer zichtbaar is. De proef kijkt maar een keer, bij het openen. In stap 2: ook verbinden zodra
-  de poort er later bij komt (`connect` van Web Serial), en nagaan of de browser de toestemming bij een los bestand onthoudt.
+  het kan zijn dat de poort pas na een tijdje weer zichtbaar is. De proef keek maar een keer, bij het openen. De pagina van stap 2
+  verbindt ook als de poort er later bij komt: meteen als de browser dat meldt, en anders kijkt hij elke twee seconden. Nog open: of de browser
+  de toestemming bij een los bestand onthoudt. Staat er na opnieuw openen "klik op Verbinden", dan niet; bij "wacht op de Daisy" wel.
 - Nog open: of de browser de projectmap onthoudt. Dat volgt in stap 4.
 
 ## Wat jij nog moet beslissen
@@ -170,4 +188,4 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 
 ## Advies
 
-De vraag of het kan is beantwoord: ja, met nul verschillen. Stap 2 is de volgende, en ook los bruikbaar.
+De vraag of het kan is beantwoord: ja, met nul verschillen. Stap 2 is gebouwd, en ook los bruikbaar.

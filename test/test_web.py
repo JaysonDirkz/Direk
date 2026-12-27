@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""De TypeScript-versie van de compiler (web/src/core) tegen de Python-versie: elke aanroep die tools/record.py opneemt moet in TypeScript
+"""De webpagina (web/). Compiler: de TypeScript-versie van de compiler (web/src/core) tegen de Python-versie: elke aanroep die tools/record.py opneemt moet in TypeScript
 precies hetzelfde geven (dezelfde bytes, celindeling, tekst en foutmeldingen). Opnames staan in build/rec en worden opnieuw gemaakt als de
-editor, nodes.json, de test of de recorder nieuwer is. Nodig: node, en een keer `npm ci --ignore-scripts` in web/."""
+editor, nodes.json, de test of de recorder nieuwer is. Weergave: elke box en aansluiting op dezelfde plek als in de Python-editor, en de pagina
+zelf in een browser zonder venster met een nagemaakte Daisy. Nodig: node, Chrome of Edge, en een keer `npm ci --ignore-scripts` in web/."""
 import os
 import shutil
 import subprocess
@@ -52,17 +53,47 @@ def main():
         failed += bool(code)
         print(f"{'FAIL' if code else 'ok  '} {name}: {text}", flush=True)
 
+    def bundle(name, *more):
+        out = ROOT / "build" / f"{name}.mjs"
+        return out, *tool("esbuild/bin/esbuild", f"test/{name}.ts", "--bundle", f"--outfile={out}", "--log-level=warning", *(more or ("--platform=node", "--format=esm", "--target=node18")))
+
+    def steps(*cmds):
+        """Opdrachten na elkaar, tot er een mislukt."""
+        text = ""
+        for cmd in cmds:
+            code, text = cmd if isinstance(cmd[0], int) else run(cmd, cwd=ROOT)
+            if code:
+                return code, text
+        return 0, text.splitlines()[-1]
+
+    def places():
+        js_, *built = bundle("layout")
+        out = ROOT / "build" / "layout.json"
+        return steps(built, [sys.executable, ROOT / "test" / "layout_cases.py", out], [NODE, js_, out])
+
+    def turns():
+        js_, *built = bundle("turn")
+        return steps(built, [NODE, js_])
+
+    def page():
+        html = ROOT / "build" / "Direk-test.html"
+        js_, *built = bundle("page")
+        fake, *made = bundle("fakedaisy", "--format=iife")
+        return steps(built, made, [sys.executable, ROOT / "tools" / "build_web.py", html], [NODE, js_, html, fake])
+
     def both(what):
         _, out, how = record(what)
         return (what, 1, how) if out is None else (what, *run([NODE, js, out]), how)
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) - 2))) as pool:
-        types = pool.submit(tool, "typescript/bin/tsc", "-p", ".")
+        others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
+                  ("alleen een stand sturen", pool.submit(turns)), ("de pagina in een browser", pool.submit(page))]
         code, text = tool("esbuild/bin/esbuild", "test/compare.ts", "--bundle", "--platform=node", "--format=esm", "--target=node18", f"--outfile={js}", "--log-level=warning")
         check("bouwen", code, text or "goed")
         for what, *rest in pool.map(both, SUITES + RANDOM) if not code else ():
             check(what, rest[0], rest[1] if rest[0] else f"{rest[1].splitlines()[-1]} ({rest[2]})")
-        code, text = types.result()
-        check("typecontrole", code, text or "goed")
+        for name, x in others:
+            code, text = x.result()
+            check(name, code, text or "goed")
     print(f"{'ALLES OK' if not failed else f'{failed} mislukt'} ({time.time() - t0:.0f} s)")
     return 1 if failed else 0
 

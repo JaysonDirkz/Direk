@@ -28,6 +28,7 @@ export interface Compiled {
   ctrlLen: number;                                     // bytes aan het begin van het programma die een keer per blok draaien
   ctrl: Set<Uid>;                                      // de boxen in dat blokdeel
   mcuSets: Set<Uid>;                                   // bediening waarvan de MCU de stand zelf kan zetten
+  flat: Graph;                                         // de opengeklapte graph
   owner: Map<Uid, Uid>;                                // box in een subpatch -> de subpatch-box op het hoogste niveau
   delayWires: Map<Graph, LinkSet>;                     // de vertraagde draden in elke (sub)graph
   wire: (g: Graph, l: Link) => (number | null)[];      // de cellen met wat er door een draad gaat, een per kanaal
@@ -903,30 +904,13 @@ export class Compilation {
   private writeValues() {
     const s = this.s;
     for (const u of this.real) {
-      const n = this.node(u), spec = this.spec(u);
-      if (spec.grid) this.writeGrid(u, n, spec);
-      else if (holdsValue(n, spec)) {
-        const cell = this.valueCell(u), states = statesOf(n, spec) as number[];
-        if (states.length) s.shadow.delete(s.out.get(u)!.cell);       // de uitgang zelf is van de MCU
-        this.setValue(cell, toRaw(constValue(n, spec)));
-        states.forEach((v, k) => this.setValue(cell + 1 + k, toRaw(v)));
-      } else for (const c of this.cellsOf(u)) s.shadow.delete(c);
-      if (spec.widget === "trigger" && (n.hits ?? null) !== null) {
-        // de klikteller in toestandscel 0; een nieuwe box krijgt hem ook in cel 1 (wat de MCU al gezien heeft): geen puls bij het maken
-        const base = s.blocks.get(u)![0], raw = toRaw(n.hits!);
-        this.setValue(base, raw);
-        if (this.fresh.has(base)) this.setValue(base + 1, raw);
-      }
+      const n = this.node(u), spec = this.spec(u), { mine, mcu } = controlCells(s, u, n, spec);
+      for (const c of mcu) s.shadow.delete(c);
+      for (const [c, raw] of mine) this.setValue(c, raw);
+      // een nieuwe trigger krijgt de klikteller ook in cel 1 (wat de MCU al gezien heeft): geen puls bij het maken
+      const base = spec.widget === "trigger" && (n.hits ?? null) !== null ? s.blocks.get(u)![0] : null;
+      if (base !== null && this.fresh.has(base)) this.setValue(base + 1, toRaw(n.hits!));
     }
-  }
-
-  /** Matrix: de stand van elke cel, en welke cel de editor het laatst aanraakte. */
-  private writeGrid(u: Uid, n: GNode, spec: Spec) {
-    const s = this.s, out = s.out.get(u)!.cell, base = out + GRID_OUT, cells = gridCells(n);
-    for (let c = out; c < base; c++) s.shadow.delete(c);               // rij, kolom, waarde en index zijn van de MCU
-    if (isValueWidget(spec.grid)) cells.forEach((c, k) => this.setValue(base + k, toRaw(constValue(c, typeOf(c)))));   // (bij triggers een teller van de MCU)
-    statesOf(n, spec).forEach((v, k) => this.setValue(base + cells.length + k, toRaw(v as number)));
-    if ((n.touch ?? null) !== null) this.setValue(s.blocks.get(u)![0], toRaw(n.touch!));
   }
 
   /** De cellen met wat er door de platte draad l gaat, een per kanaal. */
@@ -966,7 +950,30 @@ export class Compilation {
     return {
       program: Uint8Array.from(prog), order: this.seq, outCell, watchN, delays: new LinkSet([...this.an.broken].map((l) => this.drawn.get(l) ?? l)),
       writes: [...this.writes].sort((a, b) => a[0] - b[0]), fresh: this.fresh, offsets: this.offsets, views, chan: new Map(real.map((u) => [u, [...this.cellsOf(u)]])),
-      ctrlLen: this.ctrlLen, ctrl: this.ctrl, mcuSets, wire: (_g, l) => this.wireCells(l), owner: new Map(), delayWires: new Map(), boxesUsed: 0, cellsUsed: 0,
+      ctrlLen: this.ctrlLen, ctrl: this.ctrl, mcuSets, wire: (_g, l) => this.wireCells(l), flat: this.g, owner: new Map(), delayWires: new Map(), boxesUsed: 0, cellsUsed: 0,
     };
   }
+}
+
+/** Van een box in de platte graph: de cellen die de editor zet, met hun waarde (mine), en de uitgangen die van de MCU zijn. Ook om alleen een
+ *  stand te sturen, zonder te compileren (Device.turn). */
+export function controlCells(s: Layout, u: Uid, n: GNode, spec: Spec): { mine: [number, number][]; mcu: number[] } {
+  const mine: [number, number][] = [], out = s.out.get(u)?.cell, states = statesOf(n, spec) as number[];
+  if (out === undefined) return { mine, mcu: [] };
+  const put = (cell: number, v: number) => { mine.push([cell, toRaw(v)]); };
+  let mcu: number[] = [];
+  if (spec.grid) {                                     // de stand van elke cel, en welke cel de editor het laatst aanraakte
+    const base = out + GRID_OUT, cells = gridCells(n);
+    mcu = Array.from({ length: GRID_OUT }, (_, k) => out + k);                        // rij, kolom, waarde en index
+    if (isValueWidget(spec.grid)) cells.forEach((c, k) => put(base + k, constValue(c, typeOf(c))));   // (bij triggers een teller van de MCU)
+    states.forEach((v, k) => put(base + cells.length + k, v));
+    if ((n.touch ?? null) !== null) put(s.blocks.get(u)![0], n.touch!);
+  } else if (holdsValue(n, spec)) {
+    const cell = out + (states.length ? STATE_OUT : 0);
+    if (states.length) mcu = [out];                    // de uitgang zelf
+    put(cell, constValue(n, spec));
+    states.forEach((v, k) => put(cell + 1 + k, v));
+  } else mcu = s.chs.get(u) ?? [out];
+  if (spec.widget === "trigger" && (n.hits ?? null) !== null) put(s.blocks.get(u)![0], n.hits!);
+  return { mine, mcu };
 }

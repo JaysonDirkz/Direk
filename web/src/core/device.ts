@@ -2,9 +2,9 @@
  *  die alleen de verschillen sturen. Het overnemen van wat er al op de MCU staat zit in adopt.ts. */
 import { DeviceAdopt } from "./adopt";
 import { Layout, sizeTxt, type Region } from "./common";
-import { Compilation, type Compiled } from "./compile";
+import { Compilation, controlCells, type Compiled } from "./compile";
 import { flatten, type Graph, type Part } from "./graph";
-import { GraphError, LIM, mcRole, NBUF, numArg, splitArgs, typeOf, ZB_WORDS, type Spec } from "./nodespec";
+import { GraphError, LIM, mcRole, NBUF, numArg, splitArgs, typeOf, ZB_WORDS, type GNode, type Spec } from "./nodespec";
 import { VREF } from "./patchpack";
 import { MEM_WRITE_MAX, msgMemWrite, msgProgCommit, msgProgWrite, msgReset, PROG_CHUNK, SPEC, type Pong } from "./protocol";
 import { linkKey, LinkMap, LinkSet, pyRound, sorted, sortBy, type Link, type Uid } from "./py";
@@ -150,22 +150,9 @@ export class Device extends DeviceAdopt {
   // ---- berichten ----------------------------------------------------------------------------------------------------------
   /** Bytes om te versturen, in volgorde. Roep dit direct na compile() aan, en alleen als de verbinding er is. */
   frames(c: Compiled): Uint8Array[] {
-    const out: Uint8Array[] = [];
-    if (this.needReset) out.push(msgReset());
+    const out = this.needReset ? [msgReset()] : [], old = this.sent;
     this.needReset = false;
-    // Cellen die de editor beheert (shadow: constanten, standen, triggers) bewaart de MCU bij SAVE; de rest krijgt alleen een beginwaarde.
-    let run: { at: number; vals: number[]; keep: boolean } | null = null;
-    const flush = () => { if (run) out.push(msgMemWrite(run.at, run.vals, run.keep)); };
-    for (const [addr, raw] of c.writes) {
-      const keep = this.layout.shadow.has(addr);
-      if (run && addr === run.at + run.vals.length && run.vals.length < MEM_WRITE_MAX && keep === run.keep) run.vals.push(raw);
-      else {
-        flush();
-        run = { at: addr, vals: [raw], keep };
-      }
-    }
-    flush();
-    const old = this.sent;
+    out.push(...this.writeFrames(c.writes));
     if (old && sameBytes(old.prog, c.program) && old.watch === c.watchN && old.ctrl === c.ctrlLen) return out;
     // De MCU heeft een programmabuffer en staat stil tussen de eerste PROG_WRITE en de COMMIT: stuur alleen de stukken die veranderd zijn.
     for (let off = 0; off < c.program.length; off += PROG_CHUNK) {
@@ -174,6 +161,41 @@ export class Device extends DeviceAdopt {
     }
     out.push(msgProgCommit(c.program.length, c.watchN, c.ctrlLen));
     this.sent = { prog: c.program, watch: c.watchN, ctrl: c.ctrlLen };
+    return out;
+  }
+
+  /** Alleen standen die veranderd zijn, zonder te compileren: [nummer in de platte graph, box in de patch]. Geeft dezelfde berichten als
+   *  compile() en frames(); `c` is de laatste compilatie, en die moet al verstuurd zijn. */
+  turn(c: Compiled, changed: Iterable<readonly [Uid, GNode]>): Uint8Array[] {
+    const { shadow } = this.layout, writes = new Map<number, number>();
+    for (const [f, { val, hits, touch, cells }] of changed) {
+      const n = c.flat.nodes.get(f);
+      if (!n) continue;
+      Object.assign(n, { val, hits, touch }, cells ? { cells: cells.map((x) => ({ ...x })) } : {});
+      for (const [cell, raw] of controlCells(this.layout, f, n, typeOf(n)).mine) {
+        if (shadow.get(cell) === raw) continue;
+        writes.set(cell, raw);
+        shadow.set(cell, raw);
+      }
+    }
+    return this.writeFrames(sortBy(writes, (w) => w[0]));
+  }
+
+  /** De waarden voor in de cellen, op adres; opvolgende cellen samen in een bericht. */
+  private writeFrames(writes: [number, number][]): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    // Cellen die de editor beheert (shadow: constanten, standen, triggers) bewaart de MCU bij SAVE; de rest krijgt alleen een beginwaarde.
+    let run: { at: number; vals: number[]; keep: boolean } | null = null;
+    const flush = () => { if (run) out.push(msgMemWrite(run.at, run.vals, run.keep)); };
+    for (const [addr, raw] of writes) {
+      const keep = this.layout.shadow.has(addr);
+      if (run && addr === run.at + run.vals.length && run.vals.length < MEM_WRITE_MAX && keep === run.keep) run.vals.push(raw);
+      else {
+        flush();
+        run = { at: addr, vals: [raw], keep };
+      }
+    }
+    flush();
     return out;
   }
 }
