@@ -44,7 +44,7 @@ def zip_tree(src, zip_path):
 
 def main():
     spec = os.path.join(ROOT, "packaging", "direk.spec")
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+    subprocess.run([sys.executable, "-OO", "-m", "PyInstaller", "--noconfirm", "--clean",
                     "--distpath", DIST, "--workpath", WORK, spec], check=True)
     if sys.platform == "win32":
         app = os.path.join(DIST, "Direk.exe")

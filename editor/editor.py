@@ -952,7 +952,23 @@ def _call_job(job):
     fn(*args)
 
 
+def leave_readonly_dir():
+    """De app start in de map waar hij staat, en daar komen ook de patches. Kan daar niets bewaard worden (het schijfje van de Daisy, of
+    "/" bij een macOS-app), ga dan naar Documenten of anders de thuismap."""
+    probe = os.path.join(os.getcwd(), f".direk-{os.getpid()}")
+    try:
+        with open(probe, "x"):
+            pass
+        os.remove(probe)
+        return
+    except OSError:
+        pass
+    home = os.path.expanduser("~")
+    docs = os.path.join(home, "Documents")
+    os.chdir(docs if os.path.isdir(docs) else home)
+
+
 if __name__ == "__main__":
-    if getattr(sys, "frozen", False) and os.getcwd() in ("/", ""):
-        os.chdir(os.path.expanduser("~"))   # een macOS-app start in "/": dan openen de bestandsvensters in de thuismap
+    if getattr(sys, "frozen", False):
+        leave_readonly_dir()
     Editor().run()
