@@ -55,6 +55,20 @@ class DaisyUsbAudio {
   }
 
   // ---- voor DaisyUsb.h: alles hieronder ----
+  // Een klaargezet pakket van verzend-endpoint n weggooien. Moet voor het sluiten: de HAL van ST sluit een endpoint ook als het nog aan staat en
+  // zet dan zijn buffernummer op 0. Zo houdt het pakket de buffer van endpoint 0 bezet, en kan de Daisy zich niet meer aanmelden.
+  static void cancelIn(uint8_t n) {
+    USB_OTG_INEndpointTypeDef* const ep = (USB_OTG_INEndpointTypeDef*)(USB_OTG_FS_PERIPH_BASE + USB_OTG_IN_ENDPOINT_BASE + n * USB_OTG_EP_REG_SIZE);
+    if (ep->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
+      ep->DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
+      for (int i = 0; i < 2000 && !(ep->DIEPINT & USB_OTG_DIEPINT_INEPNE); i++) {}
+      ep->DIEPCTL |= USB_OTG_DIEPCTL_EPDIS | USB_OTG_DIEPCTL_SNAK;
+      for (int i = 0; i < 2000 && !(ep->DIEPINT & USB_OTG_DIEPINT_EPDISD); i++) {}
+      ep->DIEPINT = USB_OTG_DIEPINT_EPDISD | USB_OTG_DIEPINT_INEPNE;
+    }
+    USB_FlushTxFifo(USB_OTG_FS, n);
+  }
+
   // Met de audio en de USB-interrupt stil: deze indeling (0, 0 = uit), samplerate en blokgrootte. fresh: USB is losgekoppeld; anders
   // verandert alleen de blokgrootte en gaan de stromen door.
   static void configure(uint32_t in, uint32_t out, uint32_t rate, uint32_t block, bool fresh) {
@@ -128,7 +142,7 @@ class DaisyUsbAudio {
     s.lastSof = now;
     trim(kFrac + (int32_t)(ppm / kPpmPerStep + (ppm < 0 ? -0.5f : 0.5f)));
     // Haalt de computer een klaargezet pakket niet op, dan blijft het in de USB-kern vastzitten: na 2 ms weggooien en opnieuw
-    if (s.recording && ++s.idle >= 2) { unstick(); send(d); }
+    if (s.recording && ++s.idle >= 2) { cancelIn(kEp); send(d); }
   }
 
  private:
@@ -161,7 +175,7 @@ class DaisyUsbAudio {
   static void record(USBD_HandleTypeDef* d, uint8_t alt) {
     S& s = st();
     const uint8_t ep = 0x80 | kEp;
-    if (s.recording) { s.recording = false; USBD_LL_FlushEP(d, ep); USBD_LL_CloseEP(d, ep); d->ep_in[kEp].is_used = 0; }
+    if (s.recording) { s.recording = false; cancelIn(kEp); USBD_LL_CloseEP(d, ep); d->ep_in[kEp].is_used = 0; }
     if (!alt) return;
     USBD_LL_OpenEP(d, ep, USBD_EP_TYPE_ISOC, packet(s.nOut)); d->ep_in[kEp].is_used = 1;
     USBD_LL_FlushEP(d, ep);
@@ -179,18 +193,6 @@ class DaisyUsbAudio {
   }
 
   static USB_OTG_DeviceTypeDef* dev() { return (USB_OTG_DeviceTypeDef*)(USB_OTG_FS_PERIPH_BASE + USB_OTG_DEVICE_BASE); }
-  static void unstick() {
-    USB_OTG_INEndpointTypeDef* const ep = (USB_OTG_INEndpointTypeDef*)(USB_OTG_FS_PERIPH_BASE + USB_OTG_IN_ENDPOINT_BASE + kEp * USB_OTG_EP_REG_SIZE);
-    if (ep->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
-      ep->DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
-      for (int i = 0; i < 2000 && !(ep->DIEPINT & USB_OTG_DIEPINT_INEPNE); i++) {}
-      ep->DIEPCTL |= USB_OTG_DIEPCTL_EPDIS | USB_OTG_DIEPCTL_SNAK;
-      for (int i = 0; i < 2000 && !(ep->DIEPINT & USB_OTG_DIEPINT_EPDISD); i++) {}
-      ep->DIEPINT = USB_OTG_DIEPINT_EPDISD | USB_OTG_DIEPINT_INEPNE;
-    }
-    USB_FlushTxFifo(USB_OTG_FS, kEp);
-  }
-
   // ---- PLL3: 16 MHz / 6 x (N + FRACN / 8192) / 16 = 49,152 MHz (libDaisy: N = 295, dus 48014 Hz) ----
   static constexpr uint32_t kN = 294;
   static constexpr int32_t kFrac = 7471;

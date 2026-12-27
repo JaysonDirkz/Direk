@@ -46,7 +46,11 @@ class DaisyUsb {
     s.desc.GetDeviceDescriptor = device; s.desc.GetSerialStrDescriptor = serial; s.desc.GetInterfaceStrDescriptor = name;
     if (USBD_Init(&hUsbDeviceFS, &s.desc, DEVICE_FS) != USBD_OK || USBD_RegisterClass(&hUsbDeviceFS, &s.cls) != USBD_OK
         || USBD_CDC_RegisterInterface(&hUsbDeviceFS, &USBD_Interface_fops_FS) != USBD_OK) return false;
-    fifos();
+    // Het geheugen van de USB-kern (1024 woorden) verdelen: ontvangst, EP0, serieel, de stuurlijn daarvan, schijf, audio (een pakket van
+    // 768 bytes is 192 woorden)
+    HAL_PCDEx_SetRxFiFo(&hpcd_USB_OTG_FS, 0x140);
+    static const uint16_t tx[] = {0x20, 0x80, 0x10, 0x80, 0x100};
+    for (uint8_t k = 0; k < 5; k++) HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, k, tx[k]);
     s.running = true;
     start();
     HAL_PWREx_EnableUSBVoltageDetector();
@@ -73,11 +77,6 @@ class DaisyUsb {
     S& s = st();
     if (!s.away || now - s.since < 500) return;   // lang genoeg weg dat de computer het merkt
     s.away = false;
-    // De USB-kern van voren af aan, zoals na het inschakelen: de HAL sluit een endpoint zonder een pakket dat nog klaarstaat weg te gooien. Na
-    // het spelen van geluid bleef endpoint 4 zo aan staan, en dan antwoordde de Daisy de computer niet meer.
-    DaisyUsbDrive::IrqOff off;
-    HAL_PCD_Init(&hpcd_USB_OTG_FS);
-    fifos();
     start();
   }
 
@@ -105,13 +104,6 @@ class DaisyUsb {
     if (DaisyUsbAudio::on()) USB_OTG_FS->GINTMSK |= USB_OTG_GINTMSK_SOFM;
     else USB_OTG_FS->GINTMSK &= ~USB_OTG_GINTMSK_SOFM;
     USBD_Start(&hUsbDeviceFS);
-  }
-  static void fifos() {
-    // Het geheugen van de USB-kern (1024 woorden) verdelen: ontvangst, EP0, serieel, de stuurlijn daarvan, schijf, audio (een pakket van
-    // 768 bytes is 192 woorden)
-    HAL_PCDEx_SetRxFiFo(&hpcd_USB_OTG_FS, 0x140);
-    static const uint16_t tx[] = {0x20, 0x80, 0x10, 0x80, 0x100};
-    for (uint8_t k = 0; k < 5; k++) HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, k, tx[k]);
   }
 
   // ---- descriptors ----
@@ -173,7 +165,9 @@ class DaisyUsb {
     if (st().drive) DaisyUsbDrive::open(d);
     return r;
   }
+  // Ook als de computer weggaat terwijl er nog pakketten klaarstaan: een andere verdeling, of de kabel eruit terwijl de Daisy stroom houdt
   static uint8_t deinit(USBD_HandleTypeDef* d, uint8_t idx) {
+    for (uint8_t ep = 1; ep <= DaisyUsbAudio::kEp; ep++) DaisyUsbAudio::cancelIn(ep);
     if (st().drive) DaisyUsbDrive::close(d);
     DaisyUsbAudio::close(d);
     return USBD_CDC.DeInit(d, idx);
