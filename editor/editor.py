@@ -42,6 +42,7 @@ import dearpygui.dearpygui as dpg
 
 import dropfiles
 import subfiles
+import update
 from canvas import ALIGN_MENU, Canvas, box_width, suggestions
 from compiler import Device
 from link import list_port_names
@@ -50,6 +51,7 @@ from ed_device import EditorDevice
 from ed_draw import EditorDraw
 from ed_files import EditorFiles
 from ed_help import EditorHelp
+from ed_update import EditorUpdate
 from patchfile import EXT, is_patch_text
 from ui_style import (
     ALIGN_KEYS, ALIGN_LABELS, CANVAS_MARGIN, COLOR_MODES, DEFAULT_UPDATE_HZ, DOUBLE_CLICK_S, EDIT_H, EDIT_LINE,
@@ -61,7 +63,7 @@ from ui_style import (
 use_palette(globals())                          # de kleurnamen (BG, BOX_FILL, ...): zie ui_style.set_palette
 
 
-class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
+class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp, EditorUpdate):
     def __init__(self):
         self.cv = Canvas()
         self.link = None
@@ -121,6 +123,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         self.reconnect_port = None      # poort weggevallen: deze opnieuw proberen (tot het lukt of de gebruiker iets kiest)
         self.reconnect_pong, self.reconnect_at, self.reconnect_tries = None, None, 0   # PONG van voor het wegvallen
         self.auto_connect_at = None
+        self.init_update()
         self._mc_warned = False
         self._canvas_size = (2000, 1200)
         self._focus_in = 0
@@ -169,6 +172,11 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                 dpg.add_button(label="Opslaan en laden", callback=lambda *_: self.load_answer("save"))
                 dpg.add_button(label="Laden zonder opslaan", callback=lambda *_: self.load_answer("discard"))
                 dpg.add_button(label="Annuleren", callback=lambda *_: self.load_answer("cancel"))
+        with dpg.window(tag="update_modal", modal=True, show=False, label="Nieuwe versie", pos=[220, 180], width=480, autosize=False):
+            self.upd_text = dpg.add_text("", wrap=450)
+            with dpg.group(horizontal=True):
+                self.upd_go = dpg.add_button(label="Downloaden en opnieuw starten", callback=lambda *_: self.run_update())
+                dpg.add_button(label="Later", callback=lambda *_: dpg.configure_item("update_modal", show=False))
         with dpg.window(tag="wire_menu", popup=True, show=False, no_title_bar=True, autosize=True):   # rechtsklik op een draad
             dpg.add_button(tag="wire_menu_blk", label="Block Delay On (B)", callback=lambda *_: self.wire_menu_do("blk"))
             dpg.add_button(label="Delete Wire (Delete)", callback=lambda *_: self.wire_menu_do("del"))
@@ -232,6 +240,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
                 dpg.add_spacer(width=8)
                 self.port_combo = dpg.add_combo(list_port_names(), width=170, callback=self.on_port_combo)
                 self.connect_btn = dpg.add_button(label="Connect", callback=self.toggle_connect)
+                self.upd_btn = dpg.add_button(label="", show=False, callback=lambda *_: self.show_update())   # alleen als er een nieuwe versie is
                 self.status = dpg.add_text("o niet verbonden", color=ERR_RED)
                 try:                                       # in de menubalk hebben invoervelden geen kader: geef ze er een
                     with dpg.theme() as field_theme:
@@ -848,7 +857,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         het, herstelt de editor zich en lopen de andere stappen gewoon door (de editor valt nooit om)."""
         for step in (self.run_callbacks, self.auto_connect, self.maybe_reconnect, self.take_dropped, self.show_load_modal, self.check_sub_files,
                      self.handle_input, self.process_canvas_events, self.sync_edit_widget,
-                     self.update_suggestions, self.poll_events, self.maybe_save, self.maybe_push, self.draw_changes,
+                     self.update_suggestions, self.poll_events, self.poll_update, self.maybe_save, self.maybe_push, self.draw_changes,
                      self.update_log, self.cv.mark_good):
             self.guarded(step)
         self._was_editing = self.cv.edit is not None         # stond er aan het eind van dit frame een bewerking open?
@@ -930,6 +939,7 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         dpg.render_dearpygui_frame()                                # het venster moet bestaan voordat we het slepen aanzetten
         dropfiles.install(VIEWPORT_TITLE)
         dpg.set_primary_window("main", True)
+        self.start_update_check()
         self.guarded(self.auto_select_port)                        # precies een poort: die kiezen en verbinden
         while dpg.is_dearpygui_running():
             self.frame()
@@ -938,6 +948,8 @@ class Editor(EditorDraw, EditorFiles, EditorDevice, EditorHelp):
         if self.link:
             self.link.close()
         dpg.destroy_context()
+        if self.upd_done:
+            update.start(self.upd_done)
 
 
 def _call_job(job):
