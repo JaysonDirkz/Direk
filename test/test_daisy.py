@@ -1291,7 +1291,7 @@ def get_dump(h):
             break
     if not r.done or r.retries:
         ok("get_dump: compleet zonder herhalen", False, str((r.done, r.failed, r.retries)))
-    return {"plen": r.plen, "watch": r.watch, "ctrl": r.ctrl, "ovl": r.ovl, "rate": r.rate, "block": r.block, "prog": r.buf[proto.DUMP_PROG], "cells": r.cells, "meta": r.buf[proto.DUMP_META]}
+    return {"plen": r.plen, "watch": r.watch, "ctrl": r.ctrl, "ovl": r.ovl, "rate": r.rate, "block": r.block, "usb": r.usb, "prog": r.buf[proto.DUMP_PROG], "cells": r.cells, "meta": r.buf[proto.DUMP_META]}
 
 
 def test_dump_loss():
@@ -2505,6 +2505,73 @@ def test_overload():
     h.close()
 
 
+def test_usb_audio():
+    """USB_AUDIO: usb.in en usb.out, de indeling uit de editor (opslagbeeld, dump-kop), en de overbelastingsmodi met kanalen die er niet zijn."""
+    g = Graph()
+    u = [g.add_node("usb.in", [k], (60 * k, 0)) for k in (0, 1, 5, 7)]
+    half = g.add_node("*", [0.5], (0, 40)); g.connect(u[0], half, 0)
+    for src, d in ((half, ("usb.out", 0)), (u[1], ("usb.out", 1)), (u[1], ("usb.out", 6)), (u[2], ("dac", 2)), (u[3], ("dac", 3)), (u[0], ("dac", 9))):
+        g.connect(src, g.add_node(d[0], [d[1]], (0, 80)), 0)
+    U = {next(n["id"] for n in proto.SPEC["nodes"] if n["name"] == k) for k in ("usb.in", "usb.out")}
+    h = Harness7(); dev, p = connect(h)
+    ok("usb: zonder setUsbAudio kent de kern ze niet (PONG)", not U & p["supported"] and not p["flags"] & 16 and "adc" in {proto.SPEC["nodes"][i]["name"] for i in p["supported"]})
+    try:
+        dev.compile(g); bad = False
+    except GraphError:
+        bad = True
+    ok("usb: ... en de editor weigert de patch", bad)
+    h.send(proto.msg_usb_audio(4, 4))
+    ok("usb: ... en USB_AUDIO geeft BAD_CMD", h.errors()[-1] == ("BAD_CMD", proto.CMD["USB_AUDIO"]), str(h.errors()))
+    h.close()
+    # een programma met usb.in dat toch komt: weigeren, want die pointers zijn er niet
+    h = Harness7(); dev, p = connect(h); dev.supported = None
+    h.events.clear(); h.send_all(dev.frames(dev.compile(g)))
+    ok("usb: ... en de kern een programma ermee (BAD_OP)", any(e[0] == "BAD_OP" for e in h.errors()), str(h.errors()))
+    h.close()
+    h = Harness7(); h.cmd("AUDDECL 1"); h.cmd("USBDECL 1"); dev, p = connect(h)
+    ok("usb: met setUsbAudio wel", U <= p["supported"] and p["flags"] & 16)
+    c = dev.compile(g); h.send_all(dev.frames(c)); h.events.clear()
+    for a, b in ((4, 2), (5, 3), (8, 8), (0, 6), (10, 0), (254, 10)):
+        h.send(proto.msg_usb_audio(a, b))
+    ok("usb: wat niet kan: BAD_VALUE", [e[0] for e in h.errors()] == ["BAD_VALUE"] * 6, str(h.errors()))
+    x = [[f32(math.sin(i / 5 + k)) for i in range(48)] for k in range(8)]
+    for k in range(8):
+        h.usb(k, x[k])
+    zero = [0.0] * 48
+    def check(name, a, b, out):
+        out = [[f32(v) for v in o] for o in out]             # het harnas schrijft 9 cijfers
+        want = lambda k: x[k] if k < a else zero
+        ok(f"usb {a}x{b}, {name}: usb.in naar dac", out[9] == want(0) and out[2] == want(5) and out[3] == want(7), str((out[9][:3], out[2][:3])))
+        ok(f"usb {a}x{b}, {name}: usb.out", all((out[10 + k] == [f32(v * 0.5) for v in want(0)] if k == 0 else out[10 + k] == want(1) if k in (1, 6) else out[10 + k] == zero) if k < b
+                                                else out[10 + k] == [] for k in range(8)), str([o[:3] for o in out[10:]]))
+    h.misc.clear(); h.cmd("HLOOP 1"); h.misc.clear()
+    for a, b in ((8, 0), (6, 2), (4, 4), (2, 6), (0, 8), (0, 0)):
+        h.send(proto.msg_usb_audio(a, b)); h.cmd("HLOOP 2"); h.cmd("HLOOP 3")
+        h.misc = [m for m in h.misc if m != "HP"]
+        ok(f"usb {a}x{b}: de firmware zet het een keer om", h.misc[0] == f"USB {a} {b}" and len(h.misc) == 2, str(h.misc)); h.misc.clear()
+        check("process", a, b, h.run(48))
+        for m in range(5):
+            h.send(proto.msg_overload(m)); h.cmd("HLOOP 4"); h.cmd("HRUN 48 10"); h.cmd("HRUN 48 10")
+            check(f"Host modus {m}", a, b, h.out)
+    # te zwaar, in elke modus: alleen kanalen die er zijn, en stilte in modus 1
+    h.send(proto.msg_usb_audio(2, 6))
+    for m in range(5):
+        h.send(proto.msg_overload(m)); h.cmd("HLOOP 5")
+        for _ in range(12):
+            h.cmd("HRUN 48 1500")
+        ok(f"usb: te zwaar in modus {m}", all(len(o) == 48 for o in h.out[:16]) and h.out[16] == h.out[17] == [], str([len(o) for o in h.out]))
+        if m == 1:
+            ok("usb: modus 1 geeft stilte op usb.out", h.out[11] == zero, str(h.out[11][:4]))
+    h.send(proto.msg_overload(0)); h.cmd("HLOOP 6")
+    h.events.clear(); d = get_dump(h)
+    ok("usb: dump-kop", d.get("usb") == (2, 6), str(d.get("usb")))
+    h.send(proto.msg_save()); h.poll(10)
+    h.send(proto.msg_usb_audio(8, 0)); h.misc.clear(); h.cmd("REBOOT"); h.cmd("HLOOP 1")
+    ok("usb: bewaard, na het opstarten weer 2x6", h.booted and h.misc and h.misc[0] == "USB 2 6", str((h.booted, h.misc)))
+    check("na het opstarten", 2, 6, h.run(48))
+    h.close()
+
+
 def test_audio_modes():
     """AUDIO: samplerate en blokgrootte uit de editor, ook in het opslagbeeld en de dump-kop; korte blokken: een tick per ~ms."""
     g = Graph()
@@ -3129,7 +3196,7 @@ def test_block_diff(n_graphs=40):
 
 
 def main():
-    for t in (test_protocol, test_audio_modes, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

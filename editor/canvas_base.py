@@ -204,7 +204,7 @@ NAMES = LOOKUP    # getypte naam (kleine letters, incl. aliassen) -> node-spec
 
 
 # In- en uitgangen van de MCU: deze boxes krijgen een eigen kleur in de editor
-AUDIO_IO = {"adc", "dac", "bus.adc", "bus.dac"}
+AUDIO_IO = {"adc", "dac", "bus.adc", "bus.dac", "usb.in", "usb.out"}
 
 
 # MIDI-boxes: wat er geleerd/gekoppeld kan worden. 'cc' = kanaal + controllernummer, 'note'/'bend' = alleen het kanaal

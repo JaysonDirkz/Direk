@@ -177,7 +177,8 @@ bool Engine::audioOk(uint32_t rate, uint16_t block) const {
 }
 
 bool Engine::takeAudio(uint32_t* rate, uint16_t* block) {
-  if (audRate_ == setRate_ && audBlock_ == setBlock_) return false;
+  if (audRate_ == setRate_ && audBlock_ == setBlock_ && usbIn_ == setUsbIn_ && usbOut_ == setUsbOut_) return false;
+  setUsbIn_ = usbIn_; setUsbOut_ = usbOut_;
   *rate = setRate_ = audRate_; *block = setBlock_ = audBlock_;
   return true;
 }
@@ -185,6 +186,7 @@ bool Engine::takeAudio(uint32_t* rate, uint16_t* block) {
 // ---- DaisySP-instanties --------------------------------------------------------------------
 static inline bool isDsp(uint8_t op) { return op >= DIREK_DSP_FIRST && op < DIREK_NTYPES; }
 
+static inline bool usbOp(uint8_t op) { return op == DIREK_USB_IN || op == DIREK_USB_OUT; }   // alleen met setUsbAudio
 static inline bool supported(uint8_t op) {
 #ifdef DIREK_DAISYSP
   if (DIREK_SUPPORTED_DSP[op >> 3] & (1u << (op & 7))) return true;
@@ -345,6 +347,12 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       audRate_ = rate; audBlock_ = block;
       break;
     }
+    case DIREK_CMD_USB_AUDIO:                   // kanalen naar de patch, kanalen terug, zie setUsbAudio
+      if (plen != 2) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
+      if (!usbCan_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_USB_AUDIO); break; }
+      if (!usbOk(p[0], p[1])) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
+      usbIn_ = p[0]; usbOut_ = p[1];
+      break;
     case DIREK_CMD_PROFILE:                     // 1 = rekentijd per box meten en elke seconde sturen, 0 = uit
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!profiler_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_PROFILE); break; }
@@ -381,10 +389,12 @@ void Engine::cmdPing() {
     b[10 + i] |= DIREK_SUPPORTED_DSP[i];
 #endif
   }
+  if (!usbCan_)
+    for (int t = 0; t < DIREK_NTYPES; t++) if (usbOp((uint8_t)t)) b[10 + t / 8] &= (uint8_t)~(1u << (t & 7));
   uint8_t* q = b + 10 + DIREK_BITMAP_BYTES;
   wr16(q, plen_[active_]); wr16(q + 2, DIREK_REPORT_HZ); wr16(q + 4, cellsDivMs);
   wr32(q + 6, (uint32_t)(sr_ + 0.5f));
-  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0) | (audN_ ? 8 : 0));   // bit 0: MIDI (+ learn), bit 1: profiler, bit 2: OVERLOAD, bit 3: AUDIO
+  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0) | (audN_ ? 8 : 0) | (usbCan_ ? 16 : 0));   // bit 0: MIDI (+ learn), 1: profiler, 2: OVERLOAD, 3: AUDIO, 4: USB_AUDIO
   // de pool (bytes, snel en groot) en de grootte van elk DaisySP-object op deze firmware (in eenheden van 8 bytes; 0 = niet ingebouwd)
   q += 11;
   const uint32_t fb = memW_[0] * 4, bb = memW_[1] * 4;
@@ -469,7 +479,7 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     uint8_t op = p[pc];
     if (op >= DIREK_NTYPES) FAIL(DIREK_ERR_BAD_OP);
     uint8_t il = DIREK_ILEN[op];
-    if (il == 0 || pc + il > len || !supported(op)) FAIL(DIREK_ERR_BAD_OP);
+    if (il == 0 || pc + il > len || !supported(op) || (usbOp(op) && !usbCan_)) FAIL(DIREK_ERR_BAD_OP);
     words += 3u + DIREK_NIN[op] + (il > immAt(op) || op == DIREK_NOISE ? 2u : (DIREK_NSTATE[op] ? 1u : 0u));
     if (words > kDecWords) FAIL(DIREK_ERR_TOO_BIG);
     if ((unsigned)rd16(p + pc + 1) + DIREK_NOUT[op] > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);   // alle uitgangscellen (midi.in: 4)
@@ -689,7 +699,8 @@ void Engine::stepDump() {
     while (e > 0 && meta_[e - 1] == 0) e--;                // tot de laatste byte die niet 0 is
     b[0] = 0; wr16(b + 1, plen_[a]); wr16(b + 3, watch_); wr16(b + 5, clen_[a]); b[7] = ovl_; wr16(b + 8, (uint16_t)e);
     wr32(b + 10, audRate_); wr16(b + 14, audBlock_);
-    if (send(DIREK_EVT_DUMP, b, 16)) dumpOn_ = false;
+    b[16] = usbIn_; b[17] = usbOut_;
+    if (send(DIREK_EVT_DUMP, b, 18)) dumpOn_ = false;
     return;
   }
   while (dumpOn_) {
@@ -810,7 +821,7 @@ void Engine::stepProfile(uint32_t now) {
 }
 
 // ---- permanent geheugen --------------------------------------------------------------
-// Beeld: [0xB9][versie][ntypes][plen u16][watch u16][div u16][blokdeel u16][overbelasting u8][metalengte u16][aantal cellen u16][samplerate u32][blokgrootte u16]
+// Beeld: [0xB9][versie][ntypes][plen u16][watch u16][div u16][blokdeel u16][overbelasting u8][metalengte u16][aantal cellen u16][samplerate u32][blokgrootte u16][usb in][usb uit]
 //        [programma][bitmap van de bewaarde cellen, 256 bytes][hun waarden x4][meta tot de laatste gebruikte byte][crc8]
 // Alleen de cellen die de editor beheert (keep_) en alleen de gebruikte meta: meestal een paar kB in plaats van 29 kB, en een
 // sequencer die loopt verandert het beeld niet (zijn toestand gaat er niet in).
@@ -826,7 +837,7 @@ size_t Engine::serialize(uint8_t* buf, size_t cap) const {
   buf[0] = 0xB9; buf[1] = DIREK_PROTOCOL_VERSION; buf[2] = DIREK_NTYPES;
   wr16(buf + 3, (uint16_t)plen); wr16(buf + 5, watch_); wr16(buf + 7, cellsDivMs); wr16(buf + 9, clen_[a]); buf[11] = ovl_;
   wr16(buf + 12, (uint16_t)mlen); wr16(buf + 14, (uint16_t)ncell);
-  wr32(buf + 16, audRate_); wr16(buf + 20, audBlock_);
+  wr32(buf + 16, audRate_); wr16(buf + 20, audBlock_); buf[22] = usbIn_; buf[23] = usbOut_;
   uint8_t* q = buf + kBlobHead;
   memcpy(q, prog_[a], plen); q += plen;
   memcpy(q, keep_, sizeof keep_); q += sizeof keep_;
@@ -859,6 +870,7 @@ bool Engine::deserialize(const uint8_t* buf, size_t len) {
   if (div) cellsDivMs = div;
   ovl_ = buf[11] <= 4 ? buf[11] : 0;
   if (audioOk(rd32(buf + 16), rd16(buf + 20))) { audRate_ = rd32(buf + 16); audBlock_ = rd16(buf + 20); }
+  if (usbCan_ && usbOk(buf[22], buf[23])) { usbIn_ = buf[22]; usbOut_ = buf[23]; }
   active_ = other;
   wake();
   return true;
@@ -1136,7 +1148,8 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
   const uint16_t plen = plen_[a];
   const DWord* const dec = dec_[a];
   const uint16_t dlen = dlen_[a], dctl = dctl_[a], dfirst = dfirst_[a];
-  for (int ch = 0; ch < kAudioOut; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
+  const int nin = usbCan_ ? kAllIn : kAudioIn, nout = usbCan_ ? kAllOut : kAudioOut;
+  for (int ch = 0; ch < nout; ch++) if (out && out[ch]) memset(out[ch], 0, n * sizeof(float));
   if (nom_ != (uint32_t)span || evProg_ != a) { evProg_ = a; tickIn_ = 0; wake(); }   // ander programma of andere blokgrootte (blocksize)
   blk_ = (uint32_t)n; nom_ = (uint32_t)span;
   const bool prof = profState_ != kProfOff;
@@ -1171,12 +1184,12 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
       if (d < lim) lim = d;
     }
 #endif
-  const float* inC[kAudioIn];
-  float* outC[kAudioOut];
+  const float* inC[kAllIn];
+  float* outC[kAllOut];
   for (size_t base = 0, cn = 0; base < n; base += cn) {
     cn = n - base < lim ? n - base : lim;
-    for (int ch = 0; ch < kAudioIn; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
-    for (int ch = 0; ch < kAudioOut; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
+    for (int ch = 0; ch < nin; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
+    for (int ch = 0; ch < nout; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
     up0_ = uptime_ + (uint32_t)(base * span / n);
     runProg(dec + dctl, dec + dlen, inC, outC, (uint32_t)cn);
   }
@@ -1610,6 +1623,8 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_MTOF: v = 440.0f * exp2f((IN(0) - 69.0f) * (1.0f / 12.0f)); break;
       case DIREK_ADC: { const float* src = in ? in[IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
       case DIREK_DAC: { v = IN(0); float* o = out ? out[IMM[0]] : nullptr; if (o) o[s] = v; break; }
+      case DIREK_USB_IN: { const float* src = in ? in[kAudioIn + IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
+      case DIREK_USB_OUT: { v = IN(0); float* o = out ? out[kAudioOut + IMM[0]] : nullptr; if (o) o[s] = v; break; }
       case DIREK_MIDI_CC: v = chan_[chanOf(IN(0))].cc[ccOf(IN(1))] * (1.0f / 127.0f); break;
       case DIREK_MIDI_NOTE:                                   // drie uitgangscellen: gate, pitch, vel: het notenbericht van deze tick, anders blijft alles staan
         v = *dst;
@@ -1749,7 +1764,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
 static inline bool pureOp(uint8_t op) {
   if (DIREK_NSTATE[op]) return false;
   switch (op) {
-    case DIREK_WRITE: case DIREK_DAC: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
+    case DIREK_WRITE: case DIREK_DAC: case DIREK_USB_OUT: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
     case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_MIDI_CLOCK: case DIREK_MIDI_NOTE: case DIREK_IF_HOLD: return false;
     default: return true;
   }
@@ -1787,7 +1802,7 @@ static inline bool smallOp(uint8_t op) {
 // Typen met een eigen blokkernel in runFast() (een ander blokalgoritme dan een lus over step())
 static inline bool ownKernel(uint8_t op) {
   switch (op) {
-    case DIREK_PHASOR: case DIREK_LFO: case DIREK_ZS: case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_ADC: case DIREK_DAC: case DIREK_DELAY_WR: case DIREK_IF_HOLD: return true;
+    case DIREK_PHASOR: case DIREK_LFO: case DIREK_ZS: case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_ADC: case DIREK_DAC: case DIREK_USB_IN: case DIREK_USB_OUT: case DIREK_DELAY_WR: case DIREK_IF_HOLD: return true;
     default: return false;
   }
 }
@@ -1946,17 +1961,17 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
       for (uint32_t s = 0; s < n; s++) o[s] = v;
       return true;
     }
-    case DIREK_ADC: {
+    case DIREK_ADC: case DIREK_USB_IN: {
       float* const o = w[2].p;
-      const float* src = in ? in[w[-2].b[0]] : nullptr;
+      const float* src = in ? in[w[-2].b[0] + (op == DIREK_ADC ? 0 : kAudioIn)] : nullptr;
       if (!o) { *w[1].p = src ? src[n - 1] : 0.0f; return true; }
       for (uint32_t s = 0; s < n; s++) o[s] = src ? src[s] : 0.0f;
       *w[1].p = o[n - 1];
       return true;
     }
-    case DIREK_DAC: {
+    case DIREK_DAC: case DIREK_USB_OUT: {
       const Src a(w[3].u);
-      float* const d = out ? out[w[-2].b[0]] : nullptr;
+      float* const d = out ? out[w[-2].b[0] + (op == DIREK_DAC ? 0 : kAudioOut)] : nullptr;
       float* const o = w[2].p;
       if (d) a.copyTo(d, n);
       if (o) a.copyTo(o, n);

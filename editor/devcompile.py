@@ -45,7 +45,7 @@ def _inpos(x):
 def through_dacs(g):
     """De uitgang van een dac is dezelfde draad als zijn ingang: wie een dac leest, leest de bron ervan. (graph, omgelegde draad -> de
     getekende draad.) Een dac zonder draad erin geeft zijn eigen waarde; een draad met een vaste vertraging erin houdt de dac als bron."""
-    dacs = {u for u, n in g.nodes.items() if TYPES[n["type"]]["name"] == "dac"}
+    dacs = {u for u, n in g.nodes.items() if TYPES[n["type"]]["name"] in ("dac", "usb.out")}
     into = {l[1]: l for l in g.links if l[1] in dacs and l not in g.block_delays and l not in g.fixed_delays}
     h, drawn = copy.copy(g), {}
     h.links, h.outlets = [], dict(g.outlets)

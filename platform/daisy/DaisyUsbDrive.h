@@ -1,21 +1,13 @@
-// Een alleen-lezen USB-schijfje naast de seriele poort van de Daisy (STM32H7, gewone libDaisy, de interne USB-poort); alleen een
-// header. Bedoeld om de editor op de Daisy mee te geven: Daisy inpluggen, schijf DIREK openen, Direk.exe starten.
+// Een alleen-lezen USB-schijfje op de Daisy (STM32H7, gewone libDaisy, de interne USB-poort); alleen een header. Bedoeld om de
+// editor op de Daisy mee te geven: Daisy inpluggen, schijf DIREK openen, Direk.exe starten. DaisyUsb.h zet hem naast de seriele poort;
+// dit is het schijfdeel daarvan (endpoint 3).
 //
-// De inhoud is een kant-en-klaar FAT-beeld in de QSPI-flash (tools/usb_image.py maakt het), los geflasht van de app. Staat er
-// geen beeld, dan meldt de Daisy zich precies zoals altijd: alleen de seriele poort.
-//
-// Gebruik, in plaats van usb_handle.Init(UsbHandle::FS_INTERNAL):
-//   direk::DaisyUsbDrive::begin(hw.seed.usb_handle, (const uint8_t*)0x900C0000, 0x73F000);
+// De inhoud is een kant-en-klaar FAT-beeld in de QSPI-flash (tools/usb_image.py maakt het), los geflasht van de app.
 // Laat de laatste 4 kB van de QSPI altijd vrij: wie de laatste 64 bytes via het geheugenvenster leest, zet de processor vast tot een RESET
 // (gemeten 2026-12-27; ST-foutenblad: "Memory-mapped read of last memory byte fails").
 //
-// en om elke keer dat je de QSPI wist of schrijft (het lezen gaat via hetzelfde geheugenvenster, dat dan even weg is):
+// Elke keer dat je de QSPI wist of schrijft (het lezen gaat via hetzelfde geheugenvenster, dat dan even weg is):
 //   direk::DaisyUsbDrive::Pause p;
-//
-// In de Makefile: C_INCLUDES += -I$(LIBDAISY_DIR)/Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc
-//
-// en verstuur je op de seriele poort vanuit de hoofdlus, zet dan de USB-interrupt zolang uit (hij wijzigt dezelfde registers):
-//   { direk::DaisyUsbDrive::IrqOff off; usb_handle.TransmitInternal(...); }
 //
 // Alles loopt in de USB-interrupt, 512 bytes tegelijk. Leest de pc niet, dan kost het niets.
 #pragma once
@@ -24,46 +16,26 @@
 
 #include "daisy_seed.h"
 #include "usbd_core.h"
-#include "usbd_desc.h"
-#include "usbd_cdc.h"
-#include "usbd_cdc_if.h"
+#include "usbd_ctlreq.h"
+#include "usbd_ioreq.h"
 
 extern "C" {
 extern USBD_HandleTypeDef hUsbDeviceFS;       // libDaisy, hid/usb.cpp
-extern PCD_HandleTypeDef hpcd_USB_OTG_FS;     // libDaisy, usbd/usbd_conf.c
 }
 
 namespace direk {
 
 class DaisyUsbDrive {
  public:
-  // `image`: het beeld in de QSPI (geheugenadres); `room`: zoveel bytes mag het zijn. True: de schijf is er; false: alleen serieel.
-  static bool begin(daisy::UsbHandle& usb, const uint8_t* image, uint32_t room) {
+  static constexpr uint8_t kEp = 3, kDesc = 23;
+
+  // `image`: het beeld in de QSPI (geheugenadres); `room`: zoveel bytes mag het zijn. False: er staat geen beeld.
+  static bool find(const uint8_t* image, uint32_t room) {
     S& s = st();
     const uint32_t sectors = (uint32_t)image[19] | (uint32_t)image[20] << 8;
     const bool ok = image[510] == 0x55 && image[511] == 0xAA && !memcmp(image + 3, "DIREK   ", 8) && sectors && sectors <= room / kSector;
-    if (!ok) { usb.Init(daisy::UsbHandle::FS_INTERNAL); return false; }
-    s.image = image; s.sectors = sectors;
-
-    // De klasse van libDaisy's seriele poort, met de schijf ernaast (interface 2, endpoint 3)
-    s.cls = USBD_CDC;
-    s.cls.Init = init; s.cls.DeInit = deinit; s.cls.Setup = setup; s.cls.DataIn = dataIn; s.cls.DataOut = dataOut;
-    s.cls.GetFSConfigDescriptor = config;
-    // Een samengesteld apparaat heet anders in de device descriptor, en krijgt een eigen serienummer: Windows onthoudt per nummer
-    // welke driver erbij hoort en zou anders bij een Daisy die het al kende alleen de seriele poort blijven zien.
-    s.desc = FS_Desc;
-    s.desc.GetDeviceDescriptor = device; s.desc.GetSerialStrDescriptor = serial;
-    if (USBD_Init(&hUsbDeviceFS, &s.desc, DEVICE_FS) != USBD_OK || USBD_RegisterClass(&hUsbDeviceFS, &s.cls) != USBD_OK
-        || USBD_CDC_RegisterInterface(&hUsbDeviceFS, &USBD_Interface_fops_FS) != USBD_OK) return false;
-    // De 320 woorden zendgeheugen van de USB-kern opnieuw verdelen: ontvangst, EP0, serieel, (ongebruikt) EP2, schijf
-    HAL_PCDEx_SetRxFiFo(&hpcd_USB_OTG_FS, 0x80);
-    HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 0, 0x20);
-    HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 1, 0x50);
-    HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 2, 0x10);
-    HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, 3, 0x40);
-    USBD_Start(&hUsbDeviceFS);
-    HAL_PWREx_EnableUSBVoltageDetector();
-    return true;
+    if (ok) { s.image = image; s.sectors = sectors; }
+    return ok;
   }
 
   struct IrqOff {
@@ -86,13 +58,56 @@ class DaisyUsbDrive {
     }
   };
 
+  // ---- voor DaisyUsb.h ----
+  static void desc(uint8_t* d, uint8_t itf) {
+    st().itf = itf;
+    const uint8_t b[kDesc] = {9, USB_DESC_TYPE_INTERFACE, itf, 0, 2, 0x08, 0x06, 0x50, 0,                // SCSI, bulk-only
+                              7, USB_DESC_TYPE_ENDPOINT, kIn, 0x02, kPacket, 0, 0,
+                              7, USB_DESC_TYPE_ENDPOINT, kOut, 0x02, kPacket, 0, 0};
+    memcpy(d, b, kDesc);
+  }
+  static void open(USBD_HandleTypeDef* d) {
+    USBD_LL_OpenEP(d, kIn, USBD_EP_TYPE_BULK, kPacket); d->ep_in[kEp].is_used = 1;
+    USBD_LL_OpenEP(d, kOut, USBD_EP_TYPE_BULK, kPacket); d->ep_out[kEp].is_used = 1;
+    listen();
+  }
+  static void close(USBD_HandleTypeDef* d) {
+    USBD_LL_CloseEP(d, kIn); d->ep_in[kEp].is_used = 0;
+    USBD_LL_CloseEP(d, kOut); d->ep_out[kEp].is_used = 0;
+    st().waiting = false; st().state = kCommand;
+  }
+  static bool mine(const USBD_SetupReqTypedef* r) {
+    return (r->bmRequest & 0x1F) == USB_REQ_RECIPIENT_INTERFACE && LOBYTE(r->wIndex) == st().itf
+           && (r->bmRequest & USB_REQ_TYPE_MASK) == USB_REQ_TYPE_CLASS;
+  }
+  static uint8_t setup(USBD_HandleTypeDef* d, USBD_SetupReqTypedef* r) {
+    static uint8_t lun = 0;
+    if (r->bRequest == 0xFE && r->wLength) { USBD_CtlSendData(d, &lun, 1); return USBD_OK; }           // Get Max LUN
+    if (r->bRequest == 0xFF) {                                                                         // Reset
+      USBD_LL_FlushEP(d, kIn);
+      st().waiting = false;
+      listen();
+      return USBD_OK;
+    }
+    USBD_CtlError(d, r);
+    return USBD_FAIL;
+  }
+  static void dataIn() {
+    S& s = st();
+    if (s.state == kRead && s.left) readNext();
+    else if (s.state == kRead || s.state == kData) status(true);
+    else if (s.state == kFailed) status(false);
+    else if (s.state == kStatus) listen();
+  }
+  static void dataOut(USBD_HandleTypeDef* d) { if (st().state == kCommand) command(USBD_LL_GetRxDataSize(d, kEp)); }
+
  private:
   static constexpr uint32_t kSector = 512;
-  static constexpr uint8_t kItf = 2, kIn = 0x83, kOut = 0x03, kPacket = 64;
+  static constexpr uint8_t kIn = 0x80 | kEp, kOut = kEp, kPacket = 64;
   enum State : uint8_t { kCommand, kData, kRead, kFailed, kStatus };
   struct S {
     const uint8_t* image; uint32_t sectors;
-    USBD_ClassTypeDef cls; USBD_DescriptorsTypeDef desc;
+    uint8_t itf;
     volatile bool paused, waiting;
     State state;
     uint8_t cbw[kPacket] __attribute__((aligned(4)));
@@ -100,9 +115,6 @@ class DaisyUsbDrive {
     uint8_t buf[kSector] __attribute__((aligned(4)));
     uint32_t asked, left, at;                  // bytes die de pc verwacht (telt af), sectoren te gaan, volgende sector
     uint8_t key, asc;                          // waarom het vorige commando mislukte (REQUEST SENSE)
-    uint8_t cfg[9 + 8 + 58 + 9 + 7 + 7] __attribute__((aligned(4)));
-    uint8_t dev[USB_LEN_DEV_DESC] __attribute__((aligned(4)));
-    uint8_t ser[2 + 2 * 16] __attribute__((aligned(4)));
   };
   static S& st() { static S s = {}; return s; }
   // MPU-gebied 15 (gaat voor alle andere) over 0x90000000, 256 MB: geen toegang, of uit
@@ -117,79 +129,6 @@ class DaisyUsbDrive {
     __DSB(); __ISB();
   }
   static USBD_HandleTypeDef* dev() { return &hUsbDeviceFS; }
-
-  // ---- descriptors ----
-  static uint8_t* device(USBD_SpeedTypeDef speed, uint16_t* len) {
-    S& s = st();
-    memcpy(s.dev, FS_Desc.GetDeviceDescriptor(speed, len), sizeof s.dev);
-    s.dev[4] = 0xEF; s.dev[5] = 0x02; s.dev[6] = 0x01;   // samengesteld, functies met een Interface Association
-    return s.dev;
-  }
-  static uint8_t* serial(USBD_SpeedTypeDef speed, uint16_t* len) {
-    S& s = st();
-    const uint8_t* d = FS_Desc.GetSerialStrDescriptor(speed, len);
-    uint16_t n = *len <= sizeof s.ser - 2 ? *len : (uint16_t)(sizeof s.ser - 2);
-    memcpy(s.ser, d, n);
-    s.ser[n] = 'D'; s.ser[n + 1] = 0; n += 2;
-    s.ser[0] = (uint8_t)n; *len = n;
-    return s.ser;
-  }
-  static uint8_t* config(uint16_t* len) {
-    S& s = st();
-    uint16_t n = 0;
-    const uint8_t* cdc = USBD_CDC.GetFSConfigDescriptor(&n);        // kop (9) + de twee interfaces van de seriele poort (58)
-    static const uint8_t iad[8] = {8, 0x0B, 0, 2, 0x02, 0x02, 0x01, 0};
-    static const uint8_t msc[23] = {9, USB_DESC_TYPE_INTERFACE, kItf, 0, 2, 0x08, 0x06, 0x50, 0,      // schijf: SCSI, bulk-only
-                                    7, USB_DESC_TYPE_ENDPOINT, kIn, 0x02, kPacket, 0, 0,
-                                    7, USB_DESC_TYPE_ENDPOINT, kOut, 0x02, kPacket, 0, 0};
-    memcpy(s.cfg, cdc, 9); memcpy(s.cfg + 9, iad, 8); memcpy(s.cfg + 17, cdc + 9, 58); memcpy(s.cfg + 75, msc, 23);
-    s.cfg[2] = sizeof s.cfg; s.cfg[3] = 0; s.cfg[4] = 3;
-    *len = sizeof s.cfg;
-    return s.cfg;
-  }
-
-  // ---- klasse: endpoint 3 en interface 2 zijn van de schijf, de rest gaat naar de seriele poort ----
-  static uint8_t init(USBD_HandleTypeDef* d, uint8_t idx) {
-    const uint8_t r = USBD_CDC.Init(d, idx);
-    USBD_LL_OpenEP(d, kIn, USBD_EP_TYPE_BULK, kPacket); d->ep_in[3].is_used = 1;
-    USBD_LL_OpenEP(d, kOut, USBD_EP_TYPE_BULK, kPacket); d->ep_out[3].is_used = 1;
-    listen();
-    return r;
-  }
-  static uint8_t deinit(USBD_HandleTypeDef* d, uint8_t idx) {
-    USBD_LL_CloseEP(d, kIn); d->ep_in[3].is_used = 0;
-    USBD_LL_CloseEP(d, kOut); d->ep_out[3].is_used = 0;
-    st().waiting = false; st().state = kCommand;
-    return USBD_CDC.DeInit(d, idx);
-  }
-  static uint8_t setup(USBD_HandleTypeDef* d, USBD_SetupReqTypedef* r) {
-    static uint8_t lun = 0;
-    const bool mine = (r->bmRequest & 0x1F) == USB_REQ_RECIPIENT_INTERFACE && LOBYTE(r->wIndex) == kItf;
-    if (!mine || (r->bmRequest & USB_REQ_TYPE_MASK) != USB_REQ_TYPE_CLASS) return USBD_CDC.Setup(d, r);
-    if (r->bRequest == 0xFE && r->wLength) { USBD_CtlSendData(d, &lun, 1); return USBD_OK; }           // Get Max LUN
-    if (r->bRequest == 0xFF) {                                                                         // Reset
-      USBD_LL_FlushEP(d, kIn);
-      st().waiting = false;
-      listen();
-      return USBD_OK;
-    }
-    USBD_CtlError(d, r);
-    return USBD_FAIL;
-  }
-  static uint8_t dataIn(USBD_HandleTypeDef* d, uint8_t ep) {
-    if (ep != 3) return USBD_CDC.DataIn(d, ep);
-    S& s = st();
-    if (s.state == kRead && s.left) readNext();
-    else if (s.state == kRead || s.state == kData) status(true);
-    else if (s.state == kFailed) status(false);
-    else if (s.state == kStatus) listen();
-    return USBD_OK;
-  }
-  static uint8_t dataOut(USBD_HandleTypeDef* d, uint8_t ep) {
-    if (ep != 3) return USBD_CDC.DataOut(d, ep);
-    if (st().state == kCommand) command(USBD_LL_GetRxDataSize(d, 3));
-    return USBD_OK;
-  }
 
   // ---- bulk-only: commando, gegevens, uitslag ----
   static void listen() { st().state = kCommand; USBD_LL_PrepareReceive(dev(), kOut, st().cbw, kPacket); }

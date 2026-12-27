@@ -11,7 +11,7 @@ EDITOR = os.path.join(ROOT, "editor")
 NAME = "Direk"
 
 # Wat de editor niet gebruikt maar PyInstaller wel meeneemt: zonder is de app 6,4 in plaats van 10 MB, en past hij op de Daisy
-# (platform/daisy/DaisyUsbDrive.h). Komt er een import bij die hierin staat, dan faalt de app bij het starten: haal hem dan weg.
+# (platform/daisy/DaisyUsb.h). Komt er een import bij die hierin staat, dan faalt de app bij het starten: haal hem dan weg.
 UNUSED = """tkinter numpy matplotlib PIL ssl _ssl _hashlib unicodedata _decimal _pydecimal decimal fractions statistics email http ftplib
     urllib.request urllib.error urllib.response tarfile zipfile bz2 _bz2 lzma _lzma gzip pickle argparse optparse getopt gettext logging
     socket _socket select selectors subprocess mimetypes netrc nturl2path getpass stringprep csv _csv pprint calendar _strptime quopri uu

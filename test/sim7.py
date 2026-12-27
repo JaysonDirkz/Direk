@@ -85,6 +85,8 @@ class Harness7:
                     self.events.append((c, pl))
             elif o.startswith("OUT "):
                 parts = o.split()
+                while len(self.out) <= int(parts[1]):       # 10..17: alleen met USB-audio (USBDECL 1)
+                    self.out.append([])
                 self.out[int(parts[1])] = [float(x) for x in parts[2:]]
             elif o.startswith("MO "):
                 self.midi_out.append(tuple(int(x) for x in o.split()[1:]))
@@ -115,6 +117,9 @@ class Harness7:
 
     def adc(self, ch, vals):
         self.cmd(f"ADC {ch} " + " ".join(f"{v:.9g}" for v in vals))
+
+    def usb(self, ch, vals):
+        self.cmd(f"UIN {ch} " + " ".join(f"{v:.9g}" for v in vals))
 
     def run(self, n=1):
         self.cmd(f"RUN {n}")

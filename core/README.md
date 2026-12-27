@@ -30,6 +30,9 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
                                          // lees het met graph.overloadMode() (0..4; direk::Host doet het al, zie stap 4)
    graph.setAudioModes(rates, n, 8, 128, 48000, 48);   // optioneel: de editor kiest samplerate en blokgrootte uit deze; vraag dan in de
                                          // hoofdlus graph.takeAudio(&rate, &blok) en zet je codec om (direk::Host vraagt het voor je)
+   graph.setUsbAudio(true);              // optioneel: usb.in en usb.out; process() krijgt dan 18 in- en uitgangen (kAllIn/kAllOut): 10..17 zijn
+                                         // de USB-kanalen, nullptr = dat kanaal is er niet. usbIn()/usbOut(): de gekozen verdeling; takeAudio
+                                         // meldt ook als die verandert (dus samen met setAudioModes)
    graph.deserialize(blob, len);         // optioneel: de bewaarde graph terugladen, voor de audio start
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
@@ -62,6 +65,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    host.setMidi(&mijnPoort);                          // optioneel: MIDI in voor en uit na elk blok, in de audio-callback
    host.setAudioModes(ZetAudio, rates, n, 8, 128, 48000, 48);   // optioneel: samplerate en blokgrootte uit de editor; ZetAudio(rate, blok) stopt
                                                       // de audio, zet de codec om, roept host.setAudio(rate, blok) aan en start weer
+   host.setUsbAudio(true);                            // optioneel: 8 kanalen USB-audio, 18 in- en uitgangen voor host.audio (zie graph.setUsbAudio);
+                                                      // op een Daisy doet platform/daisy/DaisyUsb.h de geluidskaart (direk::DaisyUsb::kAudio)
    store.begin(graph);                                // SAVE aansluiten en de bewaarde patch laden, voor de audio start
 
    audio-callback:      host.audio(in10, out10, n);
