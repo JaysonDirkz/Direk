@@ -259,6 +259,7 @@ class EditorDevice:
         if not d.done:
             return self.dump_step(frame)
         self.sync_state = None
+        self.dirty = False                      # connect_to() plande een zending; de patch van de MCU gaat voor op wat er in de editor stond
         prog, cells, meta, how = d.prog, d.cells, d.meta, ""
         try:
             g = self.device.adopt(d.plen, d.watch, prog, cells, meta, d.ctrl)
@@ -275,8 +276,9 @@ class EditorDevice:
                 raise GraphError("er staat een if-box in, en de complete patch staat niet (goed) op de MCU" + how)
             c = self.device.compile(g, dry=True)
         except GraphError as e:
-            self.device.reset()
-            return self.set_msg(f"graph uit de MCU laden mislukt: {e}")
+            # verbreken: anders overschrijft de volgende wijziging in de editor de patch op de MCU
+            return self.disconnect(f"graph uit de MCU laden mislukt: {e}. De patch op de MCU is niet veranderd; om hem te vervangen: "
+                                   "open of maak een patch, klik op Connect en kies uploaden")
         self.cv.set_graph(g)
         self.cellvals.clear()
         self.adopt_settings(d.watch)

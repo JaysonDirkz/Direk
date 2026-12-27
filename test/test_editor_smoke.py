@@ -1510,6 +1510,34 @@ for _ in range(12):
 check("ophalen mislukt: opnieuw gevraagd, daarna verbroken en niets anders gestuurd", edo.link is None and edo.sync_state is None and "ophalen mislukt" in edo.note
       and {c for b in lk.batches[n_o - 1:] for c, _ in decode(b)} == {proto.CMD["DUMP"]} and len(lk.batches) - n_o == 7, (edo.note, len(lk.batches) - n_o))
 
+# via connect_to(): die plant een zending. Na het laden uit de MCU hoort die te vervallen: niets sturen en niets opslaan
+def load_via_connect(prog, watch, meta=b""):
+    """Verbinden met een MCU waar prog op staat, met een lege editor; geeft de editor en de opdrachten na het ophalen."""
+    e = editor.Editor(); e.build(); edset("SerialLink", lambda *_: FakeLink())
+    e.connect_to("COM6"); lk = e.link
+    for _ in range(5):
+        CLOCK[0] += 0.1; e.frame()
+    lk.events.put(("pong", dict(PONG7, flags=5, prog_len=len(prog)))); e.poll_events()
+    CLOCK[0] += 0.7; e.maybe_push()                     # de geplande zending komt langs terwijl het ophalen nog loopt
+    answer_dump(e, prog, watch, meta=meta)
+    n = len(lk.batches)
+    for _ in range(150):
+        CLOCK[0] += 0.1; e.frame()                      # ruim langer dan SAVE_DELAY
+    return e, [c for b in lk.batches[n:] for c, _ in decode(b)]
+
+
+edl, _ = load_via_connect(progo, 0)
+edl, after = load_via_connect(progo, 0, edl.meta_bytes())     # de meta zoals de editor hem zelf bewaart
+check("laden na verbinden: niets teruggestuurd en niets opgeslagen", len(edl.cv.graph.nodes) == 2 and edl.link is not None and after == [], (after, edl.note))
+check("... en de melding blijft 'geladen'", any("graph uit de MCU geladen" in t for _, t, _k in edl.log)
+      and not any("nodes gestuurd" in t for _, t, _k in edl.log), [t for _, t, _k in edl.log])
+edl.cv.new_box(200, 10); edl.cv.commit_edit("abs"); CLOCK[0] += 0.1; edl.frame(); CLOCK[0] += 0.1; edl.frame()
+check("... een wijziging daarna wordt wel gestuurd", any("nodes gestuurd" in t for _, t, _k in edl.log), [t for _, t, _k in edl.log])
+edl, after = load_via_connect(b"\xff" * 12, 0)
+check("laden mislukt na verbinden: de lege editor overschrijft de patch op de MCU niet", not edl.cv.graph.nodes and after == [] and edl.link is None
+      and any("laden mislukt" in t for _, t, _k in edl.log), (after, [t for _, t, _k in edl.log]))
+edset("SerialLink", _RL)
+
 # ruimte op de MCU: boxes / programma / cellen van het laatst gecompileerde programma
 room = fake.values.get(edo.room_text, "")
 check("ruimte: boxes, programma en cellen getoond", room.startswith(f"boxes {edo.compiled.boxes_used}/{PONG7['out_cells']}")

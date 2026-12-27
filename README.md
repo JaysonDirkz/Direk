@@ -320,7 +320,7 @@ De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en b
 Versie 39: **de graph ophalen in gecontroleerde stukken.** `DUMP(soort u8, eerste u16, aantal u16)` vraagt de kop (soort 0) of een stuk van het programma (1),
 de cellen (2) of de meta (3); `eerste` en `aantal` in bytes, ook bij de cellen. De MCU antwoordt met `DUMP(0, lengte, watch_n, blokdeel, overbelasting, meta-lengte)`, of met
 `DUMP(soort, offset, bytes)` van hooguit 64 bytes en als laatste `DUMP(4, soort, eerste, aantal, crc32)` over de gestuurde bytes. Een nieuwe vraag vervangt een
-lopende. De editor vraagt stukken van 4 kB, een tegelijk, en opnieuw als er iets ontbreekt; lukt het na 8 keer niet, dan verbreekt hij de verbinding en laadt hij niets.
+lopende. De editor vraagt stukken van 4 kB, een tegelijk, en opnieuw als er iets ontbreekt; lukt het na 8 keer niet, dan verbreekt hij de verbinding en laadt hij niets. Dat doet hij ook als de graph wel binnenkomt maar niet te laden is; na een geslaagde keer stuurt en bewaart hij niets tot je iets wijzigt.
 Zie DESIGN.md, "Uitlezen". Een opgeslagen beeld van versie 38 wordt bij het opstarten geweigerd.
 
 Versie 38: **overbelasting: lagere samplerate.** `OVERLOAD` kent een vijfde modus, 4: is de patch te zwaar, dan rekent elk blok een sample minder dan het
