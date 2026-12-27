@@ -13,7 +13,8 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `core/`: de bibliotheek (`Engine.h/.cpp`; `direk_types.h` is gegenereerd). Integratie: [core/README.md](core/README.md)
 - `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
 - `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
-  `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, en `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is
+  `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is, en
+  `DaisyUsbDrive.h`, een alleen-lezen USB-schijfje met de editor erop
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
@@ -40,6 +41,12 @@ Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel Daisy
 2. Bouw en flash een firmware die `core/` gebruikt (bijv. `examples/seed_basic/`, of je eigen project)
 3. `cd editor && python editor.py`: staat er precies een COM-poort, dan kiest de editor die en verbindt hij na 100 ms; bij meerdere poorten kies je er een in het uitklapmenu (dat verbindt meteen)
 4. Bouwen zoals in Pure Data (zie Bediening); elke wijziging gaat na 50 ms live naar de MCU.
+
+### Vanaf de Daisy zelf (Windows)
+Firmware met `platform/daisy/DaisyUsbDrive.h` toont naast de seriele poort een schijf DIREK met `Direk.exe`: Daisy inpluggen, schijf
+openen, starten. De editor staat los van de firmware in de flash (hooguit 7,25 MB); `tools/usb_image.py` maakt het schijfbeeld van `dist/Direk.exe`. In
+`projects/seed_mch_node`: eerst de app bouwen, dan `make flash-editor`. Zonder schijfbeeld is er alleen de seriele poort, zoals altijd.
+Op het schijfje kan niets bewaard worden: start de editor daarvandaan, dan komen patches standaard in Documenten.
 
 ### Als losse app (zonder Python)
 De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de app neemt `shared/nodes.json` mee
