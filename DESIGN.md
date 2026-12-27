@@ -458,6 +458,7 @@ python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
 python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_usb_image.py    # het schijfbeeld voor de editor op de Daisy, teruggelezen als FAT12
+python3 test/test_update.py       # nieuwe versies: kijken, downloaden, vervangen (met een webserver op localhost)
 python3 test/test_canvas.py       # canvas-logica
 python3 test/test_editor_smoke.py # editor zonder echte GUI
 ```

@@ -6,6 +6,8 @@
 Uitkomst: dist/Direk-windows.zip, dist/Direk-macos-arm64.zip, dist/Direk-linux.zip, ...
 PyInstaller kan niet cross-compileren: de Mac- en Linux-versies bouwt de workflow .github/workflows/editor-apps.yml.
 """
+import hashlib
+import json
 import os
 import platform
 import shutil
@@ -42,6 +44,19 @@ def zip_tree(src, zip_path):
                     z.writestr(info, f.read())
 
 
+def write_info(app):
+    """dist/direk.json: wat de editor op je website leest om te zien of er een nieuwe versie is (editor/update.py)."""
+    sys.path.insert(0, os.path.join(ROOT, "editor"))
+    from version import VERSION
+    with open(app, "rb") as f:
+        body = f.read()
+    path = os.path.join(DIST, "direk.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"version": VERSION, "url": os.path.basename(app), "sha256": hashlib.sha256(body).hexdigest(), "size": len(body), "notes": ""},
+                  f, indent=1, ensure_ascii=False)
+    return path
+
+
 def main():
     spec = os.path.join(ROOT, "packaging", "direk.spec")
     subprocess.run([sys.executable, "-OO", "-m", "PyInstaller", "--noconfirm", "--clean",
@@ -57,6 +72,8 @@ def main():
     zip_tree(app, zip_path)
     print("klaar:", app)
     print("zip:  ", zip_path)
+    if sys.platform == "win32":
+        print("json: ", write_info(app))
 
 
 if __name__ == "__main__":

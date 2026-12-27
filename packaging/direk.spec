@@ -28,7 +28,7 @@ a = Analysis(
            for f in ("nodes.json", "DejaVuSansMono.ttf", "DirekPixel.ttf", "DejaVuSansMono-LICENSE.txt")],
     hiddenimports=["canvas", "canvas_base", "canvas_mouse", "canvas_edit", "canvas_panel", "compiler", "nodespec", "graph", "device", "devcompile", "adopt",
                    "devcommon", "patchpack", "patchfile", "boxtext", "ui_style", "ed_draw", "ed_look",
-                   "ed_files", "ed_device", "ed_help", "router", "subfiles", "dropfiles", "link", "protocol", "dumpread"],
+                   "ed_files", "ed_device", "ed_help", "ed_update", "update", "version", "router", "subfiles", "dropfiles", "link", "protocol", "dumpread"],
     excludes=UNUSED,
 )
 if sys.platform == "win32":                         # OpenSSL is er niet nodig, en de C-runtime zit in Windows 10 en later

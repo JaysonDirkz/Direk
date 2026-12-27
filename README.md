@@ -54,6 +54,11 @@ De editor is ook als app te bouwen met PyInstaller (`packaging/direk.spec`); de 
 - **Zelf bouwen**, voor het systeem waarop je bouwt: `pip install pyinstaller dearpygui pyserial` en dan
   `python packaging/build_app.py` (Windows: `py -3 packaging/build_app.py`). Uitkomst in `dist/`: `Direk.exe` (Windows, een enkel
   bestand), `Direk.app` (macOS) of `Direk` (Linux, een enkel bestand), plus een zip daarvan.
+- **Nieuwe versies (Windows)**: zet het adres van `direk.json` op je website in `editor/version.py` (`UPDATE_URL`; leeg = de editor kijkt nergens
+  naar). Voor een uitgave: `VERSION` daar ophogen, bouwen, en `dist/Direk.exe` en `dist/direk.json` samen op de website zetten ("notes" in dat bestand is de
+  tekst die de gebruiker ziet). De editor haalt bij het starten alleen `direk.json` op; is er een nieuwere versie, dan verschijnt er een knop
+  in de menubalk. Pas na een klik downloadt hij, controleert hij grootte en SHA-256, vervangt hij zichzelf en start hij opnieuw; een patch die niet
+  opgeslagen is houdt dat tegen. Kan er op zijn eigen plaats niets geschreven worden, dan komt de nieuwe versie in Documenten. Alleen https.
 - **Alle systemen**: PyInstaller kan niet cross-compileren, daarom bouwt de GitHub-workflow `.github/workflows/editor-apps.yml`
   Windows, macOS (Apple silicon en Intel) en Linux. Start hem met de hand (Actions -> *Editor apps* -> *Run workflow*; de zips staan
   dan als artifact bij de run) of push een tag `editor-v*` (bijv. `editor-v1.0`): dan komen de zips bij een release van die tag.
