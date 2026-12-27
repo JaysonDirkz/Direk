@@ -157,7 +157,7 @@ MIDI_OUTS = {"midi.ccout", "midi.nrpnout", "midi.noteout", "midi.sysexoutbuf"}  
 
 
 def group_order(units, edges, pos, cond):
-    """Volgorde van `units` waarin elke draad uit `edges` (a voor b) klopt: steeds de kleinste pos die kan, maar liefst een unit met
+    """Volgorde van `units` waarin elke draad uit `edges` (a voor b) klopt: steeds de kleinste pos die kan (bij gelijke stand het kleinste nummer), maar liefst een unit met
     dezelfde if (cond: unit -> poort) als de vorige, zodat een if zo min mogelijk stukken heeft. None bij een lus."""
     indeg, succ = {u: 0 for u in units}, {u: [] for u in units}
     for a, b in edges:
@@ -165,7 +165,7 @@ def group_order(units, edges, pos, cond):
         indeg[b] += 1
     ready, out, cur = {u for u, k in indeg.items() if k == 0}, [], None
     while ready:
-        u = min(ready, key=lambda u: (cond(u) != cur, pos(u)))
+        u = min(ready, key=lambda u: (cond(u) != cur, pos(u), u))
         ready.discard(u)
         cur = cond(u)
         out.append(u)

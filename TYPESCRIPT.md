@@ -1,0 +1,173 @@
+# Stappenplan: de editor naar TypeScript
+
+Voorstel van 2026-12-27. **Stand: stap 0 en 1 zijn af** (branch `typescript`). Over stap 2 en verder is nog niet besloten.
+
+## Wat het oplevert
+
+Eén editor, als één HTML-bestand van naar schatting 1 MB of minder, die op drie plekken draait:
+
+- op je website;
+- vanaf het schijfje van de Daisy (nu staat daar `Direk.exe` van 6,2 MB, alleen voor Windows);
+- lokaal op Windows, Mac en Linux, zonder installeren en zonder internet.
+
+De C++-kern op de Daisy, het protocol en het bestandsformaat blijven gelijk. Je patches werken dus in allebei de editors.
+
+**Wat het niet oplost:** verbinden met de Daisy kan niet in elke browser.
+
+| Browser | Verbinden (Web Serial) | Opslaan in een map |
+|---|---|---|
+| Chrome en Edge op de computer | ja | ja |
+| Firefox op de computer | vanaf versie 151, na het toestaan van een add-on | nee, alleen als download |
+| Safari, iPhone en iPad | nee | nee |
+
+Chrome op Android lijkt het sinds versie 148 te kunnen, maar dat is niet bevestigd. Zonder verbinding kun je een patch nog wel openen en bekijken.
+Bronnen: [caniuse](https://caniuse.com/web-serial), [Mozilla](https://hacks.mozilla.org/2026/05/web-serial-support-in-firefox/),
+[web.dev](https://web.dev/blog/web-platform-05-2026), [caniuse over mappen](https://caniuse.com/mdn-api_window_showdirectorypicker).
+
+## Hoe groot het is
+
+De editor is nu 13.961 regels Python (eerder noemde ik ruim 11.000, dat was te laag).
+
+| Deel | Regels | Stap |
+|---|---|---|
+| Compiler, protocol, boxtekst en bestandsformaat | 5.770 | 1 |
+| Tekenen, draden leggen, bediening in boxes, kleuren | 2.668 | 2 |
+| Bewerken, muis en toetsen | 3.529 | 3 |
+| Daisy, bestanden, hulp | 1.577 | 4 |
+| Auto-update, slepen vanuit de Verkenner, versienummer | 417 | 5 (vervalt grotendeels) |
+
+Daarbij komen de tests van canvas en editor: ruim 4.000 regels.
+
+**Tijd:** een ruwe schatting, als ik het doe. Het schrijven zelf is per stap een kwestie van minuten. Testen en fouten zoeken bepalen de duur:
+reken op één tot enkele uren per stap. Daar komt jouw tijd bij om elke stap uit te proberen.
+
+## Regels tijdens het omzetten
+
+- Alles gebeurt in een eigen branch. `main` en `Direk.exe` blijven werken tot jij de nieuwe editor goedkeurt.
+- Wat de compiler doet precies nabouwen: een verschil met de huidige editor is een fout, tenzij we het afspreken. De tekenstijl niet: daarvoor is de proef de basis.
+- `shared/nodes.json` blijft de enige bron voor nodes, limieten en protocol.
+- De pagina gebruikt geen internet en geen bibliotheken van anderen. Alleen voor het bouwen zijn `typescript` en `esbuild` nodig.
+- Nieuwe functies in de editor wachten bij voorkeur tot na stap 4. Anders moeten ze op twee plekken gebouwd worden.
+- De Daisy-kern kan gewoon doorontwikkeld worden, zolang de compiler niet mee hoeft te veranderen.
+
+## De stappen
+
+### Stap 0: voorbereiden
+
+**Wat:** de mappen, het bouwen en een recorder die vastlegt wat de huidige compiler doet: patch erin, bytes eruit, inclusief de volgorde van wijzigingen.
+Ook probeer ik de punten onder "Nog uit te zoeken" uit.
+
+**Test:** de opnames opnieuw afspelen met de Python-compiler geeft precies dezelfde bytes, ook in een nieuw proces.
+
+**Klaar als:** de opnames er zijn. De aanpak is al uitgeprobeerd: `test_if.py` alleen levert al 1.404 compilaties op. `test_daisy.py`,
+`test_daisysp.py` en je eigen sequencer komen daarbij.
+
+**Stopmoment:** stoppen kost hier vrijwel niets. De opnames blijven bruikbaar als extra test voor de huidige editor.
+
+### Stap 1: de compiler
+
+**Wat:** `nodespec`, `graph`, `devcompile`, `device`, `adopt`, `boxtext`, `patchfile`, `patchpack` en `protocol` in TypeScript, zonder scherm.
+
+**Test:**
+- elke opname geeft byte voor byte dezelfde berichten als Python, en dezelfde foutmelding als de patch niet kan;
+- duizenden willekeurige patches en wijzigingen, met beide compilers vergeleken;
+- elk patchbestand is na openen en opslaan gelijk aan dat van de huidige editor;
+- je sequencer: gecompileerd, naar de Daisy en teruggelezen (niets bewaard).
+
+**Klaar als:** er nul verschillen zijn.
+
+**Stopmoment:** dit is het belangrijkste moment om te beslissen. Je ziet er nog niets van op het scherm, maar het moeilijkste deel is dan bewezen.
+Lukt nul verschillen niet, dan stoppen we hier.
+
+**Uitkomst:** nul verschillen. De compiler staat in `web/src/core`, `test/test_web.py` vergelijkt hem met Python (zie `DESIGN.md`, sectie 6). Je
+sequencer is ermee gecompileerd, naar de Daisy gestuurd en teruggelezen: zelfde programma, zelfde patch. Bewust anders:
+- een patchbestand met `NaN` erin geeft een andere melding (JSON in de browser kent dat niet);
+- waar de Python-compiler zelf crasht (een kapotte dump, zie ook hieronder), hoeft TypeScript niet hetzelfde te doen.
+
+Gevonden in de Python-editor, nog niet opgelost: een draad met blokvertraging naar een box die op block-rate rekent laat de compiler crashen
+(`KeyError` in `_tarjan`). TypeScript geeft daar ook een onduidelijke fout.
+
+### Stap 2: bekijken en bedienen
+
+**Wat:** de proefpagina (`web/proef.html`) wordt een echte weergave, op de compiler van stap 1. De tekenstijl van de proef blijft de basis:
+die ziet er beter en vloeiender uit dan de Python-editor, dus die nemen we niet over. Knoppen, sliders en matrices kun je live bedienen.
+Boxes veranderen kan nog niet.
+
+**Test:**
+- elk soort box, elke bediening en elke subpatch is te zien en te bedienen;
+- draden komen bij de goede in- en uitgang uit, ook bij boxes met een vaste maat;
+- 2048 boxes en 3000 draden blijven vlot. De proef haalde 48 beelden per seconde met eenvoudige boxes, dat moet 60 worden;
+- jij bedient je sequencer ermee.
+
+**Klaar als:** alles uit je patch te zien is en elke bediening werkt.
+
+**Stopmoment:** ook als je hier stopt heb je iets bruikbaars: een bedieningspaneel voor je website en op de Daisy. De Python-editor blijft dan
+de plek om te bewerken.
+
+### Stap 3: bewerken
+
+**Wat:** boxes en draden maken, verplaatsen en verwijderen, tekst typen met suggesties, subpatches, loops, kopiëren en plakken, uitlijnen,
+ongedaan maken, alle sneltoetsen en menu's. Elke wijziging gaat live naar de Daisy.
+
+**Test:**
+- de controles uit `test_canvas.py` en `test_boxtext.py` gelden ook voor de nieuwe versie;
+- dezelfde reeks muis- en toetsacties geeft in beide editors dezelfde patch;
+- een patch veranderen terwijl er geluid loopt: geen hapering en geen blok te laat;
+- jij bouwt er een patch mee.
+
+**Klaar als:** jij een patch kunt bouwen zonder de oude editor te missen.
+
+**Stopmoment:** onhandig om hier te stoppen. Je hebt dan twee editors die allebei bijgehouden moeten worden. Begin alleen aan stap 3 als
+stap 4 en 5 ook de bedoeling zijn.
+
+### Stap 4: de rest
+
+**Wat:** projectmappen en subpatches als bestand, bewaren op de Daisy, MIDI-learn, samplerate en blokgrootte, USB-audio, overbelasting,
+rekentijd per box, hulpvenster, voorkeuren en opnieuw verbinden.
+
+**Test:**
+- de controles uit `test_subfiles.py`, `test_link.py` en `test_editor_smoke.py`;
+- op de Daisy: kabel eruit en erin, een andere USB-indeling, en een kwartier lopen met je sequencer. Bewaren test ik pas na jouw toestemming;
+- `SPEC.md` regel voor regel nalopen: alles wat nu werkt, werkt ook in de nieuwe.
+
+**Klaar als:** de lijst uit `SPEC.md` rond is.
+
+**Stopmoment:** je kunt beide editors een tijd naast elkaar gebruiken en later pas overstappen.
+
+### Stap 5: overstappen
+
+**Wat:** het HTML-bestand op het schijfje van de Daisy en klaar voor je website. De Python-editor gaat weg, maar pas als jij dat zegt.
+De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeScript-compiler gebruiken, zodat er maar één overblijft.
+
+**Test:** alle 13 suites, de editor geopend vanaf het Daisy-schijfje, en offline in Chrome en Edge.
+
+**Klaar als:** er nog maar één editor is.
+
+**Stopmoment:** tot het weghalen van de Python-editor is alles terug te draaien.
+
+## Waar het mis kan gaan
+
+| Risico | Wat ik eraan doe |
+|---|---|
+| Python en JavaScript rekenen en ordenen op details anders (afronden, deling bij negatieve getallen, `1` en `1.0`, volgorde van verzamelingen). | De vergelijking op bytes in stap 1 vindt dit. Waar Python een toevallige volgorde gebruikt, maak ik die eerst in Python vast. |
+| Expressies worden nu gelezen door Python zelf (`ast`). | Een eigen kleine lezer, met dezelfde goede en foute teksten getest. |
+| De patch op de Daisy wordt door de browser net anders ingepakt: je sequencer werd 4.440 in plaats van 4.421 bytes. | Ik vergelijk de uitgepakte inhoud. Een patch die de ruimte helemaal vult, past dan misschien net niet meer. |
+| De browser pakt sneltoetsen af (Ctrl+N en Ctrl+W bijvoorbeeld). | In stap 2 nagaan welke, en daarvoor met jou iets anders kiezen. |
+| Een tabblad op de achtergrond wordt door de browser afgeremd. | In stap 2 meten of uitlezen en verbinden dan goed blijven gaan. |
+
+## Uitgezocht in stap 0
+
+- Een klein programma met een eigen venster (WebView2, zit in Windows) kan met de seriële poort praten: het toont zelf een keuzevenster en daar
+  staat de Daisy in. Een `Direk.exe` rond hetzelfde HTML-bestand kan dus.
+- Nog open: of Chrome de gekozen poort en projectmap onthoudt als de pagina een los bestand is. Dat is niet automatisch te testen, want het
+  keuzevenster moet met de hand. De poort: open de proef twee keer en kijk of hij de tweede keer vanzelf verbindt. De map volgt in stap 4.
+
+## Wat jij nog moet beslissen
+
+1. **Vóór stap 2:** komt op je website de hele editor, of alleen een weergave van een patch? Mijn voorstel: de hele editor, het is hetzelfde bestand.
+2. **Vóór stap 3:** mogen nieuwe editorfuncties wachten tot na stap 4? Mijn voorstel: ja.
+3. **Vóór stap 5:** wil je een `Direk.exe` houden? Mijn voorstel: alleen als het losse bestand in de praktijk onhandig blijkt.
+
+## Advies
+
+De vraag of het kan is beantwoord: ja, met nul verschillen. Stap 2 is de volgende, en ook los bruikbaar.
