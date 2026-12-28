@@ -12,7 +12,7 @@ oriëntatie en verwijst naar de bron.
 | Geheugen | intern RAM (budget voor de kern: 128 kB, zie 3), 64 MB SDRAM, QSPI-flash voor opslag |
 | Audio | standaard 48 kHz, blokgrootte 48 (1 ms per blok); per patch te kiezen uit wat de firmware kan (`AUDIO`); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
-| Bibliotheken | de originele libDaisy en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
+| Bibliotheken | de originele libDaisy (v9) en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
 | Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `core/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
 | Editor | Python 3 met Dear PyGui (`editor/`); compiler en protocol hebben geen GUI-afhankelijkheden |
 
@@ -149,6 +149,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     het apparaat daarna op het deel van het nummer dat van de chip is. Pakketten die nog klaarstaan gaan eerst weg
     (`cancelIn`), ook als de kabel eruit gaat terwijl de synth de Daisy aan houdt: anders bezetten ze de buffer van endpoint 0 en ziet Windows een
     onbekend apparaat.
+  - **Een ms zonder pakket van de computer:** de HAL in libDaisy v9 zet het endpoint dan uit en meldt `IsoOUTIncomplete`; `DaisyUsb` zet het meteen
+    weer klaar. Zonder dat zou het afspelen stil blijven (volgt uit de code van ST; alleen mét deze oplossing gemeten, 2026-12-28).
   - **Luistert of speelt de computer niet, dan kost die richting niets.** Het rekenwerk (`UsbAudioParts.h`) staat los van de hardware, zodat de pc-test
     klok, ringen en descriptors kan nagaan.
   - Met de gewone libDaisy bouwt alles, maar zonder USB-audio: `USBD_MAX_NUM_INTERFACES` moet minstens 5 zijn (`DaisyUsb::kAudio`).

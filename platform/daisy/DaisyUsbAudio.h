@@ -132,6 +132,9 @@ class DaisyUsbAudio {
     s.in.put(s.inPkt, USBD_LL_GetRxDataSize(d, kEp) / (2 * s.nIn));
     USBD_LL_PrepareReceive(d, kEp, (uint8_t*)s.inPkt, packet(s.nIn));
   }
+  static void missed(USBD_HandleTypeDef* d) {    // het klaarstaande pakket is ingetrokken: opnieuw klaarzetten, anders blijft het stil
+    if (st().playing) USBD_LL_PrepareReceive(d, kEp, (uint8_t*)st().inPkt, packet(st().nIn));
+  }
   static void sof(USBD_HandleTypeDef* d) {       // elke ms
     S& s = st();
     if (!s.on) return;

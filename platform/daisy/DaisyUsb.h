@@ -16,7 +16,7 @@
 // USB-audio heeft interfaces met een nummer tot 5; de gewone libDaisy laat er niet zoveel toe (USBD_MAX_NUM_INTERFACES in
 // src/usbd/usbd_conf.h, moet minstens 5 zijn). kAudio zegt of het kan; zo niet, dan werkt de rest gewoon.
 //
-// In de Makefile: C_INCLUDES += -I$(LIBDAISY_DIR)/Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc
+// In de Makefile: C_INCLUDES += -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc (libDaisy v9)
 #pragma once
 #include "daisy_seed.h"
 #include "usbd_core.h"
@@ -38,6 +38,7 @@ class DaisyUsb {
     s.drive = image && DaisyUsbDrive::find(image, room);
     s.cls = USBD_CDC;                            // de klasse van libDaisy's seriele poort, met de rest ernaast
     s.cls.Init = init; s.cls.DeInit = deinit; s.cls.Setup = setup; s.cls.DataIn = dataIn; s.cls.DataOut = dataOut; s.cls.SOF = sof;
+    s.cls.IsoOUTIncomplete = missed;
     s.cls.GetFSConfigDescriptor = config;
 #if defined(USBD_SUPPORT_USER_STRING) && (USBD_SUPPORT_USER_STRING == 1U)
     s.cls.GetUsrStrDescriptor = noString;        // USBD_CDC heeft er geen: de ST-kern zou door een nullptr springen
@@ -187,6 +188,8 @@ class DaisyUsb {
     if (ep == DaisyUsbDrive::kEp) { DaisyUsbDrive::dataOut(d); return USBD_OK; }
     return USBD_CDC.DataOut(d, ep);
   }
+  // Een ms zonder audiopakket van de computer: de HAL van libDaisy v9 zet het endpoint dan uit (de oudere niet, die roept dit niet aan)
+  static uint8_t missed(USBD_HandleTypeDef* d, uint8_t ep) { if (ep == DaisyUsbAudio::kEp) DaisyUsbAudio::missed(d); return USBD_OK; }
   static uint8_t sof(USBD_HandleTypeDef* d) { DaisyUsbAudio::sof(d); return USBD_OK; }
 };
 

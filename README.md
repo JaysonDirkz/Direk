@@ -56,7 +56,7 @@ Brave verschijnt een knop Installeren: dan is het een app met een eigen venster 
 ### Firmware bijwerken
 De webpagina kan firmware meenemen en die op de Daisy zetten:
 
-    py -3 tools/build_web.py --firmware ../projects/seed_mch_node/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_2-intdfu-2000ms.bin
+    py -3 tools/build_web.py --firmware ../projects/seed_mch_node/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
 
 (met `--site` erbij voor de website; `--firmware` mag vaker, een per bord). Heeft de Daisy een lagere versie van hetzelfde bord, dan verschijnt de knop
 Installeer nieuwe firmware. In het venster Daisy staat bij Versies of alles bij is. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
