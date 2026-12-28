@@ -96,16 +96,16 @@ async function main(page: string, script: string, shots?: string) {
     // ---- instellingen op de Daisy ----
     await set("Samplerate", "96000");
     await set("Blokgrootte", "16");
-    await set("Als het te zwaar is", "4");
-    await until("fake.block === 16 && fake.ovl === 4");
-    check("samplerate, blok en overbelasting", (await js<string>("[fake.rate, fake.block, fake.ovl].join()")) === "96000,16,4", await js("[fake.rate, fake.block, fake.ovl].join()"));
+    await set("Als het te zwaar is", "1");
+    await until("fake.block === 16 && fake.ovl === 1");
+    check("samplerate, blok en overbelasting", (await js<string>("[fake.rate, fake.block, fake.ovl].join()")) === "96000,16,1", await js("[fake.rate, fake.block, fake.ovl].join()"));
     await js("window.div = fake.div");
     await set("Waarden per seconde", "50");
     check("waarden per seconde", await until("fake.div !== div && fake.div <= 20"), await js("[div, fake.div]"));
     await idle();
     await set("USB-audio", "2 6");
     check("andere USB-indeling: de Daisy is even weg en komt terug", await live(4), await status());
-    check("met dezelfde instellingen", (await get("USB-audio")) === "2 6" && (await get("Samplerate")) === "96000" && (await get("Als het te zwaar is")) === "4" && (await get("Waarden per seconde")) === "50", [await get("USB-audio"), await get("Samplerate"), await get("Waarden per seconde")]);
+    check("met dezelfde instellingen", (await get("USB-audio")) === "2 6" && (await get("Samplerate")) === "96000" && (await get("Als het te zwaar is")) === "1" && (await get("Waarden per seconde")) === "50", [await get("USB-audio"), await get("Samplerate"), await get("Waarden per seconde")]);
     check("nog te bewaren", (await stored()) === "nog niet bewaard");
     await soon();
     await until("direk.session.saved && !direk.session.isSaving");

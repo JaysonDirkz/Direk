@@ -1,14 +1,17 @@
 /** De webpagina van Direk: een patch bekijken, bedienen en bewerken, op de Daisy of uit een bestand. Alles zit in een HTML-bestand (tools/build_web.py). */
 import { dumps, firstSubs, Graph, GraphError, LIM, loads, SETTINGS, sortedJson, SUB_DIR, SUB_TEXT, subName, subStates, typeOf, type SubState, type Uid } from "./core";
 import { Canvas } from "./edit/mouse";
+import type { UsbLike } from "./dfu";
+import { Firmware, type Bundle } from "./firmware";
 import { Footer } from "./footer";
 import { Hands } from "./hands";
 import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
 import { choice, contextMenu, editMenu, fileMenu, Menu } from "./menu";
-import { DaisyPanel, Help, Log } from "./panels";
+import { DaisyPanel, el, Help, Log } from "./panels";
 import { EXT, patchesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
 import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
+import { Setup } from "./setup";
 import { TextField } from "./textfield";
 import { tip, type About } from "./tips";
 import { Renderer, type Hand } from "./view/draw";
@@ -80,10 +83,28 @@ const session = new Session(() => link, {
     const h = hand.hover, f = h?.k === "outlet" && cv.graph.nodes.has(h.uid) ? cv.box(h.uid).fid : null, c = f === null ? undefined : session.compiled?.outCell.get(f);
     return c === undefined ? view.looking() : [...view.looking(), c];
   },
-  stats: (s) => footer.stats(s),
+  stats: (s) => footer.stats(s), stored: () => firmware.stored(),
 });
 const learn = new Learn(cv, session, run, (text, bad) => { status(text, bad); redraw(); }), footer = new Footer($("onder"), session);
-const panel = new DaisyPanel($("instellingen"), session, (on) => remember("bewaren", on ? "ja" : "nee"));
+/** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
+const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
+const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
+const panel = new DaisyPanel($("instellingen"), session, (on) => remember("bewaren", on ? "ja" : "nee"), setup ? [el("button", { textContent: "Nieuwe Daisy inrichten", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
+$("firmware").onclick = () => void updateDaisy();
+/** Eerst kijken of deze pagina zelf de nieuwste is, dan bewaren, en dan de Daisy. */
+async function updateDaisy() {
+  const image = firmware.newer;
+  if (!image || firmware.busy) return;
+  if (await pageIsOld()) return status("er is een nieuwere Direk: klik eerst op Nieuwe versie, dan pas op Firmware bijwerken");
+  if (!confirm(`Firmware ${image.version} op de Daisy zetten, in plaats van ${firmware.info?.version}? Haal de kabel er niet uit tot hij klaar is. Je patch blijft bewaard; het geluid stopt even.`)) return;
+  if (session.live && !session.saved && session.autosave) {      // (anders staat hij alleen op het scherm, en gaat hij daarna vandaar terug)
+    await session.save();
+    for (const end = performance.now() + 15000; !session.saved && performance.now() < end;) await new Promise((r) => setTimeout(r, 50));
+    if (!session.saved) return status("firmware niet bijgewerkt: de patch is eerst niet te bewaren op de Daisy", true);
+  }
+  session.quiet = true;
+  try { await firmware.install(image); } catch (e) { status((e as Error).message, true); } finally { session.quiet = false; }
+}
 const missing: About["missing"] = (s) => !!session.can && ["op", "mc", "delay"].includes(s.kind) && !session.can.supported.has(s.id), help = new Help($("hulp"), missing);
 /** Voorkeuren in de browser; mag dat niet, dan gelden ze tot je de pagina sluit. */
 function remembered(key: string): string | null { try { return localStorage.getItem(`direk.${key}`); } catch { return null; } }
@@ -166,6 +187,7 @@ const unsaved = () => stand().some((v, k) => v !== saved[k]);
 
 function buttons() {
   $("daisy").hidden = $("send").hidden = session.live || !link?.connected;
+  $("firmware").hidden = !firmware.newer || firmware.busy || !$("update").hidden;      // eerst de pagina, dan de Daisy
 }
 
 /** De kruimels en de tekening bijwerken na een wijziging. */
@@ -332,6 +354,7 @@ let waiting = false;                                   // we waren verbonden en 
 function offline(why: string, known: boolean) {
   $("connect").textContent = "Verbinden";
   learn.stop();
+  firmware.closed();
   session.closed();
   buttons();
   redraw();
@@ -346,9 +369,10 @@ if (serial) {
       waiting = true;
       $("connect").textContent = "Verbreken";
       buttons();
+      firmware.opened();
       session.opened();
     },
-    frame: (cmd, p) => session.frame(cmd, p), closed: offline,
+    frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
   });
   status("seriële poorten zoeken…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
@@ -527,6 +551,7 @@ button("daisy", () => {
 });
 button("fit", () => { view.fit(); redraw(); });
 addEventListener("beforeunload", (e) => {              // de vraag van de browser geeft ook de tijd om de patch op de Daisy te bewaren
+  if (firmware.busy || setup?.busy) return e.preventDefault();
   const waits = session.waiting;
   if (waits) void session.save();
   if (waits || unsaved()) e.preventDefault();
@@ -546,12 +571,20 @@ const partInfo = (p: Part) => {
   const plain = p.widget === "meter" || p.widget === "trigger";
   return { at: tagRect(p)[0], limits: plain ? null : limitsOf(p), value: plain ? 0 : valueOf(p) };
 };
+/** Staat er op de website een nieuwere versie van deze pagina? */
+let pageIsOld = async () => false;
 // Op een website (tools/build_web.py --site): een kopie die ook zonder internet opent, en zichzelf bijwerkt.
 if (document.querySelector("link[rel=manifest]") && "serviceWorker" in navigator) {
   const sw = navigator.serviceWorker, old = sw.controller;
-  sw.addEventListener("controllerchange", () => { if (old) $("update").hidden = false; });      // (een knop: een melding is zo overschreven)
+  sw.addEventListener("controllerchange", () => { if (old) $("update").hidden = false; buttons(); });      // (een knop: een melding is zo overschreven)
   $("update").onclick = () => location.reload();
-  sw.register("sw.js").catch(() => {});                // (dan alleen met internet)
+  const ready = sw.register("sw.js").catch(() => null);  // (zonder: dan alleen met internet)
+  pageIsOld = async () => {
+    const reg = await ready;
+    await Promise.race([reg?.update().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+    for (const end = performance.now() + 15000; (reg?.installing || reg?.waiting) && $("update").hidden && performance.now() < end;) await new Promise((r) => setTimeout(r, 50));
+    return !$("update").hidden;
+  };
   // De browser meldt zelf of installeren kan (niet als de app er al is); zijn vraag mag maar een keer gesteld worden.
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
@@ -568,4 +601,4 @@ session.root = cv.root;
 session.autosave = remembered("bewaren") !== "nee";
 markSaved();
 run(() => {});
-Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, get states() { return states; }, get link() { return link; }, get scene() { return scene; } } });      // voor de tests
+Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, firmware, get states() { return states; }, get link() { return link; }, get scene() { return scene; } } });      // voor de tests

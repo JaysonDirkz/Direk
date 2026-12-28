@@ -4,6 +4,7 @@ import {
   META_CHUNK, metaBytes, msgAudio, msgDump, msgLearn, msgMetaWrite, msgOverload, msgPing, msgProfile, msgSave, msgSettings, msgUsbAudio, push, setAudio, sortBy, sortedJson, SPEC, stateIndex, statesOf, toRaw, typeOf,
   unpackPatch, walkFids, type Compiled, type GNode, type GraphDict, type Link as Wire, type Pong, type Uid,
 } from "./core";
+import type { Stored } from "./firmware";
 import type { Link } from "./link";
 
 export interface SessionEvents {
@@ -17,6 +18,8 @@ export interface SessionEvents {
   live(on: boolean): void;                             // het scherm en de Daisy lopen (niet) meer gelijk
   values(): void;                                      // waarden of standen veranderd
   status(text: string, bad?: boolean): void;
+  /** De patch die er van een vorige protocolversie nog bewaard is: na nieuwe firmware laadt de Daisy die zelf niet meer. */
+  stored(): Promise<Stored | null>;
   /** Hoe zwaar de Daisy het heeft (null: niet verbonden). */
   stats(s: Load | null): void;
   /** Peilmeters en MIDI, 20 keer per seconde. */
@@ -79,6 +82,7 @@ export class Session {
   private lastPing = 0;
   /** De USB-indeling is net veranderd: de Daisy meldt zich dan met een ander serienummer, en voor de browser is dat een nieuw apparaat. */
   renamed = false;
+  quiet = false;                                       // niets vragen of bewaren: er gaat nieuwe firmware over de lijn
   private usb = "0,0";                                 // de indeling waar hij nu op staat
   opened() {
     this.renamed = false;
@@ -118,7 +122,7 @@ export class Session {
 
   private tick() {
     const l = this.link();
-    if (!l?.connected) return;
+    if (!l?.connected || this.quiet) return;
     if (!this.pong) {
       if (now() - this.lastPing < PING_MS / 1000) return;
       this.lastPing = now();
@@ -272,15 +276,12 @@ export class Session {
     if (cmd === EVT.PONG) {
       if (this.pong) return;                           // van een herhaalde ping
       const m = decodePong(p);
-      if (!("cells" in m)) return this.on.status(`de firmware spreekt protocol ${m.version}, deze pagina ${SPEC.protocol_version}: zet nieuwe firmware op de Daisy`, true);
+      if (!("cells" in m)) return this.on.status(`de firmware spreekt protocol ${m.version}, deze pagina ${SPEC.protocol_version}: ${m.version > SPEC.protocol_version ? "ververs de pagina of haal een nieuwere Direk" : "zet nieuwe firmware op de Daisy"}`, true);
       this.pong = m;
       this.on.settings();
       if (m.flags & 2) this.send(msgProfile(false));   // van een vorige keer
       if (m.prog_len) return this.read();
-      const back = this.wasLive && !!this.was && alike(this.was, m), root = back ? this.root : this.on.patch(null, "");
-      this.wasLive = false;
-      this.on.status(back ? "weer verbonden: de Daisy was leeg, deze patch is opnieuw gestuurd" : "verbonden, maar er staat geen patch op de Daisy");
-      if (root) this.start(root);
+      void this.empty(m);
     } else if (cmd === EVT.CELLS) {
       if (this.dump || !this.isLive) return;           // (hij begint al te melden voor de patch gelezen is)
       const [first, vals] = decodeCells(p);
@@ -319,6 +320,23 @@ export class Session {
       this.on.status(`fout van de Daisy: ${name} (${at})${box}; de patch wordt opnieuw ${this.on.edited() ? "gestuurd" : "gelezen"}`, true);
       if (!this.dump) this.recover();
     }
+  }
+  /** Er draait niets op de Daisy: de patch van het scherm als die er net nog liep, anders wat er van voor een firmware-update bewaard is. */
+  private async empty(m: Pong) {
+    const back = this.wasLive && !!this.was && alike(this.was, m);
+    this.wasLive = false;
+    if (back) {
+      this.on.status("weer verbonden: de Daisy was leeg, deze patch is opnieuw gestuurd");
+      return void this.start(this.root);
+    }
+    const old = await this.on.stored().catch(() => null);
+    if (this.pong !== m || this.isLive) return;          // intussen verbroken, of er is al een patch gestuurd
+    let g: Graph | null = null;
+    try { if (old) g = Graph.fromDict(old.rec.patch); } catch { /* niet te lezen: dan begint hij leeg */ }
+    const file = old?.rec.file || "patch.direk", root = this.on.patch(g, g ? file : "");
+    if (root && g) [this.settings, this.file] = [own({ ...DEFAULTS, ...old!.settings }), file];
+    this.on.status(!g ? "verbonden, maar er staat geen patch op de Daisy" : root ? `${file} was bewaard door de vorige firmware en is teruggezet` : "verbonden: op de Daisy staat een andere patch dan op het scherm");
+    if (root) this.start(root);
   }
   /** De Daisy draait iets anders dan wij denken: opnieuw lezen, of (hier bewerkt) opnieuw sturen, hoogstens een keer per seconde. */
   private recover() {

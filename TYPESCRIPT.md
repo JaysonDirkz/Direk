@@ -207,7 +207,10 @@ te installeren.
 
 Het schijfje staat op de Daisy: `Direk.html` is teruggelezen gelijk en opent vandaar, en de sequencer bleef ongewijzigd.
 
-**Nog te doen:** als de gebruiker de Python-editor weg wil: de tests van de kern op de
+De pagina heeft een knop om hem als app te installeren, een knop voor een nieuwe versie, en kan de firmware van de Daisy bijwerken (`README.md`, "Firmware
+bijwerken"). Getest op een nagemaakte Daisy en in de C++-kern, nog niet op de echte.
+
+**Nog te doen:** het bijwerken op de echte Daisy testen; en als de gebruiker de Python-editor weg wil: de tests van de kern op de
 TypeScript-compiler laten draaien, en dan pas `editor/`, `packaging/` en de vergelijkingen met Python weghalen.
 
 ## Waar het mis kan gaan

@@ -73,6 +73,11 @@ class Engine {
   // (anders ziet hij nooit wat process() doet). Kies een frequentie die geen veelvoud van de bloksnelheid is (bijv. 19997 Hz).
   // Zonder setProfiler weigert de kern PROFILE.
   void setProfiler(ProfilerFn fn) { profiler_ = fn; }
+  // Optioneel: berichten voor de firmware-update (UPDATE) gaan zoals ze zijn naar `fn`; antwoorden met sendUpdate(). Zie Update.h. Zonder
+  // setUpdater weigert de kern UPDATE.
+  using UpdateFn = void (*)(void* user, const uint8_t* payload, size_t len);
+  void setUpdater(UpdateFn fn, void* user) { update_ = fn; updateUser_ = user; }
+  bool sendUpdate(const uint8_t* payload, size_t len);   // false: de verbinding is bezig, probeer het later weer
   void profileSample();                              // vanuit de timer-interrupt: telt bij de instructie die nu draait
   bool profiling() const { return profState_ != kProfOff; }
   // Optioneel: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt) kiest de editor (OVERLOAD):
@@ -256,6 +261,8 @@ class Engine {
   bool profDirty_ = false;                 // het programma wisselde in dit venster: niet sturen
   int32_t profSend_ = -1;                  // volgende instructie om te sturen (-1 = niet aan het sturen)
   uint32_t lastProf_ = 0;
+  UpdateFn update_ = nullptr;
+  void* updateUser_ = nullptr;
   ProfilerFn profiler_ = nullptr;
   bool ovlOn_ = false;                     // setOverloadModes: de firmware kent de overbelastingsmodi
   bool audioOk(uint32_t rate, uint16_t block) const;

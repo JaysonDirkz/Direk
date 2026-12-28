@@ -23,7 +23,7 @@
 //   HIRQ <us>        host.audioIrq: de audio-interrupt duurde in totaal us (na HRUN)
 //   HWRITER          host.setWriter (berichten verzamelen);  HHOLD 0/1   setRxHold uit/aan (print dan "HOLD 0/1")
 //   HRX <hex>        host.rx (editorbytes);  HLOOP <ms>   host.loop
-//   FSBEGIN <base>   FlashStore (sectoren van 256 bytes, 64 kB nepflash) aansluiten en laden: "FSB 0/1"
+//   FSBEGIN <base>   FlashStore (sectoren van 256 bytes, 128 kB nepflash) aansluiten en laden: "FSB 0/1"
 //   FSSTAT           "FSSTAT <wissen> <schrijven>" sinds de vorige FSSTAT;  FSPOKE <off> <v>  een byte in de nepflash zetten
 //   FSSLOT           "FSSLOT <vak> <volgnummer>";  FSPEEK <off>  "FSPEEK <v>";  FSREBOOT <base>  nieuwe graph + host, FlashStore laden ("BOOT 0/1")
 #include <cstdio>
@@ -33,6 +33,7 @@
 #include <new>
 #include "Engine.h"
 #include "Host.h"
+#include "Update.h"
 
 static bool serOk = true;
 static std::vector<uint8_t> flash;
@@ -69,15 +70,15 @@ struct FakePort : direk::MidiPort {
 static FakePort port;
 static void fakeHold(bool on) { printf("HOLD %d\n", on ? 1 : 0); }
 struct FakeFlash : direk::Flash {
-  uint8_t m[65536];
-  int erases = 0, writes = 0;
+  uint8_t m[131072];
+  int erases = 0, writes = 0, good = 1 << 30;                        // good: zoveel keer schrijven lukt nog, daarna blijft er rommel staan
   FakeFlash() { memset(m, 0xFF, sizeof m); }
   bool read(uint32_t off, uint8_t* d, uint32_t n) override { if (off + n > sizeof m) return false; memcpy(d, m + off, n); return true; }
   bool erase(uint32_t off) override { if (off % 256 || off >= sizeof m) return false; memset(m + off, 0xFF, 256); erases++; return true; }
   bool write(uint32_t off, const uint8_t* s, uint32_t n) override {
     if (off + n > sizeof m) return false;
-    for (uint32_t i = 0; i < n; i++) m[off + i] &= s[i];             // flash: schrijven kan alleen bits wissen
-    writes++; return true;
+    for (uint32_t i = 0; i < n; i++) m[off + i] &= good > 0 ? s[i] : s[i] & 0x55;             // flash: schrijven kan alleen bits wissen
+    writes++; good--; return true;
   }
 };
 static direk::Host* hostp = nullptr;
@@ -88,6 +89,10 @@ static void setAudio(uint32_t r, uint16_t b) {
   printf("AUDIO %u %u\n", (unsigned)r, (unsigned)b); hostp->setAudio(r, b); }
 static FakeFlash fflash;
 static direk::FlashStore<256>* store = nullptr;
+// Firmware-update: het programma vanaf 0x8000 in de nepflash, hooguit 8 kB; lezen mag overal (dan kan de test nakijken wat er staat)
+static const direk::FirmwareId fwid = {DIREK_FIRMWARE_MAGIC, 7, "proefbord"};
+static uint8_t fwram[8192];
+static direk::Updater<256>* updater = nullptr;
 static std::vector<uint8_t> unhex(const char* rest) {
   static char hex[8000]; std::vector<uint8_t> b;
   if (sscanf(rest, "%7999s", hex) == 1)
@@ -210,6 +215,11 @@ int main() {
       delete store; store = new direk::FlashStore<256>(fflash, base);
       printf(reboot ? "BOOT %d\n" : "FSB %d\n", store->begin(*g) ? 1 : 0);
     } else if (!strcmp(cmd, "FSSTAT")) { printf("FSSTAT %d %d\n", fflash.erases, fflash.writes); fflash.erases = fflash.writes = 0; }
+    else if (!strcmp(cmd, "UPBEGIN")) {
+      delete updater; updater = new direk::Updater<256>(fflash, fwid, fwram, sizeof fwram, 0x8000, sizeof fflash.m, [] { printf("RESTART\n"); });
+      updater->begin(*g);
+    } else if (!strcmp(cmd, "UPLOOP")) { unsigned ms, n = 1; if (sscanf(rest, "%u %u", &ms, &n) >= 1) while (n--) updater->loop(ms); }
+    else if (!strcmp(cmd, "FSGOOD")) sscanf(rest, "%d", &fflash.good);
     else if (!strcmp(cmd, "FSPOKE")) { unsigned o, v; if (sscanf(rest, "%u %u", &o, &v) == 2) fflash.m[o] = (uint8_t)v; }
     else if (!strcmp(cmd, "FSSLOT")) { printf("FSSLOT %d %u\n", store ? store->slot() : -9, store ? (unsigned)store->seq() : 0u); }
     else if (!strcmp(cmd, "FSPEEK")) { unsigned o; if (sscanf(rest, "%u", &o) == 1) printf("FSPEEK %d\n", fflash.m[o]); }

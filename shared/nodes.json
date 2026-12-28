@@ -1,5 +1,5 @@
 {
- "protocol_version": 42,
+ "protocol_version": 43,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -33,7 +33,7 @@
   "PROFILE": 11,
   "OVERLOAD": 12,
   "AUDIO": 13,
-  "USB_AUDIO": 14
+  "USB_AUDIO": 14, "UPDATE": 15
  },
  "events": {
   "PONG": 129,
@@ -45,7 +45,7 @@
   "DUMP": 135,
   "LEARNED": 136,
   "ACTIVITY": 137,
-  "PROFILE": 138
+  "PROFILE": 138, "UPDATE": 139
  },
  "errors": {
   "BAD_LEN": 1,

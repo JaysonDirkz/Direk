@@ -3,7 +3,7 @@ import { argNames, BANK, IF, LOOKUP_NODE, SPEC, SYSEX_TEXT, type Spec } from "./
 import { DEFAULTS, type Session, type Settings } from "./session";
 
 const RATES = [16000, 32000, 48000, 96000], BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
-const OVERLOAD = ["rafelig doorrekenen", "stilte", "vorige blok herhalen", "halve snelheid", "lagere samplerate"], LOG_MAX = 300;
+const OVERLOAD = ["rafelig doorrekenen", "stilte"], LOG_MAX = 300;
 type Item = Node | string;
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: Item[]): HTMLElementTagNameMap[K] {
   const e = Object.assign(document.createElement(tag), props);
@@ -13,7 +13,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 export const usbText = (i: number, o: number): string => (i + o ? `${i} in, ${o} uit` : "uit");
 
 /** Een venster dat dichtgaat met Esc, zijn kruisje of nog een klik op de knop. */
-class Panel {
+export class Panel {
   constructor(protected box: HTMLElement, private onOpen: () => void) {
     addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || box.hidden) return;
@@ -35,7 +35,7 @@ class Panel {
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, private session: Session, onAutosave: (on: boolean) => void) {
+  constructor(box: HTMLElement, private session: Session, onAutosave: (on: boolean) => void, more: Node[] = []) {
     super(box, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     head("Bij deze patch");
@@ -61,7 +61,7 @@ export class DaisyPanel extends Panel {
     this.check("Rekentijd per box", "hoeveel procent van een blok elke box kost, boven de box; steekproeven, dus het schommelt wat", () => session.profiling, (on) => session.setProfile(on));
     const save = el("button", { textContent: "Nu bewaren", id: "bewaar", onclick: () => void session.save() });
     this.rows.push(() => { save.disabled = !session.live || session.isSaving; });
-    box.append(save);
+    box.append(save, ...more);
   }
   private row(label: string, title: string, input: HTMLElement, update: () => void) {
     this.box.append(el("label", { title }, label, input));

@@ -3,13 +3,17 @@ een keer `npm ci --ignore-scripts` in web/.
 
     py -3 tools/build_web.py [uit.html]        (standaard: dist/Direk.html)
     py -3 tools/build_web.py --site [map]      (standaard: dist/website; voor op een website, met een kopie die ook zonder internet opent)
+
+Met --firmware main.bin (mag vaker, een per bord) kan de pagina een Daisy bijwerken, met --bootloader x.bin ook een nieuwe inrichten.
 """
+import argparse
 import base64
 import hashlib
 import json
 import os
+import struct
 import subprocess
-import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, "web")
@@ -23,24 +27,45 @@ def bundle(entry):
     return r.stdout
 
 
-def build():
+def firmware(images, bootloader):
+    """De firmware die in de pagina komt, als JSON. Bord en versie staan in het beeld zelf (FirmwareId in core/Update.h)."""
+    def pack(body):
+        return base64.b64encode(zlib.compress(body, 9)).decode()
+
+    apps = []
+    for path in images:
+        with open(path, "rb") as f:
+            body = f.read()
+        if body.count(b"DIREK-FWID1\0") != 1:
+            raise SystemExit(f"{path}: hier zit geen (of meer dan een) FirmwareId in, zie core/Update.h")
+        at = body.index(b"DIREK-FWID1\0")
+        version, board = struct.unpack_from("<I16s", body, at + 12)
+        apps.append({"board": board.split(b"\0")[0].decode(), "version": version, "size": len(body), "data": pack(body)})
+    out = {"apps": apps}
+    if bootloader:
+        with open(bootloader, "rb") as f:
+            out["bootloader"] = pack(f.read())
+    return json.dumps(out)
+
+
+def build(images=(), bootloader=None):
     with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
         page = f.read()
     with open(os.path.join(ROOT, "shared", "DejaVuSansMono.ttf"), "rb") as f:
         font = base64.b64encode(f.read()).decode()
-    for mark, text in (("/*FONT*/", font), ("/*TILES*/", bundle("src/view/tileworker.ts")), ("/*SCRIPT*/", bundle("src/main.ts"))):
+    for mark, text in (("/*FONT*/", font), ("/*TILES*/", bundle("src/view/tileworker.ts")), ("/*BUNDLE*/", firmware(images, bootloader)), ("/*SCRIPT*/", bundle("src/main.ts"))):
         assert page.count(mark) == 1, mark
         page = page.replace(mark, text)
     return page
 
 
-def site(out):
+def site(out, page):
     """De map voor een website: dezelfde pagina, met sw.js (de offline-kopie) en wat nodig is om hem als app te installeren."""
     def once(text, old, new):
         assert text.count(old) == 1, old
         return text.replace(old, new)
 
-    page = once(build(), "worker-src blob:", "worker-src blob: 'self'; manifest-src 'self'; img-src 'self'")
+    page = once(page, "worker-src blob:", "worker-src blob: 'self'; manifest-src 'self'; img-src 'self'")
     page = once(page, "<title>", '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><title>')
     manifest = {"name": "Direk", "short_name": "Direk", "lang": "nl", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1d22",
                 "theme_color": "#272a31", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]}
@@ -57,11 +82,21 @@ def site(out):
     print(f"{out}: versie {version}, {sum(len(t.encode()) for t in files.values()) / 1024:.0f} kB")
 
 
-if __name__ == "__main__":
-    if sys.argv[1:2] == ["--site"]:
-        sys.exit(site(sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "dist", "website")))
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "Direk.html")
-    page = build()
+def main():
+    a = argparse.ArgumentParser(description="De webpagina bouwen")
+    a.add_argument("out", nargs="?")
+    a.add_argument("--site", action="store_true")
+    a.add_argument("--firmware", action="append", default=[])
+    a.add_argument("--bootloader")
+    a = a.parse_args()
+    page = build(a.firmware, a.bootloader)
+    if a.site:
+        return site(a.out or os.path.join(ROOT, "dist", "website"), page)
+    out = a.out or os.path.join(ROOT, "dist", "Direk.html")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(page)
-    print(f"{out}: {len(page.encode()) / 1024:.0f} kB")
+    print(f"{out}: {len(page.encode()) / 1024:.0f} kB{'' if a.firmware else ', zonder firmware'}")
+
+
+if __name__ == "__main__":
+    main()

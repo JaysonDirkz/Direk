@@ -152,7 +152,7 @@ export const msgSettings = (cellsDiv: number) => encodeFrame(CMD.SETTINGS, pack(
 export const msgDump = (kind: number, first = 0, count = 0) => encodeFrame(CMD.DUMP, pack("BH", kind, first, count));
 export const msgReset = () => encodeFrame(CMD.RESET);
 export const msgPing = () => encodeFrame(CMD.PING);
-/** Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte, 2 herhalen, 3 halve snelheid, 4 lagere samplerate. */
+/** Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte. */
 export const msgOverload = (mode: number) => encodeFrame(CMD.OVERLOAD, [mode & 255]);
 export const msgAudio = (rate: number, block: number) => encodeFrame(CMD.AUDIO, pack("IH", rate, block));
 export const msgUsbAudio = (nIn: number, nOut: number) => encodeFrame(CMD.USB_AUDIO, [nIn, nOut]);

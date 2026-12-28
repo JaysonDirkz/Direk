@@ -5,6 +5,8 @@ editor, nodes.json, de test of de recorder nieuwer is. Weergave: elke box en aan
 zelf in een browser zonder venster met een nagemaakte Daisy. Nodig: node, Chrome of Edge, en een keer `npm ci --ignore-scripts` in web/."""
 import os
 import shutil
+import random
+import struct
 import subprocess
 import sys
 import time
@@ -84,6 +86,12 @@ def main():
         html, js_, fake = ROOT / "build" / "Direk-test.html", *pages[name]
         return steps(pages["built"], [NODE, js_, html, fake])
 
+    def stored():
+        """Een patch die de echte kern bewaarde (FlashStore), uit de flash gehaald zoals de pagina dat na een firmware-update doet."""
+        js_, *built = bundle("stored")
+        out = ROOT / "build" / "flash.json"
+        return steps(built, [sys.executable, ROOT / "test" / "stored_case.py", out], [NODE, js_, out])
+
     def site():
         out = ROOT / "build" / "website"
         return steps(pages["built"], [sys.executable, ROOT / "tools" / "build_web.py", "--site", out], [NODE, site_js, out])
@@ -92,21 +100,26 @@ def main():
         _, out, how = record(what)
         return (what, 1, how) if out is None else (what, *run([NODE, js, out]), how)
     pages = {}
+    fw, boot, rnd = ROOT / "build" / "proef.bin", ROOT / "build" / "proefboot.bin", random.Random(5)      # nagemaakte firmware: versie 2 voor bord "proefbord"
+    fw.write_bytes(rnd.randbytes(1024) + b"DIREK-FWID1\0" + struct.pack("<I16s", 2, b"proefbord") + rnd.randbytes(70001))
+    boot.write_bytes(rnd.randbytes(5003))
     fake, *made = bundle("fakedaisy", "--format=iife")
     todo = [made]
-    for name in ("page", "pageedit", "pagedaisy", "pagefiles"):
+    for name in ("page", "pageedit", "pagedaisy", "pagefiles", "pageupdate"):
         js_, *built = bundle(name)
         pages[name] = js_, fake
         todo.append(built)
     site_js, *built = bundle("pagesite")
     todo.append(built)
-    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html"])
+    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--bootloader", boot])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) - 2))) as pool:
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
                   ("bewerken als in de Python-editor", pool.submit(edits)),
                   ("alleen een stand sturen", pool.submit(turns)), ("bedienen in een browser", pool.submit(page, "page")),
                   ("bewerken in een browser", pool.submit(page, "pageedit")),
                   ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles")),
+                  ("firmware bijwerken en een nieuwe Daisy", pool.submit(page, "pageupdate")),
+                  ("de bewaarde patch uit de flash van de kern", pool.submit(stored)),
                   ("de website, ook zonder internet", pool.submit(site))]
         code, text = tool("esbuild/bin/esbuild", "test/compare.ts", "--bundle", "--platform=node", "--format=esm", "--target=node18", f"--outfile={js}", "--log-level=warning")
         check("bouwen", code, text or "goed")

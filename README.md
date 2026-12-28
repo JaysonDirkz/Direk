@@ -11,6 +11,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 
 ## Mappen
 - `core/`: de bibliotheek (`Engine.h/.cpp`; `direk_types.h` is gegenereerd). Integratie: [core/README.md](core/README.md)
+- `core/Update.h`: optioneel, nieuwe firmware ontvangen van de editor en zelf in de flash zetten
 - `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
 - `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
   `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is, en
@@ -51,6 +52,20 @@ een keer `npm ci --ignore-scripts` in `web/`). Open hem in Chrome, Edge, Brave o
 opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Nieuwe versie. In Chrome, Edge en
 Brave verschijnt een knop Installeren: dan is het een app met een eigen venster en pictogram. Zet het adres van je website in `web/index.html`
 (`<meta name="website">`), dan heeft het losse `Direk.html` ook zo'n knop, die naar je website gaat. In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
+
+### Firmware bijwerken
+De webpagina kan firmware meenemen en die op de Daisy zetten:
+
+    py -3 tools/build_web.py --firmware ../projects/seed_mch_node/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_2-intdfu-2000ms.bin
+
+(met `--site` erbij voor de website; `--firmware` mag vaker, een per bord). Heeft de Daisy een lagere versie van hetzelfde bord, dan verschijnt de knop
+Firmware bijwerken. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
+controleert het beeld voordat hij iets wist, en je patch blijft staan.
+- **Een uitgave maken:** verhoog de versie in `FirmwareId` (in `projects/seed_mch_node/main.cpp`), bouw de firmware en dan de pagina.
+- **In je eigen firmware:** `core/Update.h` (uitleg bovenin). De app moet uit het RAM draaien (`APP_TYPE = BOOT_SRAM`).
+- **De eerste keer** moet er firmware op staan die dit al kan. Op een lege Daisy zet je bootloader en firmware met Daisy > Nieuwe Daisy inrichten
+  (BOOT en RESET, via WebUSB). Windows heeft daarvoor soms de driver WinUSB nodig (Zadig), Linux een udev-regel voor 0483:df11.
+- Valt de stroom weg tijdens het schrijven, dan start de firmware niet meer; met Nieuwe Daisy inrichten zet je hem er weer op.
 
 ### Vanaf de Daisy zelf
 Firmware met `platform/daisy/DaisyUsb.h` toont naast de seriele poort een schijf DIREK met `Direk.html`: Daisy inpluggen, schijf
@@ -340,10 +355,10 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 42)
+## Protocol (versie 43)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
-`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`.
+`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`, `UPDATE(soort, ...)`.
 MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, of een gevraagd stuk van programma, cellen of meta met een eindbericht), `ERROR(code, detail)`, `STATS` (1 Hz),
 `CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`.
 `LEARN(2)` wacht alleen op een NRPN (CC 6, 38, 96 of 97 terwijl er een NRPN gekozen is); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
@@ -353,6 +368,22 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 43: **firmware bijwerken.** `UPDATE(soort u8, ...)` en het antwoord `UPDATE(soort u8, ...)`; zonder `core/Update.h` antwoordt de MCU `ERROR(BAD_CMD, UPDATE)`.
+Deze berichten staan los van de protocolversie en veranderen niet meer: een editor moet ook firmware met een ander protocol kunnen bijwerken.
+
+| Soort | Naar de MCU | Antwoord |
+|---|---|---|
+| 0 info | - | versie u32, ruimte voor firmware u32, leesbare bytes met patches u32, naam van het bord |
+| 1 begin | lengte u32, CRC32 u32 | status u8 |
+| 2 gegevens | plaats u32, tot 195 bytes | hoeveel er tot nu toe goed is u32 (na een gat: verder vanaf daar) |
+| 3 klaar | - | status u8; bij 0 begint het schrijven |
+| 4 lezen | plaats u32, aantal u8 (hooguit 128) | plaats u32, bytes uit het deel met patches |
+| 5 | | voortgang: sectoren klaar u32, totaal u32 |
+| 6 | | status u8: 0 = het staat erop, de MCU begint opnieuw |
+
+Status: 0 goed, 1 te groot, 2 CRC klopt niet, 3 ander bord, 4 niet compleet, 5 flash-fout (3 mag dan opnieuw zonder alles te sturen).
+Een opgeslagen beeld van versie 42 wordt bij het opstarten geweigerd; de webpagina haalt de patch er dan uit en zet hem terug.
 
 Versie 42: **minder overbelastingsmodi.** `OVERLOAD` kent alleen nog 0 (rafelig doorrekenen) en 1 (een blok stilte); 2, 3 en 4 (herhalen, halve snelheid,
 lagere samplerate) geven `BAD_VALUE`. Ze kostten veel geheugen: drie blokken audio voor alle kanalen. De berichten veranderen verder niet.

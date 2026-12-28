@@ -374,6 +374,9 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       learnReq_ = (uint8_t)(p[0] + 1);
       break;
+    case DIREK_CMD_UPDATE:                      // nieuwe firmware, zie Update.h
+      if (update_) update_(updateUser_, p, plen); else sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_UPDATE);
+      break;
     default: sendError(DIREK_ERR_BAD_CMD, data[0]);
   }
 }
@@ -647,6 +650,8 @@ bool Engine::send(uint8_t cmd, const uint8_t* payload, size_t len) {
   enc[n++] = 0;
   return write_(enc, n, write_user_);
 }
+
+bool Engine::sendUpdate(const uint8_t* payload, size_t len) { return send(DIREK_EVT_UPDATE, payload, len); }
 
 void Engine::sendError(uint8_t code, uint16_t detail) {
   uint8_t b[3] = {code, (uint8_t)detail, (uint8_t)(detail >> 8)};   // detail u16: celadres of offset in het programma

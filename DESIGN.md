@@ -467,6 +467,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een
   andere versie wordt bij het opstarten geweigerd.
+- **Firmware bijwerken** (`core/Update.h`, `web/src/firmware.ts`): `UPDATE` valt buiten de protocolversie en mag niet veranderen. Het beeld komt eerst heel in
+  het grote geheugen en gaat pas na CRC32 en bord naar de flash. Sector 0 wordt als eerste gewist en als laatste geschreven, zodat een afgebroken
+  update geen half programma achterlaat dat de bootloader toch start. De firmware zit in de pagina, niet los op internet: zo werkt het
+  offline en passen pagina en firmware altijd bij elkaar (GitHub laat een pagina een release-bestand ook niet ophalen).
 - **Limieten** (`limits` in `nodes.json`): 4096 cellen waarvan 2048 boxcellen, programma 16384 bytes, meta 24576 bytes (posities en mc-tabel
   tot byte 8192, daarna de complete patch), 16 buffers.
 

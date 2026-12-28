@@ -3140,8 +3140,99 @@ def test_block_diff(n_graphs=40):
     ok(f"blok == per sample: {same} willekeurige patches gelijk ({mixed} met blokken)", same > 0 and mixed > n_graphs // 3, str((same, mixed)))
 
 
+def test_update():
+    """Firmware-update (core/Update.h): ontvangen in stukken, controleren, en zo schrijven dat een afgebroken update nooit op een heel programma lijkt."""
+    import struct
+    import zlib
+    h = Harness7()
+    app, sec, evt = 0x8000, 256, proto.EVT["UPDATE"]
+
+    def ask(kind, data=b"", loops=1):
+        """Een bericht, en het laatste antwoord (zonder soort) of None"""
+        h.events.clear()
+        h.send(proto.encode_frame(proto.CMD["UPDATE"], bytes([kind]) + data))
+        h.cmd(f"UPLOOP 0 {loops}")
+        got = [p for c, p in h.events if c == evt and p[0] == kind]
+        return got[-1][1:] if got else None
+
+    def flash(at, n):
+        return b"".join(ask(4, struct.pack("<IB", o, min(128, at + n - o)))[4:] for o in range(at, at + n, 128))
+
+    def image(size, version=8, board=b"proefbord", seed=1):
+        b = bytearray(random.Random(seed).randbytes(size))
+        b[512:544] = b"DIREK-FWID1\0" + struct.pack("<I", version) + board.ljust(16, b"\0")
+        return bytes(b)
+
+    def fill(img, crc=None):
+        ask(1, struct.pack("<II", len(img), zlib.crc32(img) if crc is None else crc))
+        for o in range(0, len(img), 192):
+            at = struct.unpack("<I", ask(2, struct.pack("<I", o) + img[o:o + 192]))[0]
+        return at
+
+    h.events.clear()
+    h.send(proto.encode_frame(proto.CMD["UPDATE"], b"\0"))
+    ok("update: zonder setUpdater geweigerd", h.errors() == [("BAD_CMD", proto.CMD["UPDATE"])], str(h.errors()))
+    h.cmd("UPBEGIN")
+    ok("update: versie, ruimte en bord", ask(0) == struct.pack("<III", 7, 8192, 131072) + b"proefbord", str(ask(0)))
+    ok("update: te groot", ask(1, struct.pack("<II", 8193, 0)) == b"\1" and ask(3) == b"\4")
+    img = image(5000)
+    ask(1, struct.pack("<II", len(img), zlib.crc32(img)))
+    ask(2, struct.pack("<I", 0) + img[:192])
+    ok("update: een gat wordt niet bewaard, hij zegt waar hij is", ask(2, struct.pack("<I", 384) + img[384:576]) == struct.pack("<I", 192))
+    ok("update: en een stuk dubbel ook niet", ask(2, struct.pack("<I", 0) + img[:192]) == struct.pack("<I", 192))
+    ok("update: te vroeg", ask(3) == b"\4")
+    ok("update: alles ontvangen", fill(img, 1) == len(img))
+    ok("update: verkeerde CRC", ask(3) == b"\2")
+    fill(image(5000, board=b"proefbord2"))
+    ok("update: ander bord", ask(3) == b"\3")
+    fill(img[:512] + bytes(32) + img[544:])
+    ok("update: geen kop", ask(3) == b"\3")
+    ok("update: tot hier niets in de flash veranderd", flash(app, 5120) == b"\xff" * 5120)
+
+    old = image(5000, 7, seed=2)
+    old = old[:1024] + img[1024:1536] + old[1536:]                      # twee sectoren zijn al goed
+    for i, b in enumerate(old):
+        h.p.stdin.write(f"FSPOKE {app + i} {b}\n")
+    h.cmd("FSSTAT")
+    keep = flash(0, app)
+    # de stroom valt weg na elk aantal stappen: het oude programma, het nieuwe, of een lege eerste sector
+    fill(img)
+    h.events.clear(); h.misc.clear()
+    ask(3, loops=0)
+    seen = []
+    for _ in range(80):
+        h.cmd("UPLOOP 0")
+        first = bytes(int(m.split()[1]) for m in [*(h.cmd(f"FSPEEK {app + k}") and h.misc.pop() for k in range(16))])
+        seen.append(first)
+    blank = seen.count(b"\xff" * 16)
+    ok("update: eerste sector gaat leeg en komt als laatste terug", blank > 38 and seen == [b"\xff" * 16] * blank + [img[:16]] * (80 - blank) and blank < 80, str((blank, seen[-1])))
+    prog = [struct.unpack("<II", p[1:]) for c, p in h.events if c == evt and p[0] == 5]
+    ok("update: voortgang", prog[-1] == (19, 20) and [a for a, _ in prog] == list(range(1, 20)), str(prog))
+    ok("update: klaar gemeld", any(c == evt and p == b"\6\0" for c, p in h.events))
+    ok("update: nog niet herstart", "RESTART" not in h.misc)
+    h.cmd("UPLOOP 299"); early = "RESTART" in h.misc
+    h.cmd("UPLOOP 300")
+    ok("update: daarna herstart, een keer", not early and h.misc.count("RESTART") == 1, str(h.misc))
+    h.misc.clear(); h.cmd("FSSTAT")
+    ok("update: sectoren die al goed waren blijven staan", h.misc[-1] == "FSSTAT 18 18", str(h.misc))
+    ok("update: het nieuwe programma staat er", flash(app, 5000) == img)
+    ok("update: de rest van de flash bleef zoals hij was", flash(0, app) == keep and flash(app + 5120, 1024) == b"\xff" * 1024)
+
+    new = image(8192, 9, seed=3)
+    h.cmd("FSGOOD 3")
+    fill(new); ask(3, loops=0)
+    h.events.clear(); h.misc.clear(); h.cmd("UPLOOP 0 300"); h.cmd("UPLOOP 1000 3")
+    ok("update: de flash doet het niet: fout, geen herstart", any(c == evt and p == b"\6\5" for c, p in h.events) and "RESTART" not in h.misc, str(h.events[-2:]))
+    ok("update: en de eerste sector is leeg", flash(app, 256) == b"\xff" * 256)
+    h.cmd("FSGOOD 100000")
+    ok("update: nog eens zonder opnieuw te sturen", ask(3, loops=1) in (b"\0", None))
+    h.cmd("UPLOOP 0 300"); h.cmd("UPLOOP 1000 2"); h.cmd("UPLOOP 1300 1")
+    ok("update: nu wel, ook precies vol", flash(app, 8192) == new and "RESTART" in h.misc, str(h.misc))
+    h.close()
+
+
 def main():
-    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001
