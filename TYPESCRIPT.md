@@ -1,6 +1,6 @@
 # Stappenplan: de editor naar TypeScript
 
-Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af, stap 3 en 4 zijn gebouwd** (branch `typescript`) en wachten op het oordeel van de gebruiker.
+Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af, stap 3 en 4 zijn gebouwd** (branch `typescript`), stap 5 is begonnen.
 
 ## Wat het oplevert
 
@@ -200,6 +200,13 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 **Klaar als:** er nog maar één editor is.
 
 **Stopmoment:** tot het weghalen van de Python-editor is alles terug te draaien.
+
+**Gebouwd (2026-12-28):** de map voor je website (`tools/build_web.py --site`) en het schijfbeeld met `Direk.html` en een leesmij (0,9 MB in plaats
+van 6,5). In Chrome, Edge en Brave getest: opent zonder website, meldt een nieuwe versie, laat andere pagina's in dezelfde map met rust en is als app
+te installeren.
+
+**Nog te doen:** het schijfje op de Daisy zetten en vandaar openen; en als de gebruiker de Python-editor weg wil: de tests van de kern op de
+TypeScript-compiler laten draaien, en dan pas `editor/`, `packaging/` en de vergelijkingen met Python weghalen.
 
 ## Waar het mis kan gaan
 

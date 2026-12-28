@@ -1,6 +1,6 @@
 """Maakt het schijfbeeld voor platform/daisy/DaisyUsbDrive.h: een kleine FAT-schijf DIREK met de editor erop.
 
-    py -3 tools/usb_image.py uit.img [bestand ...]        (standaard: dist/Direk.exe)
+    py -3 tools/usb_image.py uit.img [bestand ...]        (standaard: dist/Direk.html en packaging/Lees mij.txt)
 
 Het beeld bevat alleen het gebruikte deel van de schijf; de rest is vrije ruimte en hoeft niet geflasht te worden.
 """
@@ -77,7 +77,7 @@ def build(files, room=ROOM):
 
 
 def main():
-    out, paths = sys.argv[1], sys.argv[2:] or [os.path.join(ROOT, "dist", "Direk.exe")]
+    out, paths = sys.argv[1], sys.argv[2:] or [os.path.join(ROOT, "dist", "Direk.html"), os.path.join(ROOT, "packaging", "Lees mij.txt")]
     files = []
     for p in paths:
         with open(p, "rb") as f:

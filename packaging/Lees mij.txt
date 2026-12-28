@@ -1,0 +1,12 @@
+Direk: de editor voor deze Daisy
+
+1. Open Direk.html in Chrome, Edge, Brave of een andere browser op basis van Chromium.
+   Opent hij in Firefox of Safari, sleep het bestand dan naar een venster van Chrome of Edge.
+2. Klik op Verbinden en kies de Daisy. De eerste keer kan het zoeken een paar seconden duren.
+
+Er is geen internet nodig en er wordt niets geinstalleerd. Op dit schijfje kan niets bewaard
+worden: je patches bewaar je op de Daisy zelf of in een map op je computer.
+
+Linux: staat de Daisy niet in de lijst, of gaat de poort niet open, geef jezelf dan toegang tot
+seriele poorten (Ubuntu en Debian: sudo usermod -aG dialout $USER) en log opnieuw in. Een browser
+uit een snap of flatpak kan de poort blokkeren.

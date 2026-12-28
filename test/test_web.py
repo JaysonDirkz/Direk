@@ -84,6 +84,10 @@ def main():
         html, js_, fake = ROOT / "build" / "Direk-test.html", *pages[name]
         return steps(pages["built"], [NODE, js_, html, fake])
 
+    def site():
+        out = ROOT / "build" / "website"
+        return steps(pages["built"], [sys.executable, ROOT / "tools" / "build_web.py", "--site", out], [NODE, site_js, out])
+
     def both(what):
         _, out, how = record(what)
         return (what, 1, how) if out is None else (what, *run([NODE, js, out]), how)
@@ -94,13 +98,16 @@ def main():
         js_, *built = bundle(name)
         pages[name] = js_, fake
         todo.append(built)
+    site_js, *built = bundle("pagesite")
+    todo.append(built)
     pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html"])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) - 2))) as pool:
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
                   ("bewerken als in de Python-editor", pool.submit(edits)),
                   ("alleen een stand sturen", pool.submit(turns)), ("bedienen in een browser", pool.submit(page, "page")),
                   ("bewerken in een browser", pool.submit(page, "pageedit")),
-                  ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles"))]
+                  ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles")),
+                  ("de website, ook zonder internet", pool.submit(site))]
         code, text = tool("esbuild/bin/esbuild", "test/compare.ts", "--bundle", "--platform=node", "--format=esm", "--target=node18", f"--outfile={js}", "--log-level=warning")
         check("bouwen", code, text or "goed")
         for what, *rest in pool.map(both, SUITES + RANDOM) if not code else ():

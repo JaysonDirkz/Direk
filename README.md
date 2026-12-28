@@ -42,11 +42,20 @@ Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel Daisy
 3. `cd editor && python editor.py`: staat er precies een COM-poort, dan kiest de editor die en verbindt hij na 100 ms; bij meerdere poorten kies je er een in het uitklapmenu (dat verbindt meteen)
 4. Bouwen zoals in Pure Data (zie Bediening); elke wijziging gaat na 50 ms live naar de MCU.
 
-### Vanaf de Daisy zelf (Windows)
-Firmware met `platform/daisy/DaisyUsb.h` toont naast de seriele poort een schijf DIREK met `Direk.exe`: Daisy inpluggen, schijf
-openen, starten. De editor staat los van de firmware in de flash (hooguit 7,25 MB); `tools/usb_image.py` maakt het schijfbeeld van `dist/Direk.exe`. In
-`projects/seed_mch_node`: eerst de app bouwen, dan `make flash-editor`. Zonder schijfbeeld is er alleen de seriele poort, zoals altijd.
-Op het schijfje kan niets bewaard worden: start de editor daarvandaan, dan komen patches standaard in Documenten.
+### De webpagina
+Dezelfde editor als een enkel HTML-bestand, zonder internet en zonder installeren: `py -3 tools/build_web.py` maakt `dist/Direk.html` (nodig: Node, en
+een keer `npm ci --ignore-scripts` in `web/`). Open hem in Chrome, Edge, Brave of een andere browser op basis van Chromium en klik op Verbinden.
+
+**Op een website:** `py -3 tools/build_web.py --site` maakt de map `dist/website`; zet de inhoud in een eigen map op je website, bijvoorbeeld
+`https://jouwsite.nl/direk/`. De verbinding met de Daisy werkt alleen op `https`. De browser onthoudt daar de Daisy, en na het eerste bezoek
+opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en meldt dat. In Chrome en Edge kun je
+hem als app installeren (eigen venster en pictogram). In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
+
+### Vanaf de Daisy zelf
+Firmware met `platform/daisy/DaisyUsb.h` toont naast de seriele poort een schijf DIREK met `Direk.html`: Daisy inpluggen, schijf
+openen, dubbelklikken. De editor staat los van de firmware in de flash (hooguit 7,25 MB); `tools/usb_image.py` maakt het schijfbeeld van `dist/Direk.html`
+en `packaging/Lees mij.txt`, of van de bestanden die je noemt. In `projects/seed_mch_node`: eerst de pagina bouwen, dan `make flash-editor`. Zonder
+schijfbeeld is er alleen de seriele poort, zoals altijd. Op het schijfje kan niets bewaard worden: bewaar patches op de Daisy of op je computer.
 
 ### USB-audio
 Firmware met `platform/daisy/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies onder Options hoe die verdeeld zijn:

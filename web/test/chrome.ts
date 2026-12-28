@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 
-const PLACES = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome", "/usr/bin/chromium",
+const PLACES = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe", "/usr/bin/google-chrome", "/usr/bin/chromium",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
+/** De browsers die er zijn. */
+export const browsers = () => PLACES.filter(existsSync);
 type Reply = { id?: number; method?: string; params?: Record<string, never>; result?: never; error?: { message: string } };
 
 export class Chrome {
@@ -39,15 +41,15 @@ export class Chrome {
     });
   }
 
-  /** Opent url (zonder internet), met `script` in de pagina voordat die begint. */
-  static async start(url: string, script = "", exe = PLACES.find(existsSync)): Promise<Chrome> {
+  /** Opent url (standaard zonder internet), met `script` in de pagina voordat die begint. */
+  static async start(url: string, script = "", exe = PLACES.find(existsSync), offline = true): Promise<Chrome> {
     if (!exe) throw new Error("geen Chrome of Edge gevonden");
     const dir = mkdtempSync(join(tmpdir(), "direk-")), p = spawn(exe, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${dir}`, "--no-first-run", "--window-size=1400,900", "about:blank"],
       { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }), c = new Chrome(p, dir);
     const { targetInfos } = await c.cmd<{ targetInfos: { type: string; targetId: string }[] }>("Target.getTargets");
     c.session = (await c.cmd<{ sessionId: string }>("Target.attachToTarget", { targetId: targetInfos.find((t) => t.type === "page")!.targetId, flatten: true })).sessionId;
     for (const d of ["Runtime", "Page", "Network"]) await c.cmd(`${d}.enable`);
-    await c.cmd("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await c.cmd("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     if (script) await c.cmd("Page.addScriptToEvaluateOnNewDocument", { source: script });
     await c.cmd("Page.navigate", { url });
     await c.until("window.direk");

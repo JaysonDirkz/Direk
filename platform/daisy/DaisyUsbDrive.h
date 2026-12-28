@@ -1,5 +1,5 @@
 // Een alleen-lezen USB-schijfje op de Daisy (STM32H7, gewone libDaisy, de interne USB-poort); alleen een header. Bedoeld om de
-// editor op de Daisy mee te geven: Daisy inpluggen, schijf DIREK openen, Direk.exe starten. DaisyUsb.h zet hem naast de seriele poort;
+// editor op de Daisy mee te geven: Daisy inpluggen, schijf DIREK openen, Direk.html openen. DaisyUsb.h zet hem naast de seriele poort;
 // dit is het schijfdeel daarvan (endpoint 3).
 //
 // De inhoud is een kant-en-klaar FAT-beeld in de QSPI-flash (tools/usb_image.py maakt het), los geflasht van de app.

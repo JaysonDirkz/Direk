@@ -546,6 +546,12 @@ const partInfo = (p: Part) => {
   const plain = p.widget === "meter" || p.widget === "trigger";
   return { at: tagRect(p)[0], limits: plain ? null : limitsOf(p), value: plain ? 0 : valueOf(p) };
 };
+// Op een website (tools/build_web.py --site): een kopie die ook zonder internet opent, en zichzelf bijwerkt.
+if (document.querySelector("link[rel=manifest]") && "serviceWorker" in navigator) {
+  const sw = navigator.serviceWorker, old = sw.controller;
+  sw.addEventListener("controllerchange", () => { if (old) status("er is een nieuwe versie van Direk: ververs de pagina als het uitkomt"); });
+  sw.register("sw.js").catch(() => {});                // (dan alleen met internet)
+}
 session.root = cv.root;
 session.autosave = remembered("bewaren") !== "nee";
 markSaved();
