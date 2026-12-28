@@ -205,7 +205,9 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 van 6,5). In Chrome, Edge en Brave getest: opent zonder website, meldt een nieuwe versie, laat andere pagina's in dezelfde map met rust en is als app
 te installeren.
 
-**Nog te doen:** het schijfje op de Daisy zetten en vandaar openen; en als de gebruiker de Python-editor weg wil: de tests van de kern op de
+Het schijfje staat op de Daisy: `Direk.html` is teruggelezen gelijk en opent vandaar, en de sequencer bleef ongewijzigd.
+
+**Nog te doen:** als de gebruiker de Python-editor weg wil: de tests van de kern op de
 TypeScript-compiler laten draaien, en dan pas `editor/`, `packaging/` en de vergelijkingen met Python weghalen.
 
 ## Waar het mis kan gaan
