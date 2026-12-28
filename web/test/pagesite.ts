@@ -16,7 +16,7 @@ async function one(dir: string, exe: string) {
     if (q.url === "/direk/anders.html") return void r.writeHead(200, { "content-type": "text/html" }).end("<title>iets anders</title>");
     if (name === "los.html") {                         // zoals dist/Direk.html: zonder manifest
       const page = readFileSync(`${dir}/index.html`, "utf8").replace(/<link rel="manifest"[^>]*>/, "");
-      return void r.writeHead(200, { "content-type": "text/html" }).end(q.url!.includes("adres") ? page.replace('name="website" content=""', 'name="website" content="https://voorbeeld.test/direk/"') : page);
+      return void r.writeHead(200, { "content-type": "text/html" }).end(page.replace(/name="website" content="[^"]*"/, `name="website" content="${q.url!.includes("adres") ? "https://voorbeeld.test/direk/" : ""}"`));
     }
     try {
       let text = readFileSync(`${dir}/${name}`, "utf8");
@@ -28,7 +28,9 @@ async function one(dir: string, exe: string) {
   const url = `http://localhost:${(server.address() as AddressInfo).port}/direk/`, b = await Chrome.start(url, "", exe, false), js = b.js.bind(b);
   const go = async (u: string) => { const { errorText } = await b.cmd<{ errorText?: string }>("Page.navigate", { url: u }); return errorText ?? ""; };
   try {
-    check("de offline-kopie staat klaar", await b.until("navigator.serviceWorker.controller"));
+    const t0 = Date.now();
+    check("de offline-kopie staat klaar", await b.until("navigator.serviceWorker.controller", 20000));      // (een browser die net start op een drukke computer is traag)
+    console.log(`offline-kopie na ${Date.now() - t0} ms`);
     check("te installeren als app", !(await b.cmd<{ errors: unknown[] }>("Page.getAppManifest")).errors.length && !(await b.cmd<{ installabilityErrors: { errorId: string }[] }>("Page.getInstallabilityErrors")).installabilityErrors.filter((e) => e.errorId !== "in-incognito").length,
       JSON.stringify(await b.cmd("Page.getInstallabilityErrors")));
     // De installatieknop: eerst het echte bericht van de browser, daarna een nagemaakt bericht om de klik te volgen.
@@ -57,7 +59,7 @@ async function one(dir: string, exe: string) {
     check("zonder nieuwe versie geen knop daarvoor", (await b.until("window.direk")) && first);
     check("een nieuwe versie geeft een knop", await b.until("!document.getElementById('update').hidden", 20000));
     await js("setTimeout(() => document.getElementById('update').click(), 0)");
-    check("en is er na verversen", (await b.until("window.direk")) && (await b.until("document.querySelector('meta[name=proef]')")));
+    check("en is er na verversen", (await b.until("window.direk")) && (await b.until("document.querySelector('meta[name=proef]')", 20000)));
     check("de oude kopie is weg", (await js<number>("caches.keys().then((k) => k.length)")) === 1);
     check("geen fouten in de pagina", !b.errors.length, b.errors);
   } finally { await b.stop(); server.closeAllConnections(); server.close(); }

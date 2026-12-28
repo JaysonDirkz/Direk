@@ -48,7 +48,7 @@ Dezelfde editor als een enkel HTML-bestand, zonder internet en zonder installere
 een keer `npm ci --ignore-scripts` in `web/`). Open hem in Chrome, Edge, Brave of een andere browser op basis van Chromium en klik op Verbinden.
 
 **Op een website:** `py -3 tools/build_web.py --site` maakt de map `dist/website`; zet de inhoud in een eigen map op je website, bijvoorbeeld
-`https://jouwsite.nl/direk/`. De verbinding met de Daisy werkt alleen op `https`. De browser onthoudt daar de Daisy, en na het eerste bezoek
+`https://jouwsite.nl/direk/`. Direk zelf staat op https://jaysondirkz.github.io/direk/ (map `direk` in de repository `jaysondirkz.github.io`). De verbinding met de Daisy werkt alleen op `https`. De browser onthoudt daar de Daisy, en na het eerste bezoek
 opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Nieuwe versie. In Chrome, Edge en
 Brave verschijnt een knop Installeren: dan is het een app met een eigen venster en pictogram. Zet het adres van je website in `web/index.html`
 (`<meta name="website">`), dan heeft het losse `Direk.html` ook zo'n knop, die naar je website gaat. In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
