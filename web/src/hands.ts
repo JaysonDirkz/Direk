@@ -100,7 +100,7 @@ export class Hands {
     hand.hover = h;
     hand.unit = num ? cv.unitAt(num, mouse![0]) : 0;
     const box = h?.k === "box" ? cv.box(h.uid) : null, resize = h?.k === "resize" ? (h.w && h.h ? "nwse-resize" : h.w ? "ew-resize" : "ns-resize") : "";
-    this.r.canvas.style.cursor = resize || (h?.k === "value" ? "ns-resize" : h?.k === "slider" || h?.k === "press" ? "pointer" : h?.k === "inlet" || h?.k === "outlet" ? "crosshair" : box && ctrl && opens(box.n) ? "zoom-in" : box ? "move" : "");
+    this.r.canvas.style.cursor = resize || (h?.k === "value" ? "ns-resize" : h?.k === "slider" || h?.k === "press" ? "pointer" : h?.k === "inlet" || h?.k === "outlet" ? "crosshair" : box && ctrl && opens(box.n) ? (cv.spotAt(box.uid, ...mouse!) === null ? "zoom-in" : "move") : box ? "move" : "");
     this.act.redraw();
   }
 
@@ -171,10 +171,11 @@ export class Hands {
       case "t": return choose("flip");
       case "r": return choose("cycle");
       case "b": return choose("block");
+      case "u": return choose("move_out");
       case "f": return choose("fit");
       case "l": return choose("learn");
       case "F1": return choose("help");
-      case "Escape": return this.act.stop() ? () => {} : () => {                    // eerst de selectie opheffen, dan een subpatch terug
+      case "Escape": return this.act.stop() ? () => {} : () => {                    // eerst de selectie opheffen, dan een module terug
         if (!cv.sel.size && !cv.selLinks.size) return cv.leave();
         cv.sel = new Set();
         for (const l of [...cv.selLinks]) cv.selLinks.delete(l);

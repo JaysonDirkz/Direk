@@ -3,7 +3,7 @@
 import { linkKey, type Compiled, type Uid } from "../core";
 import { C } from "./colors";
 import { limitsOf, tagRect, type Box, type Part, type Rect, type Scene, type Wire } from "./layout";
-import { CELL_PAD, CHAR_W, FONT_PX, fmtG, GRID_TITLE_PX, LINE_H, TEXT_PAD } from "./text";
+import { CHAR_W, FONT_PX, fmtG, GRID_TITLE_PX, LINE_H, TEXT_PAD } from "./text";
 
 export const TILE = 512, SMALL = 3;                    // apparaatpixels; kleinere letters tekenen we niet
 export const FONT = `${FONT_PX}px DirekMono, monospace`, SMALL_FONT = `${GRID_TITLE_PX}px DirekMono, monospace`;
@@ -18,7 +18,7 @@ export interface Delta { curves: [string, Curve | null][]; faces: [Uid, Face[] |
 
 const LOOKS: [Look, string, string][] = [["box", C.box, C.border], ["sub", C.sub, C.border], ["io", C.io, C.borderIo], ["learned", C.learned, C.borderLearned],
   ["part", C.face, C.line], ["learnedPart", C.faceLearned, C.borderLearned]];
-const LINES: [Kind, string, number, number[]][] = [["plain", C.wire, 1.3, []], ["block", C.wireBlock, 1.1, []], ["sample", C.wireDelay, 1.8, [6, 3]], ["late", C.wireDelay, 1.8, [2, 3]]];
+const LINES: [Kind, string, number, number[]][] = [["block", C.wireBlock, 1, []], ["plain", C.wire, 1.9, []], ["sample", C.wireDelay, 1.8, [6, 3]], ["late", C.wireDelay, 1.8, [2, 3]]];
 
 export const hits = (r: Rect, x0: number, y0: number, x1: number, y1: number): boolean => r[0] <= x1 && r[1] <= y1 && r[0] + r[2] >= x0 && r[1] + r[3] >= y0;
 const spread = (r: Rect, d: number): Rect => [r[0] - d, r[1] - d, r[2] + 2 * d, r[3] + 2 * d];
@@ -46,8 +46,10 @@ export function along(c: Bend, t: number): [number, number] {
   return [at(0), at(1)];
 }
 
-function kindOf({ link }: Wire, { graph: g, byId }: Scene, c: Compiled | null): Kind {
-  return g.blockDelays.has(link) ? "late" : c?.delayWires.get(g)?.has(link) ? "sample" : c?.ctrl.has(byId.get(link[0])!.fid) ? "block" : "plain";
+/** Een draad die een keer per blok verandert is dun en grijs, een draad met een waarde per sample dikker en lichter; dat bepaalt de uitgang waar hij
+ *  uit komt. Zonder compilatie (nog niets verbonden of een fout) weten we het niet: dan zijn ze allemaal gewoon. */
+function kindOf({ link }: Wire, { graph: g }: Scene, c: Compiled | null): Kind {
+  return g.blockDelays.has(link) ? "late" : c?.delayWires.get(g)?.has(link) ? "sample" : c?.blockWires.get(g)?.has(link) ? "block" : "plain";
 }
 function curve(w: Wire, kind: Kind): Curve {
   const p = bend(w);
@@ -58,17 +60,18 @@ function curve(w: Wire, kind: Kind): Curve {
 function face(p: Part, look: Look): Face {
   const [x, y] = p.at, [[ix, iy, iw, ih], strip] = tagRect(p), f: Face = { at: p.at, look, pins: [], lines: [], small: [], dim: [] };
   if (strip) f.lines.push({ t: p.tag, x: strip[0] + (strip[2] - p.tag.length * CHAR_W) / 2, y: strip[1] + strip[3] / 2 + 0.5 });
-  if (p.title) f.small.push({ t: p.title, x: x + CELL_PAD, y: y + 8 });
+  if (p.title) f.small.push({ t: p.title, x: x + (p.strip ? 4 : 6), y: y + 8 });
   if (p.widget === "knob" && !p.grid) {                // zijn grenzen, links en rechts onderin
-    const [lo, hi] = limitsOf(p)!.map((v) => fmtG(v, 3));
+    const [lo, hi] = limitsOf(p)!.map((v) => (Math.abs(v) >= 1000 ? `${fmtG(v / 1000, 3)}k` : fmtG(v, 3)));
     f.dim.push({ t: lo, x: ix + 3, y: iy + ih - 6 }, { t: hi, x: ix + iw - 3 - hi.length * GRID_TITLE_PX * 0.602, y: iy + ih - 6 });
   }
   return f;
 }
 
 function faces(b: Box): Face[] {
-  const f = face(b, b.look), text = b.lines.map((t, k) => ({ t, x: b.at[0] + TEXT_PAD, y: b.at[1] + (b.titleH - (b.lines.length - 1) * LINE_H) / 2 + k * LINE_H + 0.5 }));
+  const f = face(b, b.look), text = b.lines.map((t, k) => ({ t, x: b.at[0] + b.room.l + TEXT_PAD, y: b.at[1] + b.room.t + (b.titleH - (b.lines.length - 1) * LINE_H) / 2 + k * LINE_H + 0.5 }));
   f.lines.push(...text);
+  f.dim.push(...b.names);
   if (b.look !== "comment") f.pins = [...b.ins.values(), ...b.outs].map((p): Rect => (b.flip ? [p.x - 1.5, p.y - 3, 3, 6] : [p.x - 3, p.y - 1.5, 6, 3]));
   return [f, ...b.items.map((p) => face(p, p.learned ? "learnedPart" : "part"))];
 }

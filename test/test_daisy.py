@@ -57,8 +57,8 @@ def test_protocol():
     ok("PONG: limieten", (p["cells"], p["out_cells"], p["prog_bytes"], p["meta_bytes"]) == (L["cells"], L["out_cells"], L["prog_bytes"], L["meta_bytes"]), str(p))
     ok("PONG: samplerate", p["sample_rate"] == 48000 and p["flags"] & 1, str(p))
     names = {TYPES[i]["name"] for i in p["supported"]}
-    ok("PONG: alleen-editor-nodes niet ondersteund", not names & {"patcher", "inlet", "outlet"}, str(names & {"patcher", "inlet", "outlet"}))
-    ok("PONG: adc/dac/midi ondersteund", {"adc", "dac", "bus.adc", "bus.dac", "midi.cc", "midi.noteout", "mtof", "+", "const", "bus.join"} <= names)
+    ok("PONG: alleen-editor-nodes niet ondersteund", not names & {"module", "inlet", "outlet"}, str(names & {"module", "inlet", "outlet"}))
+    ok("PONG: adc/dac/midi ondersteund", {"audio.in", "audio.out", "bus.audio.in", "bus.audio.out", "scale", "midi.cc", "midi.noteout", "mtof", "+", "const", "bus.join"} <= names)
     ok("Device: limieten uit PONG", (dev.cells, dev.out_cells, dev.prog_bytes, dev.meta_bytes) == (L["cells"], L["out_cells"], L["prog_bytes"], L["meta_bytes"]))
     # celwaarden zijn float32
     ok("to_raw is float32", proto.to_raw(0.1) == f32(0.1) and proto.to_raw(1234.5678) == f32(1234.5678))
@@ -513,7 +513,7 @@ def test_recall_consts():
     try:
         dev2, g2 = load(h, meta_of(g, c, dev))
         ok("recall na aanpassen: subpatch en lookup komen terug", sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values()
-           if TYPES[n["type"]]["kind"] in ("sub", "macro")) == ["lookup", "patcher"])
+           if TYPES[n["type"]]["kind"] in ("sub", "macro")) == ["lookup", "module"])
     except GraphError as e:
         ok("recall na aanpassen: subpatch en lookup komen terug", False, str(e))
         h.close()
@@ -1127,6 +1127,62 @@ def test_midi_nrpn():
     h.close()
 
 
+def test_gpio():
+    """digital.in/out en analog.in/out: alleen met setGpio, in het blokdeel, op pinnen die de firmware vrijgeeft; setup() alleen als er pinnen veranderen."""
+    g = Graph()
+    d0, d1, a = g.add_node("digital.in", [3], (0, 0)), g.add_node("digital.in", [30, -1], (60, 0)), g.add_node("analog.in", [11], (120, 0))
+    both = g.add_node("+", [], (0, 60)); g.connect(d0, both, 0); g.connect(d1, both, 1)
+    out = g.add_node("digital.out", [5], (0, 120)); g.connect(both, out, 0)
+    ao = g.add_node("analog.out", [1], (120, 120)); twice = g.add_node("*", [2], (120, 60)); g.connect(a, twice, 0); g.connect(twice, ao, 0)
+    for src, k in ((both, 0), (a, 1), (ao, 2)):
+        g.connect(src, g.add_node("audio.out", [k], (60 * k, 200)), 0)
+    h = Harness7(); dev, p = connect(h)
+    ids = {LOOKUP[k]["id"] for k in ("digital.in", "digital.out", "analog.in", "analog.out")}
+    ok("gpio: zonder setGpio kent de kern ze niet", not ids & p["supported"])
+    def pins():
+        h.misc.clear(); h.cmd("PINS"); return h.misc[:]
+    h.cmd(f"GPIODECL {(1 << 31) - 1} 4095 3"); dev, p = connect(h)
+    ok("gpio: met setGpio wel", ids <= p["supported"])
+    ok("gpio: de vrije pinnen staan achter in PONG", p["gpio"] == ((1 << 31) - 1, 4095, 3))
+    c = dev.compile(g)
+    h.misc.clear(); h.send_all(dev.frames(c))
+    want = ["0"] * 31; want[3], want[30], want[5] = "2", "3", "4"
+    ok("gpio: setup krijgt pull-up, pull-down, uitgang en de analoge kanalen", h.misc == [f"GPIO {''.join(want)} 2048 2"], str(h.misc))
+    ok("gpio: alles staat in het blokdeel", {d0, d1, a, out, ao, both, twice} <= c.ctrl)
+    h.cmd("PIN 3 1"); h.cmd("AIN 11 0.25")
+    y = h.run(8)
+    ok("gpio: lezen", y[0][7] == 1 and y[1][7] == 0.25, str((y[0][7], y[1][7])))
+    ok("gpio: zetten", pins() == ["PO 5 1", "AO 1 0.5"], str(h.misc))
+    h.cmd("PIN 3 0"); h.cmd("AIN 11 0.75")
+    y = h.run(8)
+    ok("gpio: analoog uit is begrensd, de uitgang van de box niet", pins() == ["PO 5 0", "AO 1 1"] and y[2][7] == 1.5, str(h.misc))
+    h.misc.clear(); h.send_all(dev.frames(c)); g.nodes[twice]["args"] = [3]; h.send_all(dev.frames(dev.compile(g)))
+    ok("gpio: dezelfde pinnen: geen nieuwe setup", not h.misc, str(h.misc))
+    d = get_dump(h)
+    g2 = connect(h)[0].adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
+    ok("gpio: adopt geeft de pinnen terug", sorted(tuple(n["args"]) for n in g2.nodes.values() if TYPES[n["type"]]["name"] == "digital.in") == [(3,), (30, -1)])
+    h.misc.clear(); h.send(proto.msg_reset())
+    ok("gpio: RESET laat de pinnen los", h.misc == ["GPIO " + "0" * 31 + " 0 0"], str(h.misc))
+    h.cmd("GPIODECL 16 4095 3"); h.events.clear()
+    dev, _ = connect(h); h.send_all(dev.frames(dev.compile(g)))
+    ok("gpio: een pin die van de firmware is: BAD_IMM", any(e[0] == proto.SPEC["errors"]["BAD_IMM"] for e in h.of("ERROR")), str(h.of("ERROR")))
+
+
+def test_curve():
+    """Kromme en stapgrootte van slider en knob gelden ook voor MIDI: lo + (hi - lo) * t^kromme, dan hele stappen vanaf lo."""
+    for name, args, val, want in (("slider", [0, 10, 2], 127, 10), ("slider", [0, 10, 2], 64, 10 * (64 / 127) ** 2), ("knob", [0, 10, 1, 3], 127, 9), ("knob", [0, 10, 1, 3], 60, 6),
+                                  ("slider", [10, 0, 1, 4], 127, 2), ("knob", [-1, 1, 0.5, 0.25], 32, 0.0), ("slider", [0, 1], 32, 32 / 127)):
+        g = Graph(); s = g.add_node(name, args, (0, 0)); g.nodes[s]["learn"] = {"kind": "cc", "ch": 1, "num": 7}
+        g.connect(s, g.add_node("audio.out", [0], (0, 60)), 0)
+        h, dev, c = setup(g); h.run(4); h.cmd("MIDI 176 7 1"); h.run(4); h.cmd(f"MIDI 176 7 {val}")
+        y = h.run(4)[0][3]
+        ok(f"{name} {args} bij CC {val}: {want:.4g}", close(y, want), str(y))
+    g = Graph(); s = g.add_node("knobs", [1, 2, 0, 8, 3, 1], (0, 0)); g.nodes[s]["cells"] = [{}, {"learn": {"kind": "cc", "ch": 1, "num": 7}}]
+    g.connect(s, g.add_node("audio.out", [0], (0, 60)), 0, 2)
+    h, dev, c = setup(g); h.run(4); h.cmd("MIDI 176 7 1"); h.run(4); h.cmd("MIDI 176 7 100")
+    ok("knobs met kromme en stap", h.run(4)[0][3] == round(8 * (100 / 127) ** 3), str(h.run(4)[0][3]))
+
+
 def test_learn():
     h = Harness7()
     dev, _ = connect(h)
@@ -1214,7 +1270,7 @@ def test_patching():
     ok("oude programma draait door", o[1][0] != 0 and close(o[1][1], 2 * o[0][1], 1e-5), str(o[0][:2]))
     h.events.clear()
     # adc 10 bestaat niet
-    h.send(proto.msg_prog_write(0, bytes([proto.SPEC["nodes"][[n["name"] for n in proto.SPEC["nodes"]].index("adc")]["id"], 0, 0, 0x7F, 10])))
+    h.send(proto.msg_prog_write(0, bytes([proto.SPEC["nodes"][[n["name"] for n in proto.SPEC["nodes"]].index("audio.in")]["id"], 0, 0, 0x7F, 10])))
     h.send(proto.msg_prog_commit(5, 0))
     ok("adc 10: BAD_IMM", ("BAD_IMM", 0) in h.errors(), str(h.errors()))
     h.events.clear()
@@ -1383,9 +1439,9 @@ def test_save_dump():
     dev2, _ = connect(h)
     g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
     names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
-    ok("adopt: bus.dac/bus.==/bus.split/bus.join/midi.cc komen terug", all(x in names for x in ("bus.dac", "bus.==", "bus.split", "bus.join", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
+    ok("adopt: bus.audio.out/bus.==/bus.split/bus.join/midi.cc komen terug", all(x in names for x in ("bus.audio.out", "bus.==", "bus.split", "bus.join", "midi.cc", "phasor", "slider", "num")) and "dac" not in names[:0], str(names))
     byname = {TYPES[n["type"]]["name"]: n for n in g2.nodes.values()}
-    ok("adopt: argumenten (midi.cc 3 7, phasor 3.5, bus.dac 0 1 2 3)", byname["midi.cc"]["args"] == [3, 7] and byname["phasor"]["args"] == [3.5] and byname["bus.dac"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
+    ok("adopt: argumenten (midi.cc 3 7, phasor 3.5, bus.audio.out 0 1 2 3)", byname["midi.cc"]["args"] == [3, 7] and byname["phasor"]["args"] == [3.5] and byname["bus.audio.out"]["args"] == [0, 1, 2, 3], str({k: v["args"] for k, v in byname.items()}))
     ok("adopt: slider terug met stand", byname["slider"].get("val") == 3.25, str(byname["slider"]))
     c2 = dev2.compile(g2, dry=True)
     ok("opnieuw compileren: zelfde programma, niets te schrijven", c2.program == c.program and c2.writes == [], (c.program.hex(), c2.program.hex(), c2.writes))
@@ -1669,7 +1725,7 @@ def test_grids():
     out = h.run(2)
     ok("oude bus.knob: rij voor rij een kanaal per cel", [out[k][1] for k in range(6)] == [0, 1, 2, 3, 4, 0], str([out[k][1] for k in range(6)]))
     ok("oude bus.knob: MIDI-learn op de cel blijft", len(dev._s.binds) == 1)
-    ok("oude matrices: een subpatch per stuk", [TYPES[g.nodes[k]["type"]]["name"] for k in (1, 3, 5)] == ["patcher"] * 3)
+    ok("oude matrices: een subpatch per stuk", [TYPES[g.nodes[k]["type"]]["name"] for k in (1, 3, 5)] == ["module"] * 3)
     h.close()
 
 
@@ -1967,7 +2023,7 @@ def test_press_inputs():
     dev2, _ = connect(h)
     g2 = dev2.adopt(d["plen"], d["watch"], bytes(d["prog"][:d["plen"]]), d["cells"], bytes(d["meta"]), d.get("ctrl", 0))
     names = sorted(TYPES[n["type"]]["name"] for n in g2.nodes.values())
-    ok("adopt: toggle en trigger met hun draad, zonder de lamp", names == ["adc", "dac", "dac", "toggle", "trigger"] and len(g2.links) == 4, str(names))
+    ok("adopt: toggle en trigger met hun draad, zonder de lamp", names == ["audio.in", "audio.out", "audio.out", "toggle", "trigger"] and len(g2.links) == 4, str(names))
     ok("adopt: niets opnieuw te sturen", not dev2.frames(dev2.compile(g2)))
     h.close()
 
@@ -2511,7 +2567,7 @@ def test_usb_audio():
         g.connect(src, g.add_node(d[0], [d[1]], (0, 80)), 0)
     U = {next(n["id"] for n in proto.SPEC["nodes"] if n["name"] == k) for k in ("usb.in", "usb.out")}
     h = Harness7(); dev, p = connect(h)
-    ok("usb: zonder setUsbAudio kent de kern ze niet (PONG)", not U & p["supported"] and not p["flags"] & 16 and "adc" in {proto.SPEC["nodes"][i]["name"] for i in p["supported"]})
+    ok("usb: zonder setUsbAudio kent de kern ze niet (PONG)", not U & p["supported"] and not p["flags"] & 16 and "audio.in" in {proto.SPEC["nodes"][i]["name"] for i in p["supported"]})
     try:
         dev.compile(g); bad = False
     except GraphError:
@@ -2881,9 +2937,9 @@ def test_block_core():
         return h
 
     # adc -> tmp0;  + (tmp0, 1) -> tmp1;  dac <- tmp1: alles per blok
-    adc = bytes([op["adc"]]) + u16(10) + bytes([0x00, 0])
+    adc = bytes([op["audio.in"]]) + u16(10) + bytes([0x00, 0])
     add = bytes([op["+"]]) + u16(11) + bytes([0x01]) + u16(TMP + 0) + u16(ONE)
-    dac = bytes([op["dac"]]) + u16(12) + bytes([0x7F]) + u16(TMP + 1) + bytes([0])
+    dac = bytes([op["audio.out"]]) + u16(12) + bytes([0x7F]) + u16(TMP + 1) + bytes([0])
     h = load(adc + add + dac)
     ok("blok: programma aangenomen", not h.errors(), str(h.errors()))
     h.cmd("ADC 0 0.5 -0.25 0.125")
@@ -2896,7 +2952,7 @@ def test_block_core():
         a = bytes([op["+"]]) + u16(20) + bytes([0xFF if island else 0x01]) + u16(21) + u16(ONE)
         b = bytes([op["num"]]) + u16(21) + bytes([0xFF if island else 0x7F]) + u16(20)
         put = bytes([op["tmp.put"]]) + u16(20) + bytes([0x81]) + u16(20) if island else b""   # eiland -> blok: via tmp.put
-        d = bytes([op["dac"]]) + u16(22) + bytes([0x7F]) + u16(TMP + 1) + bytes([0])
+        d = bytes([op["audio.out"]]) + u16(22) + bytes([0x7F]) + u16(TMP + 1) + bytes([0])
         return a + b + put + d
     h = load(counter(True))
     o = h.run(100)
@@ -2914,7 +2970,7 @@ def test_block_core():
     get = bytes([op["tmp.get"]]) + u16(10) + bytes([0xFF]) + u16(TMP + 0)
     inc = bytes([op["+"]]) + u16(11) + bytes([0xFF]) + u16(10) + u16(ONE)
     put = bytes([op["tmp.put"]]) + u16(11) + bytes([0x82]) + u16(11)
-    d = bytes([op["dac"]]) + u16(12) + bytes([0x7F]) + u16(TMP + 2) + bytes([0])
+    d = bytes([op["audio.out"]]) + u16(12) + bytes([0x7F]) + u16(TMP + 2) + bytes([0])
     h = load(adc + get + inc + put + d)
     h.cmd("ADC 0 0.5 -0.25 0.125")
     o = h.run(100)
@@ -2922,7 +2978,7 @@ def test_block_core():
     h.close()
     # z.blk: een sample vertraging per blok, met toestand over de grens van een stuk en van een blok
     zs = bytes([op["z.blk"]]) + u16(40) + bytes([0x01]) + u16(41) + u16(TMP + 0)
-    d = bytes([op["dac"]]) + u16(42) + bytes([0x7F]) + u16(TMP + 1) + bytes([0])
+    d = bytes([op["audio.out"]]) + u16(42) + bytes([0x7F]) + u16(TMP + 1) + bytes([0])
     h = load(adc + zs + d)
     h.cmd("ADC 0 0.5 -0.25 0.125 1")
     o1 = h.run(100)[0]; o2 = h.run(7)[0]
@@ -2932,7 +2988,7 @@ def test_block_core():
     h.close()
     # midi.in: vier uitgangen in vier tijdelijke buffers (ob .. ob + 3); dac leest 'nieuw' (ob + 3)
     mi = bytes([op["midi.in"]]) + u16(30) + bytes([0x04])
-    d = bytes([op["dac"]]) + u16(34) + bytes([0x7F]) + u16(TMP + 7) + bytes([0])
+    d = bytes([op["audio.out"]]) + u16(34) + bytes([0x7F]) + u16(TMP + 7) + bytes([0])
     h = load(mi + d)
     h.cmd("MIDI 144 60 100"); h.cmd("MIDI 128 60 0")
     o = h.run(8)[0]; o2 = h.run(4)[0]; o3 = h.run(4)[0]
@@ -2945,11 +3001,11 @@ def test_block_core():
         ok(name, ("BAD_ADDR", 0) in h.errors(), str(h.errors()))
         h.close()
     bad(adc + add + dac, len(adc), "blokdeel met een tijdelijke buffer: BAD_ADDR")
-    bad(bytes([op["dac"]]) + u16(12) + bytes([0x7F]) + u16(TMP + proto.SPEC["limits"]["tmp_bufs"]) + bytes([0]), 0, "tijdelijke buffer voorbij de laatste: BAD_ADDR")
-    bad(bytes([op["adc"]]) + u16(10) + bytes([proto.SPEC["limits"]["tmp_bufs"], 0]), 0, "uitgangsbuffer voorbij de laatste: BAD_ADDR")
+    bad(bytes([op["audio.out"]]) + u16(12) + bytes([0x7F]) + u16(TMP + proto.SPEC["limits"]["tmp_bufs"]) + bytes([0]), 0, "tijdelijke buffer voorbij de laatste: BAD_ADDR")
+    bad(bytes([op["audio.in"]]) + u16(10) + bytes([proto.SPEC["limits"]["tmp_bufs"], 0]), 0, "uitgangsbuffer voorbij de laatste: BAD_ADDR")
     bad(bytes([op["midi.in"]]) + u16(30) + bytes([proto.SPEC["limits"]["tmp_bufs"] - 3]), 0, "midi.in: vier uitgangsbuffers passen niet meer: BAD_ADDR")
-    bad(bytes([op["dac"]]) + u16(12) + bytes([0x7F]) + u16(0xF000) + bytes([0]), 0, "adres tussen cellen en buffers: BAD_ADDR")
-    bad(bytes([op["dac"]]) + u16(12) + bytes([0xFF]) + u16(TMP + 0) + bytes([0]), 0, "eiland leest een tijdelijke buffer: BAD_ADDR")
+    bad(bytes([op["audio.out"]]) + u16(12) + bytes([0x7F]) + u16(0xF000) + bytes([0]), 0, "adres tussen cellen en buffers: BAD_ADDR")
+    bad(bytes([op["audio.out"]]) + u16(12) + bytes([0xFF]) + u16(TMP + 0) + bytes([0]), 0, "eiland leest een tijdelijke buffer: BAD_ADDR")
     bad(bytes([op["+"]]) + u16(11) + bytes([0x81]) + u16(ONE) + u16(ONE), 0, "eiland schrijft een tijdelijke buffer (alleen tmp.put mag dat): BAD_ADDR")
     bad(bytes([op["tmp.put"]]) + u16(11) + bytes([0xFF]) + u16(11), 0, "tmp.put zonder buffer: BAD_ADDR")
     bad(bytes([op["tmp.get"]]) + u16(11) + bytes([0xFF]) + u16(ONE), 0, "tmp.get leest een cel: BAD_ADDR")
@@ -3232,7 +3288,7 @@ def test_update():
 
 
 def main():
-    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

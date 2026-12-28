@@ -1,23 +1,26 @@
-/** De muis: aanklikken, slepen, draden trekken en ergens anders aansluiten (editor/canvas_mouse.py). */
+/** De muis: aanklikken, slepen, draden trekken en ergens anders aansluiten. */
 import { cmpSeq, LinkSet, minBy, sameLink, sortBy, sorted, typeOf, type Link, type Uid } from "../core";
 import { gridResize, isGrid, minSize, naturalWidth, opens, wraps, type Part, type Rect } from "../view/layout";
 import { SQUARE, textOf, WIDGET_SIZE } from "../view/text";
 import { Changes } from "./change";
 import { snapshot } from "./clipboard";
 import { canUnlearn, learnMode } from "./learnable";
-import { around, type Point } from "./geometry";
-import { byLink, type Drag, type Guide, type Hit, type Loose } from "./state";
+import { around, freeOffset, overlap, type Point } from "./geometry";
+import { byLink, inside, type Drag, type Guide, type Hit, type Loose } from "./state";
 
 const CLICK_SLOP = 4;                                  // een aansluiting aanklikken zonder verder te bewegen: de draad blijft aan de muis hangen
 const GRAB = 9;                                        // een geselecteerde draad bij zijn uiteinde pakken
 const SNAP = 18;                                       // een losgelaten draad kiest de dichtstbijzijnde aansluiting binnen deze afstand
 const SNAP_D = 6, SNAP_PIN = 10;                       // slepen: uitlijnen op andere boxen, en een box recht onder die waar zijn draad vandaan komt
 const RESIZE_SNAP = 4;                                 // laat je een box zo dicht bij zijn gewone maat los, dan volgt hij de tekst weer
+const PART_GAP = 4;                                    // zoveel ruimte blijft er tussen de bediening die je in een module neerzet
 const NOTHING: Keys = {};
 
 export interface Keys { shift?: boolean; alt?: boolean; ctrl?: boolean; double?: boolean }
 const distinct = (vs: number[]): number[] => [...new Set(vs)];
 type Move = Drag & { k: "move" };
+type Resize = Drag & { k: "resize" };
+type PartDrag = Drag & { k: "part" };
 type LinkDrag = Drag & { k: "link" };
 export interface Handle { at: Point; link: Link; end: "inlet" | "outlet" }
 /** Het kleinste getal, zonder op het teken te letten. */
@@ -28,7 +31,15 @@ const align = (vals: number[], cands: number[]): number | null => {
   for (const v of vals) for (const c of cands) if (Math.abs(c - v) <= SNAP_D && (best === null || Math.abs(c - v) < Math.abs(best))) best = c - v;
   return best;
 };
-const lines = (at: number, size: number) => [at, at + size / 2, at + size];
+const lines = (at: number, size: number) => [at, at + size / 2, at + size], near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+/** Hulplijnen tussen aansluitingen die recht onder elkaar liggen. */
+const pinGuides = (mine: Point[], others: Point[]): Guide[] =>
+  mine.flatMap(([x, y]) => others.filter((q) => near(q[0], x)).map((q) => ({ up: true, at: q[0], from: Math.min(q[1], y), to: Math.max(q[1], y) })));
+/** Een hulplijn op `at` langs de rechthoeken `on` en het stuk van `from` tot `from + size` van wat je sleept. */
+function edgeGuides(on: Rect[], up: boolean, at: number, from: number, size: number): Guide[] {
+  const o = up ? 1 : 0;
+  return on.length ? [{ up, at, from: Math.min(from, ...on.map((r) => r[o])), to: Math.max(from + size, ...on.map((r) => r[o] + r[o + 2])) }] : [];
+}
 
 export class Canvas extends Changes {
   /** Hangt er een draad aan de muis zonder dat de knop ingedrukt is? */
@@ -37,7 +48,12 @@ export class Canvas extends Changes {
   mouseDown(px: number, py: number, { shift, alt, ctrl, double }: Keys = NOTHING) {
     if (this.edit) return;
     if (this.drag?.k === "link" && this.drag.hang) {   // de tweede klik: hier komt de draad
-      const [x, y] = this.drag.start;
+      const [x, y] = this.drag.start, { from, to } = this.drag, pin = from ? { uid: from.uid, kind: "outlet" as const, nr: from.out } : { uid: to!.uid, kind: "inlet" as const, nr: to!.slot };
+      if (double && !this.drag.rewire && Math.hypot(px - x, py - y) <= CLICK_SLOP) {         // dubbelklik op een aansluiting van een module: zijn naam
+        this.cancelWire();
+        this.editPort(pin.uid, pin.kind, pin.nr);
+        return;
+      }
       return Math.hypot(px - x, py - y) <= CLICK_SLOP ? this.cancelWire() : this.finishWire([px, py]);
     }
     this.typing = null;
@@ -67,7 +83,7 @@ export class Canvas extends Changes {
   private boxDown(h: Exclude<Hit, { k: "link" }>, px: number, py: number, shift: boolean, alt: boolean, ctrl: boolean, double: boolean) {
     const { uid } = h, b = this.box(uid);
     let grab = h.k === "box";                          // de box zelf pakken
-    if ("p" in h && h.p !== b) {                       // een cel van een matrix of bediening in een subpatch; met Ctrl of Shift toch de box
+    if ("p" in h && h.p !== b) {                       // een cel van een matrix of bediening in een module; met Ctrl of Shift toch de box
       if (!ctrl && !(shift && h.k !== "value")) return this.partDown(h.k, uid, h.p, px, py, shift);
       grab = true;
     }
@@ -86,7 +102,7 @@ export class Canvas extends Changes {
       }
       case "resize": {
         const [, , w, w1] = b.at, side = SQUARE.includes(b.widget ?? "") ? Math.max(WIDGET_SIZE[b.widget!][1][0], Math.min(b.n.w || Infinity, b.n.h || Infinity)) : null;
-        this.drag = { k: "resize", uid, w: h.w, h: h.h, start, w0: side === null ? w : side === Infinity ? WIDGET_SIZE[b.widget!][0][0] : side, h0: w1 };
+        this.drag = { k: "resize", uid, w: h.w, h: h.h, start, w0: side === null ? w : side === Infinity ? WIDGET_SIZE[b.widget!][0][0] : side, h0: w1 - b.strip, guides: [] };
         break;
       }
       case "slider": this.drag = { k: "slider", ref: { uid, fid: b.fid } }; this.slide(b, px, py); break;
@@ -95,8 +111,15 @@ export class Canvas extends Changes {
     }
   }
   private moveDown(uid: Uid, px: number, py: number, shift: boolean, alt: boolean, ctrl: boolean, double: boolean) {
-    if (ctrl && !shift && opens(this.graph.node(uid))) return void this.enter(uid);
-    if (double) return this.beginEdit(uid);            // bij een subpatch: zijn naam
+    if (ctrl && !shift && opens(this.graph.node(uid))) {
+      const child = this.spotAt(uid, px, py), b = this.box(uid);
+      if (child === null) return void this.enter(uid);
+      const [x, y] = b.spots.get(child)!;              // bediening in een module: slepen verplaatst hem, klikken opent de module
+      this.sel = new Set([uid]);
+      this.drag = { k: "part", uid, child, start: [px, py], orig: [x - b.inner[0], y - b.inner[1]], guides: [] };
+      return;
+    }
+    if (double) return this.beginEdit(uid);            // bij een module: zijn naam
     let toggle: Uid | null = null;
     if (!this.sel.has(uid)) this.sel = new Set(shift ? [...this.sel, uid] : [uid]);
     else if (shift) toggle = uid;                      // haalt hem pas uit de selectie als je niet gesleept hebt
@@ -204,6 +227,7 @@ export class Canvas extends Changes {
       case "resize": this.resize(d, px - d.start[0], py - d.start[1]); break;
       case "slider": { const p = this.part(d.ref); if (p) this.slide(p, px, py); break; }
       case "value": this.turn(d, py, shift); break;
+      case "part": this.movePart(d, px, py); break;
       case "move": this.moveTo(d, px, py, shift, alt); break;
       case "rubber": this.rubber(d, px, py, alt);
     }
@@ -218,7 +242,19 @@ export class Canvas extends Changes {
     if (alt || !this.sel.size) for (const { link, pts } of this.linesNear(r)) if (this.crosses(pts, r)) this.selLinks.add(link);     // geen box geraakt, of met Alt: de draden
   }
 
-  private resize(d: Drag & { k: "resize" }, dx: number, dy: number) {
+  private resize(d: Resize, dx: number, dy: number) {
+    const [x, y] = this.box(d.uid).at, { pins, rects, ys, pinXs } = this.rest(d, [d.uid]);
+    this.sizeTo(d, dx, dy);
+    // de aansluitingen onder die van andere boxen, anders de rechterrand; de onderrand op hun boven- of onderrand of midden
+    const b = this.box(d.uid), [, , w, h] = b.at, mine = () => { const { flip, ins, outs } = this.box(d.uid); return flip ? [] : [...ins.values(), ...outs].map((p): Point => [p.x, p.y]); };
+    const wider = b.flip || !d.w ? [] : [[...b.ins.values()], b.outs].flatMap((row) => row.slice(1).map((p, k) => ({ by: align([p.x], pinXs), more: (row.length - 1) / (k + 1) }))).filter((v) => v.by !== null);
+    const best = wider.length ? minBy(wider, (v) => [Math.abs(v.by!)]) : null, right = d.w && !best ? align([x + w], distinct(rects.map((r) => r[0] + r[2]))) : null, low = d.h ? align([y + h], ys) : null;
+    if (best || right || low) this.sizeTo(d, dx + (best ? best.by! * best.more : right ?? 0), dy + (low ?? 0));
+    const [, , w1, h1] = this.box(d.uid).at;
+    d.guides = [...(best ? pinGuides(mine(), pins) : []), ...(right !== null ? edgeGuides(rects.filter((r) => near(r[0] + r[2], x + w1)), true, x + w1, y, h1) : []),
+      ...(low !== null ? edgeGuides(rects.filter((r) => lines(r[1], r[3]).some((c) => near(c, y + h1))), false, y + h1, x, w1) : [])];
+  }
+  private sizeTo(d: Resize, dx: number, dy: number) {
     const b = this.box(d.uid), { n } = b, { w, h } = n, square = SQUARE.includes(b.widget ?? "");
     d.touching ??= this.overlapping([d.uid]);          // raakte hij al iets? dan niet tegenhouden
     if (isGrid(b)) gridResize(b, d.w ? d.w0 + dx : null, d.h ? d.h0 + dy : null);
@@ -251,7 +287,9 @@ export class Canvas extends Changes {
     if ((alt || d.alt) && (dx || dy) && !d.copied && !d.detached && !this.copyDragged(d)) return;
     if (dx || dy) {
       d.moved = true;
-      [dx, dy, d.guides] = this.snapMove(d.orig, dx, dy);
+      d.into = d.shift ? null : this.moduleAt(px, py, d.orig);
+      if (d.into === null) [dx, dy, d.guides] = this.snapMove(d.orig, dx, dy);
+      else d.guides = [];
     }
     for (const [u, [x, y]] of d.orig) if (this.graph.nodes.has(u)) this.put(u, Math.max(0, x + dx), Math.max(0, y + dy));
     if (d.shift && d.moved && !d.detached) {           // Shift: de boxen laten meteen los, de draad loopt door
@@ -259,6 +297,10 @@ export class Canvas extends Changes {
       d.bridged = this.bridgeOut(new Set(d.orig.keys()));
       this.restructure();
     }
+  }
+  /** De module, if of loop onder de muis waar wat je sleept in zou gaan, of null. */
+  private moduleAt(px: number, py: number, not: Map<Uid, Point>): Uid | null {
+    return this.uids().reverse().find((u) => !not.has(u) && opens(this.graph.node(u)) && inside(this.box(u), px, py)) ?? null;
   }
   /** Alt: de originelen gaan terug en een kopie hangt aan de muis. False: het past niet, het slepen stopt. */
   private copyDragged(d: Move): boolean {
@@ -277,16 +319,18 @@ export class Canvas extends Changes {
     return true;
   }
 
-  private still: { orig: Map<Uid, Point>; count: string; rects: Rect[]; pins: Point[]; xs: number[]; ys: number[]; pinXs: number[] } | null = null;
-  /** Schuift een gesleepte groep zo dat hij uitlijnt: eerst een draad naar een andere box recht, anders randen, middens en aansluitingen. */
+  private still: { of: unknown; count: string; rects: Rect[]; pins: Point[]; ys: number[]; pinXs: number[] } | null = null;
+  /** Waar je op uitlijnt: de andere boxen. Die staan stil zolang je sleept (of: het slepen waar dit voor geldt). */
+  private rest(of: unknown, mine: Iterable<Uid>) {
+    const { nodes, links } = this.graph, count = `${nodes.size},${links.length}`;
+    if (this.still && this.still.of === of && this.still.count === count) return this.still;
+    const rest = this.others(mine).map((u) => this.box(u)), rects = rest.map((b) => b.at), pins = rest.filter((b) => !b.flip).flatMap((b) => [...b.ins.values(), ...b.outs].map((p): Point => [p.x, p.y]));
+    return (this.still = { of, count, rects, pins, ys: distinct(rects.flatMap((r) => lines(r[1], r[3]))), pinXs: distinct(pins.map((p) => p[0])) });
+  }
+  /** Schuift een gesleepte groep zo dat hij uitlijnt: eerst een draad naar een andere box recht. Anders komen de aansluitingen onder elkaar
+   *  (links en rechts), en de randen en middens van de boxen naast elkaar (boven en onder). */
   private snapMove(orig: Map<Uid, Point>, dx: number, dy: number): [number, number, Guide[]] {
-    const g = this.graph, count = `${g.nodes.size},${g.links.length}`, mine = this.exists(orig.keys());
-    if (this.still?.orig !== orig || this.still.count !== count) {        // de rest staat stil zolang je sleept
-      const rest = this.others(orig.keys()).map((u) => this.box(u));
-      const rects = rest.map((b) => b.at), pins = rest.filter((b) => !b.flip).flatMap((b) => [...b.ins.values(), ...b.outs].map((p): Point => [p.x, p.y]));
-      this.still = { orig, count, rects, pins, xs: distinct(rects.flatMap((r) => lines(r[0], r[2]))), ys: distinct(rects.flatMap((r) => lines(r[1], r[3]))), pinXs: distinct(pins.map((p) => p[0])) };
-    }
-    const { rects, pins, xs, ys, pinXs } = this.still;
+    const g = this.graph, mine = this.exists(orig.keys()), { rects, pins, ys, pinXs } = this.rest(orig, orig.keys());
     if (!mine.length || !rects.length) return [dx, dy, []];
     const now = (u: Uid): Point => { const [x, y] = this.rect(u), o = orig.get(u)!; return [o[0] + dx - x, o[1] + dy - y]; };     // zo ver ligt u straks van waar hij nu getekend is
     const across: number[] = [], rows: number[] = [];
@@ -298,23 +342,42 @@ export class Canvas extends Changes {
       if (s.flip) rows.push(sign * (to.y - from.y) - m[1]);
       else across.push(sign * (to.x - from.x) - m[0]);
     }
-    const near = (ds: number[]) => least(ds.filter((v) => Math.abs(v) <= SNAP_PIN)), [x, y, w, h] = around(mine.map((u): Rect => { const [, , bw, bh] = this.rect(u), o = orig.get(u)!; return [o[0], o[1], bw, bh]; }));
+    const nearest = (ds: number[]) => least(ds.filter((v) => Math.abs(v) <= SNAP_PIN)), [x, y, w, h] = around(mine.map((u): Rect => { const [, , bw, bh] = this.rect(u), o = orig.get(u)!; return [o[0], o[1], bw, bh]; }));
     const mypins = mine.map((u) => this.box(u)).filter((b) => !b.flip).flatMap((b) => { const m = now(b.uid); return [...b.ins.values(), ...b.outs].map((p): Point => [p.x + m[0], p.y + m[1]]); });
-    const sx = near(across) ?? least([align(lines(x + dx, w), xs), align(distinct(mypins.map((p) => p[0])), pinXs)]);
-    const sy = near(rows) ?? align(lines(y + dy, h), ys);
-    const X = x + dx + (sx ?? 0), Y = y + dy + (sy ?? 0), guides: Guide[] = [];
-    const guide = (up: boolean) => {
-      const k = up ? 0 : 1, o = up ? 1 : 0, [at, size, lo, len] = up ? [X, w, Y, h] : [Y, h, X, w];
-      for (const v of lines(at, size)) {
-        const on = rects.filter((r) => lines(r[k], r[k + 2]).some((c) => Math.abs(c - v) < 0.5));
-        if (on.length) guides.push({ up, at: v, from: Math.min(lo, ...on.map((r) => r[o])), to: Math.max(lo + len, ...on.map((r) => r[o] + r[o + 2])) });
-      }
-    };
-    if (sx !== null) guide(true);
-    if (sy !== null) guide(false);
-    const mineXs = distinct(mypins.map((p) => p[0])), level = sx === null ? [] : pins.filter((q) => mineXs.some((v) => Math.abs(q[0] - (v + sx)) < 0.5));
-    if (sx !== null) for (const p of mypins) for (const q of level) if (Math.abs(q[0] - (p[0] + sx)) < 0.5) { const py = p[1] + (sy ?? 0); guides.push({ up: true, at: q[0], from: Math.min(q[1], py), to: Math.max(q[1], py) }); }
-    return [dx + (sx ?? 0), dy + (sy ?? 0), guides];
+    const sx = nearest(across) ?? align(distinct(mypins.map((p) => p[0])), pinXs), sy = nearest(rows) ?? align(lines(y + dy, h), ys), X = x + dx + (sx ?? 0), Y = y + dy + (sy ?? 0);
+    return [dx + (sx ?? 0), dy + (sy ?? 0), [...(sx === null ? [] : pinGuides(mypins.map((p) => [p[0] + sx, p[1] + (sy ?? 0)]), pins)),
+      ...(sy === null ? [] : lines(Y, h).flatMap((v) => edgeGuides(rects.filter((r) => lines(r[1], r[3]).some((c) => near(c, v))), false, v, X, w)))]];
+  }
+
+  // ---- bediening verplaatsen in de box van een module ------------------------------------------------------------------------------------
+  /** De bediening (of module) in box uid op deze plek, of null. */
+  spotAt(uid: Uid, px: number, py: number): Uid | null {
+    return [...this.box(uid).spots].findLast(([, [x, y, w, h]]) => px >= x && py >= y && px <= x + w && py <= y + h)?.[0] ?? null;
+  }
+  private movePart(d: PartDrag, px: number, py: number) {
+    const dx = px - d.start[0], dy = py - d.start[1];
+    if (!d.moved && Math.hypot(dx, dy) <= CLICK_SLOP) return;
+    const sub = this.graph.node(d.uid).sub!, b = this.box(d.uid), [ox, oy] = b.inner;
+    if (!d.moved) for (const [u, r] of b.spots) sub.node(u).panel = [r[0] - ox, r[1] - oy];       // vanaf nu staat alles op een vaste plek
+    d.moved = true;
+    const [, , w, h] = b.spots.get(d.child)!, rest = [...b.spots].filter(([u]) => u !== d.child).map(([, r]) => r), x = Math.max(0, d.orig[0] + dx) + ox, y = Math.max(0, d.orig[1] + dy) + oy;
+    const sx = align([x, x + w], distinct(rest.flatMap((r) => [r[0], r[0] + r[2]]))), sy = align([y, y + h], distinct(rest.flatMap((r) => [r[1], r[1] + r[3]]))), X = x + (sx ?? 0), Y = y + (sy ?? 0);
+    sub.node(d.child).panel = [Math.max(0, X - ox), Math.max(0, Y - oy)];
+    this.touched(d.uid);
+    d.guides = [...(sx === null ? [] : [X, X + w].flatMap((v) => edgeGuides(rest.filter((r) => near(r[0], v) || near(r[0] + r[2], v)), true, v, Y, h))),
+      ...(sy === null ? [] : [Y, Y + h].flatMap((v) => edgeGuides(rest.filter((r) => near(r[1], v) || near(r[1] + r[3], v)), false, v, X, w)))];
+  }
+  /** Losgelaten: niet op een ander stuk bediening, en zonder lege rand links en boven. */
+  private dropPart(d: PartDrag) {
+    if (!d.moved) return void this.enter(d.uid);
+    const sub = this.graph.node(d.uid).sub!, { spots } = this.box(d.uid), at = (u: Uid) => sub.node(u).panel!, rect = (u: Uid): Rect => { const [, , w, h] = spots.get(u)!; return [...at(u), w, h]; };
+    const mine = rect(d.child), rest = [...spots.keys()].filter((u) => u !== d.child).map(rect), off = rest.some((r) => overlap(mine, r, PART_GAP)) ? freeOffset([mine], rest) : null;
+    if (off) sub.node(d.child).panel = [mine[0] + off[0], mine[1] + off[1]];
+    const x = Math.min(...[...spots.keys()].map((u) => at(u)[0])), y = Math.min(...[...spots.keys()].map((u) => at(u)[1]));
+    for (const u of spots.keys()) sub.node(u).panel = [at(u)[0] - x, at(u)[1] - y];
+    this.edits.push([...this.path, d.uid]);
+    this.touched(d.uid);
+    this.settle([d.uid]);
   }
 
   // ---- loslaten -----------------------------------------------------------------------------------------------------------------------------
@@ -334,6 +397,7 @@ export class Canvas extends Changes {
       else if (at) this.connectAt(d, at);
     } else if (d?.k === "slider" && at) { const p = this.part(d.ref); if (p) this.slide(p, ...at); }
     else if (d?.k === "move") this.dropBoxes(d, shift);
+    else if (d?.k === "part") this.dropPart(d);
   }
   private connectAt(d: LinkDrag, at: Point) {
     const to = this.target(d.from ? "inlet" : "outlet", ...at);
@@ -351,6 +415,7 @@ export class Canvas extends Changes {
       else if (d.toggle !== null) { this.sel = new Set(this.sel); if (!this.sel.delete(d.toggle)) this.sel.add(d.toggle); }
       return;
     }
+    if (d.into !== null && d.into !== undefined && !shift && this.putInto(d.into, uids)) return;
     if (shift || d.shift) {
       let n = d.bridged ?? 0;
       if (!d.detached) {                               // Shift pas bij het loslaten: nu alsnog uit de draad halen
@@ -364,6 +429,7 @@ export class Canvas extends Changes {
   }
 
   // ---- het menu bij rechtsklikken ------------------------------------------------------------------------------------------------------------
+  private port: { uid: Uid; kind: "inlet" | "outlet"; nr: number } | null = null;        // de aansluiting waar het menu over gaat
   /** Kiest wat er onder de muis ligt en geeft de keuzes; [] op een lege plek. */
   menuAt(px: number, py: number): string[] {
     const h = this.hit(px, py);
@@ -373,6 +439,13 @@ export class Canvas extends Changes {
       this.selLinks = new LinkSet([h.link]);
       return ["block", "delete"];
     }
+    if ((h.k === "outlet" || h.k === "inlet") && opens(this.graph.node(h.uid))) {
+      this.port = { uid: h.uid, kind: h.k, nr: h.slot };
+      return ["port_name", ...this.boxMenu(h, px, py)];
+    }
+    return this.boxMenu(h, px, py);
+  }
+  private boxMenu(h: Exclude<Hit, { k: "link" }>, px: number, py: number): string[] {
     const p = h.k === "outlet" || h.k === "inlet" ? null : this.partAt(h.uid, px, py);
     this.focus = p && { uid: h.uid, fid: p.fid };   // het onderdeel onder de muis: daar gaan de keuzes voor een deel over
     if (!this.sel.has(h.uid)) { this.sel = new Set([h.uid]); this.selLinks = new LinkSet(); }
@@ -383,18 +456,21 @@ export class Canvas extends Changes {
     if (this.reading(uids, canUnlearn).length) more.push("unlearn");
     if (cell) more.push("learn_one", ...(cell.n.learn ? ["unlearn_one"] : []));
     if (uids.some((u) => this.box(u).ins.size || this.box(u).outs.length)) more.push("flip");
+    if (uids.length === 1 && [...(this.graph.node(h.uid).sub?.nodes.values() ?? [])].some((n) => n.panel)) more.push("panel_auto");
     if (cur.size > 1 || !cur.has(null)) more.push("rate:auto");
     for (const r of ["block", "sample"] as const) if (uids.some((u) => this.rateOk(u, r))) more.push(`rate:${r}`);
-    if (uids.length > 1) return ["encapsulate", "encapsulate_if", "delete", ...ALIGN_MENU(uids.length), ...more];
-    if (kind === "sub") return ["explode", "enter", "encapsulate_if", "rename", ...(["lokaal", "nieuwer", "beide"].includes(this.fileState() ?? "") ? ["sub_reload", "sub_tofile"] : []), "delete", ...more];
-    if (kind === "loop") return ["enter", "rename", "delete", ...more];
-    if (kind === "if") return ["enter", "explode", "rename", "delete", ...more];
-    return ["encapsulate", "encapsulate_if", "rename", "delete", ...more];
+    const out = this.path.length && uids.some((u) => typeOf(this.graph.node(u)).kind !== "port") ? ["move_out"] : [];
+    if (uids.length > 1) return ["encapsulate", "encapsulate_if", ...out, "delete", ...ALIGN_MENU(uids.length), ...more];
+    if (kind === "sub") return ["explode", "enter", "encapsulate_if", ...out, "rename", ...(["lokaal", "nieuwer", "beide"].includes(this.fileState() ?? "") ? ["sub_reload", "sub_tofile"] : []), "delete", ...more];
+    if (kind === "loop") return ["enter", ...out, "rename", "delete", ...more];
+    if (kind === "if") return ["enter", "explode", ...out, "rename", "delete", ...more];
+    return ["encapsulate", "encapsulate_if", ...out, "rename", "delete", ...more];
   }
   do(what: string) {
     const [head, arg] = what.split(":");
     const all: Record<string, () => unknown> = {
-      encapsulate: () => this.encapsulate(), encapsulate_if: () => this.encapsulate(true), delete: () => this.deleteSelection(), explode: () => this.explode(), flip: () => this.flip(),
+      encapsulate: () => this.encapsulate(), encapsulate_if: () => this.encapsulate(true), delete: () => this.deleteSelection(), explode: () => this.explode(), move_out: () => this.moveOut(), panel_auto: () => this.autoPanel([...this.sel][0]),
+      port_name: () => this.port && this.editPort(this.port.uid, this.port.kind, this.port.nr), flip: () => this.flip(),
       turn: () => this.turnSlider(), align: () => this.align(arg as Parameters<Changes["align"]>[0]), rate: () => this.setRate(arg === "auto" ? null : (arg as "block" | "sample")),
       enter: () => this.enter([...this.sel][0]), rename: () => this.editSelected(), block: () => this.toggleBlockDelay(), undo: () => this.undo(), redo: () => this.redo(), all: () => this.selectAll(),
       cycle: () => this.cycleRate(), sub_reload: () => this.reloadFile(),

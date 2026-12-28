@@ -14,7 +14,7 @@ export interface Spec {
 }
 interface SpecFile {
   protocol_version: number; sample_rate: number; report_hz: number; baud: number; commands: Record<string, number>; events: Record<string, number>;
-  errors: Record<string, number>; limits: Record<string, number>; io: Record<string, number>; nodes: Spec[];
+  errors: Record<string, number>; limits: Record<string, number>; io: Record<string, number>; analog_pins: number[]; dac_pins: number[]; nodes: Spec[];
 }
 
 /** nodes.json met de standaardwaarden ingevuld. */
@@ -186,10 +186,12 @@ export function decodeActivity(p: Uint8Array) {
   };
 }
 
+/** De vrije pinnen: per nummer van digital.in/out, analog.in en analog.out een bit. */
+export interface Gpio { digital: number; ain: number; aout: number }
 export interface Pong {
   version: number; block: number; blocks: [number, number]; rates: number[]; cells: number; out_cells: number; prog_bytes: number; meta_bytes: number;
   ntypes: number; supported: Set<number>; prog_len: number; report_hz: number; cells_div: number; sample_rate: number; flags: number;
-  pool_fast: number; pool_big: number; dsp_size: Map<number, number>;
+  pool_fast: number; pool_big: number; dsp_size: Map<number, number>; gpio: Gpio;
 }
 
 /** Alleen de versie is zeker: een andere versie geeft alleen { version }. */
@@ -206,8 +208,10 @@ export function decodePong(p: Uint8Array): Pong | { version: number } {
   const dsp_size = new Map(u16s(v, at + 10, n).map((s, k) => [first + k, 8 * s] as const).filter(([, s]) => s));
   at += 10 + 2 * n;
   const [block, lo, hi] = u16s(v, at, 3), rates = u32s(v, at + 7, p[at + 6]);
+  at += 7 + 4 * rates.length;
+  const gpio = { digital: v.getUint32(at, true), ain: v.getUint16(at + 4, true), aout: p[at + 6] };
   return { version, block, blocks: [lo, hi], rates, cells, out_cells, prog_bytes, meta_bytes, ntypes, supported, prog_len, report_hz, cells_div,
-    sample_rate, flags, pool_fast, pool_big, dsp_size };
+    sample_rate, flags, pool_fast, pool_big, dsp_size, gpio };
 }
 
 /** Steekproeven per instructie vanaf `first`, uit een venster van `total`; `rest` viel in process() buiten de instructies. */

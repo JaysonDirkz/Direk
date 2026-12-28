@@ -1,10 +1,10 @@
 """Het bestandsformaat van Direk (.direk): JSON met een box en een draad per regel. Zonder GUI.
 
-    {"format": "direk", "version": 6, "update_hz": 10,
+    {"format": "direk", "version": 7, "update_hz": 10,
      "nodes": [
-      {"id": 1, "type": "adc", "args": [0], "pos": [40, 20]},
-      {"id": 2, "type": "patcher", "args": ["echo"], "pos": [40, 80], "params": {"fb": 0.5}, "state": {"4": {"val": 0.7}}},
-      {"id": 3, "type": "dac", "args": [0], "pos": [40, 140]}],
+      {"id": 1, "type": "audio.in", "args": [0], "pos": [40, 20]},
+      {"id": 2, "type": "module", "args": ["echo"], "pos": [40, 80], "params": {"fb": 0.5}, "state": {"4": {"val": 0.7}}},
+      {"id": 3, "type": "audio.out", "args": [0], "pos": [40, 140]}],
      "wires": [
       [1, 0, 2, 0],
       [2, 0, 3, 0]],
@@ -38,7 +38,7 @@ from graph import INSTANCE_KEYS, RATES, sub_name
 from nodespec import LOOKUP, MAXCH
 
 FORMAT = "direk"
-VERSION = 6                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst, 5 = MIDI-kanalen 0..15 (tools/convert_patches.py zet ze om)
+VERSION = 7                            # 2 = het eerste JSON-formaat, 3 en 4 = Pd-tekst, 5 = MIDI-kanalen 0..15 (tools/convert_patches.py zet ze om); 6 is 7 zonder "label" en "panel" (alleen in web/)
 SETTINGS = ("update_hz", "samplerate", "blocksize", "usb_in", "usb_out")   # instellingen bij de patch; alles na update_hz alleen als het anders is dan gewoon
 EXT = ".direk"
 OLD_EXT = (".pd", ".json")
@@ -335,7 +335,7 @@ class _Decoder:
         if n["type"].lower() in OLD_GRIDS:
             sub, name = old_grid(n, where)
             box = {k: v for k, v in n.items() if k not in ("args", "w", "h", "cells", "val", "learn")}
-            out = dict(self.node(dict(box, type="lookup", args=[]), where), type="patcher", args=[name], sub=sub)
+            out = dict(self.node(dict(box, type="lookup", args=[]), where), type="module", args=[name], sub=sub)
             _set_own(out, _own(n, where))
             return out
         spec = LOOKUP.get(n["type"].lower())
@@ -397,7 +397,7 @@ def decode(f):
     _need(isinstance(f, dict) and f.get("format") == FORMAT and _is_id(f.get("version")), "geen Direk-patch")
     _need(f["version"] <= VERSION, f"gemaakt met een nieuwere Direk (bestandsversie {f['version']}, deze editor kent {VERSION})")
     _need(f["version"] != 5, "een patch van voor de MIDI-kanalen 1 t/m 16: zet hem om met tools/convert_patches.py")
-    _need(f["version"] == VERSION, f"onbekende bestandsversie {f['version']}")
+    _need(f["version"] in (6, VERSION), f"onbekende bestandsversie {f['version']}")
     subs = f.get("subs", {})
     _need(isinstance(subs, dict), "\"subs\" klopt niet")
     try:

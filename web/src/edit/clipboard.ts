@@ -1,4 +1,4 @@
-/** Een selectie als JSON op het klembord, ook te plakken in een andere editor (editor/canvas_base.py). */
+/** Een selectie als JSON op het klembord, ook te plakken in een andere editor. */
 import { cellsDict, empty, Graph, isExpr, isPatchText, keptVal, loads, LOOKUP, typeOf, type Arg, type GraphDict, type NodeDict, type Uid } from "../core";
 
 export type SnapNode = Omit<NodeDict, "uid">;
@@ -11,7 +11,7 @@ export function snapshot(g: Graph, uids: Uid[]): Snap {
   return {
     nodes: uids.map((u) => {
       const n = g.node(u), spec = typeOf(n), val = keptVal(n, spec), cells = cellsDict(n), [x, y] = n.pos!;
-      return { type: spec.name, args: [...n.args], pos: [x, y], ...(val === null ? {} : { val }), ...(n.w ? { w: n.w } : {}), ...(n.h ? { h: n.h } : {}), ...(n.flip ? { flip: true } : {}),
+      return { type: spec.name, args: [...n.args], pos: [x, y], ...(val === null ? {} : { val }), ...(n.w ? { w: n.w } : {}), ...(n.h ? { h: n.h } : {}), ...(n.flip ? { flip: true } : {}), ...(n.label ? { label: n.label } : {}),
         ...(n.sub ? { sub: n.sub.toDict() } : {}), ...(n.learn ? { learn: { ...n.learn } } : {}), ...(n.rate ? { rate: n.rate } : {}), ...(empty(n.params) ? {} : { params: { ...n.params } }),
         ...(cells.some((c) => !empty(c)) ? { cells } : {}) };
     }),
@@ -25,7 +25,7 @@ export function instantiate(g: Graph, snap: Snap, dx: number, dy: number): Uid[]
   dy = Math.max(dy, -Math.min(...snap.nodes.map((n) => n.pos[1])));
   const made = snap.nodes.map((d) => {
     const u = g.addNode(d.type, structuredClone(d.args), [d.pos[0] + dx, d.pos[1] + dy]), n = g.node(u);
-    for (const k of ["val", "w", "h", "flip", "learn", "rate", "params", "cells"] as const) if ((d[k] ?? null) !== null) (n as unknown as Record<string, unknown>)[k] = structuredClone(d[k]);
+    for (const k of ["val", "w", "h", "flip", "label", "learn", "rate", "params", "cells"] as const) if ((d[k] ?? null) !== null) (n as unknown as Record<string, unknown>)[k] = structuredClone(d[k]);
     if (d.sub) n.sub = Graph.fromDict(d.sub);
     return u;
   });

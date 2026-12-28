@@ -1,6 +1,6 @@
 /** Tekent een graph. Alles wat stilstaat (draden, boxen, tekst) komt uit tegels die een eigen thread tekent (paint.ts); elk beeld komen daar
  *  alleen de standen en waarden overheen. Zo blijven schuiven en zoomen vloeiend, ook met duizenden boxen. */
-import { gridIndex, gridShape, lampFid, type Compiled, type GNode, type Graph, type Link, type Uid } from "../core";
+import { gridIndex, gridShape, lampFid, placeOf, shapeOf, type Compiled, type GNode, type Graph, type Link, type Uid } from "../core";
 import { around } from "../edit/geometry";
 import type { Canvas, Keys } from "../edit/mouse";
 import type { Hit, Point } from "../edit/state";
@@ -29,7 +29,7 @@ export interface Values {
   flashed: Map<GNode, number>;
   /** Hoeveel procent van een blok deze box kost, als dat gemeten wordt. */
   cost(b: Box): number | null;
-  /** Loopt deze subpatch niet gelijk met zijn bestand? */
+  /** Loopt deze module niet gelijk met zijn bestand? */
   unsynced(b: Box): boolean;
   /** Wat op MIDI-learn wacht. */
   readonly learning: { part: Part; text: string } | null;
@@ -265,7 +265,7 @@ export class Renderer {
     g.strokeStyle = C.live;
     for (const w of same(into)) this.line(g, w);
   }
-  /** Boven een box: zijn rekentijd, of waar MIDI-learn op wacht; en een teken bij een subpatch die van zijn bestand verschilt. */
+  /** Boven een box: zijn rekentijd, of waar MIDI-learn op wacht; en een teken bij een module die van zijn bestand verschilt. */
   private drawMarks(g: Ctx, seen: Box[], letters: boolean, y0: number) {
     const { values } = this, { learning } = values;
     for (const b of seen) {
@@ -316,12 +316,17 @@ export class Renderer {
       g.lineWidth = 1;
       g.strokeStyle = C.select;
       g.strokeRect(x0, y0, x1 - x0, y1 - y0);
-    } else if (d.k === "move") {
-      g.strokeStyle = C.live;
-      g.lineWidth = 0.8;
+    } else if ("guides" in d) {
+      const over = d.k === "move" ? d.into ?? null : null;
+      if (over !== null && cv.graph.nodes.has(over)) frame(cv.rect(over), C.live, 3);        // hier gaat hij in als je loslaat
+      if (d.k === "part") { const r = cv.box(d.uid).spots.get(d.child); if (r) frame(r, C.select, 0); }
+      g.strokeStyle = C.guide;
+      g.lineWidth = 0.6;
+      g.setLineDash([2, 3]);
       g.beginPath();
       for (const { up, at, from, to } of d.guides) if (up) { g.moveTo(at, from); g.lineTo(at, to); } else { g.moveTo(from, at); g.lineTo(to, at); }
       g.stroke();
+      g.setLineDash([]);
     } else if (d.k === "link") {                       // de draad (of draden) aan de muis, naar de aansluiting die hij zou kiezen
       const to = cv.snap(d.from ? "inlet" : "outlet", ...d.cur), box = to && cv.box(to[0]), at = to && (d.from ? cv.inletAt(...to) : cv.outletAt(...to)), end: Pin = at ? { x: at[0], y: at[1] } : { x: d.cur[0], y: d.cur[1] };
       const free = !!box?.flip, fixed = d.rewire?.map((r) => (d.from ? { uid: r.link[0], k: r.out } : { uid: r.link[1], k: r.link[2] })) ?? [d.from ? { uid: d.from.uid, k: d.from.out } : { uid: d.to!.uid, k: d.to!.slot }];
@@ -430,7 +435,7 @@ export class Renderer {
   /** Waar tussen zijn grenzen (0..1) een waarde staat; v: wat er binnenkomt, bij een draad op de ingang. */
   private place(p: Part, v: number | null): number {
     const [lo, hi] = limitsOf(p)!, x = p.level ? v : valueOf(p);
-    return x === null || hi === lo ? 0 : Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+    return x === null ? 0 : placeOf(x, [lo, hi], shapeOf(p, p.spec));
   }
   private drawSlider(g: Ctx, p: Part, [x, y, w, h]: Rect, v: number | null) {
     const t = this.place(p, v);

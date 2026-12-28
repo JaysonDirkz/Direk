@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""De webpagina (web/). Compiler: de TypeScript-versie van de compiler (web/src/core) tegen de Python-versie: elke aanroep die tools/record.py opneemt moet in TypeScript
+"""De webpagina (web/). Compiler: de TypeScript-versie van de compiler (web/src/core) tegen de Python-versie (editor/): elke aanroep die tools/record.py opneemt moet in TypeScript
 precies hetzelfde geven (dezelfde bytes, celindeling, tekst en foutmeldingen). Opnames staan in build/rec en worden opnieuw gemaakt als de
-editor, nodes.json, de test of de recorder nieuwer is. Weergave: elke box en aansluiting op dezelfde plek als in de Python-editor. Bewerken: dezelfde handelingen geven dezelfde patch. En de pagina
+editor, nodes.json, de test of de recorder nieuwer is. Bewerken: de handelingen op het canvas zonder venster (web/test/edit.ts). En de pagina
 zelf in een browser zonder venster met een nagemaakte Daisy. Nodig: node, Chrome of Edge, en een keer `npm ci --ignore-scripts` in web/."""
 import os
 import shutil
@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB, REC = ROOT / "web", ROOT / "build" / "rec"
-SUITES = ["daisysp", "daisy", "if", "patchfile", "editor_smoke", "canvas", "boxtext", "patchstore", "subfiles"]
+SUITES = ["daisysp", "daisy", "if", "patchfile", "boxtext", "patchstore", "subfiles"]
 RANDOM = [f"rand:{seed}" for seed in (*range(1, 7), 22, 23)]   # (22 en 23: zeldzame kapotte uitlezingen)
 NODE = shutil.which("node")
 
@@ -68,18 +68,8 @@ def main():
                 return code, text
         return 0, text.splitlines()[-1]
 
-    def places():
-        js_, *built = bundle("layout")
-        out = ROOT / "build" / "layout.json"
-        return steps(built, [sys.executable, ROOT / "test" / "layout_cases.py", out], [NODE, js_, out])
-
-    def edits():
-        js_, *built = bundle("edit")
-        out = ROOT / "build" / "edit.json"
-        return steps(built, [sys.executable, ROOT / "test" / "edit_cases.py", out], [NODE, js_, out])
-
-    def turns():
-        js_, *built = bundle("turn")
+    def script(name):
+        js_, *built = bundle(name)
         return steps(built, [NODE, js_])
 
     def page(name):
@@ -105,7 +95,7 @@ def main():
     boot.write_bytes(rnd.randbytes(5003))
     fake, *made = bundle("fakedaisy", "--format=iife")
     todo = [made]
-    for name in ("page", "pageedit", "pagedaisy", "pagefiles", "pageupdate"):
+    for name in ("page", "pageedit", "pagemodule", "pagedaisy", "pagefiles", "pageupdate"):
         js_, *built = bundle(name)
         pages[name] = js_, fake
         todo.append(built)
@@ -113,10 +103,9 @@ def main():
     todo.append(built)
     pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--bootloader", boot])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as pool:
-        others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
-                  ("bewerken als in de Python-editor", pool.submit(edits)),
-                  ("alleen een stand sturen", pool.submit(turns)), ("bedienen in een browser", pool.submit(page, "page")),
-                  ("bewerken in een browser", pool.submit(page, "pageedit")),
+        others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("bewerken zonder venster", pool.submit(script, "edit")),
+                  ("alleen een stand sturen", pool.submit(script, "turn")), ("bedienen in een browser", pool.submit(page, "page")),
+                  ("bewerken in een browser", pool.submit(page, "pageedit")), ("modules en menu's in een browser", pool.submit(page, "pagemodule")),
                   ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles")),
                   ("firmware bijwerken en een nieuwe Daisy", pool.submit(page, "pageupdate")),
                   ("de bewaarde patch uit de flash van de kern", pool.submit(stored))]

@@ -352,9 +352,9 @@ def rand_edit(r, g):
             g.prune_links()
 
 
-ATOMS = ["in(0)", "in(1)", "1", "0.5", "-2", "440", "a", "x1", "out(0)", "i", "", "adc(0)", "noise()", "change", "\"seq\"", "v"]
+ATOMS = ["in(0)", "in(1)", "1", "0.5", "-2", "440", "a", "x1", "out(0)", "i", "", "audio.in(0)", "adc(0)", "noise()", "change", "\"seq\"", "v"]
 FNS = ["wrap", "clip", "change", "sin", "slide", "counter", "svf", "read", "write", "min", "max", "abs", "if", "delay", "add", "bus.join", "bank", "lookup", "midi.cc", "midi.sysexout",
-       "dac", "osc", "phasor", "sah", "z", "foo", "patcher", "slider", "in", "out", "const", "selector", "map"]
+       "dac", "audio.out", "digital.in", "osc", "phasor", "sah", "z", "foo", "patcher", "slider", "in", "out", "const", "selector", "map", "scale", "module"]
 
 
 def rand_term(r, names, depth=0):
@@ -589,7 +589,7 @@ def rand_proto(r):
     say("d_profile", [blob(2) + bytes([n]) + blob(10 + 4 * n)], proto.decode_profile)
     nt, k, m = r.randint(1, 200), r.randint(0, 9), r.randint(0, 6)
     say("d_pong", [bytes([proto.SPEC["protocol_version"] if r.random() < .9 else 3]) + blob(4) + bytes([nt]) + blob(4 + (nt + 7) // 8 + 11 + 9) + bytes([k]) + blob(2 * k + 6)
-                   + bytes([m]) + blob(4 * m)], proto.decode_pong)
+                   + bytes([m]) + blob(4 * m + 7)], proto.decode_pong)
     # uitlezen, met berichten die wegvallen of dubbel komen
     pb, nc, mb = 5000, r.choice([64, 1500]), 9000
     mem = {1: blob(pb), 2: struct.pack(f"<{nc}f", *(rand_num(r) for _ in range(nc))), 3: blob(mb)}

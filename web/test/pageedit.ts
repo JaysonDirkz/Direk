@@ -1,4 +1,4 @@
-/** Bewerken in de webpagina, in een echte browser met een nagemaakte Daisy: boxen typen, draden, menu's, klembord, subpatches, en elke wijziging
+/** Bewerken in de webpagina, in een echte browser met een nagemaakte Daisy: boxen typen, draden, menu's, klembord, modules, en elke wijziging
  *  live naar de Daisy.   node pageedit.mjs Direk.html fakedaisy.js [map voor schermafdrukken] */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -194,16 +194,16 @@ async function main(page: string, script: string, shots?: string) {
     await key("Escape");
     await synced("menu");
 
-    // ---- subpatch, openen, terug ----
+    // ---- module, openen, terug ----
     await drag(await at(-10, 240), await at(250, 340), {});
     check("selectiekader", (await js<number>("direk.cv.sel.size")) >= 1, await js("[...direk.cv.sel]"));
     await key("e", 2);
-    await synced("subpatch");
+    await synced("module");
     const sub = await js<number>("[...direk.cv.sel][0]");
     await tap(await box(sub, 14, 10), { modifiers: 2 });
     check("Ctrl+klik opent hem", (await js<number>("direk.cv.path.length")) === 1);
     await make("sin", 300, 200);
-    await synced("in de subpatch");
+    await synced("in de module");
     await key("Escape");
     await key("Escape");
     check("terug", (await js<number>("direk.cv.path.length")) === 0);

@@ -436,7 +436,7 @@ def test_if_box(h):
         osc, d1, fl = s.add_node("dsy.osc", [330.0]), s.add_node("dsy.delay", [20.0]), s.add_node("dsy.svf", [900.0])
         s.connect(x, d1, 0); s.connect(osc, fl, 0)
         dl = _echo(s, 30)                                # een lus door een delay: delay.rd en delay.wr
-        s.remove_node(next(u for u, n in s.nodes.items() if TYPES[n["type"]]["name"] == "dac"))
+        s.remove_node(next(u for u, n in s.nodes.items() if TYPES[n["type"]]["name"] == "audio.out"))
         for ch, u in ((0, osc), (1, d1), (2, fl), (3, dl)):
             if cond:
                 o = s.add_node("outlet", [float(ch)]); s.connect(u, o, 0)
@@ -810,7 +810,7 @@ def test_z_ctrl(h):
             z = TYPES[g.nodes[u]["type"]]["name"] == "z"
             if z:
                 src = rng.choice([x for x in us if x != 0 and (x < u or TYPES[g.nodes[x]["type"]]["name"] == "+")])   # terug alleen vanuit een +
-                if TYPES[g.nodes[src]["type"]]["name"] in ("adc", "const"): src = s
+                if TYPES[g.nodes[src]["type"]]["name"] in ("audio.in", "const"): src = s
                 g.connect(src, u, 0)
             else:
                 pool = [x for x in us[1:2] + us[3:] if x < u or TYPES[g.nodes[x]["type"]]["name"] == "z"]

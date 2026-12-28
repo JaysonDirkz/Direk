@@ -1,8 +1,8 @@
 # Direk core: integratie
 
 De graph uit de node-editor draait hier als **float-graph per sample** (graph-snelheid = samplerate): `z` is een sample vertraging,
-`phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **10 audio-ingangen en 10 audio-uitgangen** (`adc 0..9`, `dac 0..9`),
-**MIDI in/uit met learn**, en de editor uit `editor/`.
+`phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **10 audio-ingangen en 10 audio-uitgangen** (`audio.in 0..9`, `audio.out 0..9`),
+**MIDI in/uit met learn**, de pinnen van je bord als je die aansluit, en de editor uit `web/`.
 
 De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk_types.h`, geen heap, geen exceptions, C++11.
 
@@ -33,6 +33,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    graph.setUsbAudio(true);              // optioneel: usb.in en usb.out; process() krijgt dan 18 in- en uitgangen (kAllIn/kAllOut): 10..17 zijn
                                          // de USB-kanalen, nullptr = dat kanaal is er niet. usbIn()/usbOut(): de gekozen verdeling; takeAudio
                                          // meldt ook als die verandert (dus samen met setAudioModes)
+   graph.setGpio(&mijnPinnen);           // optioneel: digital.in/out en analog.in/out, een direk::GpioPort (zie "GPIO"); voor deserialize()
    graph.deserialize(blob, len);         // optioneel: de bewaarde graph terugladen, voor de audio start
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
@@ -97,6 +98,17 @@ allemaal in de hoofdlus, of allemaal in de audio-callback (`midiIn` voor `proces
 buffer opgebouwd en tussen twee audioblokken omgezet; cellen schrijven (sliders, constanten) gebeurt direct. Een patch kost dus geen stilte en de toestand (fases, filters) blijft behouden.
 Meer dan 10 kanalen of een andere audio-indeling? Wijzig `io.adc`/`io.dac` in `shared/nodes.json` en draai `python3 tools/gen_header.py`.
 
+## GPIO
+`digital.in`, `digital.out`, `analog.in` en `analog.out` werken als je een `direk::GpioPort` meegeeft met `graph.setGpio()`; zonder meldt de firmware die nodes niet en weigert de editor ze.
+Op een Daisy Seed staat hij klaar in `platform/daisy/DaisyGpio.h` (gewone libDaisy; zie `examples/seed_basic/main.cpp`):
+```cpp
+static direk::DaisyGpio gpio;
+gpio.reserve(13); gpio.reserve(14);      // pinnen die je firmware zelf gebruikt: de editor biedt ze dan niet aan
+graph.setGpio(&gpio);                    // voor graph.deserialize()
+```
+Voor een ander bord maak je zelf een `GpioPort`: welke pinnen vrij zijn, `setup()` (in de hoofdlus, als een patch andere pinnen gebruikt dan de vorige) en vier korte functies die in de
+audio-interrupt draaien, een keer per tick, dus zonder te wachten. Analoog is 0..1.
+
 ## MIDI
 Jij biedt MIDI aan en krijgt MIDI terug; de bibliotheek raakt geen hardware aan.
 
@@ -115,7 +127,7 @@ Jij biedt MIDI aan en krijgt MIDI terug; de bibliotheek raakt geen hardware aan.
 | `mtof note` | nootnummer naar Hz |
 
 **Learn:** selecteer een midi-box in de editor, druk op **L** en beweeg een regelaar of speel een noot: de editor vult kanaal (en bij `midi.cc`/`midi.ccout` het cc-nummer) in en past de graph meteen aan.
-De box knippert zolang learn loopt (nog eens L of Esc stopt) en wordt daarna oranje met een label `<- CC 74, kanaal 3` ernaast.
+De box knippert zolang learn loopt (nog eens L of Esc stopt) en toont daarna het kanaal en nummer.
 De bibliotheek vangt het eerstvolgende controller-/noot-/bend-bericht op uit wat jij met `midiIn` aanbiedt en meldt het als `LEARNED`. Voor `midi.nrpn`/`midi.nrpnout` wacht hij in plaats daarvan op een NRPN (CC 6, 38, 96 of 97 terwijl er met CC 99/98 een NRPN gekozen is).
 `midiIn` neemt kanaalberichten (0x80..0xEF), clock, start, stop, continue en song position aan; het laatste (behalve clock) bericht gaat met `ACTIVITY` mee naar de editor, die het bovenin toont,
 net als het laatste bericht dat de patch naar `midiOut()` stuurde.
@@ -206,4 +218,4 @@ DaisySP (`python3 test/test_daisysp.py`, met DaisySP in `$DAISYSP_DIR` of naast 
 bewaren + herstarten, terughalen uit de MCU (ook met de complete patch), en of het geheugen op een Daisy Seed past (compileren met `arm-none-eabi-g++`).
 Gelinkt met libDaisy en arm-none-eabi-gcc: `examples/seed_basic` met DaisySP (`BOOT_SRAM`, zie boven) en zonder (`USE_DAISYSP = 0`, interne flash).
 **Niet getest:** draaien op een Daisy, de USB-CDC- en QSPI-aanroepen in het voorbeeld (die volgen mijn kennis van de libDaisy-API en kunnen per versie afwijken),
-de werkelijke rekentijd per blok (meet `process()` zelf en zet `graph.stats.max_load_us`; de editor toont het) en de echte Dear PyGui-GUI met de Daisy.
+de werkelijke rekentijd per blok (meet `process()` zelf en zet `graph.stats.max_load_us`; de editor toont het) en de GPIO (`DaisyGpio.h` is alleen gecompileerd en gelinkt).

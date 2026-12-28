@@ -1,9 +1,9 @@
-"""Maakt shared/DirekPixel.ttf: de displayletters van 5 x 7 punten voor de kleurmodi die een pixelscherm nadoen (zie editor/ed_look.py).
+"""Maakt shared/DirekPixel.ttf: de displayletters van 5 x 7 punten voor de kleurmodi die een pixelscherm nadoen (alleen nog in de branch python-editor).
 
     python3 tools/gen_pixel_font.py
 
 De letters zijn die van het touchscreen (GLYPHS in touch/panel.js, de bekende 5 x 7 displayletters zoals in Adafruit GFX): per teken vanaf
-de spatie 5 kolommen, laagste bit boven. Elk punt is een vierkantje; het raster ertussen tekent ed_look. Een teken is precies even breed
+de spatie 5 kolommen, laagste bit boven. Elk punt is een vierkantje; het raster ertussen tekent de editor. Een teken is precies even breed
 als in DejaVuSansMono op dezelfde maat: de boxen houden hun grootte.
 """
 import struct

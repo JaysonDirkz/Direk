@@ -6,6 +6,8 @@
 //   RUN <n>          draai n samples (alle 10 ingangen/uitgangen); print OUT <ch> <v..> voor elk kanaal
 //   MIDI <s> <d1> <d2>   midiIn;  MIDIRAW <hex>   ruwe stroom;  MOUT   haal alle uitgaande MIDI op ("MO s d1 d2")
 //   POLL <ms>        poll(ms);  SER <0|1>  verzendbuffer vol (0) of vrij (1)
+//   GPIODECL <digitaal> <analoog in> <analoog uit>   pinnen beschikbaar (bitmaskers); print bij elke setup "GPIO <31 cijfers> <in> <uit>"
+//   PIN <n> <0|1>    stand van digitale ingang n;  AIN <n> <v>   analoge ingang;  PINS   print wat er naar de uitgangen ging: "PO <pin> <0|1>", "AO <n> <v>"
 //   SAVE             bewaar het laatste SAVE-beeld in het "flash"-geheugen is automatisch (saver)
 //   PROFILER 1/0     profiler beschikbaar (setProfiler) of niet; de kern meldt het aan/uitzetten van de timer als "TIMER 1/0"
 //   PTICK <n>        n steekproeven buiten process() (de timer-interrupt). Gebouwd met DIREK_PROFILE_EACH_INSTR: elke uitgevoerde
@@ -41,6 +43,26 @@ static float sr = 48000.f;
 static float adc[direk::kAllIn][64];
 static int adcLen[direk::kAllIn];
 
+struct FakeGpio : direk::GpioPort {
+  unsigned d = 0, ai = 0, ao = 0;
+  bool in[DIREK_NGPIO] = {};
+  float ain[DIREK_NAIN] = {}, aout[DIREK_NAOUT] = {-1.f, -1.f};
+  int out[DIREK_NGPIO];
+  FakeGpio() { for (int& o : out) o = -1; }
+  uint32_t digitalPins() override { return d; }
+  uint16_t analogIns() override { return (uint16_t)ai; }
+  uint8_t analogOuts() override { return (uint8_t)ao; }
+  void setup(const direk::GpioUse& u) override {
+    printf("GPIO ");
+    for (uint8_t m : u.digital) printf("%d", m);
+    printf(" %d %d\n", u.ain, u.aout);
+  }
+  bool digitalIn(uint8_t p) override { return in[p]; }
+  void digitalOut(uint8_t p, bool h) override { out[p] = h; }
+  float analogIn(uint8_t c) override { return ain[c]; }
+  void analogOut(uint8_t c, float v) override { aout[c] = v; }
+};
+static FakeGpio gpio;
 static bool wr(const uint8_t* d, size_t n, void*) {
   if (!serOk) return false;
   printf("TX ");
@@ -151,6 +173,13 @@ int main() {
       int v; if (sscanf(rest, "%d", &v) == 1) { hostp = host; gp = g; host->setAudioModes(setAudio, kRates, v ? 4 : 0, 8, 128, 48000, 48); }
     }
     else if (!strcmp(cmd, "USBDECL")) { int v; if (sscanf(rest, "%d", &v) == 1) { usb = v != 0; host->setUsbAudio(usb); } }
+    else if (!strcmp(cmd, "GPIODECL")) { if (sscanf(rest, "%u %u %u", &gpio.d, &gpio.ai, &gpio.ao) == 3) g->setGpio(&gpio); }
+    else if (!strcmp(cmd, "PIN")) { int p, v; if (sscanf(rest, "%d %d", &p, &v) == 2) gpio.in[p] = v != 0; }
+    else if (!strcmp(cmd, "AIN")) { int c; float v; if (sscanf(rest, "%d %f", &c, &v) == 2) gpio.ain[c] = v; }
+    else if (!strcmp(cmd, "PINS")) {
+      for (int p = 0; p < DIREK_NGPIO; p++) if (gpio.out[p] >= 0) printf("PO %d %d\n", p, gpio.out[p]);
+      for (int c = 0; c < DIREK_NAOUT; c++) if (gpio.aout[c] >= 0) printf("AO %d %.9g\n", c, gpio.aout[c]);
+    }
     else if (!strcmp(cmd, "MIDIRAW")) {
       static char hex[8000]; std::vector<uint8_t> b;
       if (sscanf(rest, "%7999s", hex) == 1) {

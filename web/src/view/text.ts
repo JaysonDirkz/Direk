@@ -1,4 +1,4 @@
-/** Tekst en maten van boxes, gelijk aan de Python-editor (editor/canvas_base.py): een patch staat er in beide even groot bij. */
+/** Tekst en maten van boxes. */
 import { argValue, boxToText, firstStr, isExpr, portNr, SYSEX_TEXT, type Arg, type GNode, type Spec } from "../core";
 
 export const CHAR_W = 7, TEXT_PAD = 5, WRAP_PAD = 5, BOX_H = 20, LINE_H = 14, MIN_W = 36, NUM_W = 62, NUM_MIN = 28, KNOB_HEAD = 16;
@@ -14,7 +14,7 @@ export const CELL_SIZE: Record<string, [Size, Size]> = {
   slider: [[22, 80], [10, 10]], knob: [[34, 34], [18, 18]], toggle: [[22, 22], [10, 10]], trigger: [[22, 22], [10, 10]],
   momentary: [[22, 22], [10, 10]], num: [[54, 18], [30, 16]],
 };
-export const CELL_GAP = 3, CELL_PAD = 6, GRID_TITLE_H = 13, GRID_TITLE_PX = 9.5, GRID_TITLE_CHAR_W = 5.7, PANEL_GAP = 6, PANEL_PAD = 6, TAG_H = 17;
+export const CELL_GAP = 3, CELL_PAD = 6, GRID_TITLE_H = 13, GRID_TITLE_PX = 9.5, GRID_TITLE_CHAR_W = 5.7, PANEL_GAP = 6, PANEL_PAD = 6, TAG_H = 17, PORT_H = 11, PORT_MAX = 10;
 export const IO_W = 9, IO_GAP = 3;
 export const SQUARE = ["toggle", "trigger", "momentary"];
 
@@ -34,7 +34,7 @@ function boxText(spec: Spec, args: Arg[]): string {
   if (spec.kind === "comment") return args[0] ? `// ${args[0]}` : "//";
   if (spec.name === "const") return fmtArg(args.length ? args[0] : spec.args[0].default);
   if (spec.kind === "param") return [String(args[0] ?? "?"), ...args.slice(1, 2).map(fmtArg)].join(" ");
-  if (spec.kind === "sub") return firstStr({ args }) || "sub";
+  if (spec.kind === "sub") return firstStr({ args }) || "module";
   if (spec.kind === "port") {
     const nr = portNr({ args }), name = firstStr({ args });
     return [spec.name === "inlet" ? "in" : "out", ...(nr === null ? [] : [String(nr)]), ...(name ? [name] : [])].join(" ");
@@ -43,8 +43,17 @@ function boxText(spec: Spec, args: Arg[]): string {
   return [spec.name, ...args.map(fmtArg)].join(" ");
 }
 
-/** De tekst van een box, met de parameters van een subpatch erachter: echo time_ms=6. */
-export const textOf = (n: GNode, spec: Spec): string => boxText(spec, n.args) + Object.entries(n.params ?? {}).map(([k, v]) => ` ${k}=${fmtArg(v)}`).join("");
+/** De naam die je een box zelf gaf, zoals je hem achteraan typt: met aanhalingstekens waar hij anders een getal zou zijn. */
+const labelText = (label: string, quoted: boolean): string => (!quoted && /^\p{L}/u.test(label) ? label : `"${label}"`);
+/** De tekst van een box, met de parameters van een module (echo time_ms=6) of de eigen naam (audio.in 2 gitaar) erachter. */
+export const textOf = (n: GNode, spec: Spec, quoted = false): string =>
+  boxText(spec, n.args) + Object.entries(n.params ?? {}).map(([k, v]) => ` ${k}=${fmtArg(v)}`).join("") + (n.label ? ` ${labelText(n.label, quoted)}` : "");
+/** Tekst in kleine letters die in `width` past, met een puntje-puntje-puntje als er iets af moet. */
+export function fitSmall(text: string, width: number): string {
+  const fit = Math.max(1, Math.trunc(width / GRID_TITLE_CHAR_W)), chars = [...text];
+  return chars.length <= fit ? text : fit > 1 ? `${chars.slice(0, fit - 1).join("")}\u2026` : chars[0];
+}
+export const smallWidth = (text: string): number => [...text].length * GRID_TITLE_CHAR_W;
 
 const WRAP_PART = /\s*(?:[^\s,()]+[,()]*|[,()]+)/g;    // een woord, met de komma's en haakjes erachter
 /** De tekst met regeleinden waar hij niet in `width` past; een stuk zonder spatie, komma of haakje blijft heel. */

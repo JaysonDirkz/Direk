@@ -241,7 +241,7 @@ export class Session {
         try {
           g = this.device.recall(rec, prog, cells);
           file = rec.file ?? "";
-        } catch (e) { how = ` (zonder subpatches: ${(e as Error).message})`; }
+        } catch (e) { how = ` (zonder modules: ${(e as Error).message})`; }
       }
       if (g.hasIf) throw new GraphError(`er staat een if-box in, en de complete patch staat niet (goed) op de Daisy${how}`);
       c = this.device.compile(g, true);

@@ -29,6 +29,8 @@ def main():
             ins.append(f"{n['imm']['name']} = {fmt(n['imm']['default'])} (vast nummer)")
         if n.get("grid"):
             ins = [f"{d['name']} (woord, mag weg)" for d in n["strs"]] + ins + [f"{a['name']} = {fmt(a['default'])} (vast)" for a in n["nums"]]
+        elif n["nums"] and not n["count"] and not n.get("dsp"):
+            ins += [f"{a['name']} = {fmt(a['default'])} (vast)" for a in n["nums"]]
         if n["count"]:
             ins = [f"n = {fmt(n['nums'][0]['default'])}"] + ([i["name"] for i in n["inputs"]] if n["count"] == "out" else ["kies", "in1 t/m in n"])
         also = ", ".join(f"`{a}`" for a in n["aliases"])
@@ -52,7 +54,7 @@ def main():
                 L += [row(LOOKUP_NODE).replace("| idx |", "| idx, w0 w1 ... (waarden) |"), row(BANK).replace("| `bank` |  |  |", "| `bank` |  | naam, grootte = 8 (een ingang per plek) |")]
     L.append("")
     L.append("Alle waarden zijn float32; de graph draait per sample (samplerate, standaard 48 kHz), dus `z` is een sample vertraging en `phasor`/`lfo`/`sin` "
-             "werken in Hz van het audiosignaal. Audio-ingangen `adc` en -uitgangen `dac` zijn -1..1. Waar = 1, onwaar = 0; elke waarde ongelijk aan 0 is waar. MIDI-kanalen zijn 1..16, "
+             "werken in Hz van het audiosignaal. Audio-ingangen `audio.in` en -uitgangen `audio.out` zijn -1..1. Waar = 1, onwaar = 0; elke waarde ongelijk aan 0 is waar. MIDI-kanalen zijn 1..16, "
              "de pitch van `midi.note` is een nootnummer (gebruik `mtof` voor Hz), `midi.cc` en de vel van `midi.note` zijn 0..1, `midi.bend` is -1..1.")
     groups = {"synth": "Oscillatoren", "control": "Envelopes en besturing", "drums": "Drums", "effects": "Effecten", "filters": "Filters",
               "noise": "Ruis", "physical": "Physical modeling", "time": "Delay, looper en samples"}

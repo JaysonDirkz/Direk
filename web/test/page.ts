@@ -1,4 +1,4 @@
-/** De webpagina in een echte browser met een nagemaakte Daisy (fakedaisy.ts): elke bediening met de muis, subpatches, meelopen met de MCU,
+/** De webpagina in een echte browser met een nagemaakte Daisy (fakedaisy.ts): elke bediening met de muis, modules, meelopen met de MCU,
  *  opnieuw verbinden, en de snelheid met een grote patch.   node page.mjs Direk.html fakedaisy.js */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -40,7 +40,7 @@ async function main(page: string, script: string, shots?: string) {
     await quiet();
     await shot("bediening");
 
-    // ---- elke bediening, ook in de geopende subpatches ----
+    // ---- elke bediening, ook in de geopende modules ----
     let used = 0;
     const kinds = new Set<string>(), everything = async (where: string) => {
       for (const { id } of await parts()) {

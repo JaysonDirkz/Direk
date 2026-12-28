@@ -43,7 +43,7 @@ check("oude naam svf: dsy.svf", box("svf(, 440)")[0] == "dsy.svf", box("svf(, 44
 check("getallen worden vooraf uitgerekend", box("wrap(, 0, 2 * 50)") == box("wrap(, 0, 100)"), box("wrap(, 0, 2 * 50)"))
 check("midi.sysexout: tekst, bytes en lege plekken blijven op hun plek", box('midi.sysexout("ab", , 65, )') == ("midi.sysexout", ["ab", None, 65.0, None]),
       box('midi.sysexout("ab", , 65, )'))
-check("een loopvariabele als argument: een uitdrukking", box("adc(i + 2)", "i") == ("adc", [{"expr": "i+2"}]), box("adc(i + 2)", "i"))
+check("een loopvariabele als argument: een uitdrukking", box("adc(i + 2)", "i") == ("audio.in", [{"expr": "i+2"}]), box("adc(i + 2)", "i"))
 for t in ("clip(, 0, 1)", "if(, , 5)", "dsy.svf(, 440, 0.5)", 'midi.sysexout("ab", , 65, )', "wrap(adc(0) + 5, change(), 1)",
           "wrap(, , 100)\nchange()", "out(1) = change(out(0))\nout(0) = wrap(, , 3)", "v = wrap(, , 100)\nout(0) = v\nchange(v)"):
     spec, args = box_from_text(t)
@@ -52,7 +52,7 @@ for t in ("clip(, 0, 1)", "if(, , 5)", "dsy.svf(, 440, 0.5)", 'midi.sysexout("ab
     check(f"schrijven en weer lezen: {t!r}", again is None or (again[0] is spec and again[1] == args), (text, again))
 
 check("if(c, a, b) in een expressie kiest (de if-box is iets anders)", box("if(, 1, 5)")[0] == "?"
-      and names(expr_graph("wrap(if(adc(0), 1, 2) + 1)")) == ["+", "?", "adc", "wrap"], box("if(, 1, 5)"))
+      and names(expr_graph("wrap(if(adc(0), 1, 2) + 1)")) == ["+", "?", "audio.in", "wrap"], box("if(, 1, 5)"))
 
 # ---- vaste schrijfwijze ------------------------------------------------------------------------------------------------
 for a, b in (("1+2*3", "1 + 2 * 3"), ("(1+2)*3", "(1 + 2) * 3"), ("a-(b-c)", "a - (b - c)"), ("a?b:c", "a ? b : c"), ("-a*b", "-a * b"),
@@ -62,7 +62,7 @@ for a, b in (("1+2*3", "1 + 2 * 3"), ("(1+2)*3", "(1 + 2) * 3"), ("a-(b-c)", "a 
 
 # ---- expressieboxen --------------------------------------------------------------------------------------------------------
 g = expr_graph("wrap(adc(0) + 5, change(), 1)")
-check("expressie: elke aanroep en operator een node", names(g) == ["+", "adc", "change", "wrap"], names(g))
+check("expressie: elke aanroep en operator een node", names(g) == ["+", "audio.in", "change", "wrap"], names(g))
 check("... een pin per lege plek, een uitgang", len(ports_of(g, "inlet")) == 1 and len(ports_of(g, "outlet")) == 1)
 check("zelfde tekst, zelfde nummers (de MCU houdt zijn toestand)", expr_graph("wrap(adc(0) + 5, change(), 1)").to_dict() == g.to_dict())
 g = expr_graph("wrap(, , 100)\nchange(out(0))")

@@ -5,7 +5,7 @@ import { INSTANCE_KEYS, subName, type GraphDict, type NodeDict } from "./graph";
 import { LOOKUP, MAXCH, type Arg, type Cell } from "./nodespec";
 import { cmpSeq, empty, pyJson, pyRepr, sortedJson } from "./py";
 
-export const FORMAT = "direk", VERSION = 6, EXT = ".direk";
+export const FORMAT = "direk", VERSION = 7, EXT = ".direk";
 /** Instellingen bij de patch; alles na update_hz alleen als het anders is dan gewoon. */
 export const SETTINGS = ["update_hz", "samplerate", "blocksize", "usb_in", "usb_out"] as const;
 const HAS_SUB = ["sub", "loop", "if", "expr"];         // soorten boxes met inhoud
@@ -17,7 +17,7 @@ interface FileGraph { nodes: Obj[]; wires: (number | string)[][] }
 export class PatchFileError extends Error {}
 
 // ---- schrijven ----------------------------------------------------------------------------------------------------------
-/** [graph zonder standen en MIDI-learn, pad -> { val, learn, cells }], ook dieper in subpatches en loops. */
+/** [graph zonder standen en MIDI-learn, pad -> { val, learn, cells }], ook dieper in modules en loops. */
 function splitState(g: GraphDict, path = "", state = new Map<string, Obj>()): [GraphDict, Map<string, Obj>] {
   const nodes = g.nodes.map((n) => {
     const p = `${path}${n.uid}`, rest = { ...n }, own: Obj = {};
@@ -52,7 +52,7 @@ function exprBody(text: string): GraphDict | null {
 }
 
 class Encoder {
-  private keys = new Map<string, string>();            // naam van een subpatch -> sleutel van de inhoud
+  private keys = new Map<string, string>();            // naam van een module -> sleutel van de inhoud
   readonly subs = new Map<string, FileGraph | null>();
 
   graph(g: GraphDict): FileGraph {
@@ -68,7 +68,7 @@ class Encoder {
     const out: Obj = { id: n.uid, type: n.type };
     if (n.args?.length) out.args = n.args;
     out.pos = n.pos ?? [0, 0];
-    for (const k of ["w", "h", "flip", "val", "learn", "cells", "rate", "params", "synced"] as const) if ((n[k] ?? null) !== null) out[k] = n[k];
+    for (const k of ["w", "h", "flip", "label", "panel", "val", "learn", "cells", "rate", "params", "synced"] as const) if ((n[k] ?? null) !== null) out[k] = n[k];
     if (!n.sub) return out;
     const kind = LOOKUP.get(n.type.toLowerCase())!.kind, text = n.args?.[0];
     if (kind === "expr" && typeof text === "string") {
@@ -168,7 +168,7 @@ function readOwn(n: Obj, where: string): Pick<NodeDict, "val" | "learn" | "cells
   return out;
 }
 
-/** Zet stand en MIDI-learn op een box; die per cel van een oude matrix gaan naar de losse bediening in zijn subpatch. */
+/** Zet stand en MIDI-learn op een box; die per cel van een oude matrix gaan naar de losse bediening in zijn module. */
 function setOwn(box: NodeDict, own: ReturnType<typeof readOwn>) {
   const { cells, ...rest } = own;
   if (!box.sub) {
@@ -179,13 +179,13 @@ function setOwn(box: NodeDict, own: ReturnType<typeof readOwn>) {
   Object.assign(box, rest);
 }
 
-/** Oude patch: een matrix met een bus als uitgang (bus.knob 3 4) is een subpatch met losse bediening geworden, die hetzelfde doet. */
+/** Oude patch: een matrix met een bus als uitgang (bus.knob 3 4) is een module met losse bediening geworden, die hetzelfde doet. */
 const OLD_GRIDS = new Map<string, { kind: string; w: number; h: number; limits: boolean; hasIn: boolean; hasOut: boolean }>([
   ["bus.slider", { kind: "slider", w: 20, h: 80, limits: true, hasIn: true, hasOut: true }], ["bus.knob", { kind: "knob", w: 36, h: 50, limits: true, hasIn: false, hasOut: true }],
   ["bus.toggle", { kind: "toggle", w: 22, h: 22, limits: false, hasIn: true, hasOut: true }], ["bus.trigger", { kind: "trigger", w: 22, h: 22, limits: false, hasIn: true, hasOut: true }],
   ["bus.num", { kind: "num", w: 56, h: 20, limits: true, hasIn: true, hasOut: true }], ["bus.meter", { kind: "meter", w: 12, h: 80, limits: false, hasIn: true, hasOut: false }]]);
 
-/** De inhoud en de naam van de subpatch voor een oude matrix: de cellen (nummer 1, 2, ...), bus.split en bus.join. */
+/** De inhoud en de naam van de module voor een oude matrix: de cellen (nummer 1, 2, ...), bus.split en bus.join. */
 function oldGrid(n: Obj, where: string): [GraphDict, string] {
   const { kind, w, h, limits, hasIn, hasOut } = OLD_GRIDS.get((n.type as string).toLowerCase())!, gap = 8;
   const args = (get(n, "args", []) as unknown[]).map((a) => readArg(a, where)), size = args.slice(0, 2);
@@ -210,7 +210,7 @@ function oldGrid(n: Obj, where: string): [GraphDict, string] {
 }
 
 class Decoder {
-  private open: string[] = [];                         // de subpatches waar we in zitten (een subpatch in zichzelf kan niet)
+  private open: string[] = [];                         // de modules waar we in zitten (een module in zichzelf kan niet)
   constructor(private subs: Obj) {}
 
   graph(g: unknown, where: string): GraphDict {
@@ -237,7 +237,7 @@ class Decoder {
     const type = n.type as string, where = `${at}, box ${n.id} (${type})`;
     if (OLD_GRIDS.has(type.toLowerCase())) {
       const [sub, name] = oldGrid(n, where), box = Object.fromEntries(Object.entries(n).filter(([k]) => !["args", "w", "h", "cells", "val", "learn"].includes(k)));
-      const out: NodeDict = { ...this.node({ ...box, type: "lookup", args: [] }, where), type: "patcher", args: [name], sub };
+      const out: NodeDict = { ...this.node({ ...box, type: "lookup", args: [] }, where), type: "module", args: [name], sub };
       setOwn(out, readOwn(n, where));
       return out;
     }
@@ -256,6 +256,14 @@ class Decoder {
     if (flip !== null) {
       need(typeof flip === "boolean", `${where}: "flip" is true of false`);
       out.flip = flip;
+    }
+    if (get(n, "label") !== null) {
+      need(isStr(n.label), `${where}: "label" is geen tekst`);
+      out.label = n.label;
+    }
+    if (get(n, "panel") !== null) {
+      need(Array.isArray(n.panel) && n.panel.length === 2 && n.panel.every(isNum), `${where}: "panel" klopt niet`);
+      out.panel = [...n.panel];
     }
     Object.assign(out, readOwn(n, where));
     if (rate !== null) {
@@ -286,9 +294,9 @@ class Decoder {
     }
     const name = args.find(isStr);
     need(kind === "sub" && name !== undefined && has(this.subs, name), `${where}: de inhoud ontbreekt`);
-    need(!this.open.includes(name), `subpatch ${name} bevat zichzelf`);
+    need(!this.open.includes(name), `module ${name} bevat zichzelf`);
     this.open.push(name);
-    const body = this.graph(this.subs[name], `subpatch ${name}`);
+    const body = this.graph(this.subs[name], `module ${name}`);
     this.open.pop();
     const state = get(n, "state", {});
     need(isObj(state), `${where}: "state" klopt niet`);
@@ -320,7 +328,7 @@ export function decode(f: unknown): GraphDict {
   const version = f.version as number, subs = get(f, "subs", {});
   need(version <= VERSION, `gemaakt met een nieuwere Direk (bestandsversie ${version}, deze editor kent ${VERSION})`);
   need(version !== 5, "een patch van voor de MIDI-kanalen 1 t/m 16: zet hem om met tools/convert_patches.py");
-  need(version === VERSION, `onbekende bestandsversie ${version}`);
+  need(version === VERSION || version === 6, `onbekende bestandsversie ${version}`);
   need(isObj(subs), "\"subs\" klopt niet");
   const out = nested(() => new Decoder(subs).graph(f, "de patch"));
   for (const k of SETTINGS) { const v = get(f, k); if (isNum(v)) out[k] = v; }

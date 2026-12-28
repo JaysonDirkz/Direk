@@ -41,7 +41,7 @@ export class TextField {
 
   private typed() {
     const t = this.area.value;
-    this.suggest(t.includes("\n") ? [] : suggestions(t, [...new Set([...this.cv.patcherNames(), ...(this.cv.files?.names() ?? [])])].sort()));
+    this.suggest(t.includes("\n") || this.open?.port ? [] : suggestions(t, [...new Set([...this.cv.patcherNames(), ...(this.cv.files?.names() ?? [])])].sort()));
     this.place();
   }
   private suggest(list: Suggestion[]) {
@@ -74,7 +74,7 @@ export class TextField {
     const { list } = this, exact = list.length > 0 && this.pick < 0 && list[0][0] === this.area.value.trim();       // de naam staat er al
     if (e.key === "Escape") this.done(() => this.cv.cancelEdit());
     else if (e.key === "Tab" && list.length && !exact) this.accept(Math.max(0, this.pick));
-    else if (e.key === "Tab" || (e.key === "Enter" && e.ctrlKey)) this.done(() => this.cv.commitEdit(this.area.value));
+    else if (e.key === "Tab" || (e.key === "Enter" && (e.ctrlKey || this.open?.port))) this.done(() => this.cv.commitEdit(this.area.value));
     else if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) this.move(e.key === "ArrowDown" ? 1 : -1);
     else if (e.key === "Enter" && list.length && this.pick >= 0) this.accept(this.pick);
     else return;

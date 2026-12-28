@@ -18,12 +18,12 @@ export interface Learn { kind: string; ch?: number; num?: number }
 export interface Cell { type?: number; args?: Arg[]; pos?: [number, number] | null; val?: number | null; learn?: Learn | null }
 export interface GNode {
   type: number; args: Arg[]; pos: [number, number] | null;
-  val?: number | null; w?: number; h?: number; flip?: boolean; learn?: Learn | null; cells?: Cell[]; params?: Record<string, Arg>; synced?: string; rate?: Rate; sub?: Graph;
+  val?: number | null; w?: number; h?: number; flip?: boolean; label?: string; panel?: [number, number]; learn?: Learn | null; cells?: Cell[]; params?: Record<string, Arg>; synced?: string; rate?: Rate; sub?: Graph;
   hits?: number; touch?: number;           // bediening in de editor: klikteller van een trigger, laatst aangeraakte cel van een matrix
   cond?: Uid; gate?: boolean; follow?: boolean;   // alleen in de platte graph (zie flatten)
 }
 
-/** Een fout in de patch; uid is de box waar hij bij hoort (innerUid: de box in de platte graph, als uid de subpatch-box is). */
+/** Een fout in de patch; uid is de box waar hij bij hoort (innerUid: de box in de platte graph, als uid de module-box is). */
 export class GraphError extends Error {
   innerUid?: Uid;
   constructor(msg: string, public uid: Uid | null = null) { super(msg); }
@@ -38,6 +38,7 @@ export const typeOf = (n: { type: number }): Spec => {
   if (!t) throw new Error(`onbekend type ${n.type}`);
   return t;
 };
+const IO_COUNT = SPEC.io.adc;                          // audio-ingangen (en evenveel uitgangen)
 /** Een type op naam dat er zeker is. */
 export const named = (name: string): Spec => {
   const t = LOOKUP.get(name) ?? SPEC.nodes.find((n) => n.name === name);
@@ -66,7 +67,7 @@ export const EXPR = own(-3, "EXPR", "expr", "expr", ["expr"],
   "expressiebox: meerdere nodes op een regel: wrap(adc(0) + 5, change(), ). Een lege plek is een pin", { strs: [{ name: "expressie" }] });
 export const PARAM = own(-4, "PARAM", "param", "param", ["param"],
   "parameter: [fb 0.5] of [n 5 * samplerate]; een vaste waarde (bij het compileren) die je overal met de naam "
-  + "gebruikt waar een getal mag ([* fb], wrap(, , fb)), ook in subpatches. Heeft een uitgang, zoals een constante",
+  + "gebruikt waar een getal mag ([* fb], wrap(, , fb)), ook in modules. Heeft een uitgang, zoals een constante",
   { strs: [{ name: "naam" }], nums: [{ name: "waarde", default: 0 }], out: "de waarde van de parameter" });
 export const LOOKUP_MAX = 128, BANK_MAX = 64;   // hoogstens zoveel waarden in een lookup, ingangen in een bank
 /** lookup, bank en midi.sysexout: de compiler klapt ze open tot gewone nodes (macroSub in graph.ts). */
@@ -84,12 +85,31 @@ export const SYSEX_TEXT = own(-8, "SYSEX_TEXT", "midi.sysexout", "macro", ["midi
   "stuurt sysex F0 ... F7 als een ingang verandert (en bij het laden): midi.sysexout(\"abc\", , 65, ) geeft "
   + "F0 'a' 'b' 'c' <in1> 65 <in2> F7. Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een "
   + "ingang wordt een byte (afgerond, begrensd op 0..127). Hoogstens 254 bytes");
-/** if-box: een subpatch die alleen rekent als zijn eerste ingang niet 0 is. */
+/** if-box: een module die alleen rekent als zijn eerste ingang niet 0 is. */
 export const IF = own(-9, "IF", "if", "if", ["if"],
   "if-box: de inhoud rekent alleen als de eerste ingang niet 0 is, anders kost hij geen cpu. Beslist een keer per tick "
   + "(de voorwaarde is block-rate). Staat hij uit, dan houden de uitgangen hun laatste waarde (ook audio) en blijft de "
   + "toestand erin bevroren; een dac erin zwijgt dan",
   { strs: [{ name: "naam", optional: true }], out: "de uitgangen van de inhoud ([out 0], [out 1], ...)" });
+
+/** De audiokanalen naar hun koppeling: kanaal 0 en 1 zijn van de codec van de Daisy Seed (AC, zonder gelijkspanning), de rest is DC-gekoppeld. */
+const COUPLED: [number, string, "audio.in" | "audio.out", number, number, string][] = [
+  [-10, "ac.in", "audio.in", 0, 2, "AC-gekoppeld (geen gelijkspanning, dus geen CV)"], [-11, "ac.out", "audio.out", 0, 2, "AC-gekoppeld (geen gelijkspanning, dus geen CV)"],
+  [-12, "dc.in", "audio.in", 2, IO_COUNT - 2, "DC-gekoppeld (ook voor CV)"], [-13, "dc.out", "audio.out", 2, IO_COUNT - 2, "DC-gekoppeld (ook voor CV)"]];
+const ALIAS = new Map(COUPLED.map(([id, name, base, first, count, how]) => {
+  const b = LOOKUP.get(base)!, k = b.inputs.length, dir = k ? "audio-uitgang" : "audio-ingang";
+  const s = own(id, name.toUpperCase().replace(".", "_"), name, "alias", [name],
+    `${dir} ${how.split(" ")[0]} 1..${count}: hetzelfde als ${base} ${first}..${first + count - 1}. ${how}${k ? "; geeft v door" : ""}`,
+    { inputs: b.inputs, outs: b.outs, out: b.out, nums: [{ name: "n", default: 1 }] });
+  return [id, { spec: s, base: b, first, count }] as const;
+}));
+/** ac.in 2 -> audio.in 1, dc.out 1 -> audio.out 2: zo kennen de compiler en de Daisy hem. */
+export function unalias({ type, args }: Pick<GNode, "type" | "args">): Pick<GNode, "type" | "args"> {
+  const a = ALIAS.get(type)!, slots = argSlots(a.spec).length, nr = args[slots] ?? a.spec.nums[0].default;
+  return { type: a.base.id, args: [...Array.from({ length: slots }, (_, k) => args[k] ?? null), isNum(nr) ? nr - 1 + a.first : nr] };
+}
+/** De koppeling van een audiokanaal: "AC" of "DC"; null bij een andere box. */
+export const coupling = (spec: Spec, nr: number): string | null => (/^(bus\.)?audio\./.test(spec.name) ? (nr < 2 ? "AC" : "DC") : null);
 
 // ---- types van de compiler ----------------------------------------------------------------------------------------------------
 export const IF_SKIP = named("if.skip"), IF_HOLD = named("if.hold");       // slaat de inhoud over; houdt dan de laatste waarde vast
@@ -167,7 +187,7 @@ export function numArg(a: Arg | undefined, env: Env | null = null): number {
 
 export const strsOf = (args: Arg[]): string[] => args.filter(isStr);
 export const numsOf = (args: Arg[]): (number | null | Expr)[] => args.filter((a): a is number | null | Expr => !isStr(a));
-/** Het eerste tekstargument (naam van een subpatch, inlet, buffer), of null. */
+/** Het eerste tekstargument (naam van een module, inlet, buffer), of null. */
 export const firstStr = (n: { args: Arg[] }): string | null => n.args.find(isStr) ?? null;
 export const portName = (g: Graph, u: Uid): string | null => firstStr(g.node(u));
 
@@ -281,6 +301,37 @@ export function sliderLimits(n: HasArgs, spec: Spec): [number, number] {
   return [(n.args[0] ?? spec.inputs[0].default) as number, (n.args[1] ?? spec.inputs[1].default) as number];
 }
 
+/** Kromme en stapgrootte van een slider of knob: [1, 0] is recht en traploos. */
+export function shapeOf(n: HasArgs, spec: Spec): [number, number] {
+  if (spec.widget !== "slider" && spec.widget !== "knob") return [1, 0];
+  const v = numsOf(n.args), at = (k: number, dflt: number) => (isNum(v[k]) ? (v[k] as number) : dflt);
+  return [at(2, 1), at(3, 0)];
+}
+/** De waarde bij een plek t (0..1) op een slider of knob, zoals midi.bind op de MCU: eerst de kromme, dan hele stappen vanaf lo. */
+export function valueAt(t: number, [lo, hi]: [number, number], [curve, step]: [number, number]): number {
+  const v = lo + Math.min(1, Math.max(0, t)) ** curve * (hi - lo);
+  if (step <= 0) return v;
+  const most = Math.floor(Math.abs(hi - lo) / step + 1e-6), k = Math.floor(Math.abs(v - lo) / step + 0.5);
+  return pyFix(lo + (hi < lo ? -step : step) * Math.min(k, most));
+}
+const pyFix = (v: number): number => Number(v.toPrecision(12));    // 0.1 * 3 is 0.3
+/** Andersom: de plek (0..1) van een waarde. */
+export const placeOf = (v: number, [lo, hi]: [number, number], [curve]: [number, number]): number =>
+  (hi === lo ? 0 : Math.min(1, Math.max(0, (v - lo) / (hi - lo))) ** (1 / curve));
+
+/** Zet de stand van een slider of knob (of van de cellen van een matrix) op een hele stap, als de stapgrootte een getal is. */
+export function snapValue(n: GNode, spec: Spec) {
+  for (const c of spec.grid ? gridCells(n) : [n]) {
+    const s = typeOf(c), shape = shapeOf(c, s), lims = shape[1] > 0 && !c.args.slice(0, 2).some(isExpr) ? widgetLimits(c, s) : null;
+    if (lims && (c.val ?? null) !== null) c.val = valueAt(placeOf(c.val!, lims, shape), lims, shape);
+  }
+}
+
+function shapeError(name: string, curve: Arg | undefined, step: Arg | undefined): string | null {
+  if (isNum(curve) && curve <= 0) return `${name}: de kromme is groter dan 0 (1 = recht, 3 = fijner aan de onderkant)`;
+  return isNum(step) && step < 0 ? `${name}: de stapgrootte is 0 (traploos) of meer` : null;
+}
+
 /** (min, max) van een bedieningsbox, of null zonder grenzen. */
 export function widgetLimits(n: HasArgs, spec: Spec): [number, number] | null {
   if (spec.widget === "toggle" && isStepped(n, spec)) return [0, n.args.length - 1];
@@ -307,20 +358,20 @@ export function constValue(n: GNode, spec: Spec): number {
   return (n.args.length ? n.args[0] : spec.args[0].default) as number;
 }
 
-/** (kanaal, nummer, modus, lo, hi) van midi.bind, of null. modus = bron + 8 x actie (0 schalen naar lo..hi, 1 de volgende van hi standen,
+/** (kanaal, nummer, modus, lo, hi, kromme, stapgrootte) van midi.bind, of null. modus = bron + 8 x actie (0 schalen naar lo..hi, 1 de volgende van hi standen,
  *  2 trigger-teller, 3 ruwe waarde). */
-export function midiBind(n: GNode, spec: Spec): [number, number, number, number, number] | null {
+export function midiBind(n: GNode, spec: Spec): number[] | null {
   const w = spec.widget, lr = n.learn;
   if (!w || !LEARN_WIDGETS.includes(w) || !lr) return null;
   const kind = lr.kind, stepped = w === "toggle" && isStepped(n, spec);
   if (!stepped && !learnKinds(w).includes(kind)) return null;
   const ch = Math.min(Math.max(Math.trunc(lr.ch ?? 1), 1), 16), num = NO_NUM.includes(kind) ? 0 : Math.trunc(lr.num ?? 0);
-  if (stepped && kind !== "note") return [ch, num, BIND_SRC[kind], 0, n.args.length];
-  if (w === "toggle") return [ch, num, 3 + 8, 0, stepped ? n.args.length : 2];
-  if (w === "trigger") return [ch, num, 3 + 16, 0, 1];
-  if (w === "momentary") return [ch, num, 3 + 24, 0, 1];                          // 1 zolang de noot ingedrukt is
+  if (stepped && kind !== "note") return [ch, num, BIND_SRC[kind], 0, n.args.length, 1, 0];
+  if (w === "toggle") return [ch, num, 3 + 8, 0, stepped ? n.args.length : 2, 1, 0];
+  if (w === "trigger") return [ch, num, 3 + 16, 0, 1, 1, 0];
+  if (w === "momentary") return [ch, num, 3 + 24, 0, 1, 1, 0];                    // 1 zolang de noot ingedrukt is
   const lims = widgetLimits(n, spec);
-  return !lims || lims[1] === Infinity ? [ch, num, BIND_SRC[kind] + 24, 0, 1] : [ch, num, BIND_SRC[kind], ...lims];
+  return !lims || lims[1] === Infinity ? [ch, num, BIND_SRC[kind] + 24, 0, 1, 1, 0] : [ch, num, BIND_SRC[kind], ...lims, ...shapeOf(n, spec)];
 }
 
 // ---- block-rate (blokdeel): een tweede samplerate, een tick per blok -----------------------------------------------------------------------
@@ -332,10 +383,10 @@ const CTRL_EVENT = new Set(["toggle", "trigger", "momentary", "counter", "acc", 
 const GRID_NAMES = new Set(SPEC.nodes.filter((n) => n.grid).map((n) => n.name));
 /** Altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste sample). */
 const MIDI_BLOCK = new Set(["midi.in", "midi.clock", "midi.cc", "midi.note", "midi.keys", "midi.bend", "midi.nrpn", "midi.ccout", "midi.noteout", "midi.nrpnout",
-  "midi.sysexoutbuf"]);
-const NO_BLOCK = new Set(["adc", "dac", "usb.in", "usb.out", "delay.wr", "zb.rd", "zb.wr", "z.blk", "tmp.get", "tmp.put", "meter"]);
+  "midi.sysexoutbuf", "digital.in", "digital.out", "analog.in", "analog.out"]);
+const NO_BLOCK = new Set(["audio.in", "audio.out", "usb.in", "usb.out", "delay.wr", "zb.rd", "zb.wr", "z.blk", "tmp.get", "tmp.put", "meter"]);
 const CTRL_PURE = new Set(["+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "!", "&", "|", "^", "~", "<<", ">>", "?", "min", "max",
-  "clip", "wrap", "fold", "map", "sin", "mtof", "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer", "gate", "selector"]);
+  "clip", "wrap", "fold", "scale", "sin", "mtof", "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer", "gate", "selector"]);
 /** Wat alleen verandert door MIDI of de editor (idle.skip). */
 export const IDLE_OK = new Set([...CTRL_SOURCES, ...CTRL_PURE, "toggle", "trigger", "momentary", ...GRID_NAMES]);
 
@@ -344,6 +395,7 @@ export const hasSub = (s: Spec): boolean => ["sub", "loop", "expr", "if"].includ
 
 /** Mag deze box met de hand naar deze rate geforceerd worden? */
 export function canForce(spec: Spec, rate: Rate): boolean {
+  if (spec.kind === "alias") return rate === "sample";
   if (hasSub(spec) || (spec.kind === "macro" && !spec.name.startsWith("midi."))) return true;   // geeft zijn rate door aan alles erin
   if (spec.internal || ["const", "comment", "port", "param", "virtual", "macro"].includes(spec.kind) || MIDI_BLOCK.has(spec.name) || GRID_NAMES.has(spec.name)) return false;
   return rate === "sample" || (!isDsp(spec) && !NO_BLOCK.has(spec.name));
@@ -485,14 +537,14 @@ export function bankSize(n: HasArgs): number {
   return Math.max(1, Math.min(BANK_MAX, Math.trunc(isNum(v) ? v : BANK.nums[0].default)));
 }
 
-// ---- in- en uitgangen van een subpatch ------------------------------------------------------------------------------------------------------
+// ---- in- en uitgangen van een module ------------------------------------------------------------------------------------------------------
 /** Het nummer van een inlet/outlet, of null (nog niet genummerd). */
 export function portNr(n: HasArgs): number | null {
   const v = n.args.find(isNum);
   return v === undefined ? null : Math.trunc(v);
 }
 
-/** De inlet- of outlet-boxen van een subpatch op nummer; zonder nummer komen ze erachter, van links naar rechts. */
+/** De inlet- of outlet-boxen van een module op nummer; zonder nummer komen ze erachter, van links naar rechts. */
 export function portsOf(sub: Graph, kind: "inlet" | "outlet"): Uid[] {
   const items = [...sub.nodes].filter(([, n]) => typeOf(n).name === kind)
     .map(([u, n]) => { const k = portNr(n); return { u, k: [k === null, k ?? 0, n.pos ? n.pos[0] : 0, u] as const }; });
@@ -534,6 +586,8 @@ export function gridError(spec: Spec, all: Arg[]): string | null {
     const err = statesError(spec, args.slice(2));
     if (err) return err;
   } else if (args.length > spec.nums.length) return `${name}: hoogstens ${spec.nums.length} getallen: ${spec.nums.map((d) => d.name).join(", ")}`;
+  const err = spec.nums.length > 4 ? shapeError(name, args[4], args[5]) : null;
+  if (err) return err;
   return args.length && (args.slice(0, 2) as number[]).reduce((a, b) => a * b, 1) > MAXCH ? `${name}: hoogstens ${MAXCH} cellen` : null;
 }
 
@@ -543,6 +597,10 @@ export const countMax = (s: Spec): number => (s.count === "in" ? s.inputs.length
 export function countError(spec: Spec, args: Arg[]): string | null {
   if (spec.grid) return gridError(spec, args);
   if (spec.states) return statesError(spec, args);
+  if (spec.widget === "slider" || spec.widget === "knob") return shapeError(spec.name, args[2], args[3]);
+  const al = ALIAS.get(spec.id), nr = al && args[argSlots(spec).length];
+  if (al && isNum(nr) && (notInt(nr) || nr < 1 || nr > al.count)) return `${spec.name}: kies 1 t/m ${al.count}`;
+  if (spec.name === "digital.in" && args.length > 1 && ![-1, 0, 1].includes(args[1] as number) && !isExpr(args[1])) return "digital.in: pull is 1 (pull-up), -1 (pull-down) of 0 (geen)";
   if (spec.count && args.length && (notInt(args[0]) || (args[0] as number) < 1 || (args[0] as number) > countMax(spec)))
     return `${spec.name}: kies 1 t/m ${countMax(spec)} ${spec.count === "in" ? "ingangen" : "uitgangen"}`;
   return null;
@@ -627,6 +685,10 @@ export function mcArgsError(spec: Spec, all: Arg[], partial = false): string | n
   }
   return null;
 }
+
+const IO_NAMES = /^(ac|dc|audio|usb|bus\.audio|midi|digital|analog)\./;
+/** Kan deze box een eigen naam krijgen, achter zijn argumenten? Bediening (een matrix heeft vooraan een naam) en alles wat naar buiten gaat. */
+export const canLabel = (s: Spec): boolean => !s.internal && !s.grid && !s.strs.length && s !== SYSEX_TEXT && (!!s.widget || IO_NAMES.test(s.name));
 
 /** De ingangen die een argument in de box kunnen krijgen, in volgorde. */
 export const argSlots = (s: Spec): number[] => s.inputs.flatMap((inp, i) => (inp.arg ? [i] : []));

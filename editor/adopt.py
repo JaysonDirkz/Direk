@@ -468,6 +468,8 @@ class _Adoption:
                 out.append(defaults[k] if a is None else a)
         if is_dsp(spec):                             # DaisySP: [adres u24][buffer-id?]; de buffernaam wordt b<id>
             out = ([f"b{ins['raw'][3]}"] if spec["strs"] else []) + out
+        elif spec["name"] == "digital.in":
+            out = [ins["imm"]] + ([] if ins["raw"][1] == 1 else [ins["raw"][1] - 256 if ins["raw"][1] > 127 else ins["raw"][1]])
         elif spec["immlen"]:                         # buffers: de namen zijn niet op de MCU bewaard, b<id> neemt hun plaats in
             raw = ins["raw"]
             out = [f"{ins.get('buf', 'b')}{raw[0]}"]
@@ -558,11 +560,11 @@ class _Adoption:
             cl = ins["ins"]
             if ins["dst"] >= self.dev.out_cells or any(c >= self.dev.cells for c in cl):
                 raise GraphError("adres buiten het geheugen")
-            t = cl[5]
+            t = cl[7]
             uid = self.by_cell.get(t)
             if ins["spec"] is BINDC:                                  # een cel van een matrix
                 k = t - self.first_cell[uid] - GRID_OUT if uid is not None and TYPES[g.nodes[uid]["type"]].get("grid") else -1
-                if k < 0 or s.blocks[uid][0] + 2 != cl[6]:
+                if k < 0 or s.blocks[uid][0] + 2 != cl[8]:
                     raise GraphError("MIDI-learn zonder matrix in het programma op de MCU")
                 self.take_bind(s, ins, grid_cells(g.nodes[uid])[k], cell_fid(uid, k))
                 continue
@@ -577,14 +579,14 @@ class _Adoption:
     def take_bind(self, s, ins, node, key):
         """Een koppeling: learn op de box (of cel) node, en zijn cel onder nummer key in de indeling. Geeft de ruwe waarden."""
         cl, cells = ins["ins"], self.cells
-        raw = [cells[c] for c in cl[:5]]
+        raw = [cells[c] for c in cl[:7]]
         kind = {**{v: k for k, v in BIND_SRC.items()}, 3: "note"}.get(int(raw[2]) & 7)
         if kind is None:
             raise GraphError("onbekende MIDI-learn in het programma op de MCU")
         node["learn"] = {"kind": kind, "ch": int(raw[0]), "num": int(raw[1])}
-        s.binds[key] = (ins["dst"], tuple(raw) + tuple(cl[5:]))
+        s.binds[key] = (ins["dst"], tuple(raw) + tuple(cl[7:]))
         s.free.discard(ins["dst"])
-        for c in cl[:5]:
+        for c in cl[:7]:
             self.consts[c] = cells[c]
         return raw
 

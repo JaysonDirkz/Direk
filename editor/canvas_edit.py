@@ -352,7 +352,7 @@ class CanvasEdit:
             sub.connect(new[key[0]], ou, 0, key[1])
         for u in S:
             g.remove_node(u)
-        P = g.add_node("if", [], (minx, miny)) if cond else g.add_node("patcher", [self.unique_patcher_name()], (minx, miny))
+        P = g.add_node("if", [], (minx, miny)) if cond else g.add_node("module", [self.unique_patcher_name()], (minx, miny))
         g.nodes[P]["sub"] = sub
         for rank, key in enumerate(order_in, first):
             g.connect(key[0], P, rank, key[1])
@@ -929,7 +929,7 @@ class CanvasEdit:
             if word not in subs and not is_sub:
                 raise BoxTextError(f"'{word}' bestaat niet: maak eerst de subpatch (sub {word}, of {word} met code)")
             same = is_sub and sub_name(node) == word
-            return LOOKUP["patcher"], [word], (None if same or word not in subs else subs[word]["sub"]), pairs
+            return LOOKUP["module"], [word], (None if same or word not in subs else subs[word]["sub"]), pairs
         value = self._param_value(rest)
         if value is not None:                                           # [fb 0.5]: een parameter
             if word in subs or self.sub_folder and subfiles.read(self.sub_folder, word) is not None:
@@ -941,14 +941,14 @@ class CanvasEdit:
         if not rest and word not in subs and not is_sub and self.sub_folder:
             fg = subfiles.read(self.sub_folder, word)            # [naam] van een subpatch die als bestand in het project staat
             if fg is not None:
-                return LOOKUP["patcher"], [word], fg
+                return LOOKUP["module"], [word], fg
         if not rest:
             if is_sub and sub_name(node) == word:
-                return LOOKUP["patcher"], list(node["args"]), None      # niets veranderd
+                return LOOKUP["module"], list(node["args"]), None      # niets veranderd
             if word in subs:
-                return LOOKUP["patcher"], [word], subs[word]["sub"]     # nog een box van die subpatch
+                return LOOKUP["module"], [word], subs[word]["sub"]     # nog een box van die subpatch
             if is_sub:
-                return LOOKUP["patcher"], [word], None                  # hernoemen
+                return LOOKUP["module"], [word], None                  # hernoemen
             try:
                 parse_box_text(text, self.names(text))
             except BoxTextError as e:                                   # onbekende naam: de gewone melding (met suggestie)
@@ -962,7 +962,7 @@ class CanvasEdit:
             sp = box_from_text(rest, self.names(rest, True))[0] if ("(" in rest or "\n" in rest) else parse_box_text(rest, self.names(rest, True))[0]
         except (BoxTextError, TextError):
             sp = None
-        return LOOKUP["patcher"], [word], code_subpatch(rest, self.names(rest, True))
+        return LOOKUP["module"], [word], code_subpatch(rest, self.names(rest, True))
 
     @staticmethod
     def _param_value(rest):

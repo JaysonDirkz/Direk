@@ -1,6 +1,6 @@
-/** Subpatches als bestanden (editor/subfiles.py): naast de patch een map subpatchers/ met een bestand <naam>.direk per subpatch.
+/** Modules als bestanden (editor/subfiles.py): naast de patch een map modules/ met een bestand <naam>.direk per module.
  *
- *  Een patch houdt zijn eigen kopie. Elke subpatch-box onthoudt in `synced` welke versie (een hash van de inhoud) hij het laatst met zijn bestand
+ *  Een patch houdt zijn eigen kopie. Elke module-box onthoudt in `synced` welke versie (een hash van de inhoud) hij het laatst met zijn bestand
  *  deelde; daarmee is te zien wie er veranderd is:
  *    geen bestand -> nieuw; gelijk -> ok; alleen de patch veranderd -> lokaal; alleen het bestand -> nieuwer; allebei (of onbekend) -> beide.
  *  Opslaan schrijft nieuw en lokaal; nieuwer en beide worden nooit vanzelf overschreven. */
@@ -8,13 +8,14 @@ import { copyDef, INSTANCE_KEYS, subName, walkPatchers, type Graph, type GraphDi
 import { typeOf, type GNode } from "./nodespec";
 import { dumps } from "./patchfile";
 
-export const SUB_DIR = "subpatchers";
+/** De map met de modules van een project; de tweede is van oudere projecten en blijft daar in gebruik. */
+export const SUB_DIRS = ["modules", "subpatchers"];
 export type SubState = "nieuw" | "ok" | "lokaal" | "nieuwer" | "beide";
 export const SUB_TEXT: Partial<Record<SubState, string>> = { nieuwer: "het bestand is nieuwer", beide: "de patch en het bestand zijn allebei veranderd" };
 /** De bestanden van een project, zoals ze nu op schijf staan. */
-export interface SubFiles { read(name: string): Graph | null; names(): string[] }
+export interface SubFiles { read(name: string): Graph | null; names(): string[]; dir: string }
 
-/** De bestandsnaam van een subpatch, zonder .direk. */
+/** De bestandsnaam van een module, zonder .direk. */
 export const fileName = (name: string): string => name.replace(/[^\p{L}\p{N}_.-]/gu, "_");
 
 function strip(d: GraphDict): GraphDict {

@@ -13,7 +13,7 @@ class _State:
         self.shadow = {}         # cel -> raw voor cellen die de PC zelf beheert (constanten)
         self.bufs = {}           # buffernaam -> (adres, grootte) in woorden in de pool; blijft staan zolang de grootte gelijk is
         self.dsp = {}            # uid -> (type, adres, buffer) van een DaisySP-box: het object op de MCU (buffer = (adres, grootte) of None)
-        self.binds = {}          # uid van een bedieningsbox -> (cel van zijn midi.bind, (ch, num, modus, lo, hi als raw, doelcel))
+        self.binds = {}          # uid van een bedieningsbox -> (cel van zijn midi.bind, (ch, num, modus, lo, hi, kromme, stap als raw, doelcel))
         self.bw = {}             # draad met blokvertraging -> (cel van zb.rd, adres van de ring in de pool): blijft zolang de draad blijft
         self.holds = {}          # uid van een z in een if -> cel van de kopie voor lezers buiten de if (zie Compilation.hold_z)
         self.seen_holds = []     # na adopt: [(uid van de z, uid van zijn kopie, cel)], voor recall

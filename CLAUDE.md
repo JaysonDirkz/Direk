@@ -1,6 +1,7 @@
 # Direk
 
-Node-editor (Python, `editor/`) die patches compileert naar bytecode voor een interpreter op de Daisy Seed (C++, `core/`).
+Node-editor (webpagina in TypeScript, `web/`) die patches compileert naar bytecode voor een interpreter op de Daisy Seed (C++, `core/`).
+`editor/` is dezelfde compiler in Python: alleen de referentie voor de tests, geen programma. De oude Python-editor staat in de branch `python-editor`.
 
 `SPEC.md` beschrijft wat Direk moet kunnen (de wensen van de gebruiker); houd nieuw werk daaraan.
 **Lees en volg `DESIGN.md` bij elke wijziging**: doelplatform, geheugenbudgetten, realtime-regels, taakverdeling editor/MCU,

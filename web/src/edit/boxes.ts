@@ -1,6 +1,6 @@
-/** Wat je in een box typt lezen, en de keuzelijst daarbij (editor/canvas_base.py). */
+/** Wat je in een box typt lezen, en de keuzelijst daarbij. */
 import {
-  argNames, argSlots, boxFromText, closeMatches, COMMENT, countError, evalExpr, GraphError, IO, isExpr, LOOKUP, macroError, maxArgs, mcArgsError, mcRole, named, pyParse, splitArgs, strsError,
+  argNames, argSlots, boxFromText, canLabel, closeMatches, COMMENT, countError, evalExpr, GraphError, IO, isExpr, LOOKUP, macroError, maxArgs, mcArgsError, mcRole, named, pyParse, splitArgs, strsError,
   SYSEX_TEXT, TextError, type Arg, type Env, type Spec,
 } from "../core";
 
@@ -9,7 +9,7 @@ export class BoxTextError extends Error {}
 
 const PORT_WORDS: Record<string, string> = { in: "inlet", inlet: "inlet", out: "outlet", outlet: "outlet" };
 /** Nooit een parameternaam. */
-export const FREE_NOT = new Set(["in", "out", "blk", "sub", "for", "return", "if", "param", "loop", "comment"]);
+export const FREE_NOT = new Set(["in", "out", "blk", "sub", "module", "for", "return", "if", "param", "loop", "comment"]);
 const IDENT = /^[\p{L}_][\p{L}\p{N}_]*$/u, EXPR_TOKEN = /^[A-Za-z_0-9.+*/%()-]+$/;
 export const isIdent = (w: string): boolean => IDENT.test(w);
 export const words = (t: string): string[] => t.split(/\s+/).filter(Boolean);
@@ -17,10 +17,30 @@ const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOw
 /** Een gewoon getal, of null (ook bij inf en nan). */
 const number = (t: string): number | null => { const v = pyParse(t); return v !== null && Number.isFinite(v) ? v : null; };
 
+/** Haalt de eigen naam achteraan van de tekst af: 'audio.in 2 gitaar links' -> ['audio.in 2', 'gitaar links']. Hij begint bij het eerste woord dat
+ *  geen getal of bekende naam (`known`: parameters, loopvariabelen) is; tussen aanhalingstekens mag alles. */
+export function splitLabel(text: string, known: readonly string[]): [text: string, label: string | null] {
+  const st = text.trim(), m = /^([^\s(]+)\s*/.exec(st), spec = m && LOOKUP.get(m[1].toLowerCase()), whole: [string, null] = [st, null];
+  if (!m || !spec || !canLabel(spec)) return whole;
+  const cut = (at: number): [string, string | null] => [st.slice(0, at).trim(), words(st.slice(at).replaceAll('"', "")).join(" ") || null];
+  if (st[m[0].length] === "(") {                       // audio.in(2) gitaar
+    let depth = 0, at = m[0].length;
+    do depth += st[at] === "(" ? 1 : st[at] === ")" ? -1 : 0; while (depth && ++at < st.length);
+    return /^\s*["\p{L}_]/u.test(st.slice(at + 1)) ? cut(at + 1) : whole;
+  }
+  for (const w of st.slice(m[0].length).matchAll(/\S+/g)) {
+    const names = /^["\p{L}_]/u.test(w[0]) ? w[0].match(/[\p{L}_][\p{L}\p{N}_]*/gu) ?? [] : null;
+    if (!names || (w[0][0] !== '"' && (/[+*/%()=]/.test(w[0]) || names.every((k) => known.includes(k))))) continue;
+    return cut(m[0].length + w.index);
+  }
+  return whole;
+}
+
 /** 'clip 0 0.5' -> [node, [0, 0.5]]. Met haakjes is het een expressie (zie boxFromText). loopvars: de namen die hier een waarde hebben. */
 export function parseBoxText(text: string, loopvars: readonly string[] = []): [Spec, Arg[]] {
   const st = text.trim(), w = words(st.replaceAll(",", ".")), first = (w[0] ?? "").toLowerCase();
-  if (w.length === 2 && first === "sub" && isIdent(w[1])) return [named("patcher"), [w[1]]];        // (sub of sub 3 blijft aftrekken)
+  if (w.length === 2 && (first === "module" || first === "sub") && isIdent(w[1])) return [named("module"), [w[1]]];        // (sub of sub 3 blijft aftrekken)
+  if (first === "module") throw new BoxTextError("module: geef een naam, bijv. module echo");
   const port = own(PORT_WORDS, first);
   if (port && !st.includes("(")) {                     // [in 0], [in 0 naam], [out 1]
     const nrs = w.slice(1).map(pyParse).filter((v) => v !== null), names = w.slice(1).filter((x) => pyParse(x) === null);
@@ -35,7 +55,7 @@ export function parseBoxText(text: string, loopvars: readonly string[] = []): [S
     }
   }
   const [spec, args] = parseOwn(text, loopvars);
-  if (spec.kind === "expr") throw new BoxTextError("typ een expressie met haakjes, bijv. wrap(adc(0) + 5)");
+  if (spec.kind === "expr") throw new BoxTextError("typ een expressie met haakjes, bijv. wrap(audio.in(0) + 5)");
   return [spec, args];
 }
 
@@ -100,18 +120,18 @@ function parseOwn(text: string, loopvars: readonly string[]): [Spec, Arg[]] {
 }
 
 const lower = (l: string[]) => l.map((x) => x.toLowerCase());
-/** Is `word` alleen een oude naam van een node (metro voor dsy.metro)? Die verliest van een subpatch met die naam. */
+/** Is `word` alleen een oude naam van een node (metro voor dsy.metro)? Die verliest van een module met die naam. */
 export function legacyOnly(word: string): boolean {
   const w = word.toLowerCase(), spec = LOOKUP.get(w);
   return !!spec && lower(spec.legacy).includes(w) && w !== spec.name.toLowerCase() && !lower(spec.aliases).includes(w);
 }
 
 export type Suggestion = [name: string, args: string, doc: string];
-/** De keuzelijst zolang je de naam nog typt. subs: de namen van subpatches in deze patch; die komen eerst. */
+/** De keuzelijst zolang je de naam nog typt. subs: de namen van modules in deze patch; die komen eerst. */
 export function suggestions(text: string, subs: string[] = [], limit = 8): Suggestion[] {
   const t = text.trim().toLowerCase();
   if (!t || text.trimStart().includes(" ") || number(t.replaceAll(",", ".")) !== null) return [];
-  const mine = subs.filter((s) => s.toLowerCase().startsWith(t) && (!LOOKUP.has(s.toLowerCase()) || legacyOnly(s))).map((s): Suggestion => [s, "", "subpatch"]);
+  const mine = subs.filter((s) => s.toLowerCase().startsWith(t) && (!LOOKUP.has(s.toLowerCase()) || legacyOnly(s))).map((s): Suggestion => [s, "", "module"]);
   if (mine.length) return [...mine, ...suggestions(text, [], limit).filter((x) => !mine.some((o) => o[0] === x[0]))].slice(0, limit);
   const shown = [...LOOKUP].filter(([k, s]) => !lower(s.legacy).includes(k) && s.kind !== "expr").map(([k]) => k), some = (f: (k: string) => boolean) => { const l = shown.filter(f); return l.length ? l : null; };
   const best = new Map<number, string>();

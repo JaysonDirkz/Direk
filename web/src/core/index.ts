@@ -8,6 +8,7 @@ export * from "./meta";
 export * from "./nodespec";
 export * from "./patchfile";
 export * from "./patchpack";
+export * from "./pins";
 export * from "./protocol";
 export * from "./py";
 export * from "./subfiles";

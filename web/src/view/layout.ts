@@ -1,8 +1,8 @@
-/** Waar alles staat: de boxes van een graph met hun aansluitingen, en de bediening die erin zit (editor/canvas.py en canvas_panel.py).
- *  Een subpatch laat de bediening uit zijn inhoud zien, een matrix zijn cellen. */
+/** Waar alles staat: de boxes van een graph met hun aansluitingen, en de bediening die erin zit.
+ *  Een module laat de bediening uit zijn inhoud zien, een matrix zijn cellen. */
 import {
   argValue, cellFid, constValue, FLAT_BASE, GraphError, gridCell, gridCount, gridPlace, gridShape, gridWords, isExpr, isLevel, isStepped, LEARN_WIDGETS, LOOP_MUL, midiBind,
-  nOutletsOf, push, statesOf, SYSTEM_CONSTS, typeOf, uidCalc, visibleInputs, widgetLimits, withParams, type Env, type GNode, type Graph, type Link, type Spec, type Uid,
+  nOutletsOf, portName, portsOf, push, statesOf, SYSTEM_CONSTS, typeOf, uidCalc, visibleInputs, widgetLimits, withParams, type Env, type GNode, type Graph, type Link, type Spec, type Uid,
 } from "../core";
 import { boxLearned } from "../midi";
 import * as T from "./text";
@@ -20,12 +20,17 @@ export interface Part {
   tag: string;                                         // MIDI-learn: kanaal en nummer, bijv. CC74 k3
   learned: boolean;
   grid: Part | null; cell: number;                     // de matrix waar deze cel in zit
-  title: string;                                       // naam boven een matrix
+  title: string;                                       // naam boven een matrix of een stuk bediening
+  strip: number;                                       // zo hoog is de strook met die naam (bij een matrix: 0, die hoort bij zijn eigen maat)
   at: Rect;
 }
 export interface Pin { x: number; y: number }
+/** Ruimte om de tekst van een module voor de namen van zijn aansluitingen, en hoe groot de box daar minstens voor is. */
+interface Room { l: number; t: number; r: number; b: number; w: number; h: number }
 export interface Box extends Part {
-  uid: Uid; lines: string[]; titleH: number; panel: Size; flip: boolean; ins: Map<number, Pin>; outs: Pin[]; items: Part[];
+  uid: Uid; lines: string[]; titleH: number; panel: Size; room: Room; names: { t: string; x: number; y: number }[]; flip: boolean; ins: Map<number, Pin>; outs: Pin[]; items: Part[];
+  inner: readonly [x: number, y: number];              // het nulpunt van de bediening in een module
+  spots: Map<Uid, Rect>;                               // de bediening in een module: waar elke box uit zijn inhoud staat
   look: "box" | "sub" | "io" | "learned" | "comment";
 }
 export interface Wire { link: Link; from: Pin; to: Pin; flipFrom: boolean; flipTo: boolean }
@@ -48,7 +53,8 @@ export class Nearby {
   }
 }
 
-const PANELS = ["sub", "if", "loop"], AUDIO_IO = ["adc", "dac", "bus.adc", "bus.dac", "usb.in", "usb.out"];
+const LABEL_MAX = 140, LABEL_PAD = 4;                  // een langere naam wordt afgekapt
+const PANELS = ["sub", "if", "loop"], AUDIO_IO = ["audio.in", "audio.out", "bus.audio.in", "bus.audio.out", "ac.in", "ac.out", "dc.in", "dc.out", "usb.in", "usb.out", "digital.in", "digital.out", "analog.in", "analog.out"];
 /** Een box die je kunt openen. */
 export const opens = (n: GNode): boolean => PANELS.includes(typeOf(n).kind) && !!n.sub;
 export const isGrid = (p: Part): boolean => !!p.spec.grid;
@@ -71,8 +77,8 @@ function learnTag(n: GNode, spec: Spec): string {
 
 /** Het werkvlak van een bedieningsbox en de strook met het label van MIDI-learn (bij een getalbox rechts, anders onderin). */
 export function tagRect(p: Part): [Rect, Rect | null] {
-  const [x, y, w, h] = p.at;
-  if (!p.tag || p.grid) return [p.at, null];
+  const [x, y0, w, h0] = p.at, y = y0 + p.strip, h = h0 - p.strip;
+  if (!p.tag || p.grid) return [[x, y, w, h], null];
   if (p.widget === "num") {
     const tw = p.tag.length * T.CHAR_W + 6;
     return [[x, y, w - tw, h], [x + w - tw, y, tw, h]];
@@ -103,7 +109,7 @@ export interface Place { g: Graph; base: Uid | null; env: Env }
 export const rootPlace = (g: Graph): Place => ({ g, base: null, env: withParams(g, SYSTEM_CONSTS) });
 const fidOf = (p: Place, u: Uid): Uid => (p.base === null ? u : uidCalc(p.base, 1, FLAT_BASE, u));
 
-/** Binnen box u (een subpatch, if of loop; van een loop de eerste kopie). */
+/** Binnen box u (een module, if of loop; van een loop de eerste kopie). */
 export function enter(p: Place, u: Uid): Place {
   const n = p.g.node(u), f = fidOf(p, u), loop = typeOf(n).kind === "loop", env: Env = new Map(p.env);
   for (const [k, a] of loop ? [[n.args[0], n.args[1]] as const] : Object.entries(n.params ?? {})) {
@@ -121,11 +127,19 @@ function resolve(args: GNode["args"], env: Env): GNode["args"] {
 
 function part(n: GNode, fid: Uid, env: Env, level: boolean): Part {
   const spec = typeOf(n), stepped = !spec.grid && isStepped(n, spec), tag = learnTag(n, spec);
-  return { n, spec, fid, stepped, level, tag, widget: stepped ? "slider" : spec.widget ?? null, args: resolve(n.args, env), learned: !!tag, grid: null, cell: -1, title: "", at: [0, 0, 0, 0] };
+  return { n, spec, fid, stepped, level, tag, widget: stepped ? "slider" : spec.widget ?? null, args: resolve(n.args, env), learned: !!tag, grid: null, cell: -1, title: "", at: [0, 0, 0, 0],
+    strip: n.label && spec.widget ? T.GRID_TITLE_H : 0 };
 }
 
-/** Grootte van een bedieningsbox. */
+/** Grootte van een bedieningsbox, met de strook voor zijn naam erboven (die telt niet mee in n.h). */
 function widgetSize(p: Part): Size {
+  const [w, h] = plainSize(p), { label } = p.n;
+  if (!p.strip) return [w, h];
+  const wide = p.n.w && !T.SQUARE.includes(p.widget!) ? w : Math.max(w, Math.min(LABEL_MAX, T.smallWidth(label!)) + 2 * LABEL_PAD);
+  p.title = T.fitSmall(label!, wide - 2 * LABEL_PAD + 0.01);
+  return [wide, h + p.strip];
+}
+function plainSize(p: Part): Size {
   const { n, tag } = p, w = p.widget!, tw = tag ? tag.length * T.CHAR_W + 6 : 0, th = tag ? T.TAG_H : 0;
   if (w === "num") return [Math.max(T.NUM_MIN + tw, n.w || T.NUM_W + tw), Math.max(T.BOX_H, n.h || 0)];
   const [[dw, dh], [mw, mh]] = T.WIDGET_SIZE[w];
@@ -152,59 +166,93 @@ function gridLayout(p: Part): [Size, Rect[]] {
 
 /** De cellen van matrix p, op hun plek in de box. */
 function gridParts(p: Part, env: Env): [Size, Part[]] {
-  const [size, rects] = gridLayout(p), name = gridWords(p.n)[0] ?? "", fit = Math.max(1, Math.trunc((size[0] - 2 * T.CELL_PAD + 2) / T.GRID_TITLE_CHAR_W));
-  p.title = name.length <= fit ? name : fit > 1 ? `${name.slice(0, fit - 1)}\u2026` : name.slice(0, 1);
+  const [size, rects] = gridLayout(p), name = gridWords(p.n)[0];
+  if (name) p.title = T.fitSmall(name, size[0] - 2 * T.CELL_PAD + 2);
   const cells = Array.from({ length: gridCount(p.n) }, (_, k): Part => ({ ...part(gridCell(p.n, k), cellFid(p.fid, k), env, false), grid: p, cell: k, at: rects[k] }));
   return [size, cells];
 }
 
 const moved = (p: Part, dx: number, dy: number) => { p.at = [p.at[0] + dx, p.at[1] + dy, p.at[2], p.at[3]]; };
 
-/** De bediening in een subpatch, ook die van subpatches daar weer in: op hun plek ten opzichte van elkaar en zonder lege ruimte. */
-function panel(at: Place): [Size, Part[]] | null {
-  const found: { pos: Size; size: Size; items: Part[] }[] = [];
+/** De bediening in een module, ook die van modules daar weer in: op hun plek ten opzichte van elkaar en zonder lege ruimte. Is er van buiten iets
+ *  versleept (node.panel), dan staat alles waar het neergezet is, en komt wat er later bij kwam eronder. */
+function panel(at: Place): { size: Size; items: Part[]; spots: Map<Uid, Rect> } | null {
+  const found: { u: Uid; n: GNode; pos: Size; size: Size; items: Part[] }[] = [];
   for (const [u, n] of [...at.g.nodes].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const spec = typeOf(n), pos: Size = n.pos ?? [0, 0];
     if (spec.widget || spec.grid) {
       const p = part(n, fidOf(at, u), at.env, isLevel(at.g, u));
       const [size, cells] = spec.grid ? gridParts(p, at.env) : [widgetSize(p), []];
       p.at = [0, 0, ...size];
-      found.push({ pos, size, items: [p, ...cells] });
+      found.push({ u, n, pos, size, items: [p, ...cells] });
     } else if (opens(n)) {
       const inner = panel(enter(at, u));
-      if (inner) found.push({ pos, size: inner[0], items: inner[1] });
+      if (inner) found.push({ u, n, pos, size: inner.size, items: inner.items });
     }
   }
   if (!found.length) return null;
-  const xs = squeeze(found.map((f) => [f.pos[0], f.pos[0] + f.size[0]])), ys = squeeze(found.map((f) => [f.pos[1], f.pos[1] + f.size[1]]));
-  found.forEach((f, i) => f.items.forEach((p) => moved(p, xs[i], ys[i])));
-  return [[Math.max(...found.map((f, i) => xs[i] + f.size[0])), Math.max(...found.map((f, i) => ys[i] + f.size[1]))], found.flatMap((f) => f.items)];
+  const spots = new Map<Uid, Rect>(), fixed = found.filter((f) => f.n.panel), loose = found.filter((f) => !f.n.panel);
+  for (const f of fixed) spots.set(f.u, [...f.n.panel!, ...f.size]);
+  const below = fixed.length ? Math.max(...fixed.map((f) => f.n.panel![1] + f.size[1])) + T.PANEL_GAP : 0;
+  const xs = squeeze(loose.map((f) => [f.pos[0], f.pos[0] + f.size[0]])), ys = squeeze(loose.map((f) => [f.pos[1], f.pos[1] + f.size[1]]));
+  loose.forEach((f, i) => spots.set(f.u, [xs[i], below + ys[i], ...f.size]));
+  for (const f of found) { const [x, y] = spots.get(f.u)!; for (const p of f.items) moved(p, x, y); }
+  const all = [...spots.values()];
+  return { size: [Math.max(...all.map((r) => r[0] + r[2])), Math.max(...all.map((r) => r[1] + r[3]))], items: found.flatMap((f) => f.items), spots };
 }
+
+/** De namen van de aansluitingen van een module, in kleine letters naast de pinnen, en de ruimte die ze nodig hebben. */
+function portRoom(n: GNode, flip: boolean): { room: Room; ins: string[]; outs: string[] } {
+  const names = (kind: "inlet" | "outlet") => (opens(n) ? portsOf(n.sub!, kind).map((u) => T.fitSmall(portName(n.sub!, u) ?? "", T.PORT_MAX * T.GRID_TITLE_CHAR_W + 0.01)) : []);
+  const ins = names("inlet"), outs = names("outlet"), some = (l: string[]) => l.some(Boolean), wide = (l: string[]) => Math.max(0, ...l.map(T.smallWidth));
+  if (flip) {
+    const high = Math.max(0, ...[ins, outs].filter(some).map((l) => (l.length - 1) * T.PORT_H + T.IO_W));
+    return { room: { l: some(ins) ? wide(ins) + 3 : 0, r: some(outs) ? wide(outs) + 3 : 0, t: 0, b: 0, w: 0, h: high }, ins, outs };
+  }
+  const half = T.IO_W / 2, need = Math.max(0, ...[ins, outs].filter(some).map((l) => {      // de eerste begint links, de laatste eindigt rechts, de rest staat in het midden
+    if (l.length === 1) return T.smallWidth(l[0]) + 2 * NAME_PAD;
+    const side = (k: number, left: boolean) => { const w = T.smallWidth(l[k]); return k === 0 ? (left ? half : w - half + NAME_PAD) : k === l.length - 1 ? (left ? w - half + NAME_PAD : half) : w / 2; };
+    return T.IO_W + (l.length - 1) * Math.max(...l.slice(1).map((_, k) => side(k, false) + side(k + 1, true) + 5));
+  }));
+  return { room: { l: 0, r: 0, t: some(ins) ? T.PORT_H : 0, b: some(outs) ? T.PORT_H : 0, w: need, h: 0 }, ins, outs };
+}
+const NAME_PAD = 3;
 
 export function makeBox(at: Place, uid: Uid, wired: boolean): Box {
   const n = at.g.node(uid), p = part(n, fidOf(at, uid), at.env, wired && isLevel(at.g, uid)), { spec } = p, [x, y] = n.pos ?? [0, 0], flip = !!n.flip;
   const inputs = visibleInputs(n, spec), nOut = nOutletsOf(n, spec), side = Math.max(inputs.length, nOut);
-  let size: Size, items: Part[] = [], lines: string[] = [], titleH = 0, room: Size = [0, 0];
+  let size: Size, items: Part[] = [], lines: string[] = [], titleH = 0, inset: Size = [0, 0], spots = new Map<Uid, Rect>(), origin: readonly [number, number] = [x, y];
+  const { room, ins: inNames, outs: outNames } = portRoom(n, flip);
   if (spec.grid) {
     [size, items] = gridParts(p, at.env);
     items.forEach((q) => moved(q, x, y));
   } else if (p.widget) size = widgetSize(p);
   else {
-    const full = T.textOf(n, spec), text = n.w ? T.wrapText(full, n.w) : full, inner = opens(n) ? panel(enter(at, uid)) : null;
-    if (inner) room = [inner[0][0] + 2 * T.TEXT_PAD, inner[0][1] + T.PANEL_PAD];
-    const [pw, ph] = room;
+    const full = T.textOf(n, spec), text = n.w ? T.wrapText(full, n.w - room.l - room.r) : full, inner = opens(n) ? panel(enter(at, uid)) : null;
+    if (inner) inset = [inner.size[0] + 2 * T.TEXT_PAD, inner.size[1] + T.PANEL_PAD];
+    const [pw, ph] = inset;
     lines = text.split("\n");
     titleH = T.boxHeight(text);
-    const h = titleH + ph;
-    size = [Math.max(n.w ?? 0, T.boxWidth(text, flip ? 0 : side), pw), flip ? Math.max(h, T.pinSpace(side), n.h ?? 0) : h];
-    if (inner) (items = inner[1]).forEach((q) => moved(q, x + T.TEXT_PAD, y + titleH));
-    else titleH = size[1];
+    const h = room.t + titleH + ph + room.b, aside = room.l + room.r;
+    size = [Math.max(n.w ?? 0, T.boxWidth(text, flip ? 0 : side) + aside, pw + aside, room.w), flip ? Math.max(h, T.pinSpace(side), room.h, n.h ?? 0) : h];
+    if (inner) {
+      items = inner.items;
+      const [dx, dy] = (origin = [x + room.l + T.TEXT_PAD, y + room.t + titleH]);
+      for (const q of items) moved(q, dx, dy);
+      for (const [u, r] of inner.spots) spots.set(u, [r[0] + dx, r[1] + dy, r[2], r[3]]);
+    } else titleH = size[1] - room.t - room.b;
   }
   const [w, h] = size, spot = (k: number, m: number, len: number) => T.IO_W / 2 + (m > 1 ? ((len - T.IO_W) * k) / (m - 1) : 0);
   const pin = (k: number, m: number, out: boolean): Pin => (flip ? { x: out ? x + w : x, y: y + spot(k, m, h) } : { x: x + spot(k, m, w), y: out ? y + h : y });
   const look = spec.kind === "comment" ? "comment" : p.learned || boxLearned(at.g, uid) ? "learned" : AUDIO_IO.includes(spec.name) || spec.name.startsWith("midi.") ? "io" : opens(n) ? "sub" : "box";
-  return { ...p, uid, at: [x, y, w, h], lines, titleH, panel: room, flip, items, look, ins: new Map(inputs.map((s, k) => [s, pin(k, inputs.length, false)])),
-    outs: Array.from({ length: nOut }, (_, k) => pin(k, nOut, true)) };
+  const ins = new Map(inputs.map((s, k) => [s, pin(k, inputs.length, false)])), outs = Array.from({ length: nOut }, (_, k) => pin(k, nOut, true));
+  const label = (t: string, k: number, m: number, p: Pin, out: boolean) => {
+    const wide = T.smallWidth(t);
+    if (flip) return { t, x: out ? x + w - NAME_PAD - wide : x + NAME_PAD, y: p.y };
+    return { t, x: k === 0 ? x + NAME_PAD : k === m - 1 ? x + w - NAME_PAD - wide : p.x - wide / 2, y: out ? y + h - T.PORT_H / 2 - 0.5 : y + T.PORT_H / 2 + 1.5 };
+  };
+  const names = [...inNames.map((t, k) => label(t, k, inNames.length, ins.get(k)!, false)), ...outNames.map((t, k) => label(t, k, outNames.length, outs[k], true))].filter((l) => l.t);
+  return { ...p, uid, at: [x, y, w, h], lines, titleH, panel: inset, room, names, flip, items, look, ins, outs, inner: origin, spots };
 }
 
 /** Alles van de graph op plek `at`. Oplopende nummers: een nieuwere box ligt bovenop. */
@@ -223,15 +271,15 @@ export function layout(at: Place): Scene {
 export const wraps = (b: Box): boolean => !b.widget && !isGrid(b);
 const textWidth = (b: Box, text: string): number => T.boxWidth(text, b.flip ? 0 : Math.max(b.ins.size, b.outs.length));
 /** De breedte van een tekstbox zonder schalen. */
-export const naturalWidth = (b: Box): number => Math.max(textWidth(b, T.textOf(b.n, b.spec)), b.panel[0]);
-/** Zo klein mag hij worden (een matrix: zie gridResize). */
+export const naturalWidth = (b: Box): number => Math.max(Math.max(textWidth(b, T.textOf(b.n, b.spec)), b.panel[0]) + b.room.l + b.room.r, b.room.w);
+/** Zo klein mag hij worden, zonder de strook met zijn naam (een matrix: zie gridResize). */
 export function minSize(b: Box): Size {
   const tw = b.tag ? b.tag.length * T.CHAR_W + 6 : 0;
   if (b.widget === "num") return [T.NUM_MIN + tw, T.BOX_H];
   if (b.widget) { const [w, h] = T.WIDGET_SIZE[b.widget][1]; return [Math.max(w, tw), h + (b.tag ? T.TAG_H : 0)]; }
   if (isGrid(b)) return [0, 0];
-  const h = T.boxHeight(b.lines.join("\n")) + b.panel[1];
-  return [Math.max(textWidth(b, T.wrapText(T.textOf(b.n, b.spec), 0)), b.panel[0]), b.flip ? Math.max(h, T.pinSpace(Math.max(b.ins.size, b.outs.length))) : h];
+  const { room } = b, h = T.boxHeight(b.lines.join("\n")) + b.panel[1] + room.t + room.b;
+  return [Math.max(Math.max(textWidth(b, T.wrapText(T.textOf(b.n, b.spec), 0)), b.panel[0]) + room.l + room.r, room.w), b.flip ? Math.max(h, room.h, T.pinSpace(Math.max(b.ins.size, b.outs.length))) : h];
 }
 /** De maat van een matrix zetten; null: die kant verandert niet (bij vierkante cellen volgt hij). */
 export function gridResize(b: Box, w: number | null, h: number | null) {

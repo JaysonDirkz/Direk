@@ -212,8 +212,8 @@ waarin alle 70 sectoren anders waren stond er na 4,7 s op en na 9 s was de pagin
 was kwam uit de flash terug, gelijk aan de kopie, ook na een herstart. Een nieuwe Daisy inrichten (BOOT, WebUSB) en een afgebroken update zijn
 alleen op een nagemaakte Daisy getest.
 
-**Nog te doen:** als de gebruiker de Python-editor weg wil: de tests van de kern op de
-TypeScript-compiler laten draaien, en dan pas `editor/`, `packaging/` en de vergelijkingen met Python weghalen.
+**Gedaan (2026-12-28):** de Python-editor met vensters is uit deze branch en staat in de branch `python-editor`, met `packaging/` en de vergelijkingen van plaats en bewerken. De
+compiler in `editor/` blijft als referentie voor de tests van de kern en van `web/src/core`.
 
 ## Waar het mis kan gaan
 

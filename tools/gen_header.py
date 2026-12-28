@@ -17,7 +17,7 @@ def instr_layout(n):
     imm = n["imm"]
     return 4 + (2 if n["state"] else 0) + 2 * nin + (1 if imm else 0) + n["immlen"], n["state"], nin, (0 if not imm else 1)
 
-IO_LIMIT = {"adc": "DIREK_NADC", "dac": "DIREK_NDAC", "usb": "DIREK_NUSB"}
+IO_LIMIT = {"adc": "DIREK_NADC", "dac": "DIREK_NDAC", "usb": "DIREK_NUSB", "gpio": "DIREK_NGPIO", "ain": "DIREK_NAIN", "aout": "DIREK_NAOUT"}
 
 def main():
     """Genereert core/direk_types.h: alle nodetypes (id's als in nodes.json); wat alleen in de editor bestaat krijgt lengte 0."""
@@ -56,6 +56,10 @@ def main():
         f"#define DIREK_NADC {spec['io']['adc']}",
         f"#define DIREK_NDAC {spec['io']['dac']}",
         f"#define DIREK_NUSB {spec['io']['usb']}",
+        "// pinnen van de Daisy Seed: digitaal D0.., analoge ingangen A0.. en de twee uitgangen van de DAC in de chip",
+        f"#define DIREK_NGPIO {spec['io']['gpio']}",
+        f"#define DIREK_NAIN {spec['io']['ain']}",
+        f"#define DIREK_NAOUT {spec['io']['aout']}",
     ]
     for group, prefix in (("commands", "DIREK_CMD_"), ("events", "DIREK_EVT_"), ("errors", "DIREK_ERR_")):
         for name, val in spec[group].items():

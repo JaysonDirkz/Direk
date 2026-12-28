@@ -1,13 +1,15 @@
 /** De keuzes van het menu Bewerken en van het menu bij rechtsklikken. */
 import type { Canvas } from "./edit/mouse";
 import { canUnlearn, learnMode } from "./edit/learnable";
+import { closePanels } from "./panels";
 import { opens } from "./view/layout";
 
 /** [actie, tekst, toets]; null is een streep. */
 export type Choice = [what: string, label: string, key: string] | null;
 const ALL: Record<string, [string, string]> = {
   new: ["Nieuwe box", "N"], undo: ["Ongedaan maken", "Ctrl+Z"], redo: ["Opnieuw", "Ctrl+Y"], copy: ["Kopiëren", "Ctrl+C"], cut: ["Knippen", "Ctrl+X"], paste: ["Plakken", "Ctrl+V"], delete: ["Verwijderen", "Delete"],
-  all: ["Alles selecteren", "Ctrl+A"], rename: ["Tekst wijzigen", "Enter"], encapsulate: ["In een subpatch zetten", "Ctrl+E"], encapsulate_if: ["In een if zetten", "Ctrl+Shift+E"], explode: ["Uitklappen", ""],
+  all: ["Alles selecteren", "Ctrl+A"], rename: ["Tekst wijzigen", "Enter"], encapsulate: ["In een nieuwe module zetten", "Ctrl+E"], encapsulate_if: ["In een if zetten", "Ctrl+Shift+E"], explode: ["Uitklappen", ""], move_out: ["Uit de module halen", "U"],
+  port_name: ["Naam geven", "dubbelklik"], panel_auto: ["Bediening weer vanzelf plaatsen", ""],
   enter: ["Openen", "Ctrl+klik"], turn: ["Schuif liggend / staand", ""], flip: ["In- en uitgangen draaien", "T"], block: ["Blokvertraging aan / uit", "B"],
   "rate:auto": ["Rate: automatisch", ""], "rate:block": ["Rate: per blok", ""], "rate:sample": ["Rate: per sample", "R wisselt"], "align:links": ["Links uitlijnen", "Alt+←"], "align:rechts": ["Rechts uitlijnen", "Alt+→"],
   "align:boven": ["Boven uitlijnen", "Alt+↑"], "align:onder": ["Onder uitlijnen", "Alt+↓"], "align:midden horizontaal": ["Midden onder elkaar", "Alt+H"], "align:midden verticaal": ["Midden naast elkaar", "Alt+V"],
@@ -33,11 +35,12 @@ export function editMenu(cv: Canvas): { items: Choice[]; off: Set<string> } {
   no(!sel.size, "copy", "cut", "encapsulate", "encapsulate_if", "flip");
   no(!sel.size && !cv.selLinks.size, "delete");
   no(!cv.selLinks.size, "block");
+  no(!cv.path.length || !sel.size, "move_out");
   no(!n, "rename");
   no(!n || !opens(n), "enter");
   no(!cv.reading(sel, (p) => learnMode(p) !== null).length, "learn");
   no(!cv.reading(sel, canUnlearn).length, "unlearn");
-  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "enter", "encapsulate", "encapsulate_if"], ["flip", "block"], ["learn", "unlearn"], ["fit", "fix"]];
+  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "enter", "encapsulate", "encapsulate_if", "move_out"], ["flip", "block"], ["learn", "unlearn"], ["fit", "fix"]];
   return { items: groups.flatMap((g, k) => [...(k ? [bar] : []), ...g.map(choice)]), off };
 }
 
@@ -57,6 +60,7 @@ export class Menu {
   close() { this.box.hidden = true; this.from = null; }
   show(items: Choice[], x: number, y: number, off = new Set<string>(), from: HTMLElement | null = null) {
     const { box } = this;
+    if (from) closePanels();                           // (een knop in de balk; bij rechtsklikken mag de hulp open blijven)
     this.from = from;
     box.replaceChildren(...items.map((c) => {
       if (!c) return document.createElement("hr");

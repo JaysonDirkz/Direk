@@ -938,7 +938,7 @@ def share_subpatches(root, edited=(), renamed=()) -> list:
         src = next((m for _p, _g, m in walk_patchers(root) if m is not n and m not in renamed_nodes and sub_name(m) == name), None)
         if src is not None and def_key(src["sub"]) != def_key(n["sub"]):
             copy_def(src["sub"], n)
-            msgs.append(f"'{name}' bestond al: dit subpatch heeft nu die inhoud (Ctrl+Z zet het terug)")
+            msgs.append(f"'{name}' bestond al: deze module heeft nu die inhoud (Ctrl+Z zet alles terug)")
     first, used = {}, {sub_name(m) for _p, _g, m in walk_patchers(root)}
     for _p, _g, m in walk_patchers(root):
         name = sub_name(m)
@@ -955,7 +955,7 @@ def share_subpatches(root, edited=(), renamed=()) -> list:
             used.add(new)
             m["args"] = [new if a == name else a for a in m["args"]]
             first[new] = def_key(m["sub"])
-            msgs.append(f"twee subpatches heetten '{name}' met een andere inhoud: de tweede heet nu '{new}'")
+            msgs.append(f"twee modules heetten '{name}' met een andere inhoud: de tweede heet nu '{new}'")
     return msgs
 
 

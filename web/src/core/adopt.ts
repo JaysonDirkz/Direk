@@ -67,7 +67,7 @@ export abstract class DeviceAdopt {
     return run(null);
   }
 
-  /** Na adopt(): de complete patch uit de meta-ruimte (unpackPatch) terugzetten, met subpatches, namen en boxformaten. De celindeling van
+  /** Na adopt(): de complete patch uit de meta-ruimte (unpackPatch) terugzetten, met modules, namen en boxformaten. De celindeling van
    *  adopt() gaat over op de nummers van de patch, zodat er niets opnieuw gestuurd hoeft te worden en de toestand op de MCU blijft. Klopt de
    *  patch niet met het programma dat draait, dan GraphError en blijft de indeling van adopt() staan. */
   recall(rec: PatchRecord, prog: Uint8Array, cells: number[]): Graph {
@@ -450,11 +450,11 @@ class Adoption {
     const { g } = this, s = this.layout;
     for (const x of this.bindIns) {
       if (x.dst >= this.dev.outCells || x.ins.some((c) => c >= this.dev.cells)) throw new GraphError("adres buiten het geheugen");
-      const t = x.ins[5];
+      const t = x.ins[7];
       let uid = this.byCell.get(t);
       if (x.spec === BINDC) {                          // een cel van een matrix
         const k = uid !== undefined && g.spec(uid).grid ? t - this.first.get(uid)! - GRID_OUT : -1;
-        if (k < 0 || must(s.blocks.get(uid!))[0] + 2 !== x.ins[6]) throw new GraphError("MIDI-learn zonder matrix in het programma op de MCU");
+        if (k < 0 || must(s.blocks.get(uid!))[0] + 2 !== x.ins[8]) throw new GraphError("MIDI-learn zonder matrix in het programma op de MCU");
         this.takeBind(x, must(gridCells(g.node(uid!))[k]), cellFid(uid!, k));
         continue;
       }
@@ -468,13 +468,13 @@ class Adoption {
 
   /** Een koppeling: learn op de box (of cel) node, en zijn cel onder nummer key in de indeling. Geeft de ruwe waarden. */
   private takeBind(x: Ins, node: Cell, key: Uid): BindKey {
-    const raw = x.ins.slice(0, 5).map((c) => this.cell(c)), src = ((int(raw[2]) % 8) + 8) % 8;
+    const raw = x.ins.slice(0, 7).map((c) => this.cell(c)), src = ((int(raw[2]) % 8) + 8) % 8;
     const kind = src === 3 ? "note" : Object.entries(BIND_SRC).find(([, v]) => v === src)?.[0];
     if (kind === undefined) throw new GraphError("onbekende MIDI-learn in het programma op de MCU");
     node.learn = { kind, ch: int(raw[0]), num: int(raw[1]) };
-    this.layout.binds.set(key, { cell: x.dst, key: [...raw, ...x.ins.slice(5)] });
+    this.layout.binds.set(key, { cell: x.dst, key: [...raw, ...x.ins.slice(7)] });
     this.layout.free.delete(x.dst);
-    x.ins.slice(0, 5).forEach((c, k) => this.consts.set(c, raw[k]));
+    x.ins.slice(0, 7).forEach((c, k) => this.consts.set(c, raw[k]));
     return raw;
   }
 
@@ -525,6 +525,7 @@ function boxArgs(x: Ins, vals: (number | null)[]): Arg[] {
   const out: Arg[] = args.map((a, k) => (k >= slots.length ? a ?? dflt[k] : a === dflt[k] ? null : a));   // de standaardwaarde: een lege plek (een pin)
   if (isDsp(spec)) return spec.strs.length ? [`b${raw[3]}`, ...out] : out;   // DaisySP: [adres u24][buffer-id?]
   if (!spec.immlen) return out;
+  if (spec.name === "digital.in") return raw[1] === 1 ? [raw[0]] : [raw[0], raw[1] > 127 ? raw[1] - 256 : raw[1]];
   const name = `${x.buf ?? "b"}${raw[0]}`;             // buffers: de namen zijn niet op de MCU bewaard, b<id> neemt hun plaats in
   if (spec.name === "buffer") return [name, u24(raw, 4)];
   if (raw.length < 2 || !raw[1]) return [name];
