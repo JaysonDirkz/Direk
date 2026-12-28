@@ -983,7 +983,7 @@ def _call_job(job):
 
 
 def leave_readonly_dir():
-    """De app start in de map waar hij staat, en daar komen ook de patches. Kan daar niets bewaard worden (het schijfje van de Daisy, of
+    """De app start in de map waar hij staat, en daar komen ook de patches. Kan daar niets bewaard worden (geen schrijfrechten, of
     "/" bij een macOS-app), ga dan naar Documenten of anders de thuismap."""
     probe = os.path.join(os.getcwd(), f".direk-{os.getpid()}")
     try:

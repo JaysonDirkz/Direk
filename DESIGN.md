@@ -137,7 +137,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   kost het intern geheugen, en de computer ziet een geluidskaart. Voor de kern zijn het gewoon ingang en uitgang 10 t/m 17 van `process()`
   (`kAllIn`/`kAllOut`); een firmware die `setUsbAudio` niet aanroept geeft er 10 en krijgt nooit een programma met deze boxen.
   - **Samen 8 kanalen van 16 bits:** USB van de Seed is full speed. 6 heen en 6 terug op 48 kHz is met de verpakking ongeveer 1% meer dan er in een ms
-    past (berekend); 4x4 laat ruimte voor de editor en het schijfje. Op 96 kHz past 8 kanalen niet, dus daar staat het uit.
+    past (berekend); 4x4 laat ruimte voor de editor. Op 96 kHz past 8 kanalen niet, dus daar staat het uit.
     Achter twee hubs achter elkaar viel op 48 kHz de opname stil zodra er ook afgespeeld werd (32 kHz ging wel); rechtstreeks in de computer liep het
     een kwartier zonder gaten, samen met de sequencer (gemeten 2026-12-27).
   - **Open: 8x0 op Windows.** Kanaal 7 en 8 kwamen de ene keer goed aan, en op een andere USB-poort als 0,707 keer kanaal 1 en 2: Windows behandelt 8 kanalen
@@ -487,7 +487,6 @@ python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (
 python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
 python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
-python3 test/test_usb_image.py    # het schijfbeeld voor de editor op de Daisy, teruggelezen als FAT12
 python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
 python3 test/test_update.py       # nieuwe versies: kijken, downloaden, vervangen (met een webserver op localhost)
 python3 test/test_canvas.py       # canvas-logica

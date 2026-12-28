@@ -14,8 +14,8 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `core/Update.h`: optioneel, nieuwe firmware ontvangen van de editor en zelf in de flash zetten
 - `core/Host.h`: optionele hulpjes rond de graph, zonder libDaisy (audio met overbelastingsmodi, MIDI per blok, opslaan in twee vakken)
 - `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
-  `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is, en
-  `DaisyUsb.h`, de USB-poort als seriele poort, schijfje met de editor (`DaisyUsbDrive.h`) en geluidskaart (`DaisyUsbAudio.h`) tegelijk
+  `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is,
+  `DaisyUsb.h`, de USB-poort als seriele poort en geluidskaart (`DaisyUsbAudio.h`) tegelijk, en `DaisyQspiPause.h`, de flash veilig schrijven
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
@@ -67,12 +67,6 @@ controleert het beeld voordat hij iets wist, en je patch blijft staan.
   (BOOT en RESET, via WebUSB). Windows heeft daarvoor soms de driver WinUSB nodig (Zadig), Linux een udev-regel voor 0483:df11.
 - Valt de stroom weg tijdens het schrijven, dan start de firmware niet meer; met Nieuwe Daisy inrichten zet je hem er weer op.
 
-### Vanaf de Daisy zelf
-Firmware met `platform/daisy/DaisyUsb.h` toont naast de seriele poort een schijf DIREK met `Direk.html`: Daisy inpluggen, schijf
-openen, dubbelklikken. De editor staat los van de firmware in de flash (hooguit 7,25 MB); `tools/usb_image.py` maakt het schijfbeeld van `dist/Direk.html`
-en `packaging/Lees mij.txt`, of van de bestanden die je noemt. In `projects/seed_mch_node`: eerst de pagina bouwen, dan `make flash-editor`. Zonder
-schijfbeeld is er alleen de seriele poort, zoals altijd. Op het schijfje kan niets bewaard worden: bewaar patches op de Daisy of op je computer.
-
 ### USB-audio
 Firmware met `platform/daisy/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies onder Options hoe die verdeeld zijn:
 8, 6, 4, 2 of 0 kanalen van de computer naar de patch, en de rest terug; gewoon staat het uit. De keuze hoort bij de patch.
@@ -82,7 +76,7 @@ Firmware met `platform/daisy/DaisyUsb.h` is ook een geluidskaart van 16 bits met
   vindt hem zelf terug en stuurt de patch opnieuw.
 - Het werkt op 16, 32 en 48 kHz, niet op 96 kHz: dan is de geluidskaart er niet.
 - De audioklok van de Daisy volgt die van de computer. De vertraging is ongeveer een blok plus 1 ms heen en anderhalf blok plus 1 ms terug, en wat de computer erbij doet.
-- De gewone libDaisy laat te weinig USB-interfaces toe: zet in `src/usbd/usbd_conf.h` `USBD_MAX_NUM_INTERFACES` op minstens 5. Zonder dat bouwt en werkt de
+- De gewone libDaisy laat te weinig USB-interfaces toe: zet in `src/usbd/usbd_conf.h` `USBD_MAX_NUM_INTERFACES` op minstens 4. Zonder dat bouwt en werkt de
   rest gewoon, en toont de editor de keuze niet.
 
 ### Als losse app (zonder Python)

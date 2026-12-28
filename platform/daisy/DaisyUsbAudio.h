@@ -1,5 +1,5 @@
 // USB-audio op de interne USB-poort van de Daisy (STM32H7): 8 kanalen van 16 bits, verdeeld over in en uit, op de samplerate van de
-// patch (tot 48 kHz). Alleen een header. DaisyUsb.h zet hem naast de seriele poort en het schijfje; dit is het audiodeel daarvan: de
+// patch (tot 48 kHz). Alleen een header. DaisyUsb.h zet hem naast de seriele poort; dit is het audiodeel daarvan: de
 // endpoints (nummer 4), de klok en de kant van de audio-callback. Het rekenwerk staat in UsbAudioParts.h. Afgeleid van
 // daisy::UsbAudio (libDaisy-branch TDM_multichannel_audio), waar de keuzes mee gemeten zijn.
 //

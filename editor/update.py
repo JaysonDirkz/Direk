@@ -153,7 +153,7 @@ def _writable(folder):
 
 
 def target_for(app):
-    """Waar de nieuwe versie komt: op de plaats van de oude, of in Documenten als daar niets te schrijven valt (het schijfje van de Daisy)."""
+    """Waar de nieuwe versie komt: op de plaats van de oude, of in Documenten als daar niets te schrijven valt."""
     if _writable(os.path.dirname(app)):
         return app
     home = os.path.expanduser("~")

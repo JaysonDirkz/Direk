@@ -4,10 +4,9 @@ Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af, stap 3 en 4 zijn gebou
 
 ## Wat het oplevert
 
-Eén editor, als één HTML-bestand van naar schatting 1 MB of minder, die op drie plekken draait:
+Eén editor, als één HTML-bestand van naar schatting 1 MB of minder, die op twee plekken draait:
 
 - op je website;
-- vanaf het schijfje van de Daisy (nu staat daar `Direk.exe` van 6,2 MB, alleen voor Windows);
 - lokaal op Windows, Mac en Linux, zonder installeren en zonder internet.
 
 De C++-kern op de Daisy, het protocol en het bestandsformaat blijven gelijk. Je patches werken dus in allebei de editors.
@@ -191,21 +190,21 @@ rekentijd per box, hulpvenster, voorkeuren en opnieuw verbinden.
 
 ### Stap 5: overstappen
 
-**Wat:** het HTML-bestand op het schijfje van de Daisy en klaar voor je website. Op de website met een offline-kopie, zodat de
+**Wat:** het HTML-bestand klaar voor je website. Op de website met een offline-kopie, zodat de
 browser de poort onthoudt en de editor ook zonder internet opent. De Python-editor gaat weg, maar pas als jij dat zegt.
 De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeScript-compiler gebruiken, zodat er maar één overblijft.
 
-**Test:** alle 13 suites, de editor geopend vanaf het Daisy-schijfje, en offline in Chrome en Edge.
+**Test:** alle suites, en de editor offline in Chrome en Edge.
 
 **Klaar als:** er nog maar één editor is.
 
 **Stopmoment:** tot het weghalen van de Python-editor is alles terug te draaien.
 
-**Gebouwd (2026-12-28):** de map voor je website (`tools/build_web.py --site`) en het schijfbeeld met `Direk.html` en een leesmij (0,9 MB in plaats
-van 6,5). In Chrome, Edge en Brave getest: opent zonder website, meldt een nieuwe versie, laat andere pagina's in dezelfde map met rust en is als app
+**Gebouwd (2026-12-28):** de map voor je website (`tools/build_web.py --site`).
+In Chrome, Edge en Brave getest: opent zonder website, meldt een nieuwe versie, laat andere pagina's in dezelfde map met rust en is als app
 te installeren.
 
-Het schijfje staat op de Daisy: `Direk.html` is teruggelezen gelijk en opent vandaar, en de sequencer bleef ongewijzigd.
+Het USB-schijfje met de editor op de Daisy is weg (besluit van de gebruiker, 2026-12-28): de app van de website werkt ook zonder internet en werkt zichzelf bij.
 
 De pagina heeft een knop om hem als app te installeren, een knop voor een nieuwe versie, en kan de firmware van de Daisy bijwerken (`README.md`, "Firmware
 bijwerken"). Op de echte Daisy (2026-12-28): een beeld
