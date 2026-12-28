@@ -179,6 +179,8 @@ def install():
     import patchfile as pf
     tap(pf, "dumps", "dumps", lambda d: {"d": d}, lambda r, *a: r)
     tap(pf, "loads", "loads", lambda t: {"t": t}, lambda r, *a: r)
+    import subfiles as sf
+    tap(sf, "content_hash", "hash", lambda g: {"g": graph(g)}, lambda r, *a: r)
     import patchpack as pp
     tap(pp, "pack_patch", "pack", lambda root, c, bufs, extra=None: {"g": graph(root), "chan": pairs(c.chan), "bufs": pairs(bufs), "extra": extra or {}},
         lambda r, *a, **k: zlib.decompress(r[8:]).decode("utf-8"))
@@ -512,12 +514,14 @@ def rand_file(r):
     """Bestanden: schrijven, lezen, en lezen van een kapot bestand."""
     import graph as gr
     import patchfile as pf
+    import subfiles
     g = rand_graph(r, r.choice([1, 4, 12]))
     paths = [p for p, _g, _n in gr.walk_patchers(g)]
     k = min(len(paths), r.randint(0, 2))
     attempt(gr.share_subpatches, g, r.sample(paths, k), r.sample(paths, min(len(paths), r.randint(0, 1))))
     attempt(gr.rename_name, g, r.choice(NAMES), r.choice(["nieuw", "b"]), set(r.sample(NAMES, 2)))
     d = dict(g.to_dict(), **({"update_hz": 10} if r.random() < .5 else {}), **({"samplerate": 96000, "blocksize": 16, "usb_in": 2, "usb_out": 2} if r.random() < .2 else {}))
+    attempt(subfiles.content_hash, g)
     text = pf.dumps(d)
     attempt(pf.loads, text)
     f = json.loads(text)

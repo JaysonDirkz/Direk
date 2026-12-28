@@ -4,6 +4,7 @@ import { gridResize, isGrid, minSize, naturalWidth, opens, wraps, type Part, typ
 import { SQUARE, textOf, WIDGET_SIZE } from "../view/text";
 import { Changes } from "./change";
 import { snapshot } from "./clipboard";
+import { canUnlearn, learnMode } from "./learnable";
 import { around, type Point } from "./geometry";
 import { byLink, type Drag, type Guide, type Hit, type Loose } from "./state";
 
@@ -372,14 +373,20 @@ export class Canvas extends Changes {
       this.selLinks = new LinkSet([h.link]);
       return ["block", "delete"];
     }
+    const p = h.k === "outlet" || h.k === "inlet" ? null : this.partAt(h.uid, px, py);
+    this.focus = p && { uid: h.uid, fid: p.fid };   // het onderdeel onder de muis: daar gaan de keuzes voor een deel over
     if (!this.sel.has(h.uid)) { this.sel = new Set([h.uid]); this.selLinks = new LinkSet(); }
     const uids = this.exists(this.sel), kind = typeOf(this.graph.node(h.uid)).kind, cur = new Set(uids.map((u) => this.graph.node(u).rate ?? null)), more: string[] = [];
     if (uids.length === 1 && this.box(h.uid).widget === "slider") more.push("turn");
+    const one = this.focus && uids.length === 1 && this.focus.uid === h.uid ? this.part(this.focus) : null, cell = one && one !== this.box(h.uid) && learnMode(one) ? one : null;
+    if (this.reading(uids, (p) => learnMode(p) !== null).length) more.push("learn");
+    if (this.reading(uids, canUnlearn).length) more.push("unlearn");
+    if (cell) more.push("learn_one", ...(cell.n.learn ? ["unlearn_one"] : []));
     if (uids.some((u) => this.box(u).ins.size || this.box(u).outs.length)) more.push("flip");
     if (cur.size > 1 || !cur.has(null)) more.push("rate:auto");
     for (const r of ["block", "sample"] as const) if (uids.some((u) => this.rateOk(u, r))) more.push(`rate:${r}`);
     if (uids.length > 1) return ["encapsulate", "encapsulate_if", "delete", ...ALIGN_MENU(uids.length), ...more];
-    if (kind === "sub") return ["explode", "enter", "encapsulate_if", "rename", "delete", ...more];
+    if (kind === "sub") return ["explode", "enter", "encapsulate_if", "rename", ...(["lokaal", "nieuwer", "beide"].includes(this.fileState() ?? "") ? ["sub_reload", "sub_tofile"] : []), "delete", ...more];
     if (kind === "loop") return ["enter", "rename", "delete", ...more];
     if (kind === "if") return ["enter", "explode", "rename", "delete", ...more];
     return ["encapsulate", "encapsulate_if", "rename", "delete", ...more];
@@ -390,7 +397,7 @@ export class Canvas extends Changes {
       encapsulate: () => this.encapsulate(), encapsulate_if: () => this.encapsulate(true), delete: () => this.deleteSelection(), explode: () => this.explode(), flip: () => this.flip(),
       turn: () => this.turnSlider(), align: () => this.align(arg as Parameters<Changes["align"]>[0]), rate: () => this.setRate(arg === "auto" ? null : (arg as "block" | "sample")),
       enter: () => this.enter([...this.sel][0]), rename: () => this.editSelected(), block: () => this.toggleBlockDelay(), undo: () => this.undo(), redo: () => this.redo(), all: () => this.selectAll(),
-      cycle: () => this.cycleRate(),
+      cycle: () => this.cycleRate(), sub_reload: () => this.reloadFile(),
     };
     return all[head]();
   }

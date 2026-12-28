@@ -6,15 +6,24 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:">
 <title>Direk</title>
 <style>
+html { color-scheme: dark; }
 html, body { margin: 0; height: 100%; background: #1b1d22; color: #d8dbe2; font: 13px DirekMono, monospace; overflow: hidden; }
 #bar { display: flex; gap: 6px; align-items: center; box-sizing: border-box; height: 34px; padding: 0 8px; background: #272a31; white-space: nowrap; }
 button { font: inherit; color: inherit; background: #3a3f4a; border: 0; border-radius: 4px; padding: 4px 9px; cursor: pointer; }
 button:hover { background: #4a5160; } button:disabled { opacity: .4; cursor: default; }
 #path { display: flex; gap: 2px; align-items: center; margin-left: 8px; color: #8f97a8; } #path button { background: none; padding: 4px 5px; } #path button:hover { background: #3a3f4a; }
 #path button:last-child { color: #e4e7ee; cursor: default; }
-#status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: #9fd08a; } #status.fout, #stats.fout { color: #ff8a7a; }
-#stats { color: #8f97a8; margin-left: 10px; }
-canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; height: calc(100% - 34px); touch-action: none; }
+#status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: #9fd08a; } #status.fout, .fout { color: #ff8a7a; }
+#status { cursor: pointer; } #nieuw { background: #7d3b34; border-radius: 8px; padding: 1px 6px; }
+#onder { position: absolute; bottom: 0; left: 0; right: 0; box-sizing: border-box; height: 24px; padding: 0 8px; display: flex; gap: 14px; align-items: center; background: #272a31; color: #8f97a8; font-size: 12px; white-space: nowrap; overflow: hidden; }
+#onder canvas { position: static; display: inline-block; width: auto; height: 16px; vertical-align: middle; } #onder i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: #3d434f; margin: 0 6px 0 2px; } #onder i.aan { background: #9fd08a; } #onder b { font-weight: normal; }
+#onder .ruimte { flex: 1; } #onder .let { color: #ffc850; }
+.venster { position: absolute; z-index: 4; top: 40px; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; padding: 10px 14px; box-sizing: border-box; max-height: calc(100% - 74px); display: flex; flex-direction: column; gap: 6px; }
+.venster h3 { font: inherit; color: #9fd08a; margin: 4px 0; } .venster label { display: flex; justify-content: space-between; align-items: center; gap: 24px; } .venster button { align-self: flex-start; }
+select, input { font: inherit; color: inherit; background: #272a31; border: 1px solid #474e5d; border-radius: 4px; padding: 3px 6px; } input[type=number] { width: 60px; }
+#meldingen, #hulp { width: min(760px, 90%); right: 8px; } #hulp { left: 8px; right: auto; }
+.lijst { overflow: auto; color: #8f97a8; line-height: 1.5; user-select: text; } .lijst b { color: #e4e7ee; font-weight: normal; } .lijst .uit, .lijst .uit b { color: #5b6478; } .lijst .fout { color: #ff8a7a; }
+canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; height: calc(100% - 58px); touch-action: none; }
 #tekst { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; border: 1px solid #e6cf9c; border-radius: 0; background: #14161a; color: #e4e7ee; font-family: DirekMono, monospace; resize: none; overflow: hidden; outline: none; white-space: pre; }
 #keuze, #menu, #uitleg { position: absolute; z-index: 3; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; }
 #keuze { max-width: 700px; } #keuze div { padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #8f97a8; } #keuze b { color: #e4e7ee; font-weight: normal; } #keuze i { font-style: normal; font-size: 11px; }
@@ -27,13 +36,15 @@ canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; he
 </head>
 <body>
 <div id="bar">
-  <button id="connect">Verbinden</button><button id="new">Nieuw</button><button id="open">Openen</button><button id="save">Opslaan</button><button id="edit">Bewerken</button>
+  <button id="connect">Verbinden</button><button id="file">Bestand</button><button id="edit">Bewerken</button><button id="settings" title="samplerate, blokgrootte, USB-audio, bewaren">Daisy</button>
   <button id="fit" title="alles in beeld (F)">Passend</button><button id="send" title="zet deze patch op de Daisy; daarna gaat elke wijziging er meteen heen" hidden>Naar de Daisy</button>
   <button id="daisy" title="laat weer zien wat er op de Daisy draait" hidden>Terug naar de Daisy</button>
-  <span id="path"></span><span id="status"></span><span id="stats"></span>
+  <button id="help" title="F1">Hulp</button><span id="path"></span><span id="status"></span><span id="nieuw" title="nieuwe fouten: klik op de melding" hidden></span>
 </div>
 <canvas id="c"></canvas>
 <textarea id="tekst" spellcheck="false" autocomplete="off" hidden></textarea>
+<div id="onder"></div>
+<div id="instellingen" class="venster" style="left: 8px" hidden></div><div id="meldingen" class="venster" hidden></div><div id="hulp" class="venster" hidden></div>
 <div id="keuze" hidden></div><div id="menu" hidden></div><div id="uitleg" hidden></div>
 <script id="font" type="text/plain">/*FONT*/</script>
 <script id="tiles" type="text/plain">/*TILES*/</script>

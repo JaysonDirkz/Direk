@@ -4,6 +4,7 @@ import {
   argValue, cellFid, constValue, FLAT_BASE, GraphError, gridCell, gridCount, gridPlace, gridShape, gridWords, isExpr, isLevel, isStepped, LEARN_WIDGETS, LOOP_MUL, midiBind,
   nOutletsOf, push, statesOf, SYSTEM_CONSTS, typeOf, uidCalc, visibleInputs, widgetLimits, withParams, type Env, type GNode, type Graph, type Link, type Spec, type Uid,
 } from "../core";
+import { boxLearned } from "../midi";
 import * as T from "./text";
 
 export type Rect = [x: number, y: number, w: number, h: number];
@@ -201,7 +202,7 @@ export function makeBox(at: Place, uid: Uid, wired: boolean): Box {
   }
   const [w, h] = size, spot = (k: number, m: number, len: number) => T.IO_W / 2 + (m > 1 ? ((len - T.IO_W) * k) / (m - 1) : 0);
   const pin = (k: number, m: number, out: boolean): Pin => (flip ? { x: out ? x + w : x, y: y + spot(k, m, h) } : { x: x + spot(k, m, w), y: out ? y + h : y });
-  const look = spec.kind === "comment" ? "comment" : AUDIO_IO.includes(spec.name) || spec.name.startsWith("midi.") ? "io" : p.learned ? "learned" : opens(n) ? "sub" : "box";
+  const look = spec.kind === "comment" ? "comment" : p.learned || boxLearned(at.g, uid) ? "learned" : AUDIO_IO.includes(spec.name) || spec.name.startsWith("midi.") ? "io" : opens(n) ? "sub" : "box";
   return { ...p, uid, at: [x, y, w, h], lines, titleH, panel: room, flip, items, look, ins: new Map(inputs.map((s, k) => [s, pin(k, inputs.length, false)])),
     outs: Array.from({ length: nOut }, (_, k) => pin(k, nOut, true)) };
 }

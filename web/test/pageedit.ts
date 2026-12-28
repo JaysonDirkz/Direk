@@ -61,6 +61,7 @@ async function main(page: string, script: string, shots?: string) {
     return js<number>("Math.max(...direk.cv.graph.nodes.keys())");
   };
   try {
+    await js("direk.session.autosave = false");        // (bewaren: pagedaisy.ts)
     // ---- zonder Daisy een patch bouwen ----
     check("leeg begin", (await boxes()).length === 0 && !(await seen("send")));
     const slider = await make("slider 0 10", 100, 80);

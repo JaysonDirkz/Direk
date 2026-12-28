@@ -41,7 +41,7 @@ data.runs.forEach((log, r) => {
       flip: () => cv.flip(), cycle: () => cv.cycleRate(), block: () => cv.toggleBlockDelay(), encapsulate: () => cv.encapsulate(a[0] as boolean), explode: () => cv.explode(), align: () => cv.align(a[0] as AlignMode),
       nudge: () => cv.nudge(x, y), copy: () => { json = cv.copy() ?? json; }, paste: () => cv.paste(null, a[0] as [number, number] | null), json: () => cv.paste(json, a[0] as [number, number]), all: () => cv.selectAll(),
       leave: () => cv.leave(), new: () => cv.newBox(x, y), edit: () => cv.editSelected(), text: () => cv.finishEdit(a[0] as string), num: () => cv.typeNum(a[0] as string), numdone: () => cv.typeDone(a[0] as boolean),
-      menu: () => cv.menuAt(x, y), do: () => cv.do(a[0] as string), fix: () => cv.fixOverlaps(), max: () => { cv.maxNodes = x; }, learn: () => { cv.graph.node(x).learn = { kind: "cc", ch: 2, num: 7 }; (cv as unknown as { touched(u: number): void }).touched(x); },
+      menu: () => cv.menuAt(x, y).filter((w) => !/learn/.test(w)), do: () => cv.do(a[0] as string), fix: () => cv.fixOverlaps(), max: () => { cv.maxNodes = x; }, learn: () => { cv.graph.node(x).learn = { kind: "cc", ch: 2, num: 7 }; (cv as unknown as { touched(u: number): void }).touched(x); },
       insert: () => [...cv.insertPreview(cv.sel)].map(([u, l]) => [u, [...l]]).sort((p, q) => (p[0] as number) - (q[0] as number)),
       hit: () => { const h = cv.hit(x, y); return h && (h.k === "link" ? ["link", [...h.link], 0] : [h.k, h.uid, h.k === "resize" ? (h.w ? "w" : "") + (h.h ? "h" : "") : "p" in h ? String(h.p.fid) : "slot" in h ? h.slot : 0]); },
     };

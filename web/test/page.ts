@@ -29,6 +29,7 @@ async function main(page: string, script: string, shots?: string) {
   const loaded = (n: number) => b.until(`fake.opens === ${n} && document.getElementById('status').textContent.includes('gelezen')`), parts = () => b.js<P[]>(PARTS);
   const quiet = async () => { for (let k = 0; k < 2; k++) await b.js("new Promise((r) => setTimeout(r, 12))"); };       // versturen is klaar
   try {
+    await b.js("direk.session.autosave = false");      // (bewaren: pagedaisy.ts)
     // ---- verbinden ----
     check("zonder poort", (await status()).includes("klik op Verbinden"), await status());
     await b.js("ready.then(() => { fake.lose = 3; fake.plug(); })");      // met drie verloren berichten

@@ -1,16 +1,16 @@
 /** Bewerken: boxen in draden zetten, verwijderen, kopieren, subpatches maken en uitklappen, uitlijnen, en de tekst van een box
  *  (editor/canvas_edit.py). */
 import {
-  canForce, codeSubpatch, copyDef, empty, EXPR, exprGraph, Graph, gridWords, LinkMap, LinkSet, LOOKUP, named, newSub, numberPorts, PARAM, portsOf, pyParse, renameName, renumberCells,
-  sortBy, sorted, sortedJson, subName, substExpr, sumNames, SYSTEM_CONSTS, TextError, typeOf, walkPatchers,
-  type Arg, type Expr, type GNode, type Link, type Rate, type Spec, type Uid,
+  canForce, codeSubpatch, contentHash, copyDef, empty, EXPR, exprGraph, Graph, gridWords, LinkMap, LinkSet, LOOKUP, named, newSub, numberPorts, PARAM, portsOf, pyParse, reloadSub, renameName, renumberCells,
+  sortBy, sorted, sortedJson, SUB_DIR, subName, subState, substExpr, sumNames, SYSTEM_CONSTS, TextError, typeOf, walkPatchers,
+  type Arg, type Expr, type GNode, type Learn, type Link, type Rate, type Spec, type SubFiles, type SubState, type Uid,
 } from "../core";
-import { tagRect, type Rect } from "../view/layout";
+import { tagRect, type Part, type Rect } from "../view/layout";
 import { BOX_H, GRID_TITLE_H, textOf, WIDGET_SIZE } from "../view/text";
 import { BoxTextError, isIdent, legacyOnly, parseBoxText, words } from "./boxes";
 import { fromClipboard, instantiate, snapshot, toClipboard, type Snap } from "./clipboard";
 import { freeOffset, GAP, midpoint, overlap, segInRect, type Point } from "./geometry";
-import { nameArg, State, type Edit } from "./state";
+import { nameArg, State, type Edit, type Ref } from "./state";
 
 const COPY_KEYS = ["val", "w", "h", "flip", "learn", "cells", "rate", "params"] as const;     // wat er bij een kopie van een box meegaat
 export const ALIGN = ["links", "rechts", "boven", "onder", "midden horizontaal", "midden verticaal", "verdeel horizontaal", "verdeel verticaal"] as const;
@@ -171,6 +171,47 @@ export class Changes extends State {
     });
   }
 
+  // ---- MIDI-learn ------------------------------------------------------------------------------------------------------------------------
+  /** De boxen `uids` en de bediening erin waarvoor can waar is, in leesvolgorde: rij voor rij, van links naar rechts. */
+  reading(uids: Iterable<Uid>, can: (p: Part) => boolean): Ref[] {
+    const found = this.exists(uids).flatMap((uid) => { const b = this.box(uid); return [b, ...b.items].filter(can).map((p) => ({ ref: { uid, fid: p.fid }, at: p.at })); });
+    const rows: (typeof found)[] = [];
+    for (const f of sortBy(found, (x) => [x.at[1], x.at[0]])) {
+      const row = rows.at(-1);
+      if (row && f.at[1] <= row[0].at[1] + row[0].at[3] / 2) row.push(f);       // begint boven het midden van de eerste van de rij
+      else rows.push([f]);
+    }
+    return rows.flatMap((row) => sortBy(row, (x) => [x.at[0]])).map((x) => x.ref);
+  }
+  /** Koppelt bediening n (in box uid) aan een MIDI-bericht. */
+  setLearn(uid: Uid, n: GNode, learn: Learn) {
+    this.action(() => {
+      if (sortedJson(n.learn ?? null) === sortedJson(learn)) return;
+      n.learn = learn;
+      this.changed();
+      this.restructure();
+      this.settle([uid]);                              // het label maakt hem groter
+    });
+  }
+  /** De argumenten van midi-box uid, met het bericht waar ze vandaan komen. */
+  setArgs(uid: Uid, args: Arg[], learn: Learn) {
+    this.action(() => {
+      const n = this.graph.node(uid);
+      n.learn = learn;
+      n.args = args;
+      this.graph.pruneLinks();
+      this.changed();
+      this.restructure();
+    });
+  }
+  clearLearn(refs: Ref[]) {
+    this.action(() => {
+      for (const ref of refs) delete this.part(ref)?.n.learn;
+      this.changed();
+      this.restructure();
+    });
+  }
+
   // ---- kopieren en plakken ----------------------------------------------------------------------------------------------------------
   /** De selectie als tekst voor het klembord, of null als er niets geselecteerd is. */
   copy(): string | null {
@@ -264,8 +305,38 @@ export class Changes extends State {
     this.sel = new Set(uids);
     for (const l of [...this.selLinks]) this.selLinks.delete(l);
   }
+  // ---- subpatches als bestand ------------------------------------------------------------------------------------------------------------
+  /** De map subpatchers/ van het project, of null: een los bestand. */
+  files: SubFiles | null = null;
+  private fileOf(name: string): Graph | null { return this.files?.read(name) ?? null; }
+  /** De enige geselecteerde box, als het een subpatch met een naam is. */
+  private oneSub(): GNode | null {
+    const [u] = this.sel, n = this.sel.size === 1 ? this.graph.nodes.get(u) : undefined;
+    return n && kindOf(n) === "sub" && subName(n) ? n : null;
+  }
+  /** Hoe de geselecteerde subpatch zich verhoudt tot zijn bestand, of null buiten een project. */
+  protected fileState(): SubState | null { const n = this.oneSub(); return n && this.files ? subState(n, this.files) : null; }
+  /** Alle boxen van deze subpatch krijgen de inhoud uit het bestand (Ctrl+Z zet terug). */
+  protected reloadFile(): boolean {
+    const n = this.oneSub(), name = n && subName(n)!, file = name ? this.fileOf(name) : null;
+    if (!file) { this.msg = `geen bestand voor '${name}' in ${SUB_DIR}`; return false; }
+    return this.action(() => {
+      reloadSub(this.root, name!, file);
+      this.graph.pruneLinks();
+      this.changed();
+      this.restructure();
+      this.settle([...this.sel]);
+      this.msg = `'${name}' opnieuw geladen uit ${SUB_DIR}`;
+      return true;
+    });
+  }
+  /** De naam van de geselecteerde subpatch: zijn bestand wordt overschreven. */
+  get subLabel(): string | null { const n = this.oneSub(); return n && subName(n); }
+
+  /** Bestaat deze subpatch nog? */
+  has(path: Uid[]): boolean { return !!path.reduce<Graph | undefined>((g, u) => g?.nodes.get(u)?.sub, this.root); }
   /** Doet f alsof een andere subpatch open is. */
-  private within<T>(path: Uid[], f: () => T): T {
+  within<T>(path: Uid[], f: () => T): T {
     const keep = this.path;
     this.path = path;
     this.changed();
@@ -480,7 +551,11 @@ export class Changes extends State {
     if (spec.kind === "sub" && before && !empty(wasParams)) this.renameValue(n, wasParams, params);
     if (spec.kind === "sub" && (ed.uid === null || wasSub !== args[0] || (t.named && t.sub))) {     // nieuw, hernoemd of andere inhoud: deelt met de andere van die naam
       const other = this.patcherNodes().find((m) => m !== n && subName(m) === subName(n));
-      if (other?.synced) n.synced = other.synced; else delete n.synced;
+      if (other?.synced) n.synced = other.synced;
+      else {
+        const file = this.fileOf(subName(n)!), hash = file && contentHash(file);
+        if (hash && hash === contentHash(n.sub!)) n.synced = hash; else delete n.synced;
+      }
     }
     if (spec.kind === "port") numberPorts(g, false);   // [in] zonder nummer: het eerste vrije
     this.changed();
@@ -550,7 +625,7 @@ export class Changes extends State {
   private subText(text: string, ed: Edit): Typed | null {
     const word = words(text)[0], rest = text.slice(word.length).trim(), low = word.toLowerCase(), subs = new Map<string, GNode>();
     for (const m of this.patcherNodes()) { const k = subName(m); if (k !== null && !subs.has(k)) subs.set(k, m); }
-    const oldName = isIdent(word) && legacyOnly(word) && subs.has(word);           // metro is een oude nodenaam, maar er is een subpatch metro: die wint
+    const oldName = isIdent(word) && legacyOnly(word) && (subs.has(word) || !!this.fileOf(word));           // metro is een oude nodenaam, maar er is een subpatch metro: die wint
     if (!oldName && (!isIdent(word) || LOOKUP.has(low) || ["sub", "in", "out", "for", "loop"].includes(low) || /^=(?!=)/.test(rest))) return null;
     const node = ed.uid === null ? undefined : this.graph.nodes.get(ed.uid), isSub = kindOf(node) === "sub", same = isSub && subName(node!) === word, have = subs.get(word);
     const sub = (args: Arg[], body: Graph | null, params: Params = {}): Typed => ({ spec: named("patcher"), args, sub: body, params, named: true });
@@ -560,7 +635,7 @@ export class Changes extends State {
       return sub([word], same || !have ? null : have.sub!, pairs);
     }
     if (value !== null) {                              // [fb 0.5]
-      if (have) throw new BoxTextError(`'${word}' is al een subpatch: kies een andere naam voor de parameter`);
+      if (have || this.fileOf(word)) throw new BoxTextError(`'${word}' is al een subpatch: kies een andere naam voor de parameter`);
       const is = (n: GNode | undefined) => kindOf(n) === "param" && n!.args[0] === word;
       if (!is(node) && [...this.graph.nodes.values()].some(is)) throw new BoxTextError(`parameter '${word}' bestaat hier al`);
       return { spec: PARAM, args: [word, value], sub: null, params: {}, named: true };
@@ -568,6 +643,8 @@ export class Changes extends State {
     if (!rest) {
       if (same) return sub([...node!.args], null);     // niets veranderd
       if (have) return sub([word], have.sub!);         // nog een box van die subpatch
+      const file = isSub ? null : this.fileOf(word);
+      if (file) return sub([word], file);              // een subpatch die als bestand in het project staat
       if (isSub) return sub([word], null);             // hernoemen
       try { parseBoxText(text, this.names(text)); } catch (e) {
         if (e instanceof BoxTextError) throw new BoxTextError(`${e.message}; een nieuwe subpatch: sub ${word}`);
@@ -576,6 +653,7 @@ export class Changes extends State {
       return null;
     }
     if (have) throw new BoxTextError(`'${word}' bestaat al: typ ${word} voor nog een box van deze subpatch, of kies een andere naam`);
+    if (this.fileOf(word)) throw new BoxTextError(`'${word}' bestaat al als bestand in ${SUB_DIR}: typ ${word} om hem te gebruiken, of kies een andere naam`);
     return sub([word], codeSubpatch(rest, this.names(rest, true)));
   }
 }

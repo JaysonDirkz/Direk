@@ -131,6 +131,7 @@ const OPS: Record<string, (r: Any) => Any> = {
   box_to: (r) => D.boxToText(D.TYPES.get(r.id)!, r.args),
   expr_graph: (r) => graphOut(D.exprGraph(r.t, r.lv)),
   code: (r) => graphOut(D.codeSubpatch(r.t, r.lv)),
+  hash: (r) => D.contentHash(graphIn(r.g)),
   dumps: (r) => D.dumps(r.d),
   loads: (r) => D.loads(r.t),
   eval: (r) => D.evalExpr(r.t, env(r.env)),

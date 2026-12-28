@@ -1,7 +1,7 @@
 /** De toestand van het canvas: de patch, wat er open en geselecteerd is, ongedaan maken, en waar alles zit (editor/canvas.py). Zonder scherm,
  *  dus los te testen. change.ts bewerkt, mouse.ts is de muis. */
 import {
-  cmpSeq, Graph, gridCells, linkKey, LinkSet, LIM, pruneAll, sameLink, shareSubpatches, sorted, sortedJson, stateIndex, SYSTEM_CONSTS, LOOKUP, typeOf,
+  cmpSeq, Graph, gridCells, linkKey, LinkSet, LIM, pruneAll, sameLink, shareSubpatches, sorted, sortedJson, stateIndex, SYSTEM_CONSTS, LOOKUP, typeOf, walkFids,
   type Arg, type Cell, type GNode, type GraphDict, type Link, type Uid,
 } from "../core";
 import { enter, limitsOf, makeBox, numField, opens, rootPlace, tagRect, valueOf, wraps, type Box, type Part, type Pin, type Place, type Rect, type Scene, type Wire } from "../view/layout";
@@ -21,7 +21,7 @@ let hits = 1 + Math.floor(Math.random() * 1e6);        // kliktellers: een wille
 export type Change = { k: "structure" } | { k: "value"; n: GNode; click: boolean };
 /** Een bediening: de box waar hij in zit en zijn nummer in de platte graph. Blijft kloppen als de indeling opnieuw gemaakt wordt. */
 export interface Ref { uid: Uid; fid: Uid }
-export type Hit = { k: "outlet" | "inlet"; uid: Uid; slot: number } | { k: "box"; uid: Uid } | { k: "resize"; uid: Uid; w: boolean; h: boolean } | { k: "slider" | "value" | "press"; uid: Uid; p: Part }
+export type Hit = { k: "outlet" | "inlet"; uid: Uid; slot: number } | { k: "box"; uid: Uid; at?: Point } | { k: "resize"; uid: Uid; w: boolean; h: boolean } | { k: "slider" | "value" | "press"; uid: Uid; p: Part }
   | { k: "link"; link: Link };
 export type Drag =
   | { k: "link"; from?: { uid: Uid; out: number }; to?: { uid: Uid; slot: number }; start: Point; cur: Point; moved?: boolean; hang?: boolean; rewire?: Loose[] }
@@ -350,7 +350,7 @@ export class State {
       if (p && p !== b && k) return { k, uid, p };
       if (!b.level && (b.widget === "knob" || px > x + EDGE) && (b.widget === "num" ? py > y + 2 : b.widget === "knob" ? py > y + KNOB_HEAD : (b.widget === "slider" || b.widget === "momentary") && py > y + EDGE && py < y + tag[3]))
         return { k: USABLE[b.widget!], uid, p: b };
-      return { k: "box", uid };
+      return { k: "box", uid, at: [px, py] };
     }
     const link = this.linesNear([px - HIT, py - HIT, 2 * HIT, 2 * HIT]).find(({ pts }) => pts.some((p, k) => k > 0 && segDist(px, py, pts[k - 1], p) <= HIT))?.link;
     return link ? { k: "link", link } : null;
@@ -359,6 +359,15 @@ export class State {
   partAt(uid: Uid, x: number, y: number): Part | null {
     const b = this.box(uid);
     return b.items.findLast((p) => inside(p, x, y)) ?? (b.widget ? b : null);
+  }
+  /** Het onderdeel dat bij h hoort, of null: de box zelf. */
+  focusAt(h: Hit): Part | null { return "p" in h ? h.p : h.k === "box" && h.at ? this.partAt(h.uid, ...h.at) : null; }
+  /** De nummers in de platte graph van box u en alles wat erin zit. */
+  fids(u: Uid): Uid[] {
+    this.box(u);
+    const { base, env } = this.place!, g = new Graph();
+    g.nodes.set(u, this.graph.node(u));
+    return [...walkFids(g, base, env)].map(([f]) => f);
   }
   /** Het onderdeel waar ref naar wijst, of null als het er niet meer is. */
   part(ref: Ref | null): Part | null {

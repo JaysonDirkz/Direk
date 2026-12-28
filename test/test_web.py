@@ -90,7 +90,7 @@ def main():
     pages = {}
     fake, *made = bundle("fakedaisy", "--format=iife")
     todo = [made]
-    for name in ("page", "pageedit"):
+    for name in ("page", "pageedit", "pagedaisy", "pagefiles"):
         js_, *built = bundle(name)
         pages[name] = js_, fake
         todo.append(built)
@@ -99,7 +99,8 @@ def main():
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
                   ("bewerken als in de Python-editor", pool.submit(edits)),
                   ("alleen een stand sturen", pool.submit(turns)), ("bedienen in een browser", pool.submit(page, "page")),
-                  ("bewerken in een browser", pool.submit(page, "pageedit"))]
+                  ("bewerken in een browser", pool.submit(page, "pageedit")),
+                  ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles"))]
         code, text = tool("esbuild/bin/esbuild", "test/compare.ts", "--bundle", "--platform=node", "--format=esm", "--target=node18", f"--outfile={js}", "--log-level=warning")
         check("bouwen", code, text or "goed")
         for what, *rest in pool.map(both, SUITES + RANDOM) if not code else ():

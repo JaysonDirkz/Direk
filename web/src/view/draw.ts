@@ -13,7 +13,7 @@ import type { Answer, Ask } from "./tileworker";
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
 const REPAINT_MAX = 400;                               // hoogstens zoveel plekken meteen bijwerken; is het meer, dan maakt de thread de tegels opnieuw
 // Stippen op een draad waarvan de waarde verandert (tijden in ms, maten in css-pixels; ver uitgezoomd even groot en even dicht op het scherm)
-const HOLD = 250, FADE = 350, SPEED = 70, GAP = 26, DOT = 5, DOTS_MAX = 2000;
+const COST_WARN = 10, HOLD = 250, FADE = 350, SPEED = 70, GAP = 26, DOT = 5, DOTS_MAX = 2000;
 const STIP = new OffscreenCanvas(32, 32);              // een kant-en-klare stip: duizenden cirkels tekenen duurt te lang
 { const g = STIP.getContext("2d")!; g.fillStyle = C.live; g.arc(16, 16, 15, 0, 2 * Math.PI); g.fill(); }
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
@@ -27,6 +27,12 @@ export interface Values {
   cells(g: Graph, l: Link): number[];
   moved(cell: number): number;
   flashed: Map<GNode, number>;
+  /** Hoeveel procent van een blok deze box kost, als dat gemeten wordt. */
+  cost(b: Box): number | null;
+  /** Loopt deze subpatch niet gelijk met zijn bestand? */
+  unsynced(b: Box): boolean;
+  /** Wat op MIDI-learn wacht. */
+  readonly learning: { part: Part; text: string } | null;
 }
 /** Waar de muis is en wat eronder ligt (unit: de stap van het cijfer van een getalbox), en de boxen met een fout. */
 export interface Hand { mouse: Point | null; keys: Keys; hover: Hit | null; unit: number; bad: Set<Uid> }
@@ -226,6 +232,7 @@ export class Renderer {
       for (const p of b.items) if (p.widget && hits(p.at, x0, y0, x1, y1)) this.drawWidget(g, p, letters);
       for (const p of isGrid(b) ? [b] : b.items) if (isGrid(p)) this.drawChosen(g, p, b);
     }
+    this.drawMarks(g, seen, letters, y0);
     this.drawEdit(g, seen);
     const { held } = this;
     if (held && (held.widget === "slider" || (held.grid && held.widget === "knob"))) this.drawBubble(g, held);
@@ -253,6 +260,37 @@ export class Renderer {
     for (const w of same(cv.selLinks)) this.line(g, w);
     g.strokeStyle = C.live;
     for (const w of same(into)) this.line(g, w);
+  }
+  /** Boven een box: zijn rekentijd, of waar MIDI-learn op wacht; en een teken bij een subpatch die van zijn bestand verschilt. */
+  private drawMarks(g: Ctx, seen: Box[], letters: boolean, y0: number) {
+    const { values } = this, { learning } = values;
+    for (const b of seen) {
+      const [x, y, w] = b.at, cost = letters ? values.cost(b) : null;
+      if (values.unsynced(b)) {
+        g.fillStyle = C.wireDelay;
+        g.beginPath();
+        g.moveTo(x + w - 11, y);
+        g.lineTo(x + w, y);
+        g.lineTo(x + w, y + 11);
+        g.fill();
+      }
+      if (cost === null || learning) continue;
+      g.fillStyle = cost >= COST_WARN ? C.error : C.dim;
+      g.fillText(cost < 9.95 ? `${cost.toFixed(1)}%` : `${Math.round(cost)}%`, x, y - 8);
+    }
+    if (!learning) return;
+    const { part, text } = learning, [x, y, w, h] = part.at, box = seen.find((b) => b.fid === part.fid || b.items.includes(part)), top = (box ?? part).at;
+    g.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 160);
+    g.strokeStyle = C.borderLearned;
+    g.lineWidth = 3;
+    g.strokeRect(x - 2, y - 2, w + 4, h + 4);
+    g.globalAlpha = 1;
+    g.fillStyle = C.bubble;
+    const at = Math.max(top[1] - 21, y0 + 2);          // (altijd in beeld)
+    g.fillRect(top[0], at, text.length * CHAR_W + 8, 18);
+    g.fillStyle = C.text;
+    g.fillText(text, top[0] + 4, at + 9.5);
+    this.redraw();                                     // (het knippert)
   }
   private drawEdit(g: Ctx, seen: Box[]) {
     const { cv, hand } = this, d = cv.drag, frame = (r: Rect, color: string, out = 1) => { g.strokeStyle = color; g.strokeRect(r[0] - out, r[1] - out, r[2] + 2 * out, r[3] + 2 * out); };

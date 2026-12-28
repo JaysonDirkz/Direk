@@ -17,6 +17,8 @@ export interface Actions {
   menu(items: string[], e: MouseEvent): void;
   finish(): void;                                      // het tekstveld sluiten; geldige tekst geldt
   redraw(): void;
+  /** Esc: stopt wat er loopt (MIDI-learn). False: er liep niets. */
+  stop(): boolean;
 }
 
 export class Hands {
@@ -136,7 +138,7 @@ export class Hands {
   private key(e: KeyboardEvent) {
     this.shift(e);
     const { target } = e;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
     const f = this.action(e);
     if (!f) return;
     e.preventDefault();
@@ -153,14 +155,14 @@ export class Hands {
     }
     if (!ctrl && !alt && !shift && /^[0-9.-]$/.test(key) && cv.typeNum(key)) return () => {};
     if (cv.typing || cv.drag) return null;
-    if (ctrl) return alt ? null : { KeyZ: choose(shift ? "redo" : "undo"), KeyY: choose("redo"), KeyE: choose(shift ? "encapsulate_if" : "encapsulate"), KeyA: choose("all") }[code] ?? null;
+    if (ctrl) return alt ? null : { KeyZ: choose(shift ? "redo" : "undo"), KeyY: choose("redo"), KeyE: choose(shift ? "encapsulate_if" : "encapsulate"), KeyA: choose("all"), KeyS: choose(shift ? "file_as" : "file_save"), KeyO: choose("file_open") }[code] ?? null;
     if (alt) {
       const mode = ALIGN_KEYS[code];
       if (!mode || (shift && !mode.startsWith("midden"))) return null;
       return choose(`align:${shift ? mode.replace("midden", "verdeel") : mode}`);
     }
     if (ARROWS[key] && cv.sel.size) return () => cv.nudge(ARROWS[key][0] * (shift ? NUDGE : 1), ARROWS[key][1] * (shift ? NUDGE : 1));
-    if (shift) return null;
+    if (shift) return code === "KeyL" ? choose("unlearn") : null;
     switch (key.length === 1 ? key.toLowerCase() : key) {
       case "n": return choose("new");
       case "Enter": case "F2": return choose("rename");
@@ -170,7 +172,9 @@ export class Hands {
       case "r": return choose("cycle");
       case "b": return choose("block");
       case "f": return choose("fit");
-      case "Escape": return () => {                    // eerst de selectie opheffen, dan een subpatch terug
+      case "l": return choose("learn");
+      case "F1": return choose("help");
+      case "Escape": return this.act.stop() ? () => {} : () => {                    // eerst de selectie opheffen, dan een subpatch terug
         if (!cv.sel.size && !cv.selLinks.size) return cv.leave();
         cv.sel = new Set();
         for (const l of [...cv.selLinks]) cv.selLinks.delete(l);

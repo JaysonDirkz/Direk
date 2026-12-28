@@ -1,35 +1,43 @@
 /** De webpagina van Direk: een patch bekijken, bedienen en bewerken, op de Daisy of uit een bestand. Alles zit in een HTML-bestand (tools/build_web.py). */
-import { dumps, Graph, GraphError, LIM, loads, SETTINGS, typeOf, type GraphDict } from "./core";
+import { dumps, firstSubs, Graph, GraphError, LIM, loads, SETTINGS, sortedJson, SUB_DIR, SUB_TEXT, subName, subStates, typeOf, type SubState, type Uid } from "./core";
 import { Canvas } from "./edit/mouse";
+import { Footer } from "./footer";
 import { Hands } from "./hands";
+import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
-import { contextMenu, editMenu, Menu } from "./menu";
-import { countBoxes, Session } from "./session";
+import { choice, contextMenu, editMenu, fileMenu, Menu } from "./menu";
+import { DaisyPanel, Help, Log } from "./panels";
+import { EXT, patchesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
+import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
 import { TextField } from "./textfield";
-import { tip } from "./tips";
+import { tip, type About } from "./tips";
 import { Renderer, type Hand } from "./view/draw";
-import { limitsOf, tagRect, valueOf, type Part, type Scene } from "./view/layout";
+import { limitsOf, tagRect, valueOf, type Box, type Part, type Scene } from "./view/layout";
 import { textOf } from "./view/text";
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
-interface FileHandle { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(t: string): Promise<void>; close(): Promise<void> }> }
-interface Pickers { showOpenFilePicker?(o: object): Promise<FileHandle[]>; showSaveFilePicker?(o: object): Promise<FileHandle> }
+interface Pickers { showOpenFilePicker?(o: object): Promise<FileHandle[]>; showSaveFilePicker?(o: object): Promise<FileHandle>; showDirectoryPicker?(o: object): Promise<DirHandle> }
 const pickers = window as unknown as Pickers, serial = (navigator as unknown as { serial?: SerialLike }).serial;
 const KIND = [{ description: "Direk-patch", accept: { "application/json": [".direk"] } }];
 
 // ---- wat je ziet ------------------------------------------------------------------------------------------------------------
 const cv = new Canvas(), hand: Hand = { mouse: null, keys: {}, hover: null, unit: 0, bad: new Set() }, NEW = "patch.direk";
-let name = NEW, settings: Partial<GraphDict> = {};
+let name = NEW;
 let own = false;                                       // zelf geopend of nieuw gemaakt: gaat alleen met de knop naar de Daisy
 let mine = false;                                      // staat op de Daisy door de knop: wat hier staat is de goede versie
-let saved: unknown = null;                             // de stand van ongedaan maken toen hij het laatst bewaard was
+let saved: [mark: unknown, settings: string] = [null, ""];     // de stand van ongedaan maken en de instellingen toen hij het laatst opgeslagen was
+const project = new Project();
+cv.files = project;
 let views: [number, number, number][] = [];            // hoe je in de patches daarboven keek
 let link: Link | null = null;
 
 function status(text: string, bad = false) {
   $("status").textContent = $("status").title = text;
   $("status").className = bad ? "fout" : "";
+  log.add(text, bad);
 }
+const log = new Log($("meldingen"), $("nieuw"));
+$("status").onclick = $("nieuw").onclick = () => log.toggle();
 let queued = false;
 function redraw() {
   if (queued) return;
@@ -46,7 +54,8 @@ const session = new Session(() => link, {
   patch(g, file) {
     if (own || (g && (cv.edited || mine))) return null;
     if (!g) return cv.root.nodes.size ? null : cv.root;
-    show(g, file, session.settings);
+    project.loose();
+    show(g, file);
     return g;
   },
   edited: () => cv.edited || mine,
@@ -55,16 +64,30 @@ const session = new Session(() => link, {
     if (e) status(`${e.message}${session.live ? " (de vorige versie blijft spelen)" : ""}`, true);
     else if (wrong) status(session.live ? "de patch klopt weer en draait op de Daisy" : "de patch klopt weer");
     wrong = !!e;
+    footer.update();
     if (scene) view.show(scene);                       // de soort draden kan veranderd zijn
     redraw();
   },
-  live: buttons, values: redraw, status,
+  live(on) {
+    if (on && fresh) markSaved();
+    buttons();
+  },
+  values: redraw, status,
+  settings() { panel.update(); footer.update(); crumbs(); },
+  activity: (a) => footer.activity(a),
+  learned: (kind, ch, num) => learn.learned(kind, ch, num),
   looking(): number[] {                                          // ook de uitgang onder de muis: die heeft misschien geen draad
     const h = hand.hover, f = h?.k === "outlet" && cv.graph.nodes.has(h.uid) ? cv.box(h.uid).fid : null, c = f === null ? undefined : session.compiled?.outCell.get(f);
     return c === undefined ? view.looking() : [...view.looking(), c];
   },
-  stats(text, bad) { $("stats").textContent = text; $("stats").className = bad ? "fout" : ""; },
+  stats: (s) => footer.stats(s),
 });
+const learn = new Learn(cv, session, run, (text, bad) => { status(text, bad); redraw(); }), footer = new Footer($("onder"), session);
+const panel = new DaisyPanel($("instellingen"), session, (on) => remember("bewaren", on ? "ja" : "nee"));
+const missing: About["missing"] = (s) => !!session.can && ["op", "mc", "delay"].includes(s.kind) && !session.can.supported.has(s.id), help = new Help($("hulp"), missing);
+/** Voorkeuren in de browser; mag dat niet, dan gelden ze tot je de pagina sluit. */
+function remembered(key: string): string | null { try { return localStorage.getItem(`direk.${key}`); } catch { return null; } }
+function remember(key: string, v: string) { try { localStorage.setItem(`direk.${key}`, v); } catch { /* dan niet */ } }
 let wrong = false, scene: Scene | null = null;
 /** De thread voor de tegels; script en lettertype staan in de pagina zelf. */
 const data = (id: string) => $(id).textContent!, bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
@@ -74,17 +97,59 @@ document.fonts.add(font);
 const view = new Renderer($<HTMLCanvasElement>("c"), {
   get compiled() { return session.compiled; }, get live() { return session.live; }, get flashed() { return session.flashed; },
   view: (f, extra) => session.view(f, extra), cells: (g, l) => session.wireCells(g, l), moved: (c) => session.moved[c] ?? -Infinity,
+  get learning() { return learn.here; }, cost, unsynced: (b) => !!SUB_TEXT[stateOf(b) ?? "ok"],
 }, cv, hand, tiles, redraw);
 const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run), menu = new Menu($("menu"), choose);
 
+/** Rekentijd per box, uitgerekend zolang de meting en de tekening dezelfde zijn. */
+let costFor: [unknown, number, Map<Uid, number | null>] = [null, -1, new Map()];
+function cost(b: Box): number | null {
+  const all = session.costs;
+  if (!all) return null;
+  if (costFor[0] !== all || costFor[1] !== cv.version) costFor = [all, cv.version, new Map()];
+  let v = costFor[2].get(b.uid);
+  if (v === undefined) {
+    const some = cv.fids(b.uid).flatMap((f) => all.get(f) ?? []);
+    costFor[2].set(b.uid, (v = some.length ? some.reduce((x, y) => x + y) : null));
+  }
+  return v;
+}
+
+// ---- hoe de subpatches zich verhouden tot hun bestanden ----
+let states = new Map<string, SubState>(), statesFor = "", statesTimer = 0;
+const stateOf = (b: Box) => (b.spec.kind === "sub" ? states.get(subName(b.n) ?? "") : undefined);
+function compare() {
+  const key = `${cv.version} ${project.version}`;
+  if (key === statesFor) return;
+  statesFor = key;
+  states = project.active ? subStates(cv.root, project) : new Map();
+  redraw();
+}
+function compareSoon() {
+  if (project.active || states.size) { clearTimeout(statesTimer); statesTimer = window.setTimeout(compare, 200); }
+}
+let polling = false;
+setInterval(async () => {                              // ook een ander programma kan een bestand veranderen
+  if (!project.active || document.hidden || polling) return;
+  polling = true;
+  try { await project.poll(); } catch (e) { status(`${SUB_DIR} is niet te lezen: ${(e as Error).message}`, true); project.loose(project.file); }
+  polling = false;
+  if (!cv.drag) compare();
+}, 1000);
+/** Achter een melding: welke subpatches niet gelijk lopen met hun bestand. */
+const syncNote = (all: Map<string, SubState>): string => {
+  const off = [...all].filter(([, s]) => SUB_TEXT[s]).sort();
+  return off.length ? `; niet gelijk: ${off.map(([k, s]) => `${k} (${SUB_TEXT[s]})`).join(", ")}: rechtsklik op de box` : "";
+};
+
 /** Een andere patch op het scherm. Is het dezelfde als net (opnieuw verbonden), dan blijf je kijken waar je was. */
-function show(g: Graph, file: string, more: Partial<GraphDict>) {
+function show(g: Graph, file: string) {
   const again = file === name && shape(g) === shape(cv.root), path = again ? [...cv.path] : [], at = [view.x, view.y, view.z];
+  learn.stop();
   cv.setGraph(g);
   cv.maxNodes = LIM.out_cells;
   name = file;
-  settings = more;
-  saved = null;
+  fresh = true;
   mine = false;
   if (!again) views = [];
   for (const u of path) cv.enter(u);
@@ -94,7 +159,10 @@ function show(g: Graph, file: string, more: Partial<GraphDict>) {
   else view.fit();
 }
 const shape = (g: Graph): string => [...g.nodes].map(([u, n]) => `${u}:${n.type}${n.sub ? `(${shape(n.sub)})` : ""}`).join();
-const unsaved = () => saved !== cv.mark;
+let fresh = false;                                     // net van de Daisy gelezen: zijn instellingen komen nog
+const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings })];
+function markSaved() { saved = stand(); fresh = false; }
+const unsaved = () => stand().some((v, k) => v !== saved[k]);
 
 function buttons() {
   $("daisy").hidden = $("send").hidden = session.live || !link?.connected;
@@ -118,6 +186,7 @@ function refresh(all = false) {
     }
     shown.path = path;
   } else if (all || cv.version !== shown.version) view.show((scene = cv.scene()));
+  if (shown.version !== cv.version) compareSoon();
   shown.version = cv.version;
   crumbs();
   redraw();
@@ -138,6 +207,7 @@ function crumbs() {
 /** Voert een bewerking uit en laat de gevolgen zien: op het scherm en op de Daisy. Gaat er iets mis, dan blijft de patch zoals hij was. */
 function run(f: () => unknown) {
   let error: Error | null = null;
+  const { mark } = cv;
   shown.msg = cv.msg;
   try { f(); } catch (e) {
     cv.rollback();
@@ -153,6 +223,9 @@ function run(f: () => unknown) {
     session.root = cv.root;                            // (ongedaan maken geeft een nieuwe)
     session.edited();
   }
+  if (cv.mark !== mark) {                              // (ook een box verschuiven hoort bij wat er bewaard wordt)
+    session.touched();
+  }
   const d = cv.drag, held = d && "ref" in d ? cv.part(d.ref) : null;
   session.held = held?.fid ?? null;
   refresh();
@@ -163,7 +236,13 @@ function run(f: () => unknown) {
 
 /** Een keuze uit een menu of een sneltoets. */
 function choose(what: string) {
+  if (what.startsWith("file_")) return void attempt(() => files(what));
+  if (what === "help") return help.toggle();
+  if (what === "sub_tofile") return void attempt(subToFile);
+  if (what === "learn_one" || what === "unlearn_one") return what === "learn_one" ? learn.start(cv.focus) : run(() => learn.clear(cv.focus));
   run(() => {
+    if (what === "learn") return learn.start();
+    if (what === "unlearn") return learn.clear();
     const [x, y] = hand.mouse ?? view.world(view.width / 2, view.height / 2);
     if (what === "fit") return view.fit();
     if (what === "new") return cv.newBox(x, y);
@@ -181,6 +260,7 @@ function choose(what: string) {
 let menuAt: [number, number] | null = null;            // waar het menu geopend is: daar komt wat je plakt
 new Hands(view, cv, hand, {
   run, choose, redraw,
+  stop() { const { on } = learn; learn.stop("MIDI-learn gestopt"); return on; },
   menu(items, e) {
     menuAt = items.length ? null : view.world(e.offsetX, e.offsetY);
     menu.show(contextMenu(items), e.clientX, e.clientY);
@@ -190,6 +270,14 @@ new Hands(view, cv, hand, {
     if (cv.edit) run(() => cv.finishEdit(field.text));
   },
 });
+$("settings").onclick = () => panel.toggle();
+$("help").onclick = () => help.toggle();
+$("file").onclick = () => {
+  if (menu.open) return menu.close();
+  const r = $("file").getBoundingClientRect(), { items, off } = fileMenu(!!pickers.showDirectoryPicker);
+  if (cv.edit) run(() => cv.finishEdit(field.text));
+  menu.show(items, r.left, r.bottom + 4, off, $("file"));
+};
 $("edit").onclick = () => {
   if (menu.open) return menu.close();
   const { items, off } = editMenu(cv), r = $("edit").getBoundingClientRect();
@@ -198,7 +286,7 @@ $("edit").onclick = () => {
   menu.show(items, r.left, r.bottom + 4, off, $("edit"));
 };
 /** Het klembord van de computer: ook tussen twee vensters of editors. */
-const typing = (e: Event) => e.target instanceof HTMLTextAreaElement;
+const typing = (e: Event) => e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || (!!getSelection()?.toString() && !!document.querySelector(".venster:not([hidden])"));
 for (const kind of ["copy", "cut"] as const) {
   addEventListener(kind, (e) => {
     if (typing(e)) return;
@@ -217,9 +305,13 @@ addEventListener("paste", (e) => {
 });
 
 /** De uitleg verschijnt als de muis even stilstaat. */
+const about: About = {
+  wire: (l) => session.wire(cv.graph, l), output: (f) => session.output(f), shown: (f) => session.view(f), missing, sync: (k) => states.get(k),
+  get usb(): [number, number] { return [session.settings.usb_in ?? 0, session.settings.usb_out ?? 0]; },
+};
 let tipFor = "", tipTimer = 0, tipOn = false;
 function showTip() {
-  const h = cv.drag || cv.edit || menu.open ? null : hand.hover, key = h ? `${h.k}${"link" in h ? h.link : h.uid}${"slot" in h ? h.slot : "p" in h ? h.p.fid : ""}` : "";
+  const h = cv.drag || cv.edit || menu.open ? null : hand.hover, key = h ? `${h.k}${"link" in h ? h.link : h.uid}${"slot" in h ? h.slot : cv.focusAt(h)?.fid ?? ""}` : "";
   if (key !== tipFor) {
     tipFor = key;
     tipOn = false;
@@ -229,7 +321,7 @@ function showTip() {
   const box = $("uitleg"), gone = h && (h.k === "link" ? !cv.hasLink(h.link) : !cv.graph.nodes.has(h.uid));
   box.hidden = !tipOn || !h || !!gone || !hand.mouse;
   if (box.hidden) return;
-  const text = tip(cv, h!, (l) => session.wire(cv.graph, l), (f) => session.output(f)).join("\n"), [x, y] = hand.mouse!;
+  const text = tip(cv, h!, about).join("\n"), [x, y] = hand.mouse!;
   if (box.textContent !== text) box.textContent = text;
   box.style.left = `${Math.min(x * view.z + view.x + 14, innerWidth - box.offsetWidth - 6)}px`;
   box.style.top = `${Math.min(y * view.z + view.y + view.canvas.offsetTop + 18, innerHeight - box.offsetHeight - 6)}px`;
@@ -238,7 +330,7 @@ function showTip() {
 // ---- verbinden ----------------------------------------------------------------------------------------------------------------
 function offline(why: string, known: boolean) {
   $("connect").textContent = "Verbinden";
-  $("stats").textContent = "";
+  learn.stop();
   session.closed();
   buttons();
   redraw();
@@ -261,12 +353,21 @@ if (serial) {
 
 // ---- bestanden ----------------------------------------------------------------------------------------------------------------
 function openText(text: string, file: string) {
-  const data = loads(text), g = Graph.fromDict(data);
+  const data = loads(text), g = Graph.fromDict(data), settings: Settings = Object.fromEntries(SETTINGS.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
   own = true;
-  show(g, file, Object.fromEntries(SETTINGS.filter((k) => data[k] !== undefined).map((k) => [k, data[k]])));
-  status(`${file} geopend: ${countBoxes(g)} boxen (staat niet op de Daisy)${cv.msg ? `; ${cv.msg}` : ""}`);
+  show(g, file);
+  states = project.active ? subStates(cv.root, project) : new Map();
+  status(`${file} geopend: ${countBoxes(g)} boxen (staat niet op de Daisy)${cv.msg ? `; ${cv.msg}` : ""}${syncNote(states)}`);
   session.open(g, settings);
+  markSaved();
   run(() => {});
+}
+/** Een patch uit een projectmap. */
+async function openProject(dir: DirHandle, file: FileHandle) {
+  const text = await (await file.getFile()).text();
+  loads(text);                                         // (klopt hij niet, dan blijft alles zoals het was)
+  await project.open(dir, file);
+  openText(text, file.name);
 }
 /** Mag wat er op het scherm staat weg? */
 const mayLose = () => !unsaved() || confirm(`${name} is niet opgeslagen. Toch verdergaan?`);
@@ -283,57 +384,146 @@ function download(text: string) {
   Object.assign(document.createElement("a"), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const patchText = () => dumps({ ...cv.root.toDict(), ...settings });
+const patchText = () => dumps({ ...cv.root.toDict(), ...session.settings });
 
-/** Een knop; annuleren in een keuzevenster is geen fout. */
-function button(id: string, f: () => unknown) {
-  $(id).onclick = async () => {
-    try { await f(); } catch (e) {
-      if (!["AbortError", "NotFoundError"].includes((e as Error).name)) status((e as Error).message, true);
-    }
-  };
+let folder: { dir: DirHandle; files: FileHandle[] } | null = null;       // een map met meer patches: de keuze staat open
+async function openFolder(dir: DirHandle) {
+  const files = await patchesIn(dir), same = files.find((f) => stem(f.name) === dir.name);
+  if (!files.length) return status(`in de map ${dir.name} staat geen ${EXT}-bestand`, true);
+  if (files.length === 1) return openProject(dir, files[0]);
+  folder = { dir, files };
+  const r = $("file").getBoundingClientRect();
+  menu.show([...(same ? [same] : []), ...files.filter((f) => f !== same)].map((f) => [`file_pick:${f.name}`, f.name, ""]), r.left, r.bottom + 4);
 }
-button("connect", () => (link!.connected ? link!.leave() : link!.choose()));
-button("new", () => {
-  if (!mayLose()) return;
-  own = true;
-  show(new Graph(), NEW, {});
-  session.open(cv.root, {});
-  status("nieuwe patch: N of rechtsklikken maakt een box");
-  run(() => {});
-});
-button("open", async () => {
-  if (!mayLose()) return;
-  const f = pickers.showOpenFilePicker ? await (await pickers.showOpenFilePicker({ types: KIND }))[0].getFile() : await pickFile();
-  openText(await f.text(), f.name);
-});
-button("save", async () => {
-  const done = () => { saved = cv.mark; refresh(); };
-  if (!pickers.showSaveFilePicker) { download(patchText()); return done(); }
-  const h = await pickers.showSaveFilePicker({ suggestedName: name, types: KIND }), w = await h.createWritable();
-  await w.write(patchText());
-  await w.close();
+async function openHandle(h: FileHandle) {
+  const text = await (await h.getFile()).text();
+  loads(text);
+  project.loose(h);
+  openText(text, h.name);
+}
+/** Schrijft de patch, en in een project ook de subpatches die nieuw of hier veranderd zijn. */
+async function writePatch(h: FileHandle) {
+  const left = await project.saveSubs(cv.root);
+  await writeText(h, patchText());
+  project.file = h;
   ({ name } = h);
-  done();
-  status(`${h.name} opgeslagen`);
+  session.file = name;
+  markSaved();
+  statesFor = "";
+  compare();
+  refresh();
+  status(`${name} opgeslagen${project.active ? ` met ${SUB_DIR}` : ""}${syncNote(left)}`, left.size > 0);
+}
+async function saveLoose() {
+  if (!pickers.showSaveFilePicker) { download(patchText()); markSaved(); return refresh(); }
+  const h = await pickers.showSaveFilePicker({ suggestedName: name, types: KIND });
+  project.loose();
+  await writePatch(h);
+}
+/** In een map met subpatchers/ komt de patch erin; anders maken we er een map met zijn naam in. */
+async function saveProject() {
+  if (!pickers.showDirectoryPicker) return saveLoose();
+  let dir = await pickers.showDirectoryPicker({ mode: "readwrite" });
+  const there = async (f: Promise<unknown>) => f.then(() => true, (e: Error) => { if (e.name === "NotFoundError") return false; throw e; });
+  const inside = await there(dir.getDirectoryHandle(SUB_DIR)), typed = prompt(inside ? `Naam van de patch in project ${dir.name}:` : `Naam van de patch (er komt een map met die naam in ${dir.name}):`, stem(name))?.trim();
+  if (!typed) return;
+  const clean = stem(typed).replace(/[<>:"/\\|?*]/g, "_"), file = clean + EXT;
+  if (!inside) dir = await dir.getDirectoryHandle(clean, { create: true });
+  if ((await there(dir.getFileHandle(file))) && !(await project.file?.isSameEntry?.(await dir.getFileHandle(file))) && !confirm(`${file} bestaat al in ${dir.name}. Overschrijven?`)) return;
+  const h = await dir.getFileHandle(file, { create: true });
+  await project.open(dir, h, true);
+  await writePatch(h);
+}
+async function subToFile() {
+  const sub = cv.subLabel;
+  if (!sub || !firstSubs(cv.root).has(sub)) return;
+  await project.saveOne(cv.root, sub);
+  compare();
+  status(`'${sub}' opgeslagen in ${SUB_DIR} (het bestand is overschreven)`);
+}
+async function files(what: string) {
+  if (cv.edit) run(() => cv.finishEdit(field.text));
+  if (what === "file_save") return project.file ? writePatch(project.file) : saveLoose();
+  if (what === "file_as") return saveProject();
+  if (what === "file_loose") return saveLoose();
+  if (what.startsWith("file_pick:")) {
+    const f = folder?.files.find((h) => h.name === what.slice(10));
+    return f && openProject(folder!.dir, f);
+  }
+  if (!mayLose()) return;
+  if (what === "file_new") {
+    own = true;
+    project.loose();
+    show(new Graph(), NEW);
+    session.open(cv.root, {});
+    markSaved();
+    status("nieuwe patch: N of rechtsklikken maakt een box");
+    return run(() => {});
+  }
+  if (what === "file_project" && pickers.showDirectoryPicker) return openFolder(await pickers.showDirectoryPicker({ mode: "readwrite" }));
+  if (pickers.showOpenFilePicker) return openHandle((await pickers.showOpenFilePicker({ types: KIND }))[0]);
+  const f = await pickFile(), text = await f.text();
+  loads(text);
+  project.loose();
+  openText(text, f.name);
+}
+/** Een bestand of projectmap uit de Verkenner op de pagina. */
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  const item = [...(e.dataTransfer?.items ?? [])].find((i) => i.kind === "file") as (DataTransferItem & { getAsFileSystemHandle?(): Promise<Handle | null> }) | undefined;
+  if (!item) return;
+  const file = item.getAsFile(), handle = item.getAsFileSystemHandle?.();       // (straks mag dat niet meer)
+  void attempt(async () => {
+    const h = await handle;
+    if (h?.kind === "directory") return mayLose() && openFolder(h);
+    if (!file?.name.toLowerCase().endsWith(EXT)) return status(`dat is geen ${EXT}-bestand`, true);
+    if (!mayLose()) return;
+    if (h) return openHandle(h);
+    const text = await file.text();
+    loads(text);
+    project.loose();
+    openText(text, file.name);
+  });
+});
+
+// Een fout van ons: melden en doorwerken (dezelfde fout achter elkaar staat een keer in de lijst).
+addEventListener("error", (e) => status(`interne fout: ${e.message}`, true));
+addEventListener("unhandledrejection", (e) => status(`interne fout: ${(e.reason as Error)?.message ?? e.reason}`, true));
+
+/** Annuleren in een keuzevenster is geen fout. */
+async function attempt(f: () => unknown) {
+  try { await f(); } catch (e) { if ((e as Error).name !== "AbortError") status((e as Error).message, true); }
+}
+const button = (id: string, f: () => unknown) => { $(id).onclick = () => void attempt(f); };
+button("connect", async () => {
+  if (!link!.connected) return link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; });      // (niets gekozen)
+  await session.saveFirst();
+  await link!.leave();
 });
 button("send", () => {
   if (!session.ready) return status("de Daisy is nog niet klaar", true);
+  const said = $("status").textContent;
   if (!session.start(cv.root)) return;
   own = false;
   mine = true;
-  const want = settings.samplerate ?? 48000, block = settings.blocksize ?? 48, now = session.settings, differs = want !== (now.samplerate ?? 48000) || block !== (now.blocksize ?? 48);
-  status(`${name} draait op de Daisy; wat je verandert gaat er meteen heen${differs ? `. De Daisy blijft op ${(now.samplerate ?? 48000) / 1000} kHz en blok ${now.blocksize ?? 48} (de patch vraagt ${want / 1000} kHz, blok ${block})` : ""}`, differs);
+  session.file = name;
+  if ($("status").textContent === said) status(`${name} draait op de Daisy; wat je verandert gaat er meteen heen`);
 });
 button("daisy", () => {
   if (!mayLose()) return;
   own = false;
-  show(new Graph(), NEW, {});
+  project.loose();
+  show(new Graph(), NEW);
   session.open(cv.root, {});
   session.read();
 });
 button("fit", () => { view.fit(); redraw(); });
-addEventListener("beforeunload", (e) => { if (unsaved()) e.preventDefault(); });
+addEventListener("beforeunload", (e) => {              // de vraag van de browser geeft ook de tijd om de patch op de Daisy te bewaren
+  const waits = session.waiting;
+  if (waits) void session.save();
+  if (waits || unsaved()) e.preventDefault();
+});
 
 function size() {
   const c = view.canvas;
@@ -350,5 +540,7 @@ const partInfo = (p: Part) => {
   return { at: tagRect(p)[0], limits: plain ? null : limitsOf(p), value: plain ? 0 : valueOf(p) };
 };
 session.root = cv.root;
+session.autosave = remembered("bewaren") !== "nee";
+markSaved();
 run(() => {});
-Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, get link() { return link; }, get scene() { return scene; } } });      // voor de tests
+Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, get states() { return states; }, get link() { return link; }, get scene() { return scene; } } });      // voor de tests

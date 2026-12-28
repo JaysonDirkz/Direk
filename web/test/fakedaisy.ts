@@ -13,12 +13,17 @@ export class FakeDaisy extends EventTarget {
   commands: number[] = [];                             // alles wat er binnenkwam
   plugged = true; busy = false; lose = 0;              // lose: zoveel volgende DUMP-berichten kwijtraken
   opens = 0;
-  touched = 0;                                         // SAVE en META_WRITE: die mag de pagina nog niet sturen
+  touched = 0;                                         // SAVE en META_WRITE
+  rate = 48000; block = 48; usb = [0, 0]; ovl = 0; div = 100; flags = 2 | 4 | 8 | 16;      // instellingen
+  learning = 0; profiling = 0;                         // de laatste LEARN en PROFILE
+  saves = 0; failSave = false;                         // hoe vaak er bewaard is; failSave: het lukt niet
+  private kept: Pick<FakeDaisy, "prog" | "plen" | "watch" | "ctrl" | "cells" | "meta" | "rate" | "block" | "usb" | "ovl" | "div"> | null = null;
   wipes = 0;                                           // RESET: alleen als je zelf een andere patch stuurt
   readable: ReadableStream<Uint8Array> | null = null; writable: WritableStream<Uint8Array> | null = null;
   private out: ReadableStreamDefaultController<Uint8Array> | null = null;
   private rest: number[] = [];
 
+  EVT = EVT; CMD = CMD;
   // ---- de poort (Web Serial) -------------------------------------------------------------------------------------------------
   async getPorts() { return this.plugged ? [this] : []; }
   async requestPort() { return this; }
@@ -43,6 +48,22 @@ export class FakeDaisy extends EventTarget {
     if (event) this.dispatchEvent(new Event("connect"));
   }
 
+  /** Uit en weer aan: er draait wat er bewaard was. */
+  async reboot() {
+    this.unplug();
+    const k = this.kept;
+    if (k) Object.assign(this, structuredClone(k)); else { this.prog.fill(0); this.cells.fill(0); this.meta.fill(0); this.plen = this.watch = this.ctrl = 0; }
+    await new Promise((r) => setTimeout(r, 50));
+    this.plug();
+  }
+  private save() {
+    if (this.failSave) return this.send(EVT.ERROR, [SPEC.errors.BAD_CMD, ...u16(CMD.SAVE)]);
+    const { prog, plen, watch, ctrl, cells, meta, rate, block, usb, ovl, div } = this;
+    this.kept = structuredClone({ prog, plen, watch, ctrl, cells, meta, rate, block, usb, ovl, div });
+    this.saves++;
+    setTimeout(() => this.send(EVT.SAVED, []), 30);
+  }
+
   // ---- het protocol ------------------------------------------------------------------------------------------------------------
   send(evt: number, p: number[]) { this.out?.enqueue(encodeFrame(evt, p)); }
   private input(bytes: Uint8Array) {
@@ -63,16 +84,25 @@ export class FakeDaisy extends EventTarget {
     else if (cmd === CMD.PROG_WRITE) this.prog.set(p.subarray(2), v.getUint16(0, true));
     else if (cmd === CMD.PROG_COMMIT) [this.plen, this.watch, this.ctrl] = [0, 2, 4].map((i) => v.getUint16(i, true));
     else if (cmd === CMD.META_WRITE) this.meta.set(p.subarray(2), v.getUint16(0, true));
-    else if (cmd === CMD.DUMP) this.dump(p[0], v.getUint16(1, true), v.getUint16(3, true));
+    else if (cmd === CMD.SAVE) this.save();
+    else if (cmd === CMD.AUDIO) [this.rate, this.block] = [v.getUint32(0, true), v.getUint16(4, true)];
+    else if (cmd === CMD.OVERLOAD) this.ovl = p[0];
+    else if (cmd === CMD.SETTINGS) this.div = v.getUint16(2, true);
+    else if (cmd === CMD.LEARN) this.learning = p[0];
+    else if (cmd === CMD.PROFILE) this.profiling = p[0];
+    else if (cmd === CMD.USB_AUDIO && String(this.usb) !== String([...p])) {       // de computer ziet hem even verdwijnen
+      this.usb = [...p];
+      setTimeout(() => { this.unplug(); setTimeout(() => this.plug(), 100); }, 20);
+    } else if (cmd === CMD.DUMP) this.dump(p[0], v.getUint16(1, true), v.getUint16(3, true));
   }
   private pong(): number[] {
     const n = Math.max(...SPEC.nodes.map((x) => x.id)) + 1, bits = Array.from({ length: (n + 7) >> 3 }, () => 255);
-    return [SPEC.protocol_version, ...u16(this.cells.length), ...u16(LIM.out_cells), n, ...u16(this.prog.length), ...u16(this.meta.length), ...bits, ...u16(this.plen), ...u16(SPEC.report_hz), ...u16(1),
-      ...u32(48000), 0, ...u32(LIM.pool_fast_bytes), ...u32(LIM.pool_big_bytes), 0, 0, ...u16(48), ...u16(8), ...u16(128), 1, ...u32(48000)];
+    return [SPEC.protocol_version, ...u16(this.cells.length), ...u16(LIM.out_cells), n, ...u16(this.prog.length), ...u16(this.meta.length), ...bits, ...u16(this.plen), ...u16(SPEC.report_hz), ...u16(this.div),
+      ...u32(this.rate), this.flags, ...u32(LIM.pool_fast_bytes), ...u32(LIM.pool_big_bytes), 0, 0, ...u16(this.block), ...u16(8), ...u16(128), 3, ...u32(32000), ...u32(48000), ...u32(96000)];
   }
   private dump(kind: number, first: number, count: number) {
     const say = (p: number[]) => { if (this.lose > 0) this.lose--; else this.send(EVT.DUMP, p); };
-    if (kind === DUMP_HEAD) return say([DUMP_HEAD, ...u16(this.plen), ...u16(this.watch), ...u16(this.ctrl), 0, ...u16(this.meta.length), ...u32(48000), ...u16(48), 0, 0]);
+    if (kind === DUMP_HEAD) return say([DUMP_HEAD, ...u16(this.plen), ...u16(this.watch), ...u16(this.ctrl), this.ovl, ...u16(this.meta.length), ...u32(this.rate), ...u16(this.block), ...this.usb]);
     const all = { [DUMP_PROG]: this.prog, [DUMP_CELLS]: new Uint8Array(this.cells.buffer), [DUMP_META]: this.meta }[kind]!, part = all.slice(first, first + count);
     for (let o = 0; o < count; o += 64) say([kind, ...u16(first + o), ...part.subarray(o, o + 64)]);
     say([DUMP_END, kind, ...u16(first), ...u16(count), ...u32(crc32(part))]);
@@ -84,7 +114,7 @@ export class FakeDaisy extends EventTarget {
       this.send(EVT.CELLS, [...u16(a), some.length, ...some.flatMap(f32)]);
     }
   }
-  stats(late = 0, len = this.plen) { this.send(EVT.STATS, [SPEC.protocol_version, ...u16(late), ...u16(120), ...u16(len), ...u16(48), ...u32(48000)]); }
+  stats(late = 0, len = this.plen) { this.send(EVT.STATS, [SPEC.protocol_version, ...u16(late), ...u16(120), ...u16(len), ...u16(this.block), ...u32(this.rate)]); }
 
   /** Zet patch g erop, zoals de editor doet. */
   async load(g: Graph) {

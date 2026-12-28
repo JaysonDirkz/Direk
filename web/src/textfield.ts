@@ -41,7 +41,7 @@ export class TextField {
 
   private typed() {
     const t = this.area.value;
-    this.suggest(t.includes("\n") ? [] : suggestions(t, [...this.cv.patcherNames()].sort()));
+    this.suggest(t.includes("\n") ? [] : suggestions(t, [...new Set([...this.cv.patcherNames(), ...(this.cv.files?.names() ?? [])])].sort()));
     this.place();
   }
   private suggest(list: Suggestion[]) {

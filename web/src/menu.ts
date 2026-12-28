@@ -1,5 +1,6 @@
 /** De keuzes van het menu Bewerken en van het menu bij rechtsklikken. */
 import type { Canvas } from "./edit/mouse";
+import { canUnlearn, learnMode } from "./edit/learnable";
 import { opens } from "./view/layout";
 
 /** [actie, tekst, toets]; null is een streep. */
@@ -11,13 +12,17 @@ const ALL: Record<string, [string, string]> = {
   "rate:auto": ["Rate: automatisch", ""], "rate:block": ["Rate: per blok", ""], "rate:sample": ["Rate: per sample", "R wisselt"], "align:links": ["Links uitlijnen", "Alt+←"], "align:rechts": ["Rechts uitlijnen", "Alt+→"],
   "align:boven": ["Boven uitlijnen", "Alt+↑"], "align:onder": ["Onder uitlijnen", "Alt+↓"], "align:midden horizontaal": ["Midden onder elkaar", "Alt+H"], "align:midden verticaal": ["Midden naast elkaar", "Alt+V"],
   "align:verdeel horizontaal": ["Gelijk verdelen, naast elkaar", "Alt+Shift+H"], "align:verdeel verticaal": ["Gelijk verdelen, onder elkaar", "Alt+Shift+V"], fit: ["Alles in beeld", "F"], fix: ["Overlappende boxen uit elkaar", ""],
+  learn: ["MIDI-learn", "L"], unlearn: ["MIDI-learn loskoppelen", "Shift+L"], learn_one: ["MIDI-learn, alleen dit onderdeel", ""], unlearn_one: ["Dit onderdeel loskoppelen", ""],
+  sub_reload: ["Opnieuw laden uit bestand", ""], sub_tofile: ["Opslaan naar bestand (overschrijft)", ""],
+  file_new: ["Nieuwe patch", ""], file_open: ["Bestand openen…", "Ctrl+O"], file_project: ["Projectmap openen…", ""], file_save: ["Opslaan", "Ctrl+S"], file_as: ["Opslaan als project…", "Ctrl+Shift+S"],
+  file_loose: ["Opslaan als los bestand…", ""],
 };
 export const choice = (what: string): Choice => [what, ...ALL[what]];
 
 /** Een lijst met strepen tussen de groepen (uitlijnen, rate). */
 export function contextMenu(items: string[]): Choice[] {
   if (!items.length) return ["new", "paste", "all", "fit"].map(choice);
-  const group = (w: string) => (/^(align|rate):/.exec(w)?.[1] ?? (w === "turn" || w === "flip" ? "draai" : "")), list = items.flatMap((w) => (w === "delete" && !items.includes("block") ? ["copy", w] : [w]));
+  const group = (w: string) => (/^(align|rate):/.exec(w)?.[1] ?? (w === "turn" || w === "flip" ? "draai" : /learn/.test(w) ? "learn" : "")), list = items.flatMap((w) => (w === "delete" && !items.includes("block") ? ["copy", w] : [w]));
   return list.flatMap((w, k) => (k && group(w) !== group(list[k - 1]) ? [null, choice(w)] : [choice(w)]));
 }
 /** Het menu Bewerken: wat nu niet kan is grijs. */
@@ -30,8 +35,16 @@ export function editMenu(cv: Canvas): { items: Choice[]; off: Set<string> } {
   no(!cv.selLinks.size, "block");
   no(!n, "rename");
   no(!n || !opens(n), "enter");
-  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "enter", "encapsulate", "encapsulate_if"], ["flip", "block"], ["fit", "fix"]];
+  no(!cv.reading(sel, (p) => learnMode(p) !== null).length, "learn");
+  no(!cv.reading(sel, canUnlearn).length, "unlearn");
+  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "enter", "encapsulate", "encapsulate_if"], ["flip", "block"], ["learn", "unlearn"], ["fit", "fix"]];
   return { items: groups.flatMap((g, k) => [...(k ? [bar] : []), ...g.map(choice)]), off };
+}
+
+/** Het menu Bestand; folders: kan de browser mappen openen? */
+export function fileMenu(folders: boolean): { items: Choice[]; off: Set<string> } {
+  const groups = [["file_new"], ["file_open", "file_project"], ["file_save", "file_as", "file_loose"]];
+  return { items: groups.flatMap((g, k) => [...(k ? [null] : []), ...g.map(choice)]), off: new Set(folders ? [] : ["file_project", "file_as"]) };
 }
 
 /** Een open menu op het scherm. */
