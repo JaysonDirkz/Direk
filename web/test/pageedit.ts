@@ -210,24 +210,28 @@ async function main(page: string, script: string, shots?: string) {
     await js("fake.cells.fill(0.25, 0, 64)");
     await js("fake.report()");
     check("de waarde in de getalbox en op een draad", await b.until(`direk.session.view(${num}) === 0.25 && direk.cv.graph.links.some((l) => direk.session.wire(direk.cv.root, l)?.[0] === 0.25)`));
-    // ---- waarden: alleen onder de muis, en stippen op een draad waarvan de waarde verandert ----
+    // ---- waarden: alleen onder de muis, en een gloed op een draad waarvan de waarde verandert ----
     const live = () => js<number>(`(() => { const v = direk.view, a = direk.cv.outletAt(${noise}, 0), z = direk.cv.inletAt(${num}, 0), s = v.z * v.dpr, x = Math.min(a[0], z[0]) - 40, y = a[1] + 3;
       v.draw(); const d = v.g.getImageData((x * v.z + v.x) * v.dpr, (y * v.z + v.y) * v.dpr, (Math.abs(a[0] - z[0]) + 80) * s, (z[1] - a[1] - 6) * s).data;
-      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 20 && d[i + 1] > d[i + 2] + 20) n++; return n; })()`);
+      let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.min(d[i], d[i + 1], d[i + 2]) > 150) n++; return n; })()`);
     const wait = (ms: number) => js(`new Promise((r) => setTimeout(r, ${ms}))`);
     await b.mouse("Moved", 5, 700);
-    const dots = "direk.view.flowing().find((f) => f.cells[0] === direk.session.wireCells(direk.cv.root, direk.cv.graph.links.at(-1))[0]).run";
-    check("stippen als de waarde verandert", (await js("fake.cells.fill(0.5, 0, 64)"), await b.until("direk.session.cells[0] === 0.5")) && (await b.until(`(direk.view.draw(), ${dots}.dots[0] > 15)`)) && (await live()) > 4);
+    const flow = "direk.view.flowing().find((f) => f.cells[0] === direk.session.wireCells(direk.cv.root, direk.cv.graph.links.at(-1))[0]).run";
+    await wait(1000);                                 // de gloed van de vorige waarde is dan weg
+    check("een gloed als de waarde verandert", (await js("fake.cells.fill(0.5, 0, 64)"), await b.until("direk.session.cells[0] === 0.5")) && (await b.until(`(direk.view.draw(), ${flow}.glows[0] > 0.3)`)) && (await live()) > 4);
     await shot("bew-waarde");
-    check("een verandering is een stip", (await js<number>(`${dots}.dots.length`)) === 1, await js(`JSON.stringify(${dots})`));
+    check("een verandering is een keer gloeien", (await js<number>(`${flow}.glows.length`)) === 1, await js(`JSON.stringify(${flow})`));
     await wait(1500);
-    const sent = await js<number>(`${dots}.sent`);
+    const sent = await js<number>(`${flow}.sent`);
     await js("(async () => { for (let k = 0; k < 40; k++) { fake.cells.fill(k / 100, 0, 64); await new Promise((r) => setTimeout(r, 25)); } })()");
-    const many = (await js<number>(`${dots}.sent`)) - sent;
+    const many = (await js<number>(`${flow}.sent`)) - sent;
     check("snel achter elkaar: hoogstens vijf per seconde", many >= 3 && many <= 7, many);
+    const lengths = await js<number[]>(`(async () => { const v = direk.view, s = v.values, moved = s.moved, at = performance.now(); s.moved = () => at; const fs = v.flowing().filter((f) => f.cells.length); fs.forEach((f) => { f.run.glows = []; f.run.seen = -1; });
+      const t = new Map(); while (performance.now() - at < 1500 && t.size < fs.length) { v.draw(); for (const f of fs) if (!f.run.glows.length && !t.has(f)) t.set(f, performance.now() - at); await new Promise((r) => requestAnimationFrame(r)); } s.moved = moved; return fs.map((f) => t.get(f) ?? 0); })()`);
+    check("elke draad: ongeveer 0,6 seconde", lengths.length > 1 && lengths.every((t) => t > 550 && t < 800), lengths);
     await js("fake.cells.fill(0.5, 0, 64)");
     await wait(1500);
-    check("geen stippen en geen getal als hij gelijk blijft", (await live()) === 0, await live());
+    check("geen gloed en geen getal als hij gelijk blijft", (await live()) === 0, await live());
     check("en dan staat het tekenen stil", await js<boolean>("new Promise((r) => { const n = direk.view.frame; setTimeout(() => r(direk.view.frame === n), 200); })"));
     const [ox, oy] = await pin("outletAt", noise), [ix, iy] = await pin("inletAt", num);
     await b.mouse("Moved", (ox + ix) / 2, (oy + iy) / 2);
@@ -287,7 +291,7 @@ async function main(page: string, script: string, shots?: string) {
       return "";
     })()`);
     check("250 willekeurige bewerkingen", odd === "", odd);
-    await js("direk.view.flowing().forEach((f) => { f.run.dots = []; f.run.seen = Infinity; })");      // (een stip staat niet in de tegels)
+    await js("direk.view.flowing().forEach((f) => { f.run.glows = []; f.run.seen = Infinity; })");      // (de gloed staat niet in de tegels)
     check("ook dan kloppen de tegels", (diff = await js<number[]>(REDRAWN))[0] < 40, diff);
     await shot("bew-willekeurig");
 

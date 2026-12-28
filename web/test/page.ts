@@ -192,12 +192,13 @@ async function main(page: string, script: string, shots?: string) {
       const ms = await b.js<number>(`new Promise((ok) => { const v = direk.view, js = []; let n = 0; const f = () => { ${step}; const a = performance.now(); v.draw(); js.push(performance.now() - a); ++n < 60 ? requestAnimationFrame(f) : ok(js.sort((a, b) => a - b)[54]); }; requestAnimationFrame(f); })`);
       check(`groot ${name}: ${ms.toFixed(1)} ms per beeld`, ms < 8);  // (een beeld is 16,7 ms; beelden per seconde tellen kan niet betrouwbaar als alle tests tegelijk draaien)
     }
-    // alle draden veranderen de hele tijd: zoveel stippen als er mogen
+    // alle draden veranderen de hele tijd: zoveel gloed als er mogen
     const ms = await b.js<number>(`new Promise((ok) => { const v = direk.view, s = v.values, old = Object.getOwnPropertyDescriptors(s), js = []; let n = 0; v.fit();
       Object.defineProperties(s, { live: { value: true, configurable: true }, compiled: { value: { outCell: new Map() }, configurable: true }, cells: { value: () => [0], configurable: true }, moved: { value: () => performance.now(), configurable: true } });
-      const f = () => { const a = performance.now(); v.draw(); js.push(performance.now() - a); if (++n < 120) return requestAnimationFrame(f); window.stippen = v.flowing().reduce((t, x) => t + x.run.dots.length, 0); Object.defineProperties(s, old); v.flows = null; ok(js.slice(60).sort((a, b) => a - b)[54]); }; requestAnimationFrame(f); })`);
-    check(`3000 draden met stippen: ${ms.toFixed(1)} ms per beeld`, ms < 16 && (await b.js<number>("stippen")) > 3000, await b.js("stippen"));
-    console.log(`3000 draden met ${await b.js("stippen")} stippen: ${ms.toFixed(1)} ms per beeld`);
+      const flow = v.drawFlow; v.drawFlow = (...a) => { const t = performance.now(); flow.apply(v, a); js.push(performance.now() - t); };      // (alleen de gloed: in de rest wacht de browser soms op het scherm)
+      const f = () => { v.draw(); if (++n < 120) return requestAnimationFrame(f); delete v.drawFlow; window.gloed = v.flowing().reduce((t, x) => t + x.run.glows.length, 0); Object.defineProperties(s, old); v.flows = null; ok(js.slice(60).sort((a, b) => a - b)[54]); }; requestAnimationFrame(f); })`);
+    check(`3000 draden met gloed: ${ms.toFixed(1)} ms per beeld`, ms < 8 && (await b.js<number>("gloed")) >= 3000, await b.js("gloed"));
+    console.log(`3000 draden met ${await b.js("gloed")} gloed: ${ms.toFixed(1)} ms per beeld`);
     await b.until("[...direk.view.front.tiles].length > 5");
     await shot("groot");
     check("geen fouten in de pagina", !b.errors.length, b.errors);

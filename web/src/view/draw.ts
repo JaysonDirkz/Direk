@@ -12,10 +12,10 @@ import type { Answer, Ask } from "./tileworker";
 
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
 const REPAINT_MAX = 400;                               // hoogstens zoveel plekken meteen bijwerken; is het meer, dan maakt de thread de tegels opnieuw
-// Stippen op een draad waarvan de waarde verandert (tijden in ms, maten in css-pixels; ver uitgezoomd even groot en even dicht op het scherm)
-const COST_WARN = 10, SPEED = 130, GAP = 26, DOT = 7, DOTS_MAX = 2000;
-const STIP = new OffscreenCanvas(32, 32);              // een kant-en-klare stip: duizenden cirkels tekenen duurt te lang
-{ const g = STIP.getContext("2d")!; g.fillStyle = C.live; g.arc(16, 16, 15, 0, 2 * Math.PI); g.fill(); }
+// Een verandering op een draad is een zachte witte gloed die erdoorheen gaat (tijden in ms, maten in eenheden van de patch: hij schaalt mee met de draad).
+// GLOW: lagen over elkaar, elk [deel van de lengte, dikte, dekking]; samen lopen ze naar de randen weg.
+const COST_WARN = 10, TRAVEL = 600, EVERY = 200, PIECE = 8, GLOW_MAX = 1500;
+const GLOW = [[1, 5, 0.035], ...[1, 0.85, 0.7, 0.55, 0.4, 0.25].map((size) => [size, 1.8, 0.075])];
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
 
 /** Waar het tekenen de waarden vandaan haalt. */
@@ -39,9 +39,9 @@ export interface Hand { mouse: Point | null; keys: Keys; hover: Hit | null; unit
 
 type Ctx = CanvasRenderingContext2D;
 /** Een draad die kan bewegen: zijn cellen, de lengte langs de bocht en de punten daarvan. */
-interface Flow { c: Bend; box: Rect; cells: number[]; path: { length: number; to: number[]; pts: [number, number][] } | null; run: Run }
-/** De stippen op een draad: hoe ver elk is (de oudste eerst), hoeveel er al vertrokken, en tot welke verandering. */
-interface Run { dots: number[]; sent: number; seen: number }
+interface Flow { c: Bend; box: Rect; cells: number[]; path: { length: number; to: number[]; pts: [number, number][]; near: Nearby | null; open: boolean[] } | null; run: Run }
+/** De veranderingen die over een draad lopen: hoe ver elk is, van 0 tot 1 (de oudste eerst), hoeveel er al vertrokken, en tot welke verandering. */
+interface Run { glows: number[]; sent: number; seen: number }
 /** g: hij is hier bijgewerkt. stale: hij klopt niet meer, maar de nieuwe is nog onderweg. */
 interface Tile { image: ImageBitmap | OffscreenCanvas; g: OffscreenCanvasRenderingContext2D | null; used: number; stale: boolean }
 /** De tegels van een vergroting (scale: apparaatpixels per eenheid). */
@@ -51,11 +51,11 @@ export class Renderer {
   x = 20; y = 20; z = 1;                               // plek van de oorsprong (css-pixels) en vergroting
   private scene: Scene | null = null;
   private drawing = new Drawing();
-  private flows: Flow[] | null = null;                 // de draden van deze patch, en waar de boxen liggen: een stip loopt eronderdoor
+  private flows: Flow[] | null = null;                 // de draden van deze patch, en waar de boxen liggen: de gloed loopt eronderdoor
   private boxes: Nearby | null = null;
   private flowOf = new WeakMap<Wire, Flow>();
   private runs = new WeakMap<Link, Run>();             // blijft bij een draad, ook als er intussen iets anders aan de patch verandert
-  private flowed = 0;                                  // tot wanneer de stippen gelopen hebben
+  private flowed = 0;                                  // tot wanneer de gloed gelopen heeft
   private flowsFor: Compiled | null = null;
   private empty = true;                                // er is nog nooit iets getekend
   private version = 0;
@@ -230,7 +230,7 @@ export class Renderer {
     g.font = FONT;
     g.textBaseline = "middle";
     this.drawWires(g);
-    this.drawFlow(g, s, x0, y0, x1, y1);
+    this.drawFlow(g, x0, y0, x1, y1);
     for (const b of seen) {
       if (b.widget) this.drawWidget(g, b, letters);
       for (const p of b.items) if (p.widget && hits(p.at, x0, y0, x1, y1)) this.drawWidget(g, p, letters);
@@ -340,7 +340,7 @@ export class Renderer {
     if (!this.scene || !compiled || !this.values.live) return [];
     if (this.flowsFor !== compiled) { this.flows = null; this.flowOf = new WeakMap(); }
     this.flowsFor = compiled;
-    const { graph, wires } = this.scene, make = (w: Wire) => { const c = bend(w), cells = this.values.cells(graph, w.link), f: Flow = { c, box: around4(c), cells, path: null, run: this.runs.get(w.link) ?? { dots: [], sent: 0, seen: Math.max(...cells.map((x) => this.values.moved(x))) } }; this.runs.set(w.link, f.run); this.flowOf.set(w, f); return f; };
+    const { graph, wires } = this.scene, make = (w: Wire) => { const c = bend(w), cells = this.values.cells(graph, w.link), f: Flow = { c, box: around4(c), cells, path: null, run: this.runs.get(w.link) ?? { glows: [], sent: 0, seen: Math.max(...cells.map((x) => this.values.moved(x))) } }; this.runs.set(w.link, f.run); this.flowOf.set(w, f); return f; };
     return (this.flows ??= wires.map((w) => this.flowOf.get(w) ?? make(w)));
   }
   /** De cellen van de draden in beeld. */
@@ -348,45 +348,52 @@ export class Renderer {
     const [x0, y0] = this.world(0, 0), [x1, y1] = this.world(this.width, this.height);
     return this.flowing().flatMap((f) => (hits(f.box, x0, y0, x1, y1) ? f.cells : []));
   }
-  /** Elke verandering van de waarde op een draad is een stip, die een keer van uitgang naar ingang loopt. Er zit altijd GAP tussen twee stippen: wat er
-   *  intussen nog verandert, wordt samen de volgende. */
-  private drawFlow(g: Ctx, s: number, x0: number, y0: number, x1: number, y1: number) {
-    const { boxes } = this.scene!, now = performance.now(), k = Math.max(1, this.dpr / s), step = ((now - this.flowed) / 1000) * SPEED * k;
-    const busy: Flow[] = [];
+  /** Elke verandering van de waarde op een draad is een gloed, die een keer van uitgang naar ingang loopt, in TRAVEL ms, hoe lang de draad ook is.
+   *  Er vertrekt er hoogstens elke EVERY ms een: wat er intussen nog verandert, wordt samen de volgende. */
+  private drawFlow(g: Ctx, x0: number, y0: number, x1: number, y1: number) {
+    const now = performance.now(), step = (now - this.flowed) / TRAVEL, busy: Flow[] = [];
     let count = 0;
     this.flowed = now;
     for (const f of this.flowing()) {
-      const { run } = f;
+      const { run } = f, { glows } = run;
       let at = -Infinity;
       for (const cell of f.cells) at = Math.max(at, this.values.moved(cell));
-      if (!hits(f.box, x0, y0, x1, y1)) { run.seen = at; run.dots = []; continue; }
-      if (run.dots.length) {
-        const { length } = (f.path ??= measure(f.c)), { dots } = run;
-        for (let i = 0; i < dots.length; i++) dots[i] += step;
-        while (dots[0] >= length) dots.shift();
-      }
-      if (at > run.seen && !(run.dots.at(-1)! < GAP * k)) {            // (de laatste stip is de jongste)
+      if (!hits(f.box, x0, y0, x1, y1)) { run.seen = at; glows.length = 0; continue; }
+      for (let i = 0; i < glows.length; i++) glows[i] += step;
+      while (glows[0] >= 1) glows.shift();
+      if (at > run.seen && (!glows.length || glows.at(-1)! >= EVERY / TRAVEL)) {       // (de laatste is de jongste)
         run.seen = at;
-        run.dots.push(0);
+        glows.push(0);
         run.sent++;
       }
-      if (run.dots.length) busy.push(f);
-      count += run.dots.length;
+      if (glows.length) busy.push(f);
+      count += glows.length;
     }
     if (!count) return;
     let some = 1;
-    while (count / some > DOTS_MAX) some *= 2;         // alleen elke tweede, vierde, ... stip
-    const near = (this.boxes ??= new Nearby(boxes.map((b) => b.at))), r = (DOT * k) / 2;
+    while (count / some > GLOW_MAX) some *= 2;         // alleen elke tweede, vierde, ...
+    const near = (this.boxes ??= new Nearby(this.scene!.boxes.map((b) => b.at))), layers = GLOW.map(() => new Path2D());
     for (const f of busy) {
-      const { length, to, pts } = (f.path ??= measure(f.c)), { dots, sent } = f.run;
-      let j = to.length - 1;
-      dots.forEach((d, i) => {                         // van de ingang terug naar de uitgang
-        if ((sent - dots.length + i) % some || d >= length) return;
-        while (j > 1 && to[j - 1] > d) j--;
-        const t = (d - to[j - 1]) / (to[j] - to[j - 1] || 1), x = pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * t, y = pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * t;
-        if (x >= x0 && y >= y0 && x <= x1 && y <= y1 && !near.covers(x, y, r)) g.drawImage(STIP, x - r, y - r, 2 * r, 2 * r);
+      const { glows, sent } = f.run;
+      glows.forEach((part, i) => {
+        if ((sent - glows.length + i) % some) return;
+        const path = (f.path ??= measure(f.c)), half = Math.min(90, 7 + path.length * 0.09), mid = part * (path.length + 2 * half) - half;       // hij komt uit de box en verdwijnt in de volgende
+        if (path.near !== near) {
+          path.near = near;
+          path.open = path.pts.map(([x, y], j) => j > 0 && !near.covers((x + path.pts[j - 1][0]) / 2, (y + path.pts[j - 1][1]) / 2, 0));
+        }
+        GLOW.forEach(([size], n) => stretch(layers[n], path, mid - half * size, mid + half * size));
       });
     }
+    g.save();
+    g.strokeStyle = C.glow;
+    g.lineCap = "butt";
+    GLOW.forEach(([, width, alpha], n) => {
+      g.lineWidth = width;
+      g.globalAlpha = alpha;
+      g.stroke(layers[n]);
+    });
+    g.restore();
     this.redraw();
   }
 
@@ -496,7 +503,20 @@ const close = (t: Tile) => { if (!t.g) (t.image as ImageBitmap).close(); };
 /** De rechthoek om een bocht. */
 const around4 = (c: Bend): Rect => { const xs = [c[0], c[2], c[4], c[6]], ys = [c[1], c[3], c[5], c[7]], x = Math.min(...xs), y = Math.min(...ys); return [x, y, Math.max(...xs) - x, Math.max(...ys) - y]; };
 function measure(c: Bend): NonNullable<Flow["path"]> {
-  const n = 24, pts = Array.from({ length: n + 1 }, (_, i) => along(c, i / n)), to = [0];
+  const n = Math.max(6, Math.min(200, Math.ceil((Math.abs(c[6] - c[0]) + Math.abs(c[7] - c[1])) / PIECE))), pts = Array.from({ length: n + 1 }, (_, i) => along(c, i / n)), to = [0];
   for (let i = 1; i <= n; i++) to.push(to[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  return { length: to[n], to, pts };
+  return { length: to[n], to, pts, near: null, open: [] };
+}
+/** Het stuk van een draad van a tot b (langs de draad gemeten) bij een pad zetten; waar een box eroverheen ligt niet. */
+function stretch(p: Path2D, { to, pts, open, length }: NonNullable<Flow["path"]>, a: number, b: number) {
+  if (b <= 0 || a >= length) return;
+  let lo = 1, hi = to.length - 1, pen = false;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (to[m] <= a) lo = m + 1; else hi = m; }                 // het eerste stukje dat voorbij a eindigt
+  for (let j = lo; j < to.length && to[j - 1] < b; j++) {
+    if (!open[j]) { pen = false; continue; }
+    const [px, py] = pts[j - 1], [qx, qy] = pts[j], d = to[j] - to[j - 1] || 1, s = Math.max(0, (a - to[j - 1]) / d), e = Math.min(1, (b - to[j - 1]) / d);
+    if (!pen) p.moveTo(px + (qx - px) * s, py + (qy - py) * s);
+    p.lineTo(px + (qx - px) * e, py + (qy - py) * e);
+    pen = true;
+  }
 }

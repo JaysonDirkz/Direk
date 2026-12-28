@@ -120,9 +120,10 @@ async function main(page: string, script: string, shots?: string) {
     await js("fake.plug()");
     check("kabel er weer in: vanzelf verbonden", await live(6), await status());
     await set("Samplerate", "48000");
+    await js("window.gezegd = []; new MutationObserver(() => gezegd.push(document.getElementById('status').textContent)).observe(document.getElementById('status'), { childList: true }); 0");
     await js(`direk.openText(${JSON.stringify(JSON.stringify({ ...PATCH, samplerate: 16000 }))}, "traag.direk")`);
     await click("send");
-    check("een samplerate die de Daisy niet kan: de dichtstbijzijnde, met melding", (await until("fake.rate === 32000")) && (await status()).includes("32 kHz"), await status());
+    check("een samplerate die de Daisy niet kan: de dichtstbijzijnde, met melding", (await until("fake.rate === 32000 && gezegd.some((t) => t.includes('32 kHz'))")), await js("gezegd"));      // (daarna volgt meteen iets over de USB-indeling)
     await click("settings");
 
     // ---- kabel eruit terwijl je bewerkt, en intussen iets anders op de Daisy ----

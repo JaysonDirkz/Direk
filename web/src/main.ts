@@ -350,6 +350,7 @@ if (serial) {
     },
     frame: (cmd, p) => session.frame(cmd, p), closed: offline,
   });
+  status("seriële poorten zoeken…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
 } else {
   $("connect").disabled = true;

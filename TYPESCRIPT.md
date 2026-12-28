@@ -145,10 +145,10 @@ stap 4 en 5 ook de bedoeling zijn.
 - Klopt de patch even niet, dan blijft de vorige versie spelen; de box met de fout krijgt een rode rand.
 - Muis: slepen op een lege plek selecteert, het wiel zoomt, slepen met de middelste of rechter knop schuift, rechtsklikken geeft het menu.
 - Toetsen zoals in de Python-editor. Nieuwe patch heeft geen toets maar staat in het menu Bestand. Een subpatch open je met Ctrl+klik.
-- De waarde van een draad zie je als je er met de muis op staat. Elke verandering is een stip die een keer van uitgang naar ingang
-  loopt (wens van de gebruiker, 2026-12-28). Verandert de waarde vaker dan vijf keer per seconde, dan wordt wat ertussen valt samen een stip. De Daisy meldt zelf alleen meters en getalboxen; de cellen van de andere draden vraagt de pagina
+- De waarde van een draad zie je als je er met de muis op staat. Elke verandering is een zachte witte gloed die een keer van uitgang naar ingang
+  loopt, in 0,6 seconde, hoe lang de draad ook is (wens van de gebruiker, 2026-12-28). Verandert de waarde vaker dan vijf keer per seconde, dan gaat wat ertussen valt samen. De Daisy meldt zelf alleen meters en getalboxen; de cellen van de andere draden vraagt de pagina
   op, 20 keer per seconde en alleen van wat in beeld is. Op je sequencer kost dat geen meetbare cpu (17%), ook niet met alle 2048 cellen.
-  Een puls die tussen twee vragen valt, zie je niet. Veranderen alle 3000 draden steeds, dan kost tekenen 9 ms per beeld.
+  Een puls die tussen twee vragen valt, zie je niet. Veranderen alle 3000 draden steeds, dan kost de gloed 3 ms rekenwerk per beeld.
 - De vergelijking vond ook fouten in de Python-editor (onder andere een subpatch met draden kopiëren, en losse draden na het weghalen van een
   poort); die zijn daar hersteld. Drie soorten verschil zijn aanvaard: twee even dichtbije vrije plekken of uitlijnlijnen, en een liggende slider in een uitgerekte
   matrix, die de Python-editor als staand behandelt.
