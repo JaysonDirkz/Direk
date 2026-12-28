@@ -2476,27 +2476,24 @@ def test_profiler():
 
 
 def test_overload():
-    """OVERLOAD: de kern bewaart de modus (0..4) voor de firmware, ook in het opslagbeeld en in de dump-kop."""
+    """OVERLOAD: de kern bewaart de modus (0 of 1) voor de firmware, ook in het opslagbeeld en in de dump-kop."""
     g = Graph()
     g.connect(g.add_node("adc", [0], (0, 0)), g.add_node("dac", [0], (0, 40)), 0)
     h, dev, c = setup(g)
     ok("PONG: overbelastingsmodi bekend (bit 2)", connect(h)[1]["flags"] & 4)
     h.cmd("OVLMODE")
     ok("na het opstarten: modus 0", h.ovl == 0, str(h.ovl))
+    h.send(proto.msg_overload(1)); h.cmd("OVLMODE")
+    ok("OVERLOAD 1", h.ovl == 1 and not h.errors(), str((h.ovl, h.errors())))
     h.send(proto.msg_overload(2)); h.cmd("OVLMODE")
-    ok("OVERLOAD 2", h.ovl == 2 and not h.errors(), str((h.ovl, h.errors())))
-    h.send(proto.msg_overload(4)); h.cmd("OVLMODE")
-    ok("OVERLOAD 4", h.ovl == 4 and not h.errors(), str((h.ovl, h.errors())))
-    h.send(proto.msg_overload(2))
-    h.send(proto.msg_overload(5)); h.cmd("OVLMODE")
-    ok("OVERLOAD 5: BAD_VALUE, modus blijft", h.ovl == 2 and h.errors() and h.errors()[-1][0] == "BAD_VALUE", str((h.ovl, h.errors())))
+    ok("OVERLOAD 2 (bestaat niet meer): BAD_VALUE, modus blijft", h.ovl == 1 and h.errors() and h.errors()[-1][0] == "BAD_VALUE", str((h.ovl, h.errors())))
     h.events.clear()
     d = get_dump(h)
-    ok("dump-kop geeft de modus mee", d.get("ovl") == 2, str(d.get("ovl")))
+    ok("dump-kop geeft de modus mee", d.get("ovl") == 1, str(d.get("ovl")))
     h.send(proto.msg_save()); h.poll(10)
-    h.send(proto.msg_overload(1))
+    h.send(proto.msg_overload(0))
     h.cmd("REBOOT"); h.cmd("OVLMODE")
-    ok("bewaard en teruggeladen: modus 2 (niet de onbewaarde 1)", h.booted and h.ovl == 2, str((h.booted, h.ovl)))
+    ok("bewaard en teruggeladen: modus 1 (niet de onbewaarde 0)", h.booted and h.ovl == 1, str((h.booted, h.ovl)))
     h.events.clear()
     h.cmd("OVLDECL 0")
     h.send(proto.msg_overload(1))
@@ -2550,12 +2547,12 @@ def test_usb_audio():
         h.misc = [m for m in h.misc if m != "HP"]
         ok(f"usb {a}x{b}: de firmware zet het een keer om", h.misc[0] == f"USB {a} {b}" and len(h.misc) == 2, str(h.misc)); h.misc.clear()
         check("process", a, b, h.run(48))
-        for m in range(5):
+        for m in range(2):
             h.send(proto.msg_overload(m)); h.cmd("HLOOP 4"); h.cmd("HRUN 48 10"); h.cmd("HRUN 48 10")
             check(f"Host modus {m}", a, b, h.out)
     # te zwaar, in elke modus: alleen kanalen die er zijn, en stilte in modus 1
     h.send(proto.msg_usb_audio(2, 6))
-    for m in range(5):
+    for m in range(2):
         h.send(proto.msg_overload(m)); h.cmd("HLOOP 5")
         for _ in range(12):
             h.cmd("HRUN 48 1500")
@@ -2616,13 +2613,13 @@ def test_audio_modes():
     h.cmd("HRUN 8 200")
     st = h.of("STATS"); h.poll(5000); s = proto.decode_stats(h.of("STATS")[-1])
     ok("STATS: samplerate, blok en te laat (200 us in 166)", (s["sample_rate"], s["blocksize"], s["overruns"]) == (48000, 8, 1), str(s))
-    # de overbelastingsmodi met een blok van 128: 25 us per sample past niet (20,8), dus modus 4 rekent er minder
-    h.send(proto.msg_audio(48000, 128)); h.send(proto.msg_overload(4)); h.cmd("HLOOP 2")
-    for _ in range(60):
-        h.cmd("HRUN 128 10 2500")
-    h.misc.clear(); h.cmd("HLEN"); n = int(h.misc[-1].split()[1])
-    ok("modus 4 met een blok van 128: rekent minder samples, tot het past", 64 < n < 107, str(n))
-    ok("... en vult het hele blok", all(0 <= x < 1.001 for x in h.out[0]) and len(h.out[0]) == 128, str(h.out[0][-4:]))
+    # overbelasting met een blok van 128 (2667 us): te laat, dan het volgende blok stil
+    h.send(proto.msg_audio(48000, 128)); h.send(proto.msg_overload(1)); h.cmd("HLOOP 2")
+    h.cmd("HRUN 128 10"); h.cmd("HLOOP 3")                            # het te late blok hierboven afhandelen
+    h.cmd("HRUN 128 3000"); a = h.out[0]
+    h.cmd("HRUN 128 10"); b = h.out[0]
+    h.cmd("HLOOP 4"); h.cmd("HRUN 128 10")
+    ok("modus 1 met een blok van 128: stilte na een te laat blok, daarna weer geluid", any(a) and len(a) == 128 and b == [0.0] * 128 and any(h.out[0]), str((a[-4:], b[-4:], h.out[0][-4:])))
     h.close()
 
 
@@ -2690,25 +2687,9 @@ def test_host():
     h.cmd("HLOOP 3")
     d, _ = hrun(8, 10)
     ok("modus 1: te laat blok telt, dan stilte tot de hoofdlus draaide", a[0] == ramp and b[0] == [0.0] * 8 and c2[0] == [0.0] * 8 and d[0] == ramp, str((a[0], b[0], c2[0], d[0])))
-    mode(2)
-    a, _ = hrun(8, 500)
-    h.adc(0, [9.0])
-    b, _ = hrun(8, 10)
-    h.cmd("HLOOP 4")
-    d, _ = hrun(8, 10)
-    ok("modus 2: het vorige blok herhalen", b[0] == ramp and d[0] == [9.0] * 8, str((b[0], d[0])))
-    h.adc(0, ramp)
     mode(0)
     outs = [hrun(8, 500)[0][0] for _ in range(5)]
     ok("modus 0: 4 te laat doorrekenen, dan overslaan (uitgang onaangeroerd)", outs[:4] == [ramp] * 4 and outs[4] == M, str(outs))
-    mode(3)
-    a, _ = hrun(8, 500)
-    b, _ = hrun(8, 150)
-    half = [0.0, 0.0, 2.0, 2.0, 4.0, 4.0, 6.0, 6.0]
-    ok("modus 3: na een te laat blok halve snelheid", a[0] == ramp and b[0] == half, str((a[0], b[0])))
-    e, _ = hrun(8, 60)
-    f, _ = hrun(8, 10)
-    ok("modus 3: past het op volle snelheid, dan weer normaal", e[0] == half and f[0] == ramp, str((e[0], f[0])))
     # audioIrq: het werk om process() heen telt mee (process() 150 us past in 166 us, met 30 us eromheen niet)
     def irq(us, *tot):
         r = hrun(8, us)[0][0]
@@ -2738,42 +2719,6 @@ def test_host():
     mode(1); h.cmd("HIRQ 0")
     sk = [hrun(8, 165)[0][0] for _ in range(400)]
     ok("hoofdlus houdt tijd, modus 1: stilte in dat blok", 4 <= sum(o == [0.0] * 8 for o in sk) <= 10 and all(o in (ramp, [0.0] * 8) for o in sk))
-    mode(3); h.cmd("HIRQ 0")
-    sk = [hrun(8, 165)[0][0] for _ in range(200)]
-    ok("hoofdlus houdt tijd, modus 3: af en toe een blok overslaan, op volle snelheid", 2 <= sum(o == M for o in sk) <= 5 and all(o in (ramp, M) for o in sk), str(sum(o == M for o in sk)))
-    hrun(8, 170)
-    ok("modus 3: pas na een te laat blok halve snelheid", hrun(8, 165)[0][0] == half)
-    # modus 4: elk te zwaar blok een sample korter tot het past, en langzaam terug (blok van 48 = 1000 us)
-    def hlen():
-        h.misc.clear(); h.cmd("HLEN"); return int(h.misc[-1].split()[1])
-    def zwaar(us, per, blokken):
-        """us + per/100 per gerekende sample -> (lengte voor elk blok, ch 0 achter elkaar)"""
-        ls, y = [], []
-        for _ in range(blokken):
-            ls.append(hlen() or 48)
-            y += proc_lines(h, [f"HRUN 48 {us} {per}", "HLOOP 8"])[0].split()[2:]
-        return ls, [float(v) for v in y]
-    zaag = [float(i) for i in range(48)]
-    mode(4); h.cmd("HIRQ 0"); h.adc(0, zaag)
-    ls, y = zwaar(100, 1700, 5)
-    ok("modus 4: past het, dan sample voor sample gelijk", ls == [48] * 5 and y == zaag * 5, str(ls))
-    h.adc(0, [1.0])
-    ls, y = zwaar(100, 2100, 60)                                      # 1108 us; tot 970 us: 41 samples
-    ok("modus 4: elk blok een sample korter tot het past, en dan blijft het", ls == [48 - min(i, 7) for i in range(60)], str(ls))
-    ok("modus 4: gelijkspanning blijft precies gelijk, geen blok overgeslagen", y[48:] == [1.0] * (59 * 48), str([v for v in y[48:] if v != 1.0][:5]))
-    ls, y = zwaar(100, 1200, 750)                                     # lichter: na 100 blokken naar het volgende viervoud
-    ok("modus 4: weer ruimte, dan langzaam terug naar 48", ls[98:102] == [41, 41, 44, 44] and ls[198:202] == [44, 44, 48, 48] and ls[-1] == 48, str(ls[::50]))
-    zwaar(100, 2100, 20); keer = []                                   # af en toe een duur blok: steeds langer wachten met teruggaan
-    for i in range(16):
-        ls, _ = zwaar(100, 1200, 160); keer.append(max(ls)); zwaar(1100, 0, 1)
-    ok("modus 4: na een mislukte poging langer wachten", keer[0] > keer[-1] and keer[-1] == min(keer), str(keer))
-    ls, y = zwaar(3000, 0, 60)
-    ok("modus 4: niet korter dan een kwart, dan af en toe een blok overslaan", min(ls) == 12 and 777.0 in y, str(ls[-1]))
-    mode(0); h.cmd("HIRQ 0"); h.adc(0, zaag)
-    zwaar(100, 100, 10)                                               # de hoofdlus haalt eerst zijn tekort in
-    ls, y = zwaar(100, 100, 2)
-    ok("van modus 4 naar 0: weer alle samples", y == zaag * 2 and hlen() == 0)
-    h.adc(0, ramp)
     mode(0); h.cmd("HLOOP 7")
     h.cmd("HCLOCK 0")
     outs = [hrun(8, 5000)[0][0] for _ in range(6)]

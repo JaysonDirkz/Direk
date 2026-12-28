@@ -332,10 +332,10 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       if (!save_) sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_SAVE); else saveReq_ = true;
       break;
     case DIREK_CMD_DUMP:        cmdDump(p, plen); break;
-    case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0..4), zie setOverloadModes
+    case DIREK_CMD_OVERLOAD:                    // wat de audio doet bij overbelasting (0 of 1), zie setOverloadModes
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       if (!ovlOn_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_OVERLOAD); break; }
-      if (p[0] > 4) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
+      if (p[0] > 1) { sendError(DIREK_ERR_BAD_VALUE, p[0]); break; }
       ovl_ = p[0];
       break;
     case DIREK_CMD_AUDIO: {                     // samplerate (u32) en blokgrootte (u16), zie setAudioModes
@@ -868,7 +868,7 @@ bool Engine::deserialize(const uint8_t* buf, size_t len) {
   memcpy(meta_, q, mlen);
   watch_ = rd16(buf + 5); sweep_ = 0; patching_ = false;
   if (div) cellsDivMs = div;
-  ovl_ = buf[11] <= 4 ? buf[11] : 0;
+  ovl_ = buf[11] <= 1 ? buf[11] : 0;
   if (audioOk(rd32(buf + 16), rd16(buf + 20))) { audRate_ = rd32(buf + 16); audBlock_ = rd16(buf + 20); }
   if (usbCan_ && usbOk(buf[22], buf[23])) { usbIn_ = buf[22]; usbOut_ = buf[23]; }
   active_ = other;

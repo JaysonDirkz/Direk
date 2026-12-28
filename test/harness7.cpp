@@ -15,11 +15,10 @@
 //   V                print "VAL <cellen>" en "PLEN <n>" (afsluiter)
 // direk::Host en direk::FlashStore (Host.h):
 //   SPAN <n>         RUN rekent voortaan voor de tijd van n samples (process() met span; 0 = gewoon)
-//   HRUN <n> <us> [c]  host.audio over n samples, het blok "kost" us microseconden (nepklok) + c/100 per gerekende sample; uitgangen beginnen op 777 (= niet
+//   HRUN <n> <us>    host.audio over n samples, het blok "kost" us microseconden (nepklok); uitgangen beginnen op 777 (= niet
 //                    aangeraakt); print OUT-regels en "HP <hex>" (wat er naar de MIDI-poort ging, ook leeg)
 //   AUDDECL 1/0      samplerates 16/32/48/96 kHz en blokken 8..128 instelbaar (host.setAudioModes) of niet; host.loop print dan
 //                    "AUDIO <rate> <blok>" als er iets anders gekozen is, en zet het om (host.setAudio)
-//   HLEN             "HLEN <n>": zoveel samples rekent het volgende blok in modus 4 (0 = allemaal)
 //   HCLOCK 0/1       klok uit/aan (setClock);  HMIN <hex>  bytes in de ontvangst van de MIDI-poort;  HROOM <n>  ruimte in de zendbuffer
 //   HIRQ <us>        host.audioIrq: de audio-interrupt duurde in totaal us (na HRUN)
 //   HWRITER          host.setWriter (berichten verzamelen);  HHOLD 0/1   setRxHold uit/aan (print dan "HOLD 0/1")
@@ -33,7 +32,6 @@
 #include <vector>
 #include <new>
 #include "Engine.h"
-#define DIREK_HOST_BLOCK_MAX 128
 #include "Host.h"
 
 static bool serOk = true;
@@ -148,7 +146,6 @@ int main() {
       int v; if (sscanf(rest, "%d", &v) == 1) { hostp = host; gp = g; host->setAudioModes(setAudio, kRates, v ? 4 : 0, 8, 128, 48000, 48); }
     }
     else if (!strcmp(cmd, "USBDECL")) { int v; if (sscanf(rest, "%d", &v) == 1) { usb = v != 0; host->setUsbAudio(usb); } }
-    else if (!strcmp(cmd, "HLEN")) printf("HLEN %d\n", (int)host->reduced());
     else if (!strcmp(cmd, "MIDIRAW")) {
       static char hex[8000]; std::vector<uint8_t> b;
       if (sscanf(rest, "%7999s", hex) == 1) {
@@ -175,8 +172,8 @@ int main() {
       hostp = host; gp = g; host->setAudioModes(setAudio, kRates, 4, 8, 128, 48000, 48); host->setUsbAudio(usb);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
-      int n = 1; unsigned us = 0, per = 0; sscanf(rest, "%d %u %u", &n, &us, &per);
-      hcost = us + per * (unsigned)(host->reduced() ? host->reduced() : n) / 100;
+      int n = 1; unsigned us = 0; sscanf(rest, "%d %u", &n, &us);
+      hcost = us;
       std::vector<std::vector<float>> in(IN, std::vector<float>(n, 0.f)), out(OUT, std::vector<float>(n, 777.f));
       const float* ip[IN]; float* op[OUT];
       for (int c = 0; c < IN; c++) {
