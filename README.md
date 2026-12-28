@@ -49,7 +49,7 @@ een keer `npm ci --ignore-scripts` in `web/`). Open hem in Chrome, Edge, Brave o
 
 **Op een website:** `py -3 tools/build_web.py --site` maakt de map `dist/website`; zet de inhoud in een eigen map op je website, bijvoorbeeld
 `https://jouwsite.nl/direk/`. Direk zelf staat op https://jaysondirkz.github.io/direk/ (map `direk` in de repository `jaysondirkz.github.io`). De verbinding met de Daisy werkt alleen op `https`. De browser onthoudt daar de Daisy, en na het eerste bezoek
-opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Nieuwe versie. In Chrome, Edge en
+opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Installeer nieuwe app-versie. In Chrome, Edge en
 Brave verschijnt een knop Installeren: dan is het een app met een eigen venster en pictogram. Zet het adres van je website in `web/index.html`
 (`<meta name="website">`), dan heeft het losse `Direk.html` ook zo'n knop, die naar je website gaat. In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
 
@@ -59,7 +59,7 @@ De webpagina kan firmware meenemen en die op de Daisy zetten:
     py -3 tools/build_web.py --firmware ../projects/seed_mch_node/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_2-intdfu-2000ms.bin
 
 (met `--site` erbij voor de website; `--firmware` mag vaker, een per bord). Heeft de Daisy een lagere versie van hetzelfde bord, dan verschijnt de knop
-Firmware bijwerken. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
+Installeer nieuwe firmware. In het venster Daisy staat bij Versies of alles bij is. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
 controleert het beeld voordat hij iets wist, en je patch blijft staan.
 - **Een uitgave maken:** verhoog de versie in `FirmwareId` (in `projects/seed_mch_node/main.cpp`), bouw de firmware en dan de pagina.
 - **In je eigen firmware:** `core/Update.h` (uitleg bovenin). De app moet uit het RAM draaien (`APP_TYPE = BOOT_SRAM`).

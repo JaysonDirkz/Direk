@@ -86,16 +86,21 @@ const session = new Session(() => link, {
   stats: (s) => footer.stats(s), stored: () => firmware.stored(),
 });
 const learn = new Learn(cv, session, run, (text, bad) => { status(text, bad); redraw(); }), footer = new Footer($("onder"), session);
+/** Wat er over de versie van de pagina zelf te zeggen valt (zie onderaan). */
+let pageState = "los bestand: de nieuwste staat op de website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
-const panel = new DaisyPanel($("instellingen"), session, (on) => remember("bewaren", on ? "ja" : "nee"), setup ? [el("button", { textContent: "Nieuwe Daisy inrichten", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
+const panel = new DaisyPanel($("instellingen"), session, (on) => remember("bewaren", on ? "ja" : "nee"), [
+  ["App", "de app zoekt zelf naar een nieuwe versie als je hem opent, en als je dit venster opent", () => $("update").hidden ? pageState : "er is een nieuwe versie", () => $("update")],
+  ["Firmware", "de firmware op de Daisy; nieuwe firmware komt mee met een nieuwe versie van de app", () => firmware.about, () => $("firmware")],
+], setup ? [el("button", { textContent: "Nieuwe Daisy inrichten", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
 $("firmware").onclick = () => void updateDaisy();
 /** Eerst kijken of deze pagina zelf de nieuwste is, dan bewaren, en dan de Daisy. */
 async function updateDaisy() {
   const image = firmware.newer;
   if (!image || firmware.busy) return;
-  if (await pageIsOld()) return status("er is een nieuwere Direk: klik eerst op Nieuwe versie, dan pas op Firmware bijwerken");
+  if (await pageIsOld()) return status("er is een nieuwere Direk: klik eerst op Installeer nieuwe app-versie, daarna pas op Installeer nieuwe firmware");
   if (!confirm(`Firmware ${image.version} op de Daisy zetten, in plaats van ${firmware.info?.version}? Haal de kabel er niet uit tot hij klaar is. Je patch blijft bewaard; het geluid stopt even.`)) return;
   if (session.live && !session.saved && session.autosave) {      // (anders staat hij alleen op het scherm, en gaat hij daarna vandaar terug)
     await session.save();
@@ -188,6 +193,7 @@ const unsaved = () => stand().some((v, k) => v !== saved[k]);
 function buttons() {
   $("daisy").hidden = $("send").hidden = session.live || !link?.connected;
   $("firmware").hidden = !firmware.newer || firmware.busy || !$("update").hidden;      // eerst de pagina, dan de Daisy
+  panel.update();
 }
 
 /** De kruimels en de tekening bijwerken na een wijziging. */
@@ -292,7 +298,7 @@ new Hands(view, cv, hand, {
     if (cv.edit) run(() => cv.finishEdit(field.text));
   },
 });
-$("settings").onclick = () => panel.toggle();
+$("settings").onclick = () => { panel.toggle(); if (panel.open) void pageIsOld(); };
 $("help").onclick = () => help.toggle();
 $("file").onclick = () => {
   if (menu.open) return menu.close();
@@ -333,15 +339,16 @@ const about: About = {
 };
 let tipFor = "", tipTimer = 0, tipOn = false;
 function showTip() {
-  const h = cv.drag || cv.edit || menu.open ? null : hand.hover, key = h ? `${h.k}${"link" in h ? h.link : h.uid}${"slot" in h ? h.slot : cv.focusAt(h)?.fid ?? ""}` : "";
+  const at = hand.hover, there = at && (at.k === "link" ? cv.hasLink(at.link) : cv.graph.nodes.has(at.uid));      // (net verwijderd: de muis staat er nog)
+  const h = !there || cv.drag || cv.edit || menu.open ? null : at, key = h ? `${h.k}${"link" in h ? h.link : h.uid}${"slot" in h ? h.slot : cv.focusAt(h)?.fid ?? ""}` : "";
   if (key !== tipFor) {
     tipFor = key;
     tipOn = false;
     clearTimeout(tipTimer);
     if (key) tipTimer = window.setTimeout(() => { tipOn = true; redraw(); }, h!.k === "link" ? 0 : 700);
   }
-  const box = $("uitleg"), gone = h && (h.k === "link" ? !cv.hasLink(h.link) : !cv.graph.nodes.has(h.uid));
-  box.hidden = !tipOn || !h || !!gone || !hand.mouse;
+  const box = $("uitleg");
+  box.hidden = !tipOn || !h || !hand.mouse;
   if (box.hidden) return;
   const text = tip(cv, h!, about).join("\n"), [x, y] = hand.mouse!;
   if (box.textContent !== text) box.textContent = text;
@@ -579,12 +586,15 @@ if (document.querySelector("link[rel=manifest]") && "serviceWorker" in navigator
   sw.addEventListener("controllerchange", () => { if (old) $("update").hidden = false; buttons(); });      // (een knop: een melding is zo overschreven)
   $("update").onclick = () => location.reload();
   const ready = sw.register("sw.js").catch(() => null);  // (zonder: dan alleen met internet)
+  const say = (t: string) => { pageState = t; panel.update(); };
+  say("zoekt naar een nieuwe versie...");
   pageIsOld = async () => {
-    const reg = await ready;
-    await Promise.race([reg?.update().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+    const reg = await ready, found = await Promise.race([reg?.update().then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 5000))]);
     for (const end = performance.now() + 15000; (reg?.installing || reg?.waiting) && $("update").hidden && performance.now() < end;) await new Promise((r) => setTimeout(r, 50));
+    say(found ? "de nieuwste" : "niet gecontroleerd: de website is niet bereikbaar");
     return !$("update").hidden;
   };
+  if (old) void pageIsOld(); else say("de nieuwste");   // (een eerste bezoek komt net van de website; de kopie wordt nu gemaakt)
   // De browser meldt zelf of installeren kan (niet als de app er al is); zijn vraag mag maar een keer gesteld worden.
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();

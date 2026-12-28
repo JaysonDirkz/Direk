@@ -143,6 +143,14 @@ async function main(page: string, script: string, shots?: string) {
     await key("Delete");
     check("weer goed", await b.until("!direk.view.hand.bad.size"));
     await synced("na de fout");
+    const gone = await make("phasor", 400, 80), over = await box(gone, 14, 10);
+    await b.mouse("Moved", ...over, { buttons: 0 });
+    await quiet();
+    await key("Delete");
+    await b.until(`!direk.cv.graph.nodes.has(${gone})`);
+    await quiet();
+    check("een box weghalen waar de muis op staat", !b.errors.length && !(await status()).includes("interne fout"), [await status(), b.errors]);
+    await synced("na het weghalen");
 
     // ---- tekst wijzigen, menu, klembord ----
     await tap(await box(add, 14, 10));

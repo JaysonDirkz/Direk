@@ -35,7 +35,7 @@ export class Panel {
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, private session: Session, onAutosave: (on: boolean) => void, more: Node[] = []) {
+  constructor(box: HTMLElement, private session: Session, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement][], more: Node[] = []) {
     super(box, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     head("Bij deze patch");
@@ -61,7 +61,14 @@ export class DaisyPanel extends Panel {
     this.check("Rekentijd per box", "hoeveel procent van een blok elke box kost, boven de box; steekproeven, dus het schommelt wat", () => session.profiling, (on) => session.setProfile(on));
     const save = el("button", { textContent: "Nu bewaren", id: "bewaar", onclick: () => void session.save() });
     this.rows.push(() => { save.disabled = !session.live || session.isSaving; });
-    box.append(save, ...more);
+    box.append(save);
+    head("Versies");
+    for (const [label, title, text, install] of versions) {            // is er een nieuwere, dan staat hier dezelfde knop als in de balk
+      const said = el("span"), bar = install(), b = el("button", { textContent: bar.textContent!, title: bar.title, onclick: () => bar.click() }), both = el("span", { className: "versie" });
+      both.append(said, b);
+      this.row(label, title, both, () => { said.textContent = text(); b.hidden = bar.hidden; });
+    }
+    box.append(...more);
   }
   private row(label: string, title: string, input: HTMLElement, update: () => void) {
     this.box.append(el("label", { title }, label, input));

@@ -30,7 +30,11 @@ async function main(page: string, script: string, shots?: string) {
     await click("send");
     await until("direk.session.live && !direk.session.busy");
     check("nieuwere firmware: knop", await until(seen("firmware")), await js("JSON.stringify(direk.firmware.info)"));
+    const fw = `[...document.querySelectorAll("#instellingen .versie")][1]`;
+    await click("settings");
+    check("ook in het venster Daisy", (await js<string>(`${fw}.textContent`)).startsWith("versie 1, versie 2 is er") && !(await js(`${fw}.lastChild.hidden`)), await js(`${fw}.textContent`));
     await shot("firmware-knop");
+    await click("settings");
     await js("document.getElementById('update').hidden = false; direk.firmware.on.changed()");
     check("eerst de pagina bijwerken", !(await js(seen("firmware"))));
     await js("document.getElementById('update').hidden = true; direk.firmware.on.changed(); yes = false");
@@ -47,6 +51,10 @@ async function main(page: string, script: string, shots?: string) {
     check("de patch was eerst bewaard", (await js<number>("fake.saves")) === 1);
     check("en loopt weer", (await js("direk.patchText()")) === before && (await js("direk.cv.root.node(1).val")) === 0.25, await js("direk.patchText()"));
     check("geen knop meer", !(await js(seen("firmware"))));
+    await click("settings");
+    check("en het venster zegt dat het de nieuwste is", (await js<string>(`${fw}.firstChild.textContent`)) === "versie 2, de nieuwste" && (await js(`${fw}.lastChild.hidden`)), await js(`${fw}.textContent`));
+    await shot("alles-nieuw");
+    await click("settings");
 
     // ---- een andere protocolversie: de Daisy laadt zijn patch niet meer, de pagina haalt hem uit de flash ----
     await js("direk.session.saved || direk.session.save()");
@@ -82,7 +90,7 @@ async function main(page: string, script: string, shots?: string) {
     await back("fake.version = 1; fake.badFlash = 9");
     await until(seen("firmware"));
     await click("firmware");
-    check("blijft het fout gaan: uitleg", (await until(said("de flash laat zich niet goed beschrijven"), 10000)) && (await js("fake.version")) === 1 && (await until(seen("firmware"))), await status());
+    check("blijft het fout gaan: uitleg", (await until(said("de flash laat zich niet goed beschrijven"), 10000)) && (await js("fake.version")) === 1 && (await until(seen("firmware"))), await js("JSON.stringify([gezegd, asked.length, fake.version, direk.firmware.info, direk.firmware.busy, direk.session.live, direk.session.busy, direk.session.saved, direk.session.isSaving])"));
     await back("fake.badFlash = 0; fake.stuckAt = 30000");
     await until(seen("firmware"));
     await click("firmware");

@@ -112,15 +112,14 @@ def main():
     site_js, *built = bundle("pagesite")
     todo.append(built)
     pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--bootloader", boot])
-    with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) - 2))) as pool:
+    with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as pool:
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
                   ("bewerken als in de Python-editor", pool.submit(edits)),
                   ("alleen een stand sturen", pool.submit(turns)), ("bedienen in een browser", pool.submit(page, "page")),
                   ("bewerken in een browser", pool.submit(page, "pageedit")),
                   ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles")),
                   ("firmware bijwerken en een nieuwe Daisy", pool.submit(page, "pageupdate")),
-                  ("de bewaarde patch uit de flash van de kern", pool.submit(stored)),
-                  ("de website, ook zonder internet", pool.submit(site))]
+                  ("de bewaarde patch uit de flash van de kern", pool.submit(stored))]
         code, text = tool("esbuild/bin/esbuild", "test/compare.ts", "--bundle", "--platform=node", "--format=esm", "--target=node18", f"--outfile={js}", "--log-level=warning")
         check("bouwen", code, text or "goed")
         for what, *rest in pool.map(both, SUITES + RANDOM) if not code else ():
@@ -128,6 +127,8 @@ def main():
         for name, x in others:
             code, text = x.result()
             check(name, code, text or "goed")
+    code, text = site()                                # alleen: op een overbelaste computer komt een nieuwe versie pas na 16 s in plaats van 2
+    check("de website, ook zonder internet", code, text)
     print(f"{'ALLES OK' if not failed else f'{failed} mislukt'} ({time.time() - t0:.0f} s)")
     return 1 if failed else 0
 

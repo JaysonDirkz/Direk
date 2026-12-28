@@ -44,10 +44,17 @@ export class Firmware {
   /** Een bericht van de Daisy; true als het hiervoor was. */
   frame(cmd: number, p: Uint8Array): boolean {
     if (cmd === EVT.UPDATE) this.inbox.push(p);
-    else if (cmd === EVT.ERROR && p[0] === SPEC.errors.BAD_CMD && p[1] === CMD.UPDATE) this.refused = true;
+    else if (cmd === EVT.ERROR && p[0] === SPEC.errors.BAD_CMD && p[1] === CMD.UPDATE) { this.refused = true; this.on.changed(); }
     else return false;
     this.wake?.();
     return true;
+  }
+  /** Wat er over de firmware van deze Daisy te zeggen valt. */
+  get about(): string {
+    const i = this.info, ours = i && this.bundle.apps.find((a) => a.board === i.board);
+    if (!i) return this.refused ? "te oud om vanuit de app bij te werken" : "nog geen Daisy verbonden";
+    if (!ours) return `versie ${i.version}; de app heeft geen firmware voor ${i.board}`;
+    return `versie ${i.version}, ${ours.version > i.version ? `versie ${ours.version} is er` : ours.version < i.version ? `nieuwer dan in de app (${ours.version})` : "de nieuwste"}`;
   }
   /** De firmware uit de pagina, als die nieuwer is dan wat er op deze Daisy staat. */
   get newer(): Image | null {
