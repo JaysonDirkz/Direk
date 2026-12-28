@@ -25,8 +25,9 @@ export class FakeDaisy extends EventTarget {
 
   EVT = EVT; CMD = CMD;
   // ---- de poort (Web Serial) -------------------------------------------------------------------------------------------------
-  async getPorts() { return this.plugged ? [this] : []; }
-  async requestPort() { return this; }
+  strict = false; allowed = true;                      // strict: zoals Chrome op Windows, een andere USB-indeling is een nieuw apparaat zonder toestemming
+  async getPorts() { return this.plugged && this.allowed ? [this] : []; }
+  async requestPort() { this.allowed = true; return this; }
   async open() {
     if (this.readable || this.writable) throw new Error("The port is already open.");
     if (this.busy || !this.plugged) throw new Error("Failed to open serial port.");
@@ -92,6 +93,7 @@ export class FakeDaisy extends EventTarget {
     else if (cmd === CMD.PROFILE) this.profiling = p[0];
     else if (cmd === CMD.USB_AUDIO && String(this.usb) !== String([...p])) {       // de computer ziet hem even verdwijnen
       this.usb = [...p];
+      if (this.strict) this.allowed = false;
       setTimeout(() => { this.unplug(); setTimeout(() => this.plug(), 100); }, 20);
     } else if (cmd === CMD.DUMP) this.dump(p[0], v.getUint16(1, true), v.getUint16(3, true));
   }

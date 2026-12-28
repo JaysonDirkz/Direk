@@ -77,7 +77,11 @@ export class Session {
 
   // ---- ophalen ------------------------------------------------------------------------------------------------------------
   private lastPing = 0;
+  /** De USB-indeling is net veranderd: de Daisy meldt zich dan met een ander serienummer, en voor de browser is dat een nieuw apparaat. */
+  renamed = false;
+  private usb = "0,0";                                 // de indeling waar hij nu op staat
   opened() {
+    this.renamed = false;
     this.pong = this.metaSent = null;
     this.dump = null;
     this.lastPing = 0;
@@ -206,6 +210,7 @@ export class Session {
     this.take(Float32Array.from(cells));
     this.metaSent = meta;
     this.overload = d.ovl;
+    this.usb = String(d.usb);
     this.log.retries += d.retries;
     this.log.readMs = Math.round(performance.now() - this.started);
     this.pulses.clear();
@@ -532,7 +537,12 @@ export class Session {
       if (p.rates.length) out.push(msgAudio(rate, block));
     }
     if (which.some((k) => k.startsWith("usb"))) {
-      if (p.flags & 16) this.tail = [msgUsbAudio(s.usb_in, s.usb_out)];
+      if (p.flags & 16) {
+        const now = String([s.usb_in, s.usb_out]);
+        this.renamed = now !== this.usb;
+        this.usb = now;
+        this.tail = [msgUsbAudio(s.usb_in, s.usb_out)];
+      }
       else if (usb) this.on.status("dit apparaat heeft geen USB-audio: usb.in en usb.out werken hier niet", true);
     }
     return out;

@@ -109,6 +109,16 @@ async function main(page: string, script: string, shots?: string) {
     check("nog te bewaren", (await stored()) === "nog niet bewaard");
     await soon();
     await until("direk.session.saved && !direk.session.isSaving");
+    await js("fake.strict = true");
+    await set("USB-audio", "4 4");
+    check("nieuw apparaat voor de browser: de pagina legt uit wat je moet doen", await until("document.getElementById('status').textContent.includes('nieuw apparaat voor de browser')"), await status());
+    await click("connect");
+    check("na Verbinden verder met dezelfde patch", (await live(5)) && (await get("USB-audio")) === "4 4", await status());
+    await js("fake.strict = false");
+    await js("fake.unplug()");
+    check("kabel eruit: hij wacht, en zegt dat ook na een paar seconden nog", (await until("document.getElementById('status').textContent.includes('komt hij niet vanzelf terug')")), await status());
+    await js("fake.plug()");
+    check("kabel er weer in: vanzelf verbonden", await live(6), await status());
     await set("Samplerate", "48000");
     await js(`direk.openText(${JSON.stringify(JSON.stringify({ ...PATCH, samplerate: 16000 }))}, "traag.direk")`);
     await click("send");
@@ -116,7 +126,7 @@ async function main(page: string, script: string, shots?: string) {
     await click("settings");
 
     // ---- kabel eruit terwijl je bewerkt, en intussen iets anders op de Daisy ----
-    check("deze patch heeft geen USB-audio: de Daisy is weer even weg", (await live(5)) && (await js("fake.usb.join()")) === "0,0", await status());
+    check("deze patch heeft geen USB-audio: de Daisy is weer even weg", (await live(7)) && (await js("fake.usb.join()")) === "0,0", await status());
     await js("direk.session.set({ update_hz: 20 })");
     await idle();
     await js("fake.unplug()");

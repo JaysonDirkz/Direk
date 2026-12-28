@@ -328,17 +328,22 @@ function showTip() {
 }
 
 // ---- verbinden ----------------------------------------------------------------------------------------------------------------
+let waiting = false;                                   // we waren verbonden en de gebruiker koos niet voor Verbreken
 function offline(why: string, known: boolean) {
   $("connect").textContent = "Verbinden";
   learn.stop();
   session.closed();
   buttons();
   redraw();
-  status(`niet verbonden${why ? ` (${why})` : ""}: ${known ? "wacht op de Daisy" : "klik op Verbinden"}`, !!why && why !== "verbroken");
+  if (known && session.renamed) return status("de Daisy meldt zich even af voor de andere USB-indeling");
+  if (waiting && !known && session.renamed) return status("de Daisy is met deze USB-indeling een nieuw apparaat voor de browser: klik op Verbinden en kies hem", true);
+  const what = known ? "wacht op de Daisy" : waiting ? "wacht op de Daisy; komt hij niet vanzelf terug, klik dan op Verbinden" : "klik op Verbinden";
+  status(`niet verbonden${why ? ` (${why})` : ""}: ${what}`, !!why && why !== "verbroken");
 }
 if (serial) {
   link = new Link(serial, {
     open() {
+      waiting = true;
       $("connect").textContent = "Verbreken";
       buttons();
       session.opened();
@@ -499,6 +504,7 @@ const button = (id: string, f: () => unknown) => { $(id).onclick = () => void at
 button("connect", async () => {
   if (!link!.connected) return link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; });      // (niets gekozen)
   await session.saveFirst();
+  waiting = false;
   await link!.leave();
 });
 button("send", () => {

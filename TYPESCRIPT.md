@@ -172,17 +172,20 @@ rekentijd per box, hulpvenster, voorkeuren en opnieuw verbinden.
 | Controle | Uitkomst |
 |---|---|
 | Vergelijking met de Python-compiler, nu ook de controle of een subpatch gelijk is aan zijn bestand | nul verschillen |
-| Bewaren, instellingen, opnieuw verbinden, rekentijd, MIDI-learn, meldingen en hulp in de browser, op een nagemaakte Daisy | 56 controles goed |
+| Bewaren, instellingen, opnieuw verbinden, rekentijd, MIDI-learn, meldingen en hulp in de browser, op een nagemaakte Daisy | 60 controles goed |
 | Los bestand, projectmap, subpatches als bestand en erin slepen, met een nagemaakte schijf | 37 controles goed |
 | Bewaren op de echte Daisy: testpatch, herstart, daarna je sequencer teruggezet | bewaard na 10,2 s; na de herstart dezelfde patch en stand; de sequencer is weer gelijk aan de kopie |
 | Een kwartier je sequencer op de echte Daisy, met de pagina open | 0 blokken te laat, nooit verbroken, geen kapotte berichten, hoogste cpu 19% |
-| Nog te doen met de gebruiker erbij: kabel eruit en erin, en een andere USB-indeling | op de nagemaakte Daisy goed |
+| Kabel eruit en na 9 seconden erin, op de echte Daisy | vanzelf weer verbonden, de bewerkte patch ging gewoon verder |
+| Andere USB-indeling op de echte Daisy: 4x4, 2x6 en uit | na ongeveer 0,5 s weer verbonden als de browser het apparaat al kent; Windows ziet de goede geluidskaart |
 
 - Bewaren op de Daisy gaat vanzelf, 10 seconden na de laatste wijziging. In het venster "Daisy" kun je dat uitzetten en met een knop bewaren.
   Sluit je de pagina voordat er bewaard is, dan vraagt de browser of je dat zeker weet.
 - Zet de Daisy zelf een stand (MIDI, of een draad op een toggle), dan wordt die ook bewaard, maar niet als "nog niet bewaard" getoond.
 - Bestanden: een los bestand of een projectmap met `subpatchers/`. Een subpatch die in het bestand nieuwer is, wordt bij opslaan niet
   overschreven; een teken op de box laat dat zien, en rechtsklikken geeft "opnieuw laden" en "opslaan naar bestand".
+- Elke USB-indeling heeft een eigen serienummer (`DESIGN.md`), en voor de browser is dat een nieuw apparaat. De eerste keer moet je dus op
+  Verbinden klikken en de Daisy opnieuw kiezen; de pagina zegt dat.
 - De pagina onthoudt de projectmap niet: na heropenen kies je hem opnieuw. Voor een los bestand op `file://` geldt daarvoor hetzelfde als voor de poort.
 - De kleurthema's uit `SPEC.md` vervallen in de webpagina (besluit van de gebruiker); alle andere punten van de editor zijn nagelopen.
 
