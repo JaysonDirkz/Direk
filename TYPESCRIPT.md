@@ -1,6 +1,6 @@
 # Stappenplan: de editor naar TypeScript
 
-Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af** (branch `typescript`). Over stap 3 en verder is nog niet besloten.
+Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af, stap 3 is gebouwd** (branch `typescript`) en wacht op het oordeel van de gebruiker. Stap 4 is nog niet begonnen.
 
 ## Wat het oplevert
 
@@ -102,7 +102,7 @@ Boxes veranderen kan nog niet.
 **Stopmoment:** ook als je hier stopt heb je iets bruikbaars: een bedieningspaneel voor je website en op de Daisy. De Python-editor blijft dan
 de plek om te bewerken.
 
-**Gebouwd (2026-12-28):** `py -3 tools/build_web.py` maakt `dist/Direk.html`, één bestand van 745 kB dat zonder internet werkt.
+**Gebouwd (2026-12-28):** `py -3 tools/build_web.py` maakt `dist/Direk.html`, één bestand van 745 kB (met stap 3: 820 kB) dat zonder internet werkt.
 
 | Controle | Uitkomst |
 |---|---|
@@ -115,8 +115,6 @@ de plek om te bewerken.
 
 - De stilstaande delen worden in tegels getekend door een eigen thread; per beeld komen alleen de standen en waarden eroverheen.
 - De pagina bewaart niets op de Daisy: na uitzetten gelden weer de standen van de laatste keer bewaren.
-- Een geopend bestand bekijk en bedien je alleen op het scherm. Een patch naar de Daisy sturen hoort bij stap 3.
-- Overlappende boxes schuift de pagina niet uit elkaar, de Python-editor wel zodra je de patch opent.
 
 ### Stap 3: bewerken
 
@@ -133,6 +131,27 @@ ongedaan maken, alle sneltoetsen en menu's. Elke wijziging gaat live naar de Dai
 
 **Stopmoment:** onhandig om hier te stoppen. Je hebt dan twee editors die allebei bijgehouden moeten worden. Begin alleen aan stap 3 als
 stap 4 en 5 ook de bedoeling zijn.
+
+**Gebouwd (2026-12-28):** de bewerkingen staan in `web/src/edit`, los van het scherm.
+
+| Controle | Uitkomst |
+|---|---|
+| 60 reeksen willekeurige muis- en toetsacties in beide editors | 57.397 controles gelijk, dezelfde patch na elke actie |
+| Een patch bouwen in de browser met muis en toetsen, op een nagemaakte Daisy | 68 controles goed; ook na 250 willekeurige bewerkingen heeft de Daisy precies wat er op het scherm staat |
+| Op de echte Daisy: je sequencer, 60 keer een box erbij of eraf terwijl hij speelt | geen blok te laat; na alles ongedaan maken dezelfde patch |
+| Een box slepen tussen 2048 boxes en 3000 draden | 8 ms rekenwerk per beeld, honderd boxes tegelijk 16 ms |
+
+- Verbind je, dan komt de patch van de Daisy op het scherm en gaat elke wijziging meteen terug. Een bestand of nieuwe patch gaat pas naar de
+  Daisy met de knop "Naar de Daisy", en daarna ook live. Op de Daisy bewaren hoort bij stap 4: na uitzetten draait weer wat er bewaard stond.
+- Klopt de patch even niet, dan blijft de vorige versie spelen; de box met de fout krijgt een rode rand.
+- De Daisy houdt zijn eigen samplerate en blokgrootte. Vraagt een bestand iets anders, dan zegt de pagina dat (instellen: stap 4).
+- Muis: slepen op een lege plek selecteert, het wiel zoomt, slepen met de middelste of rechter knop schuift, rechtsklikken geeft het menu.
+- Toetsen zoals in de Python-editor. Nieuwe patch en opslaan hebben geen toets maar een knop. Een subpatch open je met Ctrl+klik.
+- De waarden staan midden op de draad. Net als in de Python-editor meldt de Daisy alleen de cellen tot en met de laatste waar een meter of
+  getalbox naar kijkt; andere draden tonen niets.
+- De vergelijking vond ook fouten in de Python-editor (onder andere een subpatch met draden kopiëren, en losse draden na het weghalen van een
+  poort); die zijn daar hersteld. Drie soorten verschil zijn aanvaard: twee even dichtbije vrije plekken of uitlijnlijnen, en een liggende slider in een uitgerekte
+  matrix, die de Python-editor als staand behandelt.
 
 ### Stap 4: de rest
 
@@ -167,7 +186,7 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 | Python en JavaScript rekenen en ordenen op details anders (afronden, deling bij negatieve getallen, `1` en `1.0`, volgorde van verzamelingen). | De vergelijking op bytes in stap 1 vindt dit. Waar Python een toevallige volgorde gebruikt, maak ik die eerst in Python vast. |
 | Expressies worden nu gelezen door Python zelf (`ast`). | Een eigen kleine lezer, met dezelfde goede en foute teksten getest. |
 | De patch op de Daisy wordt door de browser net anders ingepakt: je sequencer werd 4.440 in plaats van 4.421 bytes. | Ik vergelijk de uitgepakte inhoud. Een patch die de ruimte helemaal vult, past dan misschien net niet meer. |
-| De browser pakt sneltoetsen af (Ctrl+N en Ctrl+W bijvoorbeeld). | Chrome houdt Ctrl+N, Ctrl+T, Ctrl+W en die drie met Shift voor zichzelf (volgens de broncode van Chromium, niet zelf getest). Voor stap 3 andere toetsen kiezen. |
+| De browser pakt sneltoetsen af (Ctrl+N en Ctrl+W bijvoorbeeld). | Chrome houdt Ctrl+N, Ctrl+T, Ctrl+W en die drie met Shift voor zichzelf (volgens de broncode van Chromium, niet zelf getest). De editor gebruikt die toetsen niet. |
 | Een tabblad op de achtergrond wordt door de browser afgeremd. | Gemeten in stap 2: uitlezen en waarden gaan gewoon door. |
 
 ## Uitgezocht in stap 0
@@ -187,9 +206,9 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
 ## Wat jij nog moet beslissen
 
 1. **Vóór stap 2:** komt op je website de hele editor, of alleen een weergave van een patch? Mijn voorstel: de hele editor, het is hetzelfde bestand.
-2. **Vóór stap 3:** mogen nieuwe editorfuncties wachten tot na stap 4? Mijn voorstel: ja.
+2. Besloten: nieuwe editorfuncties wachten tot na stap 4.
 3. **Vóór stap 5:** wil je een `Direk.exe` houden? Mijn voorstel: alleen als het losse bestand in de praktijk onhandig blijkt.
 
 ## Advies
 
-De vraag of het kan is beantwoord: ja, met nul verschillen. Stap 2 is af, en ook los bruikbaar.
+De vraag of het kan is beantwoord: ja, met nul verschillen. Na stap 3 zijn er twee editors om bij te houden; stap 4 en 5 maken daar weer één van.

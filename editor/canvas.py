@@ -14,6 +14,7 @@ import re
 import time
 
 import router
+from graph import floats, prune_all
 from nodespec import NOTE_WIDGETS, is_stepped, state_index, states_of
 from compiler import (Device, Graph, GraphError, LEARN_WIDGETS, LOOKUP, SYSTEM_CONSTS, grid_cells, TYPES, arg_slots, midi_bind, n_inputs_of, n_outlets_of,
     share_subpatches, visible_inputs)
@@ -188,7 +189,7 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
     def _key(self, d):
         def strip(d):
             d = dict(d)
-            d["nodes"] = [{k: (strip(v) if k == "sub" else v) for k, v in n.items() if k != "val"} for n in d["nodes"]]   # een schuifstand telt niet als bewerking
+            d["nodes"] = [{k: (strip(v) if k == "sub" else floats(v)) for k, v in n.items() if k != "val"} for n in d["nodes"]]   # een schuifstand telt niet als bewerking
             for n in d["nodes"]:
                 if n.get("cells"):
                     n["cells"] = [{k: v for k, v in c.items() if k != "val"} for c in n["cells"]]
@@ -206,6 +207,8 @@ class Canvas(CanvasMouse, CanvasEdit, CanvasPanel):
         renamed, self._renamed = self._renamed, []
         if pre is not None and self._key(pre) != self._key(self.root.to_dict()):
             self._share(renamed)
+            if prune_all(self.root):
+                self.events.append(("structure",))
             self.undo_stack.append(pre)
             del self.undo_stack[:-self.UNDO_MAX]
             self.redo_stack.clear()

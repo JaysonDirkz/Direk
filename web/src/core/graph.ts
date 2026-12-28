@@ -190,7 +190,7 @@ export function planBlocks(sample: Uid[], edges: EdgeSet, together: Uid[][], pos
 }
 
 /** De inhoud van een nieuwe box met een subgraph: leeg, en bij een if de ingang voor de voorwaarde. */
-function newSub(spec: Spec): Graph {
+export function newSub(spec: Spec): Graph {
   const g = new Graph();
   if (spec.kind === "if") g.addNode("inlet", ["aan", 0], [20, 10]);
   return g;
@@ -691,6 +691,12 @@ export function walkPatchers(g: Graph, path: Uid[] = []): [Uid[], Graph, GNode][
     if (kind === "sub") return [[p, g, n] as [Uid[], Graph, GNode], ...walkPatchers(n.sub!, p)];
     return kind === "loop" || kind === "if" ? walkPatchers(n.sub!, p) : [];      // deelt niets, maar subpatches erin wel
   });
+}
+
+/** pruneLinks() in de hele patch: haal je in een subpatch een in- of uitgang weg, dan vervallen zijn draden buiten de box. */
+export function pruneAll(g: Graph): boolean {
+  const inner = [...g.nodes.values()].map((n) => (n.sub ? pruneAll(n.sub) : false));
+  return g.pruneLinks() || inner.includes(true);
 }
 
 /** De inhoud van een subpatch zonder wat per box eigen is: gelijk = dezelfde definitie. */

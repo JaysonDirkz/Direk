@@ -111,6 +111,7 @@ function idlePart(eg: Graph, delayed: Iterable<Link>, order: Uid[], name: (u: Ui
 export class Compilation {
   private g: Graph;
   private drawn: LinkMap<Link>;
+  private redrawn: LinkMap<Link> | null = null;        // andersom: getekende draad -> die in de graph van nu
   private nodes: Map<Uid, GNode>;
   private specs: Map<Uid, Spec>;
   private fresh = new Set<number>();                   // nieuwe cellen
@@ -915,7 +916,11 @@ export class Compilation {
 
   /** De cellen met wat er door de platte draad l gaat, een per kanaal. */
   private wireCells(l: Link): (number | null)[] {
-    const now = [...this.drawn].find(([, old]) => sameLink(old, l))?.[0] ?? l, src = this.wireTo(now[1], now[2]);   // (uit een dac: de bron ervan)
+    if (!this.redrawn) {
+      this.redrawn = new LinkMap();
+      for (const [now, old] of this.drawn) if (!this.redrawn.has(old)) this.redrawn.set(old, now);
+    }
+    const now = this.redrawn.get(l) ?? l, src = this.wireTo(now[1], now[2]);   // (uit een dac: de bron ervan)
     return src ? this.chan(...src).map((c) => (typeof c === "number" ? c : this.s.consts.get(c.v)?.cell ?? null)) : [];
   }
 

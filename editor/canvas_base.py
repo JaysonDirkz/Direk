@@ -313,7 +313,7 @@ def parse_box_text(text, loopvars=()):
     if words and words[0].lower() in PORT_WORDS and "(" not in st:      # [in 0], [in 0 naam], [out 1]
         nrs = [w for w in words[1:] if _is_number(w)]
         names = [w for w in words[1:] if not _is_number(w)]
-        if len(nrs) > 1 or len(names) > 1 or any(float(w) != int(float(w)) or float(w) < 0 for w in nrs):
+        if len(nrs) > 1 or len(names) > 1 or any(not float(w).is_integer() or float(w) < 0 for w in nrs):
             raise BoxTextError(f"{words[0]}: een nummer (0, 1, ...) en eventueel een naam, bijv. {words[0]} 0 mix")
         return LOOKUP[PORT_WORDS[words[0].lower()]], names + [float(int(float(w))) for w in nrs]
     if ("(" in st or "\n" in st) and not st.startswith("//") and st.lower().split(" ")[0] not in ("comment", "for", "loop"):
@@ -489,7 +489,8 @@ def _seg_in_rect(p, q, rect):
 
 
 def _overlap(a, b, gap=GAP):
-    """Liggen de rechthoeken (x, y, w, h) dichter dan `gap` bij elkaar (of over elkaar)?"""
+    """Liggen de rechthoeken (x, y, w, h) dichter dan `gap` bij elkaar (of over elkaar)? Precies `gap` is ver genoeg, ook met een afrondingsfout."""
+    gap -= 1e-6
     return a[0] < b[0] + b[2] + gap and b[0] < a[0] + a[2] + gap and a[1] < b[1] + b[3] + gap and b[1] < a[1] + a[3] + gap
 
 
@@ -706,7 +707,7 @@ def snapshot_from_json(text):
                 subs[i] = n["sub"]
             if n["type"].lower() not in LOOKUP:
                 return None
-            args = [a if isinstance(a, str) else float(a) for a in n.get("args", [])]
+            args = [a if a is None or isinstance(a, str) or is_expr(a) else float(a) for a in n.get("args", [])]
             nodes.append((n["type"], args, (float(n["pos"][0]), float(n["pos"][1]))))
             if n.get("val") is not None:
                 vals[i] = float(n["val"])

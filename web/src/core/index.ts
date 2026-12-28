@@ -2,6 +2,7 @@
 export * from "./boxtext";
 export * from "./device";
 export * from "./dump";
+export { sumNames } from "./expr";
 export * from "./graph";
 export * from "./nodespec";
 export * from "./patchfile";

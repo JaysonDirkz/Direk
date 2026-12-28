@@ -13,7 +13,8 @@ export class FakeDaisy extends EventTarget {
   commands: number[] = [];                             // alles wat er binnenkwam
   plugged = true; busy = false; lose = 0;              // lose: zoveel volgende DUMP-berichten kwijtraken
   opens = 0;
-  touched = 0;                                         // SAVE, META_WRITE en RESET: die mag de pagina nooit sturen
+  touched = 0;                                         // SAVE en META_WRITE: die mag de pagina nog niet sturen
+  wipes = 0;                                           // RESET: alleen als je zelf een andere patch stuurt
   readable: ReadableStream<Uint8Array> | null = null; writable: WritableStream<Uint8Array> | null = null;
   private out: ReadableStreamDefaultController<Uint8Array> | null = null;
   private rest: number[] = [];
@@ -55,7 +56,8 @@ export class FakeDaisy extends EventTarget {
   command(cmd: number, p: Uint8Array) {
     const v = viewOf(p);
     this.commands.push(cmd);
-    if ([CMD.SAVE, CMD.META_WRITE, CMD.RESET].includes(cmd)) this.touched++;
+    if ([CMD.SAVE, CMD.META_WRITE].includes(cmd)) this.touched++;
+    if (cmd === CMD.RESET) { this.wipes++; this.prog.fill(0); this.cells.fill(0); this.plen = this.watch = this.ctrl = 0; }
     if (cmd === CMD.PING) { this.report(); this.send(EVT.PONG, this.pong()); this.report(); }        // (hij meldt zijn waarden de hele tijd)
     else if (cmd === CMD.MEM_WRITE) for (let i = 0; i < (p[2] & 127); i++) this.cells[v.getUint16(0, true) + i] = v.getFloat32(3 + 4 * i, true);
     else if (cmd === CMD.PROG_WRITE) this.prog.set(p.subarray(2), v.getUint16(0, true));
@@ -94,7 +96,7 @@ export class FakeDaisy extends EventTarget {
     for (const [u, cell] of c.outCell) { const n = g.nodes.get(u); if (n) this.meta.set((n.pos ?? [0, 0]).map((v) => Math.max(1, Math.min(255, Math.round(v / 16)))), 2 * cell); }
     this.meta.set(await packPatch(g, c, dev.layout.bufs, { file: "bediening.direk" }), PATCH_OFF);
     this.commands = [];
-    this.touched = 0;
+    this.touched = this.wipes = 0;
   }
 }
 

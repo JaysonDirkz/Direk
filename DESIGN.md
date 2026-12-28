@@ -491,9 +491,12 @@ python3 test/test_web.py          # de webpagina: compiler en weergave gelijk aa
 `test_web.py` heeft Node en Chrome (of Edge) nodig, en een keer `npm ci --ignore-scripts` in `web/`. `tools/record.py` neemt op wat de Python-compiler doet in de andere
 suites en in willekeurige patches, boxteksten en berichten; `web/test/compare.ts` doet dezelfde aanroepen in TypeScript. Verandert er iets aan de
 compiler, boxtekst, het bestandsformaat of protocol, dan moet dat dus in `editor/` en in `web/src/core` gebeuren.
-Hetzelfde geldt voor de maten en plaatsen van boxen: `editor/canvas*.py` en `web/src/view/layout.ts` (`test/layout_cases.py` vergelijkt ze).
-De pagina (`web/src/main.ts`, gebouwd door `tools/build_web.py`) stuurt bij bedienen alleen de cellen die veranderen (`Device.turn`) en nooit
-SAVE of RESET. Het stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten.
+Hetzelfde geldt voor de maten en plaatsen van boxen: `editor/canvas*.py` en `web/src/view/layout.ts` (`test/layout_cases.py` vergelijkt ze),
+en voor het bewerken: `editor/canvas*.py` en `web/src/edit` (`test/edit_cases.py` doet dezelfde handelingen in allebei).
+De pagina (`web/src/main.ts`, gebouwd door `tools/build_web.py`) stuurt bij bedienen alleen de cellen die veranderen (`Device.turn`), bij
+bewerken wat er aan het programma verandert, RESET alleen als de patch op het scherm die op de Daisy vervangt, en (nog) nooit SAVE. Het
+stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
+pagina zelf meteen bij in die tegels.
 
 DaisySP staat in `$DAISYSP_DIR` of naast deze repository. Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

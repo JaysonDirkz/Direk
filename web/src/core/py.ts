@@ -123,6 +123,14 @@ export function pyFloat(v: number): string {
   return s.includes(".") ? s : s + ".0";
 }
 
+const FLOAT = /^[+-]?(?:\d+(?:_\d+)*(?:\.(?:\d+(?:_\d+)*)?)?|\.\d+(?:_\d+)*)(?:[eE][+-]?\d+(?:_\d+)*)?$/;
+/** float(tekst): ook inf en nan; null als het geen getal is. */
+export function pyParse(text: string): number | null {
+  const t = text.trim(), word = /^([+-]?)(?:(inf|infinity)|nan)$/i.exec(t);
+  if (word) return word[2] ? (word[1] === "-" ? -Infinity : Infinity) : NaN;
+  return FLOAT.test(t) ? Number(t.replaceAll("_", "")) : null;
+}
+
 /** round(): een half gaat naar het even getal. */
 export function pyRound(v: number): number {
   const f = Math.floor(v), d = v - f;

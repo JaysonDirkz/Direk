@@ -108,7 +108,7 @@ async function main(page: string, script: string, shots?: string) {
     await everything("hoofdpatch");
     const open = async (text: string) => {
       const spot = await b.js<number[]>(`(() => { const v = direk.view, b = direk.scene.boxes.find((b) => b.lines[0] === ${JSON.stringify(text)}); return [(b.at[0] + 12) * v.z + v.x, (b.at[1] + 8) * v.z + v.y + 34]; })()`);
-      for (const clickCount of [1, 2]) for (const t of ["Pressed", "Released"] as const) await b.mouse(t, spot[0], spot[1], { clickCount });
+      for (const t of ["Pressed", "Released"] as const) await b.mouse(t, spot[0], spot[1], { modifiers: 2 });
       await quiet();
     };
     const crumbs = () => b.js<string>("document.getElementById('path').textContent");
@@ -121,7 +121,7 @@ async function main(page: string, script: string, shots?: string) {
         if (k === all.length - 1 || n === "mix") await everything(all.slice(0, k + 1).join("/"));
         await shot(`in-${n}`);
       }
-      for (const _ of all) await b.key("Escape");
+      for (const _ of all) { await b.key("Escape"); await b.key("Escape"); }        // (de eerste heft de selectie op)
       check(`${name}: Esc gaat terug`, (await crumbs()) === "bediening.direk", await crumbs());
     }
     check("alle soorten bediening geweest", kinds.size === 7, [...kinds]);

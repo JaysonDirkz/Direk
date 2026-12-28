@@ -160,3 +160,18 @@ export function evalText(text: string, value: (id: string) => number): number {
   };
   return ev(ast);
 }
+
+/** De namen in een tekst die alleen rekent (getallen, namen, + - * / // % en haakjes); null als er iets anders in staat. */
+export function sumNames(text: string): string[] | null {
+  let ast: Ast;
+  try { ast = parse(text); } catch (e) {
+    if (e instanceof ExprSyntax) return null;
+    throw e;
+  }
+  const names: string[] = [], walk = (n: Ast): boolean => {
+    if (n.t === "name") names.push(n.id);
+    if (n.t === "neg" || n.t === "pos") return walk(n.a);
+    return n.t === "bin" ? ["+", "-", "*", "/", "//", "%"].includes(n.op) && walk(n.a) && walk(n.b) : n.t !== "other";
+  };
+  return walk(ast) ? names : null;
+}

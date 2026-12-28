@@ -1,153 +1,182 @@
-/** Bedienen met de muis en het toetsenbord: schuiven, draaien, drukken, een getal typen, en door de patch bewegen. */
-import { stateIndex, type GNode } from "./core";
+/** Muis en toetsenbord: geeft door aan het canvas (edit/), en beweegt zelf door de patch. Links bewerkt en bedient, het wiel zoomt, slepen met
+ *  de middelste of rechter knop schuift, rechtsklikken opent het menu. */
+import type { AlignMode } from "./edit/change";
+import type { Canvas, Keys } from "./edit/mouse";
+import { opens } from "./view/layout";
 import type { Hand, Renderer } from "./view/draw";
-import { limitsOf, numField, opens, tagRect, valueOf, type Box, type Part, type Scene } from "./view/layout";
-import { CHAR_W, numUnit } from "./view/text";
 
-const KNOB_PX = 150, NUM_PX = 2;                       // knob: zoveel pixels slepen is het hele bereik; getalbox: een stap van het cijfer
+const DOUBLE_MS = 400, SLOP = 5, NUDGE = 10;
+const ALIGN_KEYS: Record<string, AlignMode> = { ArrowLeft: "links", ArrowRight: "rechts", ArrowUp: "boven", ArrowDown: "onder", KeyH: "midden horizontaal", KeyV: "midden verticaal" };
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 export interface Actions {
-  scene(): Scene | null;
-  set(n: GNode, v: number, grid: GNode | null, cell: number): void;
-  click(n: GNode, grid: GNode | null, cell: number): void;
-  hold(p: Part | null): void;
-  open(b: Box): void;
-  leave(): void;
+  /** Voert een bewerking uit en werkt daarna het scherm en de Daisy bij. */
+  run(f: () => unknown): void;
+  /** Een keuze uit een menu. */
+  choose(what: string): void;
+  menu(items: string[], e: MouseEvent): void;
+  finish(): void;                                      // het tekstveld sluiten; geldige tekst geldt
   redraw(): void;
 }
-type Drag = { kind: "pan"; dx: number; dy: number } | { kind: "slider" | "press"; p: Part } | { kind: "value"; p: Part; unit: number; y0: number; v0: number; fine: boolean };
 
 export class Hands {
-  private drag: Drag | null = null;
+  private pan: { x: number; y: number; dx: number; dy: number; right: boolean; moved: boolean } | null = null;
+  private last = { t: 0, x: 0, y: 0 };
+  private left = false;
 
-  constructor(private r: Renderer, private hand: Hand, private act: Actions) {
+  constructor(private r: Renderer, private cv: Canvas, private hand: Hand, private act: Actions) {
     const c = r.canvas;
     c.addEventListener("pointerdown", (e) => this.down(e));
     c.addEventListener("pointermove", (e) => this.move(e));
-    c.addEventListener("pointerup", () => this.up());
-    c.addEventListener("pointercancel", () => this.up());
-    c.addEventListener("lostpointercapture", () => this.up());
-    c.addEventListener("dblclick", (e) => this.double(e));
+    c.addEventListener("pointerup", (e) => this.up(e));
+    c.addEventListener("pointercancel", () => this.release());
+    c.addEventListener("lostpointercapture", (e) => {  // de browser laat hem soms los terwijl de knop nog ingedrukt is
+      if (e.buttons && (this.left || this.pan)) c.setPointerCapture(e.pointerId);
+      else this.release();
+    });
+    c.addEventListener("pointerleave", () => { hand.mouse = hand.hover = null; act.redraw(); });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
-    addEventListener("blur", () => this.up());
-    addEventListener("pagehide", () => this.up());
+    addEventListener("blur", () => this.release());
+    addEventListener("pagehide", () => this.release());
     addEventListener("keydown", (e) => this.key(e));
+    addEventListener("keyup", (e) => this.shift(e));
   }
 
-  /** De bovenste box onder de muis, en de bediening daarin. */
-  private at(e: MouseEvent): { box: Box; part: Part | null } | null {
-    const [x, y] = this.r.world(e.offsetX, e.offsetY), inside = (p: Part) => x >= p.at[0] && y >= p.at[1] && x <= p.at[0] + p.at[2] && y <= p.at[1] + p.at[3];
-    const box = this.act.scene()?.boxes.findLast(inside);
-    if (!box) return null;
-    const part = box.widget ? box : box.items.findLast((p) => p.widget && inside(p)) ?? null, usable = part && !part.level && part.widget !== "meter";
-    if (!usable) return { box, part: null };
-    const [, sy, , sh] = tagRect(part)[0];
-    return { box, part: part.widget === "num" || y <= sy + sh ? part : null };       // (niet op het label van MIDI-learn)
-  }
-
-  private set(p: Part, v: number, touch = true) { this.act.set(p.n, v, touch && p.grid ? p.grid.n : null, p.cell); }
+  private at(e: MouseEvent): [number, number] { return this.r.world(e.offsetX, e.offsetY); }
+  private keys(e: MouseEvent | KeyboardEvent): Keys { return (this.hand.keys = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey }); }
 
   private down(e: PointerEvent) {
-    this.up();
-    this.hand.typing = null;
-    const hit = e.button === 0 ? this.at(e) : null, p = hit?.part;
+    e.preventDefault();                                // (Chrome gaat bij de middelste knop anders zelf schuiven)
     this.r.canvas.setPointerCapture(e.pointerId);
-    this.hand.focus = p?.widget === "num" ? p : null;
-    if (!p) this.drag = { kind: "pan", dx: e.offsetX - this.r.x, dy: e.offsetY - this.r.y };
-    else if (p.widget === "toggle") this.set(p, valueOf(p) ? 0 : 1);
-    else if (p.widget === "trigger") this.act.click(p.n, p.grid?.n ?? null, p.cell);
-    else {
-      this.act.hold(p);
-      if (p.widget === "momentary") {
-        this.drag = { kind: "press", p };
-        this.set(p, 1);
-      } else if (p.widget === "slider") {
-        this.drag = { kind: "slider", p };
-        this.slide(p, e);
-      } else this.drag = { kind: "value", p, unit: p.widget === "num" ? this.unitAt(p, e) : 0, y0: e.offsetY, v0: valueOf(p), fine: e.shiftKey };
+    this.act.finish();
+    if (e.button) {
+      if (this.left) return;
+      this.pan = { x: e.offsetX, y: e.offsetY, dx: e.offsetX - this.r.x, dy: e.offsetY - this.r.y, right: e.button === 2, moved: false };
+      return;
     }
-    this.act.redraw();
-  }
-
-  /** De stap van het cijfer van een getalbox onder de muis. */
-  private unitAt(p: Part, e: MouseEvent): number {
-    const [x, n] = numField(p);
-    return numUnit(valueOf(p), Math.floor((this.r.world(e.offsetX, 0)[0] - x) / CHAR_W), n);
-  }
-
-  /** Een schuif volgt de muis langs zijn lengte. */
-  private slide(p: Part, e: MouseEvent) {
-    const [x, y, w, h] = tagRect(p)[0], [mx, my] = this.r.world(e.offsetX, e.offsetY), t = w > h ? (mx - x) / w : (y + h - my) / h, [lo, hi] = limitsOf(p)!;
-    this.set(p, p.stepped ? stateIndex(t * (hi + 1), hi + 1) : lo + (hi - lo) * Math.max(0, Math.min(1, t)));
-  }
-
-  /** Omhoog slepen is meer; met Shift tien keer zo fijn. Wisselen van Shift gaat verder vanaf de stand van nu. */
-  private turn(d: Drag & { kind: "value" }, e: MouseEvent) {
-    if (e.shiftKey !== d.fine) Object.assign(d, { fine: e.shiftKey, y0: e.offsetY, v0: valueOf(d.p) });
-    const lims = limitsOf(d.p), fine = d.fine ? 0.1 : 1, up = d.y0 - e.offsetY;
-    let v = d.unit ? Number((d.v0 + Math.trunc(up / NUM_PX) * d.unit * fine).toFixed(12)) : d.v0 + (up * (lims![1] - lims![0])) / KNOB_PX * fine;
-    if (lims) v = clamp(v, lims);
-    this.set(d.p, v);
+    if (this.pan) return;
+    const { last } = this, double = e.timeStamp - last.t < DOUBLE_MS && Math.hypot(e.offsetX - last.x, e.offsetY - last.y) < SLOP;
+    this.last = { t: double ? 0 : e.timeStamp, x: e.offsetX, y: e.offsetY };
+    this.left = true;
+    this.hand.mouse = this.at(e);
+    this.act.run(() => {
+      this.cv.mouseDown(...this.at(e), { ...this.keys(e), double });
+      this.point();
+      const d = this.cv.drag;
+      if (d?.k === "value") this.hand.unit = d.unit;
+    });
   }
 
   private move(e: PointerEvent) {
-    const d = this.drag;
-    if (!d) return this.point(e);
-    if (d.kind === "pan") {
-      this.r.x = e.offsetX - d.dx;
-      this.r.y = e.offsetY - d.dy;
-    } else if (d.kind === "slider") this.slide(d.p, e);
-    else if (d.kind === "value") this.turn(d, e);
-    this.act.redraw();
+    const { pan, hand } = this;
+    hand.mouse = this.at(e);
+    if (pan) {
+      if (Math.hypot(e.offsetX - pan.x, e.offsetY - pan.y) > SLOP) pan.moved = true;
+      if (!pan.moved) return;
+      this.r.x = e.offsetX - pan.dx;
+      this.r.y = e.offsetY - pan.dy;
+      return this.act.redraw();
+    }
+    const keys = this.keys(e);
+    this.cv.zoom = this.r.z;
+    if (this.left && Math.hypot(e.offsetX - this.last.x, e.offsetY - this.last.y) >= SLOP) this.last.t = 0;       // gesleept: geen halve dubbelklik
+    if (this.cv.drag) this.act.run(() => this.cv.mouseMove(...this.at(e), keys));
+    else this.point();
+  }
+  /** Shift indrukken of loslaten telt ook als de muis stilstaat. */
+  private shift(e: KeyboardEvent) {
+    if (e.key !== "Shift" && e.key !== "Alt") return;
+    const keys = this.keys(e), { mouse } = this.hand;
+    if (e.key === "Alt" && this.cv.drag) e.preventDefault();           // (anders springt de focus naar het menu van de browser)
+    if (this.cv.drag?.k === "move" && mouse) this.act.run(() => this.cv.mouseMove(...mouse, keys));
   }
 
   /** De muis boven iets: de aanwijzer, en in een getalbox het cijfer dat je zou pakken. */
-  private point(e: MouseEvent) {
-    const hit = this.at(e), p = hit?.part, was = this.hand.hover;
-    this.r.canvas.style.cursor = p ? (p.widget === "knob" || p.widget === "num" ? "ns-resize" : "pointer") : hit && opens(hit.box.n) ? "zoom-in" : "";
-    this.hand.hover = p?.widget === "num" ? { p, unit: this.unitAt(p, e) } : null;
-    if (was?.p !== this.hand.hover?.p || was?.unit !== this.hand.hover?.unit) this.act.redraw();
+  private point() {
+    const { hand, cv } = this, { mouse } = hand, h = mouse && !cv.edit ? cv.hit(...mouse) : null, num = h?.k === "value" && h.p.widget === "num" ? h.p : null, ctrl = !!hand.keys.ctrl;
+    hand.hover = h;
+    hand.unit = num ? cv.unitAt(num, mouse![0]) : 0;
+    const box = h?.k === "box" ? cv.box(h.uid) : null, resize = h?.k === "resize" ? (h.w && h.h ? "nwse-resize" : h.w ? "ew-resize" : "ns-resize") : "";
+    this.r.canvas.style.cursor = resize || (h?.k === "value" ? "ns-resize" : h?.k === "slider" || h?.k === "press" ? "pointer" : h?.k === "inlet" || h?.k === "outlet" ? "crosshair" : box && ctrl && opens(box.n) ? "zoom-in" : box ? "move" : "");
+    this.act.redraw();
   }
 
-  private up() {
-    const d = this.drag;
-    this.drag = null;
-    if (d?.kind === "press") this.set(d.p, 0, false);  // (in een matrix blijft gekozen wat er gekozen is)
-    if (d && d.kind !== "pan") this.act.hold(null);
-    if (d) this.act.redraw();
+  private up(e: PointerEvent) {
+    const { pan } = this;
+    if (pan) {
+      this.pan = null;
+      if (!pan.right || pan.moved) return;
+      if (this.cv.hanging) return this.act.run(() => this.cv.cancelWire());
+      return this.act.run(() => this.act.menu(this.cv.menuAt(...this.at(e)), e));
+    }
+    if (!this.left || e.button) return;
+    this.left = false;
+    this.act.run(() => {
+      this.cv.mouseUp(...this.at(e), this.keys(e).shift);
+      this.point();
+    });
   }
-
-  private double(e: MouseEvent) {
-    const hit = this.at(e);
-    if (hit && !hit.part && opens(hit.box.n)) this.act.open(hit.box);
+  /** De muis is weg zonder dat we het loslaten zagen. */
+  private release() {
+    this.pan = null;
+    if (!this.left) return;
+    this.left = false;
+    const { mouse } = this.hand;
+    if (this.cv.drag) this.act.run(() => this.cv.mouseUp(...(mouse ?? [0, 0])));
   }
 
   private wheel(e: WheelEvent) {
     e.preventDefault();
-    if (this.drag?.kind === "pan") return;
+    if (this.pan) return;
     this.r.zoom(Math.exp((-e.deltaY * (e.deltaMode === 1 ? 30 : 1)) / 600), e.offsetX, e.offsetY);
     this.act.redraw();
   }
 
-  /** Een getal typen in de getalbox waar je op klikte: Enter neemt het over, Esc niet. Esc zonder typen gaat een subpatch terug. */
   private key(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const h = this.hand, t = h.typing;
-    if (/^[0-9.-]$/.test(e.key) && (t || h.focus)) {
-      const text = t?.text ?? "";
-      if (!(e.key === "-" && text) && !(e.key === "." && text.includes(".")) && text.length < 16) h.typing = { p: h.focus!, text: text + e.key };
-    } else if (t && e.key === "Backspace") t.text = t.text.slice(0, -1);
-    else if (t && e.key === "Enter") {
-      const v = Number(t.text || "x"), lims = limitsOf(t.p);
-      h.typing = null;
-      if (Number.isFinite(v)) this.set(t.p, lims ? clamp(v, lims) : v);
-    } else if (e.key === "Escape") {
-      h.typing = null;
-      if (!t) this.act.leave();
-    } else return;
+    this.shift(e);
+    const { target } = e;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    const f = this.action(e);
+    if (!f) return;
     e.preventDefault();
-    this.act.redraw();
+    this.act.run(f);
+  }
+  /** Wat een toets doet, of null. Ctrl+C, X en V komen als gebeurtenis van het klembord. */
+  private action(e: KeyboardEvent): (() => unknown) | null {
+    const { cv, act } = this, { key, code, shiftKey: shift, altKey: alt } = e, ctrl = e.ctrlKey || e.metaKey, choose = (what: string) => () => act.choose(what);
+    if (cv.hanging) return key === "Escape" ? () => cv.cancelWire() : null;
+    if (cv.typing) {
+      if (key === "Escape") return () => cv.typeDone(false);
+      if (key === "Enter") return () => cv.typeDone(true);
+      if (key === "Backspace") return () => { cv.typing!.text = cv.typing!.text.slice(0, -1); };
+    }
+    if (!ctrl && !alt && !shift && /^[0-9.-]$/.test(key) && cv.typeNum(key)) return () => {};
+    if (cv.typing || cv.drag) return null;
+    if (ctrl) return alt ? null : { KeyZ: choose(shift ? "redo" : "undo"), KeyY: choose("redo"), KeyE: choose(shift ? "encapsulate_if" : "encapsulate"), KeyA: choose("all") }[code] ?? null;
+    if (alt) {
+      const mode = ALIGN_KEYS[code];
+      if (!mode || (shift && !mode.startsWith("midden"))) return null;
+      return choose(`align:${shift ? mode.replace("midden", "verdeel") : mode}`);
+    }
+    if (ARROWS[key] && cv.sel.size) return () => cv.nudge(ARROWS[key][0] * (shift ? NUDGE : 1), ARROWS[key][1] * (shift ? NUDGE : 1));
+    if (shift) return null;
+    switch (key.length === 1 ? key.toLowerCase() : key) {
+      case "n": return choose("new");
+      case "Enter": case "F2": return choose("rename");
+      case "Delete": return choose("delete");
+      case "Backspace": return cv.sel.size || cv.selLinks.size ? null : () => cv.leave();
+      case "t": return choose("flip");
+      case "r": return choose("cycle");
+      case "b": return choose("block");
+      case "f": return choose("fit");
+      case "Escape": return () => {                    // eerst de selectie opheffen, dan een subpatch terug
+        if (!cv.sel.size && !cv.selLinks.size) return cv.leave();
+        cv.sel = new Set();
+        for (const l of [...cv.selLinks]) cv.selLinks.delete(l);
+        return true;
+      };
+      default: return null;
+    }
   }
 }
-const clamp = (v: number, [a, b]: [number, number]) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), v));

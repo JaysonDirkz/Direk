@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """De webpagina (web/). Compiler: de TypeScript-versie van de compiler (web/src/core) tegen de Python-versie: elke aanroep die tools/record.py opneemt moet in TypeScript
 precies hetzelfde geven (dezelfde bytes, celindeling, tekst en foutmeldingen). Opnames staan in build/rec en worden opnieuw gemaakt als de
-editor, nodes.json, de test of de recorder nieuwer is. Weergave: elke box en aansluiting op dezelfde plek als in de Python-editor, en de pagina
+editor, nodes.json, de test of de recorder nieuwer is. Weergave: elke box en aansluiting op dezelfde plek als in de Python-editor. Bewerken: dezelfde handelingen geven dezelfde patch. En de pagina
 zelf in een browser zonder venster met een nagemaakte Daisy. Nodig: node, Chrome of Edge, en een keer `npm ci --ignore-scripts` in web/."""
 import os
 import shutil
@@ -71,22 +71,35 @@ def main():
         out = ROOT / "build" / "layout.json"
         return steps(built, [sys.executable, ROOT / "test" / "layout_cases.py", out], [NODE, js_, out])
 
+    def edits():
+        js_, *built = bundle("edit")
+        out = ROOT / "build" / "edit.json"
+        return steps(built, [sys.executable, ROOT / "test" / "edit_cases.py", out], [NODE, js_, out])
+
     def turns():
         js_, *built = bundle("turn")
         return steps(built, [NODE, js_])
 
-    def page():
-        html = ROOT / "build" / "Direk-test.html"
-        js_, *built = bundle("page")
-        fake, *made = bundle("fakedaisy", "--format=iife")
-        return steps(built, made, [sys.executable, ROOT / "tools" / "build_web.py", html], [NODE, js_, html, fake])
+    def page(name):
+        html, js_, fake = ROOT / "build" / "Direk-test.html", *pages[name]
+        return steps(pages["built"], [NODE, js_, html, fake])
 
     def both(what):
         _, out, how = record(what)
         return (what, 1, how) if out is None else (what, *run([NODE, js, out]), how)
+    pages = {}
+    fake, *made = bundle("fakedaisy", "--format=iife")
+    todo = [made]
+    for name in ("page", "pageedit"):
+        js_, *built = bundle(name)
+        pages[name] = js_, fake
+        todo.append(built)
+    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html"])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) - 2))) as pool:
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("plaatsen als in de Python-editor", pool.submit(places)),
-                  ("alleen een stand sturen", pool.submit(turns)), ("de pagina in een browser", pool.submit(page))]
+                  ("bewerken als in de Python-editor", pool.submit(edits)),
+                  ("alleen een stand sturen", pool.submit(turns)), ("bedienen in een browser", pool.submit(page, "page")),
+                  ("bewerken in een browser", pool.submit(page, "pageedit"))]
         code, text = tool("esbuild/bin/esbuild", "test/compare.ts", "--bundle", "--platform=node", "--format=esm", "--target=node18", f"--outfile={js}", "--log-level=warning")
         check("bouwen", code, text or "goed")
         for what, *rest in pool.map(both, SUITES + RANDOM) if not code else ():

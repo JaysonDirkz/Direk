@@ -1,0 +1,63 @@
+/** De keuzes van het menu Bewerken en van het menu bij rechtsklikken. */
+import type { Canvas } from "./edit/mouse";
+import { opens } from "./view/layout";
+
+/** [actie, tekst, toets]; null is een streep. */
+export type Choice = [what: string, label: string, key: string] | null;
+const ALL: Record<string, [string, string]> = {
+  new: ["Nieuwe box", "N"], undo: ["Ongedaan maken", "Ctrl+Z"], redo: ["Opnieuw", "Ctrl+Y"], copy: ["Kopiëren", "Ctrl+C"], cut: ["Knippen", "Ctrl+X"], paste: ["Plakken", "Ctrl+V"], delete: ["Verwijderen", "Delete"],
+  all: ["Alles selecteren", "Ctrl+A"], rename: ["Tekst wijzigen", "Enter"], encapsulate: ["In een subpatch zetten", "Ctrl+E"], encapsulate_if: ["In een if zetten", "Ctrl+Shift+E"], explode: ["Uitklappen", ""],
+  enter: ["Openen", "Ctrl+klik"], turn: ["Schuif liggend / staand", ""], flip: ["In- en uitgangen draaien", "T"], block: ["Blokvertraging aan / uit", "B"],
+  "rate:auto": ["Rate: automatisch", ""], "rate:block": ["Rate: per blok", ""], "rate:sample": ["Rate: per sample", "R wisselt"], "align:links": ["Links uitlijnen", "Alt+←"], "align:rechts": ["Rechts uitlijnen", "Alt+→"],
+  "align:boven": ["Boven uitlijnen", "Alt+↑"], "align:onder": ["Onder uitlijnen", "Alt+↓"], "align:midden horizontaal": ["Midden onder elkaar", "Alt+H"], "align:midden verticaal": ["Midden naast elkaar", "Alt+V"],
+  "align:verdeel horizontaal": ["Gelijk verdelen, naast elkaar", "Alt+Shift+H"], "align:verdeel verticaal": ["Gelijk verdelen, onder elkaar", "Alt+Shift+V"], fit: ["Alles in beeld", "F"], fix: ["Overlappende boxen uit elkaar", ""],
+};
+export const choice = (what: string): Choice => [what, ...ALL[what]];
+
+/** Een lijst met strepen tussen de groepen (uitlijnen, rate). */
+export function contextMenu(items: string[]): Choice[] {
+  if (!items.length) return ["new", "paste", "all", "fit"].map(choice);
+  const group = (w: string) => (/^(align|rate):/.exec(w)?.[1] ?? (w === "turn" || w === "flip" ? "draai" : "")), list = items.flatMap((w) => (w === "delete" && !items.includes("block") ? ["copy", w] : [w]));
+  return list.flatMap((w, k) => (k && group(w) !== group(list[k - 1]) ? [null, choice(w)] : [choice(w)]));
+}
+/** Het menu Bewerken: wat nu niet kan is grijs. */
+export function editMenu(cv: Canvas): { items: Choice[]; off: Set<string> } {
+  const { sel } = cv, [u] = sel, n = sel.size === 1 ? cv.graph.nodes.get(u) : undefined, off = new Set<string>(), no = (when: boolean, ...what: string[]) => { if (when) for (const w of what) off.add(w); };
+  no(!cv.steps[0], "undo");
+  no(!cv.steps[1], "redo");
+  no(!sel.size, "copy", "cut", "encapsulate", "encapsulate_if", "flip");
+  no(!sel.size && !cv.selLinks.size, "delete");
+  no(!cv.selLinks.size, "block");
+  no(!n, "rename");
+  no(!n || !opens(n), "enter");
+  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "enter", "encapsulate", "encapsulate_if"], ["flip", "block"], ["fit", "fix"]];
+  return { items: groups.flatMap((g, k) => [...(k ? [bar] : []), ...g.map(choice)]), off };
+}
+
+/** Een open menu op het scherm. */
+export class Menu {
+  private from: HTMLElement | null = null;
+  constructor(private box: HTMLElement, private act: (what: string) => void) {
+    addEventListener("pointerdown", (e) => { if (!box.contains(e.target as Node) && e.target !== this.from) this.close(); }, true);
+  }
+  get open(): boolean { return !this.box.hidden; }
+  close() { this.box.hidden = true; this.from = null; }
+  show(items: Choice[], x: number, y: number, off = new Set<string>(), from: HTMLElement | null = null) {
+    const { box } = this;
+    this.from = from;
+    box.replaceChildren(...items.map((c) => {
+      if (!c) return document.createElement("hr");
+      const b = document.createElement("button"), k = document.createElement("kbd");
+      b.textContent = c[1];
+      k.textContent = c[2];
+      b.append(k);
+      b.dataset.what = c[0];
+      b.disabled = off.has(c[0]);
+      b.onclick = () => { this.close(); this.act(c[0]); };
+      return b;
+    }));
+    box.hidden = false;
+    box.style.left = `${Math.max(0, Math.min(x, innerWidth - box.offsetWidth - 4))}px`;
+    box.style.top = `${Math.max(0, Math.min(y, innerHeight - box.offsetHeight - 4))}px`;
+  }
+}

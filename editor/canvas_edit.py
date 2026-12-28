@@ -31,7 +31,7 @@ class CanvasEdit:
         verplaatste groep zelf doen niet mee, en een draad krijgt maximaal een box)."""
         pairs = []
         for u in uids:
-            if not self.pins(u):
+            if not self.pins(u) or not self.has_outlet(u):                  # (zonder uitgang kan de draad niet verder)
                 continue
             x, y, w, h = self.rect(u)
             for l, pts in self.routes(frozenset(uids)).items():          # de route zoals tijdens het slepen (zonder de groep)
@@ -110,7 +110,7 @@ class CanvasEdit:
             return
         on = not all(l in g.block_delays for l in links)
         msgs = [g.toggle_block_delay(l) for l in links if (l in g.block_delays) != on]
-        bad = [m for m in msgs if not m.startswith("blokvertraging")]
+        bad = [m for m in msgs if not m.startswith(("blokvertraging aan", "blokvertraging uit"))]
         self.msg = bad[0] if bad else msgs[0] if len(msgs) == 1 else f"blokvertraging {'aan' if on else 'uit'} op {len(msgs)} draden"
         if len(bad) < len(msgs):
             self.events.append(("structure",))
@@ -226,8 +226,6 @@ class CanvasEdit:
         dx = max(dx, -min(p[0] for _, _, p in snap["nodes"]))
         dy = max(dy, -min(p[1] for _, _, p in snap["nodes"]))
         new = [self.graph.add_node(name, args, (x + dx, y + dy)) for name, args, (x, y) in snap["nodes"]]
-        for i, j, slot, out in snap["links"]:
-            self.graph.connect(new[i], new[j], slot, out)
         for i, v in snap.get("vals", {}).items():
             self.graph.nodes[new[i]]["val"] = v
         for i, sz in snap.get("sizes", {}).items():
@@ -241,6 +239,8 @@ class CanvasEdit:
                 self.graph.nodes[new[i]]["rate"] = r
         for i, x in snap.get("extras", {}).items():
             self.graph.nodes[new[i]].update(copy.deepcopy(x))
+        for i, j, slot, out in snap["links"]:                    # als laatste: een subpatch heeft pas in- en uitgangen met zijn inhoud
+            self.graph.connect(new[i], new[j], slot, out)
         return new
 
     def copy_selection(self):
@@ -294,8 +294,10 @@ class CanvasEdit:
     def encapsulate(self, cond=False):
         """Ctrl+E: de selectie wordt een patcher-box met een subpatch. Elke draad die de selectie in- of uitgaat wordt een
         inlet of outlet; de volgorde van links naar rechts komt overeen met de plaats van de boxes. cond (Ctrl+Shift+E): een
-        if-box; zijn eerste ingang is de (nog losse) voorwaarde, de rest schuift een op."""
-        g, S = self.graph, set(self.sel)
+        if-box; zijn eerste ingang is de (nog losse) voorwaarde, de rest schuift een op. De in- en
+        uitgangen van de subpatch waar je in zit blijven staan: anders klopt de box erbuiten niet meer."""
+        g = self.graph
+        S = {u for u in self.sel if TYPES[g.nodes[u]["type"]]["kind"] != "port"}
         if not S:
             self.msg = "niets geselecteerd om samen te nemen"
             return False
@@ -412,13 +414,18 @@ class CanvasEdit:
                 g.nodes[nu]["sub"] = Graph.from_dict(m["sub"].to_dict())
             new[u] = nu
 
-        def source(s, out):
-            """De bron buiten het subpatch voor een draad die in het subpatch bij box s (uitgang out) begint; None = geen."""
+        def source(s, out, seen=()):
+            """De bron buiten het subpatch voor een draad die in het subpatch bij box s (uitgang out) begint; None = geen. Een draad van
+            het subpatch naar zichzelf loopt door naar wat er in het subpatch op die uitgang zit."""
             if s in new:
                 return new[s], out
-            if s in ins:
-                return outer_in.get(ins.index(s))
-            return None
+            src = outer_in.get(ins.index(s)) if s in ins and s not in seen else None
+            return through(src[1], (*seen, s)) if src and src[0] == P else src
+
+        def through(k, seen=()):
+            """De bron van uitgang k van het subpatch."""
+            l = next((l for l in sub.links if l[1] == outs[k] and l[2] == 0), None) if k < len(outs) else None
+            return source(l[0], sub.outlet_of(l), seen) if l else None
         todo = []                                            # (bron, uitgang, doel, ingang, vertraging uit het subpatch)
         for l in sub.links:
             s_, d_, slot = l
@@ -427,11 +434,9 @@ class CanvasEdit:
                 if src:
                     todo.append((src[0], src[1], new[d_], slot, l if s_ in new else None))
         for k, d_, slot in outer_out:
-            if k < len(outs):
-                l = next((l for l in sub.links if l[1] == outs[k] and l[2] == 0), None)
-                src = source(l[0], sub.outlet_of(l)) if l else None
-                if src:
-                    todo.append((src[0], src[1], d_, slot, None))
+            src = through(k) if d_ != P else None
+            if src:
+                todo.append((src[0], src[1], d_, slot, None))
         fixed, block = set(sub.fixed_delays), set(sub.block_delays)
         g.remove_node(P)
         for s_, out, d_, slot, inner in todo:
@@ -562,15 +567,7 @@ class CanvasEdit:
 
     def patcher_names(self):
         """Alle namen van subpatches in de hele patch (ook geneste)."""
-        out = set()
-
-        def walk(g):
-            for n in g.nodes.values():
-                if TYPES[n["type"]]["kind"] == "sub":
-                    out.update(a for a in n["args"] if isinstance(a, str))
-                    walk(n["sub"])
-        walk(self.root)
-        return out
+        return {a for _p, _g, n in walk_patchers(self.root) for a in n["args"] if isinstance(a, str)}
 
     def unique_patcher_name(self, stem="sub"):
         """Een naam voor een nieuw subpatch die nog niet bestaat: sub1, sub2, ..."""
@@ -762,10 +759,10 @@ class CanvasEdit:
                 self.graph.nodes[uid]["sub"] = sub
         self.sel = {uid}
         if ed.insert and ed.insert in self.graph.links:
-            if spec["inputs"]:
+            if self.pins(uid) and self.has_outlet(uid):
                 self._insert(uid, ed.insert)
             else:
-                self.msg = f"'{spec['name']}' heeft geen ingang: niet in de draad geplaatst"
+                self.msg = f"'{spec['name']}' heeft geen {'uitgang' if self.pins(uid) else 'ingang'}: niet in de draad geplaatst"
         self.events.append(("structure",))
         return uid
 

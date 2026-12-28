@@ -1,14 +1,21 @@
 /** Tekent een graph. Alles wat stilstaat (draden, boxen, tekst) komt uit tegels die een eigen thread tekent (paint.ts); elk beeld komen daar
  *  alleen de standen en waarden overheen. Zo blijven schuiven en zoomen vloeiend, ook met duizenden boxen. */
-import { gridIndex, gridShape, lampFid, type Compiled, type GNode, type Uid } from "../core";
+import { gridIndex, gridShape, lampFid, type Compiled, type GNode, type Graph, type Link, type Uid } from "../core";
+import { around } from "../edit/geometry";
+import type { Canvas, Keys } from "../edit/mouse";
+import type { Hit, Point } from "../edit/state";
 import { C } from "./colors";
-import { isGrid, limitsOf, numField, shownValue, tagRect, valueOf, type Box, type Part, type Rect, type Scene } from "./layout";
-import { drawing, FONT, hits, SMALL, TILE } from "./paint";
+import { isGrid, Nearby, limitsOf, numField, shownValue, tagRect, valueOf, type Box, type Part, type Pin, type Rect, type Scene, type Wire } from "./layout";
+import { along, bend, type Bend, Drawing, FONT, hits, paintTile, SMALL, TILE } from "./paint";
 import { CHAR_W, FONT_PX, KNOB_HEAD, numDigit, numText, TEXT_PAD } from "./text";
 import type { Answer, Ask } from "./tileworker";
 
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
-const VALUE_GAP = 4;                                   // ruimte tussen een box en de waarde ernaast
+const REPAINT_MAX = 400;                               // hoogstens zoveel plekken meteen bijwerken; is het meer, dan maakt de thread de tegels opnieuw
+const NOWHERE: readonly number[] = [];
+const VALUE_CHARS = 7, VALUE_H = 13;                   // de waarde op een draad: hoogstens zoveel tekens, zo hoog
+const SPOTS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];   // waar op de draad: het midden, of zo dicht mogelijk erbij
+const SILENT = ["knob", "num"];                        // hun waarde staat al in de box
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
 
 /** Waar het tekenen de waarden vandaan haalt. */
@@ -16,21 +23,32 @@ export interface Values {
   compiled: Compiled | null;
   view(f: Uid, extra?: number): number | null;
   output(f: Uid): number | null;
+  /** Wat er door een draad gaat: de eerste waarde en het aantal kanalen. */
+  wire(g: Graph, l: Link): [value: number, channels: number] | null;
   flashed: Map<GNode, number>;
 }
-/** Wat je vasthoudt, aanwijst of typt. */
-export interface Hand { held: Part | null; hover: { p: Part; unit: number } | null; typing: { p: Part; text: string } | null; focus: Part | null }
+/** Waar de muis is en wat eronder ligt (unit: de stap van het cijfer van een getalbox), en de boxen met een fout. */
+export interface Hand { mouse: Point | null; keys: Keys; hover: Hit | null; unit: number; bad: Set<Uid> }
 
 type Ctx = CanvasRenderingContext2D;
-interface Tile { image: ImageBitmap; used: number }
+interface Spot { x: number; y: number; center: boolean; value(): [number, number] | null }
+/** g: hij is hier bijgewerkt. stale: hij klopt niet meer, maar de nieuwe is nog onderweg. */
+interface Tile { image: ImageBitmap | OffscreenCanvas; g: OffscreenCanvasRenderingContext2D | null; used: number; stale: boolean }
 /** De tegels van een vergroting (scale: apparaatpixels per eenheid). */
 interface Layer { nr: number; scale: number; tiles: Map<string, Tile>; asked: Set<string> }
 
 export class Renderer {
   x = 20; y = 20; z = 1;                               // plek van de oorsprong (css-pixels) en vergroting
   private scene: Scene | null = null;
-  private room = new Map<Box, number>();               // zoveel tekens passen er rechts van een box voor zijn waarde
+  private spots: Spot[] | null = null;                 // waar waarden komen; uitgerekend zodra ze voor het eerst te lezen zijn
+  private drawing = new Drawing();
+  private spotOf = new WeakMap<Wire, readonly number[]>();   // de plek van de waarde op een draad
+  private rough = false;                               // tijdens het slepen houden de andere draden hun plek
+  private empty = true;                                // er is nog nooit iets getekend
   private version = 0;
+  private first = 0;                                   // de eerste versie van deze patch
+  private big = 0;                                     // de laatste wijziging die niet meteen bijgewerkt is
+  private recent: { version: number; dirty: Rect[] }[] = [];       // wijzigingen die een tegel die nog onderweg is kan missen
   private layers = 0;
   private front: Layer | null = null;                  // wat je ziet, uitgerekt als je intussen gezoomd hebt
   private back: Layer | null = null;                   // de volgende vergroting, tot hij klaar is
@@ -38,7 +56,7 @@ export class Renderer {
   private g: Ctx;
   log = { tiles: 0 };
 
-  constructor(readonly canvas: HTMLCanvasElement, private values: Values, private hand: Hand, private worker: Worker, private redraw: () => void) {
+  constructor(readonly canvas: HTMLCanvasElement, private values: Values, private cv: Canvas, private hand: Hand, private worker: Worker, private redraw: () => void) {
     this.g = canvas.getContext("2d", { alpha: false })!;
     worker.onmessage = (e: MessageEvent<Answer>) => this.take(e.data);
   }
@@ -47,27 +65,79 @@ export class Renderer {
   get width() { return this.canvas.clientWidth; }
   get height() { return this.canvas.clientHeight; }
 
-  show(scene: Scene | null) {
+  /** Wat er nu te zien is. Een andere patch begint opnieuw; anders komt alleen op het scherm wat er veranderde. */
+  show(scene: Scene) {
+    const fresh = scene.graph !== this.scene?.graph;
     this.scene = scene;
-    this.room = new Map((scene?.boxes ?? []).filter((b) => !b.widget && !isGrid(b) && b.look !== "comment" && b.spec.name !== "const").map((b) => [b, this.space(b)]));
+    this.spots = null;
+    this.rough = !fresh && this.cv.drag?.k === "move";
+    if (!this.rough) this.spotOf = new WeakMap();
     this.version++;
-    this.drop(this.front);
-    this.drop(this.back);
-    this.front = this.back = null;
-    if (scene) this.ask({ drawing: drawing(scene, this.values.compiled), version: this.version });
+    if (fresh) {
+      this.drawing = new Drawing();
+      this.first = this.version;
+      this.recent = [];
+      this.drop(this.front);
+      this.drop(this.back);
+      this.front = this.back = null;
+    }
+    const { delta, dirty } = this.drawing.update(scene, this.values.compiled);
+    if (!fresh && !dirty.length) return;
+    this.ask({ delta, fresh, version: this.version });
+    if (fresh) return;
+    const now = dirty.length <= REPAINT_MAX;
+    if (now) this.recent.push({ version: this.version, dirty });
+    else this.big = this.version;
+    for (const l of [this.front, this.back]) if (l) this.touch(l, dirty, now);
+  }
+  /** De tegels van laag l waar iets veranderde: wat in beeld is meteen bijwerken, de rest opnieuw vragen zodra hij nodig is. */
+  private touch(l: Layer, dirty: Rect[], now: boolean) {
+    for (const [key, t] of l.tiles) {
+      const [i, j] = key.split(",").map(Number), mine = this.inTile(dirty, l, i, j);
+      if (!mine.length) continue;
+      if (t.used < this.frame - 1) { close(t); l.tiles.delete(key); } else if (now) this.repaint(t, l, i, j, mine);
+      else t.stale = true;
+    }
+  }
+  private inTile(dirty: Rect[], l: Layer, i: number, j: number): Rect[] {
+    const d = TILE / l.scale, e = 2 / l.scale;
+    return dirty.filter((r) => hits(r, i * d - e, j * d - e, (i + 1) * d + e, (j + 1) * d + e));
+  }
+  private repaint(t: Tile, l: Layer, i: number, j: number, dirty: Rect[]) {
+    if (!t.g) {
+      const c = new OffscreenCanvas(TILE, TILE);
+      t.g = c.getContext("2d", { alpha: false })!;
+      t.g.drawImage(t.image, 0, 0);
+      (t.image as ImageBitmap).close();
+      t.image = c;
+    }
+    paintTile(t.g, this.drawing, l.scale, i, j, dirty);
   }
 
-  /** Het aantal tekens (hoogstens 7) tussen een box en wat er rechts naast staat. */
-  private space(b: Box): number {
-    const x = b.at[0] + b.at[2], y = b.at[1], h = Math.min(b.at[3], b.titleH);
-    let free = VALUE_GAP + 7 * CHAR_W;
-    for (const { at } of this.scene!.boxes) if (at[0] >= x && at[0] < x + free && at[1] < y + h && at[1] + at[3] > y) free = at[0] - x;
-    return Math.floor((free - VALUE_GAP) / CHAR_W);
+  /** De plekken voor de waarden: midden op elke draad, en bij een uitgang zonder draad eronder (gedraaid: ernaast). */
+  private findSpots(): Spot[] {
+    const { graph, boxes, byId, wires } = this.scene!, near = new Nearby(boxes.map((b) => b.at)), w = VALUE_CHARS * CHAR_W + 4, out: Spot[] = [];
+    const silent = (b: Box) => b.spec.name === "const" || SILENT.includes(b.widget ?? ""), used = new Set<Uid>();
+    const place = (c: Bend): readonly number[] => { for (const t of SPOTS) { const [x, y] = along(c, t); if (near.free([x - w / 2, y - VALUE_H / 2, w, VALUE_H])) return [x, y]; } return NOWHERE; };
+    for (const wire of wires) {
+      const src = byId.get(wire.link[0])!, c = bend(wire);
+      used.add(src.uid);
+      if (silent(src)) continue;
+      const at = this.spotOf.get(wire) ?? place(c);
+      this.spotOf.set(wire, at);
+      if (at !== NOWHERE) out.push({ x: at[0], y: at[1], center: true, value: () => this.values.wire(graph, wire.link) });
+    }
+    for (const b of boxes) {
+      if (used.has(b.uid) || !b.outs.length || b.widget || isGrid(b) || silent(b)) continue;
+      const [{ x, y }] = b.outs, at: [number, number] = b.flip ? [x + 6, y] : [x - 3, y + 10];
+      if (near.free([at[0], at[1] - VALUE_H / 2, w, VALUE_H])) out.push({ x: at[0], y: at[1], center: false, value: () => { const v = this.values.output(b.fid); return v === null ? null : [v, 1]; } });
+    }
+    return out;
   }
 
   fit() {
-    if (!this.scene) return;
-    const [x, y, w, h] = this.scene.bounds, m = 24;
+    if (!this.scene?.boxes.length) { [this.x, this.y, this.z] = [20, 20, 1]; return; }
+    const [x, y, w, h] = around(this.scene.boxes.map((b) => b.at)), m = 24;
     this.z = Math.min(1.5, (this.width - 2 * m) / w, (this.height - 2 * m) / h);
     this.x = m - x * this.z;
     this.y = m - y * this.z;
@@ -82,13 +152,18 @@ export class Renderer {
 
   // ---- tegels --------------------------------------------------------------------------------------------------------------
   private ask(m: Ask) { this.worker.postMessage(m); }
-  private drop(l: Layer | null) { for (const t of l?.tiles.values() ?? []) t.image.close(); }
+  private drop(l: Layer | null) { for (const t of l?.tiles.values() ?? []) close(t); }
 
   private take({ version, layer, i, j, image }: Answer) {
-    const l = version === this.version ? [this.front, this.back].find((x) => x?.nr === layer) : null, key = `${i},${j}`;
+    const l = version >= this.first ? [this.front, this.back].find((x) => x?.nr === layer) : null, key = `${i},${j}`;
     if (!l) return image.close();                      // van een patch of vergroting die alweer weg is
     l.asked.delete(key);
-    l.tiles.set(key, { image, used: this.frame });
+    const t: Tile = { image, g: null, used: this.frame, stale: version < this.big }, was = l.tiles.get(key);
+    if (was) close(was);
+    l.tiles.set(key, t);
+    const missed = this.inTile(this.recent.flatMap((r) => (r.version > version ? r.dirty : [])), l, i, j);      // veranderd terwijl hij onderweg was
+    if (missed.length) this.repaint(t, l, i, j, missed);
+    if (!this.front?.asked.size && !this.back?.asked.size) this.recent = [];
     this.log.tiles++;
     this.redraw();
   }
@@ -104,12 +179,12 @@ export class Renderer {
 
   /** Vraagt de tegels die ontbreken; true als alles wat in beeld is er is. */
   private want(l: Layer, s: number, ox: number, oy: number): boolean {
-    const missing = (more: number) => this.range(l, s, ox, oy, more).filter(([i, j]) => !l.tiles.has(`${i},${j}`)), seen = missing(0);
+    const missing = (more: number) => this.range(l, s, ox, oy, more).filter(([i, j]) => l.tiles.get(`${i},${j}`)?.stale !== false), seen = missing(0);
     for (const [i, j] of seen.length ? seen : l === this.front ? missing(1) : []) {       // een rand vooruit, voor het schuiven
       if (l.asked.size >= ASKED_MAX) break;
       if (l.asked.has(`${i},${j}`)) continue;
       l.asked.add(`${i},${j}`);
-      this.ask({ version: this.version, layer: l.nr, s: l.scale, i, j });
+      this.ask({ layer: l.nr, s: l.scale, i, j });
     }
     return !seen.length;
   }
@@ -126,7 +201,7 @@ export class Renderer {
     const max = 2 * this.range(l, s, ox, oy, 1).length;    // de langst niet gebruikte gaan weg
     if (l.tiles.size <= max) return;
     for (const [k, t] of [...l.tiles].sort((a, b) => a[1].used - b[1].used).slice(0, l.tiles.size - max)) {
-      t.image.close();
+      close(t);
       l.tiles.delete(k);
     }
   }
@@ -135,6 +210,7 @@ export class Renderer {
   draw() {
     const { g, dpr, canvas } = this, W = canvas.width, H = canvas.height, s = this.z * dpr, ox = Math.round(this.x * dpr), oy = Math.round(this.y * dpr);
     this.frame++;
+    if (this.rough && !this.cv.drag) { this.rough = false; this.spots = null; this.spotOf = new WeakMap(); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = C.bg;
     if (!this.scene) return g.fillRect(0, 0, W, H);
@@ -147,7 +223,8 @@ export class Renderer {
       [this.front, this.back] = [this.back, null];
       if (this.front.scale !== s) this.redraw();
     } else if (!this.back) this.want(this.front!, s, ox, oy);
-    if (!this.front) return;                           // een nieuwe patch: het vorige beeld blijft staan tot alles er is
+    if (!this.front) return this.empty ? g.fillRect(0, 0, W, H) : undefined;       // een nieuwe patch: het vorige beeld blijft staan tot alles er is
+    this.empty = false;
     g.fillRect(0, 0, W, H);
     this.paintLayer(this.front, s, ox, oy);
     g.setTransform(s, 0, 0, s, ox, oy);
@@ -156,28 +233,101 @@ export class Renderer {
 
   // ---- standen en waarden -------------------------------------------------------------------------------------------------------
   private drawLive(g: Ctx, s: number, x0: number, y0: number, x1: number, y1: number) {
-    const letters = FONT_PX * s >= SMALL, seen = this.scene!.boxes.filter((b) => b.at[0] <= x1 && b.at[1] <= y1 && b.at[0] + b.at[2] + 90 >= x0 && b.at[1] + b.at[3] >= y0);
+    const letters = FONT_PX * s >= SMALL, seen = this.scene!.boxes.filter((b) => b.at[0] <= x1 && b.at[1] <= y1 && b.at[0] + b.at[2] >= x0 && b.at[1] + b.at[3] >= y0);
+    const { cv } = this, d = cv.drag;
+    this.held = d && "ref" in d ? cv.part(d.ref) : null;
+    this.typing = cv.part(cv.typing?.ref ?? null);
+    this.hover = this.hand.hover?.k === "value" && !d ? this.hand.hover.p : null;
     g.font = FONT;
     g.textBaseline = "middle";
+    this.drawWires(g);
     for (const b of seen) {
       if (b.widget) this.drawWidget(g, b, letters);
       for (const p of b.items) if (p.widget && hits(p.at, x0, y0, x1, y1)) this.drawWidget(g, p, letters);
       for (const p of isGrid(b) ? [b] : b.items) if (isGrid(p)) this.drawChosen(g, p, b);
     }
-    if (letters) {
-      g.fillStyle = C.live;
-      for (const b of seen) {
-        const n = this.room.get(b) ?? 0, v = n > 0 ? this.values.output(b.fid) : null, t = v === null ? "" : numText(v, n);
-        if (t && !t.includes("#")) g.fillText(t, b.at[0] + b.at[2] + VALUE_GAP, b.at[1] + Math.min(b.at[3], b.titleH) / 2 + 0.5);
-      }
-    }
-    const { held, focus } = this.hand;
-    if (focus) {
+    if (letters) this.drawValues(g, x0, y0, x1, y1);
+    this.drawEdit(g, seen);
+    const { held } = this;
+    if (held && (held.widget === "slider" || (held.grid && held.widget === "knob"))) this.drawBubble(g, held);
+  }
+
+  // ---- bewerken ----------------------------------------------------------------------------------------------------------------
+  private held: Part | null = null;                    // de bediening die je vasthoudt, waar je in typt en die je aanwijst
+  private typing: Part | null = null;
+  private hover: Part | null = null;
+
+  private line(g: Ctx, w: Pick<Wire, "from" | "to" | "flipFrom" | "flipTo">) {
+    const c = bend(w);
+    g.beginPath();
+    g.moveTo(c[0], c[1]);
+    g.bezierCurveTo(c[2], c[3], c[4], c[5], c[6], c[7]);
+    g.stroke();
+  }
+  /** Geselecteerde draden, en de draden waar een box in komt als je hem nu loslaat. */
+  private drawWires(g: Ctx) {
+    const { cv } = this, d = cv.drag, shift = d?.k === "move" && !!d.moved && (!!d.shift || !!this.hand.keys.shift), into = shift ? [...cv.insertPreview(new Set(d.orig.keys())).values()] : [];
+    if (!cv.selLinks.size && !into.length) return;
+    const same = (ls: Iterable<Link>) => { const s = new Set([...ls].map(String)); return this.scene!.wires.filter((w) => s.has(String(w.link))); };
+    g.lineWidth = 2.2;
+    g.strokeStyle = C.select;
+    for (const w of same(cv.selLinks)) this.line(g, w);
+    g.strokeStyle = C.live;
+    for (const w of same(into)) this.line(g, w);
+  }
+  private drawEdit(g: Ctx, seen: Box[]) {
+    const { cv, hand } = this, d = cv.drag, frame = (r: Rect, color: string, out = 1) => { g.strokeStyle = color; g.strokeRect(r[0] - out, r[1] - out, r[2] + 2 * out, r[3] + 2 * out); };
+    const dot = ([x, y]: Point, color: string, r = 4) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill(); };
+    g.lineWidth = 1.5;
+    for (const b of seen) if (cv.sel.has(b.uid)) frame(b.at, C.select);
+    for (const b of seen) if (hand.bad.has(b.uid)) frame(b.at, C.error, 3);
+    const focus = cv.focus && cv.sel.has(cv.focus.uid) ? cv.part(cv.focus) : null;
+    if (focus?.widget === "num") frame(focus.at, C.select, 0);
+    if (!d) {
+      for (const h of cv.handles()) dot(h.at, C.select);
+      const h = hand.hover;
+      if (h?.k === "inlet" && cv.graph.nodes.has(h.uid)) dot(cv.inletAt(h.uid, h.slot), C.pin);
+      if (h?.k === "outlet" && cv.graph.nodes.has(h.uid)) dot(cv.outletAt(h.uid, h.slot), C.pin);
+    } else if (d.k === "rubber") {
+      const [[x0, y0], [x1, y1]] = [d.start, d.cur];
+      g.fillStyle = `${C.select}22`;
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g.lineWidth = 1;
       g.strokeStyle = C.select;
-      g.lineWidth = 1.5;
-      g.strokeRect(...focus.at);
+      g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    } else if (d.k === "move") {
+      g.strokeStyle = C.live;
+      g.lineWidth = 0.8;
+      g.beginPath();
+      for (const { up, at, from, to } of d.guides) if (up) { g.moveTo(at, from); g.lineTo(at, to); } else { g.moveTo(from, at); g.lineTo(to, at); }
+      g.stroke();
+    } else if (d.k === "link") {                       // de draad (of draden) aan de muis, naar de aansluiting die hij zou kiezen
+      const to = cv.snap(d.from ? "inlet" : "outlet", ...d.cur), box = to && cv.box(to[0]), at = to && (d.from ? cv.inletAt(...to) : cv.outletAt(...to)), end: Pin = at ? { x: at[0], y: at[1] } : { x: d.cur[0], y: d.cur[1] };
+      const free = !!box?.flip, fixed = d.rewire?.map((r) => (d.from ? { uid: r.link[0], k: r.out } : { uid: r.link[1], k: r.link[2] })) ?? [d.from ? { uid: d.from.uid, k: d.from.out } : { uid: d.to!.uid, k: d.to!.slot }];
+      g.strokeStyle = C.select;
+      g.lineWidth = 1.8;
+      for (const { uid, k } of fixed) {
+        const b = cv.box(uid), pin = d.from ? b.outs[k] : b.ins.get(k);
+        if (pin) this.line(g, d.from ? { from: pin, to: end, flipFrom: b.flip, flipTo: box ? free : b.flip } : { from: end, to: pin, flipFrom: box ? free : b.flip, flipTo: b.flip });
+      }
+      if (at) dot(at, C.live, 5);
     }
-    if (held && (held.widget === "slider" || held.grid && held.widget === "knob")) this.drawBubble(g, held);
+  }
+
+  /** Op de draden: elke waarde op een vlakje in de kleur van de achtergrond, anders loopt de draad door de cijfers. */
+  private drawValues(g: Ctx, x0: number, y0: number, x1: number, y1: number) {
+    const shown: [string, number, number][] = [];
+    for (const { x, y, center, value } of (this.spots ??= this.findSpots())) {
+      if (x + 60 < x0 || y + 10 < y0 || x - 30 > x1 || y - 10 > y1) continue;
+      const v = value();
+      if (!v) continue;
+      const t = numText(v[0], VALUE_CHARS) + (v[1] > 1 ? ` +${v[1] - 1}` : "");
+      shown.push([t, center ? x - (t.length * CHAR_W) / 2 : x, y]);
+    }
+    g.fillStyle = C.bg;
+    for (const [t, x, y] of shown) g.fillRect(x - 2, y - VALUE_H / 2, t.length * CHAR_W + 3, VALUE_H);
+    g.fillStyle = C.live;
+    for (const [t, x, y] of shown) g.fillText(t, x, y + 0.5);
   }
 
   private drawWidget(g: Ctx, p: Part, letters: boolean) {
@@ -250,10 +400,10 @@ export class Renderer {
     g.fillText(shown === null ? "-" : numText(shown, Math.floor((w - 2 * TEXT_PAD + 2) / CHAR_W)), x + TEXT_PAD, y + 9);
   }
   private drawNum(g: Ctx, p: Part, [, y, , h]: Rect, v: number | null) {
-    const [tx, n] = numField(p), { typing, held, hover } = this.hand, mine = typing?.p === p, shown = p.level ? v : valueOf(p);
-    const unit = mine || p.level ? 0 : hover?.p === p && (!held || held === p) ? hover.unit : 0, i = unit ? numDigit(shown!, unit, n) : -1;
+    const [tx, n] = numField(p), { typing, held, hover } = this, mine = typing === p, shown = p.level ? v : valueOf(p);
+    const unit = mine || p.level ? 0 : (held ?? hover) === p ? this.hand.unit : 0, i = unit ? numDigit(shown!, unit, n) : -1;
     g.fillStyle = mine ? C.select : p.level ? C.live : C.text;
-    g.fillText(mine ? `${typing!.text}_`.slice(-n) : shown === null ? "-" : numText(shown, n), tx, y + h / 2 + 0.5);
+    g.fillText(mine ? `${this.cv.typing!.text}_`.slice(-n) : shown === null ? "-" : numText(shown, n), tx, y + h / 2 + 0.5);
     if (i >= 0) {                                      // een streep onder het cijfer dat verandert als je hier sleept
       g.fillStyle = C.select;
       g.fillRect(tx + i * CHAR_W, y + h - 3, CHAR_W - 1, 1.2);
@@ -282,3 +432,4 @@ export class Renderer {
     g.fillText(t, x + 4, y + 9.5);
   }
 }
+const close = (t: Tile) => { if (!t.g) (t.image as ImageBitmap).close(); };

@@ -316,6 +316,7 @@ class Graph:
         self.links.append((src, dst, slot))
         clear_arg(self.nodes[dst], slot)                     # een ingang met een draad heeft geen getal in de box
         self._sync_outlets()
+        self.outlets.pop((src, dst, slot), None)             # dezelfde draad, nu misschien uit een andere uitgang
         if outlet:
             self.outlets[(src, dst, slot)] = outlet
 
@@ -867,10 +868,20 @@ def walk_patchers(g, path=()):
     return out
 
 
+def prune_all(g) -> bool:
+    """Graph.prune_links in de hele patch: haal je in een subpatch een in- of uitgang weg, dan vervallen zijn draden buiten de box."""
+    return any([*(prune_all(n["sub"]) for n in g.nodes.values() if n.get("sub") is not None), g.prune_links()])
+
+
+def floats(v):
+    """Een maat of plek is na inlezen 16.0 en na slepen soms 16: om te vergelijken is dat hetzelfde."""
+    return [floats(x) for x in v] if isinstance(v, (list, tuple)) else float(v) if type(v) is int else v
+
+
 def def_key(sub) -> str:
     """De inhoud van een subpatch zonder wat per box eigen is (standen, MIDI-learn): gelijk = dezelfde definitie."""
     def strip(d):
-        return dict(d, nodes=[{k: (strip(v) if k == "sub" else v) for k, v in n.items() if k not in INSTANCE_KEYS}
+        return dict(d, nodes=[{k: (strip(v) if k == "sub" else floats(v)) for k, v in n.items() if k not in INSTANCE_KEYS}
                               for n in d["nodes"]])
     return json.dumps(strip(sub.to_dict()), sort_keys=True)
 

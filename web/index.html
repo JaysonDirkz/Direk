@@ -15,15 +15,26 @@ button:hover { background: #4a5160; } button:disabled { opacity: .4; cursor: def
 #status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: #9fd08a; } #status.fout, #stats.fout { color: #ff8a7a; }
 #stats { color: #8f97a8; margin-left: 10px; }
 canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; height: calc(100% - 34px); touch-action: none; }
+#tekst { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; border: 1px solid #e6cf9c; border-radius: 0; background: #14161a; color: #e4e7ee; font-family: DirekMono, monospace; resize: none; overflow: hidden; outline: none; white-space: pre; }
+#keuze, #menu, #uitleg { position: absolute; z-index: 3; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; }
+#keuze { max-width: 700px; } #keuze div { padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #8f97a8; } #keuze b { color: #e4e7ee; font-weight: normal; } #keuze i { font-style: normal; font-size: 11px; }
+#keuze div:hover, #keuze .nu { background: #3a3f4a; }
+#menu { padding: 4px 0; } #menu button { display: flex; justify-content: space-between; gap: 28px; width: 100%; background: none; border-radius: 0; padding: 4px 12px; } #menu button:hover:enabled { background: #3a3f4a; }
+#menu kbd { font: inherit; color: #8f97a8; } #menu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 4px 0; }
+#uitleg { pointer-events: none; padding: 5px 9px; max-width: 520px; white-space: pre-wrap; color: #d8dbe2; }
+[hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="bar">
-  <button id="connect">Verbinden</button><button id="open">Openen</button><button id="save" disabled>Opslaan</button>
-  <button id="daisy" hidden>Terug naar de Daisy</button><button id="fit" title="alles in beeld">Passend</button>
+  <button id="connect">Verbinden</button><button id="new">Nieuw</button><button id="open">Openen</button><button id="save">Opslaan</button><button id="edit">Bewerken</button>
+  <button id="fit" title="alles in beeld (F)">Passend</button><button id="send" title="zet deze patch op de Daisy; daarna gaat elke wijziging er meteen heen" hidden>Naar de Daisy</button>
+  <button id="daisy" title="laat weer zien wat er op de Daisy draait" hidden>Terug naar de Daisy</button>
   <span id="path"></span><span id="status"></span><span id="stats"></span>
 </div>
 <canvas id="c"></canvas>
+<textarea id="tekst" spellcheck="false" autocomplete="off" hidden></textarea>
+<div id="keuze" hidden></div><div id="menu" hidden></div><div id="uitleg" hidden></div>
 <script id="font" type="text/plain">/*FONT*/</script>
 <script id="tiles" type="text/plain">/*TILES*/</script>
 <script>/*SCRIPT*/</script>
