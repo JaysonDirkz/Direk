@@ -1,6 +1,6 @@
 # Stappenplan: de editor naar TypeScript
 
-Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af, stap 3 is gebouwd** (branch `typescript`) en wacht op het oordeel van de gebruiker. Stap 4 is nog niet begonnen.
+Voorstel van 2026-12-27. **Stand: stap 0, 1 en 2 zijn af, stap 3 en 4 zijn gebouwd** (branch `typescript`) en wachten op het oordeel van de gebruiker.
 
 ## Wat het oplevert
 
@@ -114,7 +114,6 @@ de plek om te bewerken.
 | Tabblad op de achtergrond | even veel waarden per seconde (334), uitlezen even snel |
 
 - De stilstaande delen worden in tegels getekend door een eigen thread; per beeld komen alleen de standen en waarden eroverheen.
-- De pagina bewaart niets op de Daisy: na uitzetten gelden weer de standen van de laatste keer bewaren.
 
 ### Stap 3: bewerken
 
@@ -142,15 +141,14 @@ stap 4 en 5 ook de bedoeling zijn.
 | Een box slepen tussen 2048 boxes en 3000 draden | 8 ms rekenwerk per beeld, honderd boxes tegelijk 16 ms |
 
 - Verbind je, dan komt de patch van de Daisy op het scherm en gaat elke wijziging meteen terug. Een bestand of nieuwe patch gaat pas naar de
-  Daisy met de knop "Naar de Daisy", en daarna ook live. Op de Daisy bewaren hoort bij stap 4: na uitzetten draait weer wat er bewaard stond.
+  Daisy met de knop "Naar de Daisy", en daarna ook live. Bewaren: zie stap 4.
 - Klopt de patch even niet, dan blijft de vorige versie spelen; de box met de fout krijgt een rode rand.
-- De Daisy houdt zijn eigen samplerate en blokgrootte. Vraagt een bestand iets anders, dan zegt de pagina dat (instellen: stap 4).
 - Muis: slepen op een lege plek selecteert, het wiel zoomt, slepen met de middelste of rechter knop schuift, rechtsklikken geeft het menu.
-- Toetsen zoals in de Python-editor. Nieuwe patch en opslaan hebben geen toets maar een knop. Een subpatch open je met Ctrl+klik.
-- De waarde van een draad zie je als je er met de muis op staat. Over een draad waarvan de waarde verandert lopen stippen, van uitgang naar
-  ingang (wens van de gebruiker, 2026-12-28). De Daisy meldt zelf alleen meters en getalboxen; de cellen van de andere draden vraagt de pagina
+- Toetsen zoals in de Python-editor. Nieuwe patch heeft geen toets maar staat in het menu Bestand. Een subpatch open je met Ctrl+klik.
+- De waarde van een draad zie je als je er met de muis op staat. Elke verandering is een stip die een keer van uitgang naar ingang
+  loopt (wens van de gebruiker, 2026-12-28). Verandert de waarde vaker dan vijf keer per seconde, dan wordt wat ertussen valt samen een stip. De Daisy meldt zelf alleen meters en getalboxen; de cellen van de andere draden vraagt de pagina
   op, 20 keer per seconde en alleen van wat in beeld is. Op je sequencer kost dat geen meetbare cpu (17%), ook niet met alle 2048 cellen.
-  Een puls die tussen twee vragen valt, zie je niet. Met stippen op 3000 draden tekent de pagina nog 60 beelden per seconde.
+  Een puls die tussen twee vragen valt, zie je niet. Veranderen alle 3000 draden steeds, dan kost tekenen 9 ms per beeld.
 - De vergelijking vond ook fouten in de Python-editor (onder andere een subpatch met draden kopiëren, en losse draden na het weghalen van een
   poort); die zijn daar hersteld. Drie soorten verschil zijn aanvaard: twee even dichtbije vrije plekken of uitlijnlijnen, en een liggende slider in een uitgerekte
   matrix, die de Python-editor als staand behandelt.
@@ -168,6 +166,25 @@ rekentijd per box, hulpvenster, voorkeuren en opnieuw verbinden.
 **Klaar als:** de lijst uit `SPEC.md` rond is.
 
 **Stopmoment:** je kunt beide editors een tijd naast elkaar gebruiken en later pas overstappen.
+
+**Gebouwd (2026-12-28):**
+
+| Controle | Uitkomst |
+|---|---|
+| Vergelijking met de Python-compiler, nu ook de controle of een subpatch gelijk is aan zijn bestand | nul verschillen |
+| Bewaren, instellingen, opnieuw verbinden, rekentijd, MIDI-learn, meldingen en hulp in de browser, op een nagemaakte Daisy | 56 controles goed |
+| Los bestand, projectmap, subpatches als bestand en erin slepen, met een nagemaakte schijf | 37 controles goed |
+| Bewaren op de echte Daisy: testpatch, herstart, daarna je sequencer teruggezet | bewaard na 10,2 s; na de herstart dezelfde patch en stand; de sequencer is weer gelijk aan de kopie |
+| Een kwartier je sequencer op de echte Daisy, met de pagina open | 0 blokken te laat, nooit verbroken, geen kapotte berichten, hoogste cpu 19% |
+| Nog te doen met de gebruiker erbij: kabel eruit en erin, en een andere USB-indeling | op de nagemaakte Daisy goed |
+
+- Bewaren op de Daisy gaat vanzelf, 10 seconden na de laatste wijziging. In het venster "Daisy" kun je dat uitzetten en met een knop bewaren.
+  Sluit je de pagina voordat er bewaard is, dan vraagt de browser of je dat zeker weet.
+- Zet de Daisy zelf een stand (MIDI, of een draad op een toggle), dan wordt die ook bewaard, maar niet als "nog niet bewaard" getoond.
+- Bestanden: een los bestand of een projectmap met `subpatchers/`. Een subpatch die in het bestand nieuwer is, wordt bij opslaan niet
+  overschreven; een teken op de box laat dat zien, en rechtsklikken geeft "opnieuw laden" en "opslaan naar bestand".
+- De pagina onthoudt de projectmap niet: na heropenen kies je hem opnieuw. Voor een los bestand op `file://` geldt daarvoor hetzelfde als voor de poort.
+- De kleurthema's uit `SPEC.md` vervallen in de webpagina (besluit van de gebruiker); alle andere punten van de editor zijn nagelopen.
 
 ### Stap 5: overstappen
 
@@ -203,7 +220,7 @@ De tests van de C++-kern gebruiken nu de Python-compiler. Die gaan dan de TypeSc
   uit staat. Op je website kan de editor dus vanzelf verbinden, ook zonder internet zodra je er een keer geweest bent. Dit hoort bij stap 5.
 - Verbreken en daarna Verbinden werkte eerst niet: de pagina hield de lees- en schrijfstroom vast, en dan sluit de browser de poort niet. Hersteld;
   de nagemaakte Daisy in de test is nu net zo streng als de browser.
-- Nog open: of de browser de projectmap onthoudt. Dat volgt in stap 4.
+- De projectmap onthoudt de pagina niet (zie stap 4).
 
 ## Wat jij nog moet beslissen
 

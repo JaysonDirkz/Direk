@@ -13,7 +13,7 @@ import type { Answer, Ask } from "./tileworker";
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
 const REPAINT_MAX = 400;                               // hoogstens zoveel plekken meteen bijwerken; is het meer, dan maakt de thread de tegels opnieuw
 // Stippen op een draad waarvan de waarde verandert (tijden in ms, maten in css-pixels; ver uitgezoomd even groot en even dicht op het scherm)
-const COST_WARN = 10, HOLD = 250, FADE = 350, SPEED = 70, GAP = 26, DOT = 5, DOTS_MAX = 2000;
+const COST_WARN = 10, SPEED = 130, GAP = 26, DOT = 7, DOTS_MAX = 2000;
 const STIP = new OffscreenCanvas(32, 32);              // een kant-en-klare stip: duizenden cirkels tekenen duurt te lang
 { const g = STIP.getContext("2d")!; g.fillStyle = C.live; g.arc(16, 16, 15, 0, 2 * Math.PI); g.fill(); }
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
@@ -39,7 +39,9 @@ export interface Hand { mouse: Point | null; keys: Keys; hover: Hit | null; unit
 
 type Ctx = CanvasRenderingContext2D;
 /** Een draad die kan bewegen: zijn cellen, de lengte langs de bocht en de punten daarvan. */
-interface Flow { c: Bend; box: Rect; cells: number[]; path: { length: number; to: number[]; pts: [number, number][] } | null }
+interface Flow { c: Bend; box: Rect; cells: number[]; path: { length: number; to: number[]; pts: [number, number][] } | null; run: Run }
+/** De stippen op een draad: hoe ver elk is (de oudste eerst), hoeveel er al vertrokken, en tot welke verandering. */
+interface Run { dots: number[]; sent: number; seen: number }
 /** g: hij is hier bijgewerkt. stale: hij klopt niet meer, maar de nieuwe is nog onderweg. */
 interface Tile { image: ImageBitmap | OffscreenCanvas; g: OffscreenCanvasRenderingContext2D | null; used: number; stale: boolean }
 /** De tegels van een vergroting (scale: apparaatpixels per eenheid). */
@@ -52,6 +54,8 @@ export class Renderer {
   private flows: Flow[] | null = null;                 // de draden van deze patch, en waar de boxen liggen: een stip loopt eronderdoor
   private boxes: Nearby | null = null;
   private flowOf = new WeakMap<Wire, Flow>();
+  private runs = new WeakMap<Link, Run>();             // blijft bij een draad, ook als er intussen iets anders aan de patch verandert
+  private flowed = 0;                                  // tot wanneer de stippen gelopen hebben
   private flowsFor: Compiled | null = null;
   private empty = true;                                // er is nog nooit iets getekend
   private version = 0;
@@ -336,7 +340,7 @@ export class Renderer {
     if (!this.scene || !compiled || !this.values.live) return [];
     if (this.flowsFor !== compiled) { this.flows = null; this.flowOf = new WeakMap(); }
     this.flowsFor = compiled;
-    const { graph, wires } = this.scene, make = (w: Wire) => { const c = bend(w), f: Flow = { c, box: around4(c), cells: this.values.cells(graph, w.link), path: null }; this.flowOf.set(w, f); return f; };
+    const { graph, wires } = this.scene, make = (w: Wire) => { const c = bend(w), cells = this.values.cells(graph, w.link), f: Flow = { c, box: around4(c), cells, path: null, run: this.runs.get(w.link) ?? { dots: [], sent: 0, seen: Math.max(...cells.map((x) => this.values.moved(x))) } }; this.runs.set(w.link, f.run); this.flowOf.set(w, f); return f; };
     return (this.flows ??= wires.map((w) => this.flowOf.get(w) ?? make(w)));
   }
   /** De cellen van de draden in beeld. */
@@ -344,35 +348,45 @@ export class Renderer {
     const [x0, y0] = this.world(0, 0), [x1, y1] = this.world(this.width, this.height);
     return this.flowing().flatMap((f) => (hits(f.box, x0, y0, x1, y1) ? f.cells : []));
   }
-  /** Stippen die van uitgang naar ingang lopen, op elke draad waarvan de waarde net veranderde. Blijft hij gelijk, dan doven ze uit. */
+  /** Elke verandering van de waarde op een draad is een stip, die een keer van uitgang naar ingang loopt. Er zit altijd GAP tussen twee stippen: wat er
+   *  intussen nog verandert, wordt samen de volgende. */
   private drawFlow(g: Ctx, s: number, x0: number, y0: number, x1: number, y1: number) {
-    const { boxes } = this.scene!, now = performance.now(), k = Math.max(1, this.dpr / s);
-    const fresh: Flow[][] = [[], [], [], []];
-    let long = 0;
+    const { boxes } = this.scene!, now = performance.now(), k = Math.max(1, this.dpr / s), step = ((now - this.flowed) / 1000) * SPEED * k;
+    const busy: Flow[] = [];
+    let count = 0;
+    this.flowed = now;
     for (const f of this.flowing()) {
+      const { run } = f;
       let at = -Infinity;
       for (const cell of f.cells) at = Math.max(at, this.values.moved(cell));
-      const left = 1 - (now - at - HOLD) / FADE;
-      if (left <= 0 || !hits(f.box, x0, y0, x1, y1)) continue;
-      fresh[Math.min(3, Math.floor(left * 4))].push(f);
-      long += (f.path ??= measure(f.c)).length;
-    }
-    if (!long) return;
-    let gap = GAP * k;
-    while (long / gap > DOTS_MAX) gap *= 2;            // elke tweede stip weg: de andere lopen gewoon door
-    const near = (this.boxes ??= new Nearby(boxes.map((b) => b.at))), r = (DOT * k) / 2, first = ((now / 1000) * SPEED * k) % gap;
-    fresh.forEach((some, i) => {
-      g.globalAlpha = (i + 1) / 4;
-      for (const f of some) {
-        const { length, to, pts } = f.path!;
-        for (let d = first, j = 1; d < length; d += gap) {
-          while (to[j] < d) j++;
-          const t = (d - to[j - 1]) / (to[j] - to[j - 1]), x = pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * t, y = pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * t;
-          if (x >= x0 && y >= y0 && x <= x1 && y <= y1 && !near.covers(x, y, r)) g.drawImage(STIP, x - r, y - r, 2 * r, 2 * r);
-        }
+      if (!hits(f.box, x0, y0, x1, y1)) { run.seen = at; run.dots = []; continue; }
+      if (run.dots.length) {
+        const { length } = (f.path ??= measure(f.c)), { dots } = run;
+        for (let i = 0; i < dots.length; i++) dots[i] += step;
+        while (dots[0] >= length) dots.shift();
       }
-    });
-    g.globalAlpha = 1;
+      if (at > run.seen && !(run.dots.at(-1)! < GAP * k)) {            // (de laatste stip is de jongste)
+        run.seen = at;
+        run.dots.push(0);
+        run.sent++;
+      }
+      if (run.dots.length) busy.push(f);
+      count += run.dots.length;
+    }
+    if (!count) return;
+    let some = 1;
+    while (count / some > DOTS_MAX) some *= 2;         // alleen elke tweede, vierde, ... stip
+    const near = (this.boxes ??= new Nearby(boxes.map((b) => b.at))), r = (DOT * k) / 2;
+    for (const f of busy) {
+      const { length, to, pts } = (f.path ??= measure(f.c)), { dots, sent } = f.run;
+      let j = to.length - 1;
+      dots.forEach((d, i) => {                         // van de ingang terug naar de uitgang
+        if ((sent - dots.length + i) % some || d >= length) return;
+        while (j > 1 && to[j - 1] > d) j--;
+        const t = (d - to[j - 1]) / (to[j] - to[j - 1] || 1), x = pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * t, y = pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * t;
+        if (x >= x0 && y >= y0 && x <= x1 && y <= y1 && !near.covers(x, y, r)) g.drawImage(STIP, x - r, y - r, 2 * r, 2 * r);
+      });
+    }
     this.redraw();
   }
 

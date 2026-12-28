@@ -216,9 +216,17 @@ async function main(page: string, script: string, shots?: string) {
       let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 20 && d[i + 1] > d[i + 2] + 20) n++; return n; })()`);
     const wait = (ms: number) => js(`new Promise((r) => setTimeout(r, ${ms}))`);
     await b.mouse("Moved", 5, 700);
-    check("stippen als de waarde verandert", (await js("fake.cells.fill(0.5, 0, 64)"), await b.until("direk.session.cells[0] === 0.5")) && (await live()) > 4);
+    const dots = "direk.view.flowing().find((f) => f.cells[0] === direk.session.wireCells(direk.cv.root, direk.cv.graph.links.at(-1))[0]).run";
+    check("stippen als de waarde verandert", (await js("fake.cells.fill(0.5, 0, 64)"), await b.until("direk.session.cells[0] === 0.5")) && (await b.until(`(direk.view.draw(), ${dots}.dots[0] > 15)`)) && (await live()) > 4);
     await shot("bew-waarde");
-    await wait(800);
+    check("een verandering is een stip", (await js<number>(`${dots}.dots.length`)) === 1, await js(`JSON.stringify(${dots})`));
+    await wait(1500);
+    const sent = await js<number>(`${dots}.sent`);
+    await js("(async () => { for (let k = 0; k < 40; k++) { fake.cells.fill(k / 100, 0, 64); await new Promise((r) => setTimeout(r, 25)); } })()");
+    const many = (await js<number>(`${dots}.sent`)) - sent;
+    check("snel achter elkaar: hoogstens vijf per seconde", many >= 3 && many <= 7, many);
+    await js("fake.cells.fill(0.5, 0, 64)");
+    await wait(1500);
     check("geen stippen en geen getal als hij gelijk blijft", (await live()) === 0, await live());
     check("en dan staat het tekenen stil", await js<boolean>("new Promise((r) => { const n = direk.view.frame; setTimeout(() => r(direk.view.frame === n), 200); })"));
     const [ox, oy] = await pin("outletAt", noise), [ix, iy] = await pin("inletAt", num);
@@ -279,6 +287,7 @@ async function main(page: string, script: string, shots?: string) {
       return "";
     })()`);
     check("250 willekeurige bewerkingen", odd === "", odd);
+    await js("direk.view.flowing().forEach((f) => { f.run.dots = []; f.run.seen = Infinity; })");      // (een stip staat niet in de tegels)
     check("ook dan kloppen de tegels", (diff = await js<number[]>(REDRAWN))[0] < 40, diff);
     await shot("bew-willekeurig");
 

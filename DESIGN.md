@@ -494,7 +494,8 @@ compiler, boxtekst, het bestandsformaat of protocol, dan moet dat dus in `editor
 Hetzelfde geldt voor de maten en plaatsen van boxen: `editor/canvas*.py` en `web/src/view/layout.ts` (`test/layout_cases.py` vergelijkt ze),
 en voor het bewerken: `editor/canvas*.py` en `web/src/edit` (`test/edit_cases.py` doet dezelfde handelingen in allebei).
 De pagina (`web/src/main.ts`, gebouwd door `tools/build_web.py`) stuurt bij bedienen alleen de cellen die veranderen (`Device.turn`), bij
-bewerken wat er aan het programma verandert, RESET alleen als de patch op het scherm die op de Daisy vervangt, en (nog) nooit SAVE. Het
+bewerken wat er aan het programma verandert, en RESET alleen als de patch op het scherm die op de Daisy vervangt. SAVE volgt na 10 seconden rust,
+of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukken mee die veranderd zijn (`web/src/session.ts`). Het
 stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
 pagina zelf meteen bij in die tegels.
 
