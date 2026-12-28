@@ -369,6 +369,7 @@ GRID_READ, GRID_WRITE = (next(n for n in SPEC["nodes"] if n["name"] == k) for k 
 
 
 IDLE_SKIP = next(n for n in SPEC["nodes"] if n["name"] == "idle.skip")   # slaat bediening en MIDI over zolang er niets binnenkomt
+CHANGE_SKIP = next(n for n in SPEC["nodes"] if n["name"] == "change.skip")   # slaat een groep over zolang zijn bronnen gelijk blijven
 
 
 TMP_GET = next(n for n in SPEC["nodes"] if n["name"] == "tmp.get")     # blokuitvoering: buffer -> cel in een eiland
@@ -567,6 +568,14 @@ CTRL_PURE = {"+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", 
 # Wat alleen verandert door MIDI of de editor (idle.skip): een bron, of een box die niets anders doet dan op zijn ingangen reageren en een
 # tick later weer stil staat (de puls van een trigger). Tellers, z, delta e.d. lopen door en horen er niet bij.
 IDLE_OK = CTRL_SOURCES | CTRL_PURE | {"toggle", "trigger", "momentary"} | GRID_NAMES
+
+# change.skip: boxen die (bijna) elke tick iets anders geven; wat alleen daarvan afhangt overslaan heeft geen zin. HOT_PASS geeft dat door,
+# HOT_FREE (een teller) loopt alleen door zonder draad op zijn eerste ingang. HOT_STOP geeft 0 of 1, dus erachter verandert weer weinig. Dit
+# bepaalt alleen wat het oplevert, nooit de uitkomst.
+HOT = {"phasor", "lfo", "noise", "uptime", "slide"}
+HOT_PASS = CTRL_PURE | {"z", "delta", "posdelta", "negdelta", "sah"}
+HOT_FREE = {"counter", "acc"}
+HOT_STOP = {"==", "!=", "<", ">", "<=", ">=", "&&", "||", "!"}
 
 
 def base_name(spec):

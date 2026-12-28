@@ -330,7 +330,7 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen subpatch-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 41)
+## Protocol (versie 42)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
 `SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`.
@@ -343,6 +343,10 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 42: **`change.skip`.** Nieuw: `change.skip` (111) `[op][0][ob][a][b][c][n u16]`, alleen in het blokdeel: slaat de n bytes erachter (hele instructies, geen
+andere skip erin) over zolang de cellen a, b en c bit voor bit gelijk zijn aan de vorige tick en er geen MIDI en niets van de editor binnenkwam. De compiler zet
+hem zelf voor groepen boxen zonder toestand. De nummers van de DaisySP-nodes zijn een opgeschoven. Een opgeslagen beeld van versie 41 wordt bij het opstarten geweigerd.
 
 Versie 41: **USB-audio.** `USB_AUDIO(in u8, uit u8)` verdeelt de 8 kanalen van de geluidskaart: `in` van de computer naar `usb.in`, `uit` van `usb.out`
 terug; 8/0, 6/2, 4/4, 2/6, 0/8, of 0/0 = uit (de rest geeft `BAD_VALUE`). De keuze staat ook in het opslagbeeld (byte 22 en 23) en achteraan in de dump-kop. Bit 4

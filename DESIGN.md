@@ -118,6 +118,20 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   draait het twee ticks: de tweede zet de puls van een trigger weer op 0. Boxen die uit zichzelf doorlopen (`counter`, `z`, `delta`, `slide`), die aan
   een vertraagde draad zitten of in een if staan horen er niet bij. Het gemiddelde daalt, de piek in de tick na een gebeurtenis niet: reken voor het
   budget dus met alles aan.
+- **Rekenwerk alleen als een bron verandert (`change.skip`, prototype):** een teller die 8 keer per seconde stapt, liet alles erachter 1000 keer per seconde
+  rekenen. `group_changes()` verdeelt de boxen zonder toestand (`CTRL_PURE`) achter `idle.skip` in groepen met dezelfde bronnen: cellen van boxen met toestand, van
+  boxen in een if, of van een vergelijking achter iets dat steeds verandert (`HOT_STOP`). `change.skip` slaat de groep over zolang die cellen gelijk blijven.
+  - Zo blijft de volgorde vast en rekent elke box hooguit een keer per tick; er zijn geen berichten, wachtrijen of recursie.
+  - **Na een gebeurtenis** (`evRun_`, dezelfde als bij `idle.skip`) draait elke groep twee ticks. Knoppen, MIDI-waarden en constanten hoeven dus geen bron te zijn,
+    en na een programmawissel hoeft er niets klaar te staan. Tijdens een stroom MIDI scheelt het niets.
+  - **Hoogstens drie bronnen:** de vorige waarden staan in drie woorden van het voorbereide programma die de instructie zelf niet gebruikt. Het kost dus geen cellen, en
+    `adopt` en `recall` hoeven niets te onthouden. Een groep met meer bronnen, of met minder dan drie instructies (`CHANGE_MIN`), draait elke tick;
+    een te kleine groep gaat eerst bij een grotere waarvan de bronnen de zijne bevatten (of andersom).
+  - **Niet mee doen:** boxen met toestand, in een if, aan een vertraagde draad, aan een audio-draad, en alles direct achter iets dat elke tick verandert (`HOT`). Die
+    lijsten bepalen alleen wat het oplevert, niet de uitkomst.
+  - Alleen het gemiddelde daalt. In de tick waarin alles verandert komen de controles er nog bij: reken voor het budget dus met alles aan.
+  - Geteld op de pc (nagebouwde sequencer, 8 sporen): 102 -> 23,4 instructies per tick, 1726 -> 1822 bytes programma. Cycli zijn nog niet op de Daisy gemeten.
+  - Tests: `test_change.py` (willekeurige patches met en zonder, ook tijdens patchen: elke uitgang en elke cel bit voor bit gelijk).
 - **Profiler (cpu per box), steekproeven:** `runSample<true>` zet voor elke instructie haar nummer in `cur_` (in `process()` maar tussen
   de instructies: `kCurRest`, erbuiten `kCurIdle`); `runSample<false>` is de gewone lus, dus uit kost hij niets. Een timer van de firmware
   (`setProfiler`, hogere prioriteit dan de audio, een frequentie die geen veelvoud van de bloksnelheid is) roept `profileSample()` aan,
@@ -470,6 +484,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 ```sh
 python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-patch, opslaan, dump/adopt (g++ voor de PC)
 python3 test/test_if.py           # de if-box: overslaan, vasthouden, nesten, validatie, blok == per sample, canvas
+python3 test/test_change.py       # change.skip: met en zonder bit voor bit gelijk, groepen, validatie, overnemen (aantal patches en eerste nummer als argument)
 python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, geheugenbudget op de Seed (DaisySP + arm-none-eabi-g++)
 python3 test/test_patchstore.py   # de complete patch in de meta
 python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (poort weg) stopt de leesthread

@@ -488,15 +488,15 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     if (pc < ctl && ob != DIREK_OB_NONE) FAIL(DIREK_ERR_BAD_ADDR);
     // in een eiland schrijft alleen tmp.put een tijdelijke buffer (dan hoeft de rest het niet te controleren); tmp.put moet er een hebben
     if ((op == DIREK_TMP_PUT) != (obuf != DIREK_OB_NONE) && (op == DIREK_TMP_PUT || (ob & DIREK_OB_ISLAND))) FAIL(DIREK_ERR_BAD_ADDR);
-    if (pc < skipEnd && (pc + il > skipEnd || op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP || (skipIsl && !(ob & DIREK_OB_ISLAND)))) FAIL(DIREK_ERR_BAD_ADDR);
+    if (pc < skipEnd && (pc + il > skipEnd || op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP || op == DIREK_CHANGE_SKIP || (skipIsl && !(ob & DIREK_OB_ISLAND)))) FAIL(DIREK_ERR_BAD_ADDR);
     if (op == DIREK_IF_SKIP) {                             // hele instructies, binnen hetzelfde deel; een if.skip in een eiland blijft erin
       if (rd16(p + pc + 4) >= DIREK_MAX_CELLS || obuf != DIREK_OB_NONE) FAIL(DIREK_ERR_BAD_ADDR);
       skipEnd = pc + il + rd16(p + pc + 6);
       skipIsl = (ob & DIREK_OB_ISLAND) != 0;
       if (skipEnd > (pc < ctl ? ctl : len)) FAIL(DIREK_ERR_BAD_ADDR);
     }
-    if (op == DIREK_IDLE_SKIP) {                           // alleen in het blokdeel
-      skipEnd = pc + il + rd16(p + pc + 4);
+    if (op == DIREK_IDLE_SKIP || op == DIREK_CHANGE_SKIP) {   // alleen in het blokdeel
+      skipEnd = pc + il + rd16(p + pc + immAt(op));
       skipIsl = false;
       if (pc >= ctl || skipEnd > ctl) FAIL(DIREK_ERR_BAD_ADDR);
     }
@@ -2001,6 +2001,18 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
   }
 }
 
+// change.skip: is een van de drie bronnen veranderd sinds de vorige tick? De vorige waarden staan in de woorden van de instructie die hij
+// zelf niet gebruikt (toestand, dst en ob), dus het kost geen cellen. Alleen process() schrijft erin, en alleen in het draaiende programma;
+// na decode() staat er onzin, maar dan draait alles toch (evRun_). Bit voor bit vergeleken: NaN is zo gelijk aan zichzelf, en 0 niet aan -0.
+static inline bool sourcesChanged(const Engine::DWord* cw) {
+  Engine::DWord* const w = const_cast<Engine::DWord*>(cw);
+  uint32_t a, b, c;
+  memcpy(&a, w[3].p, 4); memcpy(&b, w[4].p, 4); memcpy(&c, w[5].p, 4);
+  const bool changed = ((a ^ (uint32_t)w[-1].u) | (b ^ (uint32_t)w[1].u) | (c ^ (uint32_t)w[2].u)) != 0;
+  w[-1].u = a; w[1].u = b; w[2].u = c;
+  return changed;
+}
+
 // Voert w..end uit over n samples. Een instructie zonder eilandbit rekent alle n samples achter elkaar (een keer kiezen, dan een
 // lus); een reeks instructies met eilandbit draait samen sample voor sample (runIsland), zodat een draad naar een eerdere box in
 // een lus de vorige sample leest, net als vroeger. curW_ (profiler) wijst steeds naar de kop van de instructie die draait: per blok
@@ -2028,6 +2040,7 @@ void Engine::runProg(const DWord* w, const DWord* const end, const float* const*
 #undef DIREK_RUN
       case DIREK_IF_SKIP: if (*w[3].p == 0.0f) { w = (const DWord*)w[-2].v; continue; } break;   // if uit: naar het einde van de inhoud
       case DIREK_IDLE_SKIP: if (!evRun_) { w = (const DWord*)w[-2].v; continue; } break;       // geen MIDI en niets van de editor
+      case DIREK_CHANGE_SKIP: if (!sourcesChanged(w) && !evRun_) { w = (const DWord*)w[-2].v; continue; } break;   // bronnen gelijk gebleven
       default: runFast(op, w, n, in, out); break;        // alle typen buiten de kern (DaisySP)
     }
     w += (head >> 22) & kStepMask;
@@ -2100,7 +2113,7 @@ void Engine::decode(uint8_t slot) {
     if (op == DIREK_ZB_RD || op == DIREK_ZB_WR) d[-2].v = word(rd24(q + immAt(op)));
     if (op == DIREK_NOISE) d[-2].u = 0xC39EC3u + 2u * pc;
     if (skip && pc == skipTo) { skip[-2].v = d; skip = nullptr; }
-    if (op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
+    if (op == DIREK_IF_SKIP || op == DIREK_IDLE_SKIP || op == DIREK_CHANGE_SKIP) { skip = d; skipTo = (size_t)pc + DIREK_ILEN[op] + rd16(q + immAt(op)); }
     if (extra || nst) d[-1].p = nst ? m_ + rd16(q + 4) : nullptr;
     if (prev < 0) dfirst_[slot] = h;
     else w[prev].u |= (uintptr_t)(h - prev) << 22;

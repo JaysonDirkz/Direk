@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define DIREK_PROTOCOL_VERSION 41
+#define DIREK_PROTOCOL_VERSION 42
 #define DIREK_DEFAULT_SAMPLE_RATE 48000
 #define DIREK_REPORT_HZ 1000
 #define DIREK_MAX_CELLS 4096
@@ -168,73 +168,74 @@ enum NgNodeType {
   DIREK_GRID_WRITE = 108,
   DIREK_USB_IN = 109,
   DIREK_USB_OUT = 110,
-  DIREK_DSP_OSC = 111,
-  DIREK_DSP_FM2 = 112,
-  DIREK_DSP_FORMANT = 113,
-  DIREK_DSP_HARM = 114,
-  DIREK_DSP_OSCBANK = 115,
-  DIREK_DSP_VARSAW = 116,
-  DIREK_DSP_VARSHAPE = 117,
-  DIREK_DSP_VOSIM = 118,
-  DIREK_DSP_ZOSC = 119,
-  DIREK_DSP_GRAINLET = 120,
-  DIREK_DSP_ADSR = 121,
-  DIREK_DSP_ADENV = 122,
-  DIREK_DSP_METRO = 123,
-  DIREK_DSP_MAYTRIG = 124,
-  DIREK_DSP_SAMPLEHOLD = 125,
-  DIREK_DSP_SMOOTHRAND = 126,
-  DIREK_DSP_BASSDRUM = 127,
-  DIREK_DSP_SNARE = 128,
-  DIREK_DSP_SYNTHBD = 129,
-  DIREK_DSP_SYNTHSD = 130,
-  DIREK_DSP_HIHAT = 131,
-  DIREK_DSP_HIHAT_RING = 132,
-  DIREK_DSP_AUTOWAH = 133,
-  DIREK_DSP_CHORUS = 134,
-  DIREK_DSP_DECIMATOR = 135,
-  DIREK_DSP_FLANGER = 136,
-  DIREK_DSP_OVERDRIVE = 137,
-  DIREK_DSP_PHASER = 138,
-  DIREK_DSP_PITCHSHIFT = 139,
-  DIREK_DSP_SRR = 140,
-  DIREK_DSP_TREMOLO = 141,
-  DIREK_DSP_WAVEFOLDER = 142,
-  DIREK_DSP_SVF = 143,
-  DIREK_DSP_LADDER = 144,
-  DIREK_DSP_ONEPOLE = 145,
-  DIREK_DSP_SOAP = 146,
-  DIREK_DSP_DCBLOCK = 147,
-  DIREK_DSP_CLOCKEDNOISE = 148,
-  DIREK_DSP_DUST = 149,
-  DIREK_DSP_FRACTAL = 150,
-  DIREK_DSP_PARTICLE = 151,
-  DIREK_DSP_STRING = 152,
-  DIREK_DSP_DRIP = 153,
-  DIREK_DSP_MODAL = 154,
-  DIREK_DSP_RESONATOR = 155,
-  DIREK_DSP_STRINGVOICE = 156,
-  DIREK_DSP_DELAY = 157,
-  DIREK_DSP_LOOPER = 158,
-  DIREK_DSP_GRANULAR = 159,
-  DIREK_DSP_XFADE = 160,
-  DIREK_DSP_LIMITER = 161,
-  DIREK_DSP_DELAY_RD = 162,
+  DIREK_CHANGE_SKIP = 111,
+  DIREK_DSP_OSC = 112,
+  DIREK_DSP_FM2 = 113,
+  DIREK_DSP_FORMANT = 114,
+  DIREK_DSP_HARM = 115,
+  DIREK_DSP_OSCBANK = 116,
+  DIREK_DSP_VARSAW = 117,
+  DIREK_DSP_VARSHAPE = 118,
+  DIREK_DSP_VOSIM = 119,
+  DIREK_DSP_ZOSC = 120,
+  DIREK_DSP_GRAINLET = 121,
+  DIREK_DSP_ADSR = 122,
+  DIREK_DSP_ADENV = 123,
+  DIREK_DSP_METRO = 124,
+  DIREK_DSP_MAYTRIG = 125,
+  DIREK_DSP_SAMPLEHOLD = 126,
+  DIREK_DSP_SMOOTHRAND = 127,
+  DIREK_DSP_BASSDRUM = 128,
+  DIREK_DSP_SNARE = 129,
+  DIREK_DSP_SYNTHBD = 130,
+  DIREK_DSP_SYNTHSD = 131,
+  DIREK_DSP_HIHAT = 132,
+  DIREK_DSP_HIHAT_RING = 133,
+  DIREK_DSP_AUTOWAH = 134,
+  DIREK_DSP_CHORUS = 135,
+  DIREK_DSP_DECIMATOR = 136,
+  DIREK_DSP_FLANGER = 137,
+  DIREK_DSP_OVERDRIVE = 138,
+  DIREK_DSP_PHASER = 139,
+  DIREK_DSP_PITCHSHIFT = 140,
+  DIREK_DSP_SRR = 141,
+  DIREK_DSP_TREMOLO = 142,
+  DIREK_DSP_WAVEFOLDER = 143,
+  DIREK_DSP_SVF = 144,
+  DIREK_DSP_LADDER = 145,
+  DIREK_DSP_ONEPOLE = 146,
+  DIREK_DSP_SOAP = 147,
+  DIREK_DSP_DCBLOCK = 148,
+  DIREK_DSP_CLOCKEDNOISE = 149,
+  DIREK_DSP_DUST = 150,
+  DIREK_DSP_FRACTAL = 151,
+  DIREK_DSP_PARTICLE = 152,
+  DIREK_DSP_STRING = 153,
+  DIREK_DSP_DRIP = 154,
+  DIREK_DSP_MODAL = 155,
+  DIREK_DSP_RESONATOR = 156,
+  DIREK_DSP_STRINGVOICE = 157,
+  DIREK_DSP_DELAY = 158,
+  DIREK_DSP_LOOPER = 159,
+  DIREK_DSP_GRANULAR = 160,
+  DIREK_DSP_XFADE = 161,
+  DIREK_DSP_LIMITER = 162,
+  DIREK_DSP_DELAY_RD = 163,
 };
-#define DIREK_NTYPES 163
+#define DIREK_NTYPES 164
 
-static const uint8_t DIREK_ILEN[DIREK_NTYPES] = {0, 8, 6, 8, 8, 8, 8, 8, 6, 6, 8, 8, 8, 8, 8, 8, 8, 8, 6, 8, 8, 8, 6, 8, 8, 10, 8, 8, 10, 10, 10, 14, 12, 6, 8, 8, 14, 12, 10, 12, 8, 6, 0, 0, 0, 5, 7, 0, 0, 8, 6, 12, 6, 12, 14, 6, 6, 10, 12, 12, 4, 4, 4, 6, 6, 6, 6, 6, 6, 11, 10, 8, 0, 0, 0, 0, 4, 10, 14, 8, 11, 8, 8, 6, 16, 6, 6, 8, 13, 7, 9, 10, 6, 6, 8, 6, 22, 8, 6, 18, 21, 21, 21, 20, 17, 17, 6, 11, 19, 5, 7, 17, 13, 13, 27, 25, 13, 17, 15, 15, 15, 17, 19, 9, 11, 13, 9, 23, 21, 25, 21, 21, 21, 15, 19, 15, 17, 11, 19, 15, 11, 15, 13, 15, 19, 13, 13, 9, 11, 9, 11, 21, 17, 11, 21, 19, 21, 13, 20, 14, 15, 11, 9};
-static const uint8_t DIREK_NSTATE[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 3, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 4, 5, 4, 4, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-static const uint8_t DIREK_NIN[DIREK_NTYPES] = {0, 2, 1, 2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 3, 2, 2, 3, 3, 3, 5, 3, 1, 1, 1, 4, 3, 2, 3, 1, 1, 0, 0, 0, 0, 1, 0, 0, 2, 1, 3, 1, 3, 4, 1, 0, 2, 3, 3, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 0, 0, 3, 4, 2, 2, 1, 1, 1, 6, 1, 1, 1, 3, 0, 1, 1, 1, 1, 1, 1, 9, 2, 0, 7, 6, 6, 6, 5, 4, 4, 1, 2, 5, 0, 1, 5, 3, 3, 10, 9, 3, 5, 4, 4, 4, 5, 6, 1, 2, 3, 1, 8, 7, 9, 7, 7, 7, 4, 6, 4, 5, 2, 6, 4, 2, 4, 3, 4, 6, 3, 3, 1, 2, 1, 2, 7, 5, 2, 7, 6, 7, 3, 6, 3, 4, 2, 1};
-static const uint8_t DIREK_IMMLIM[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NADC, DIREK_NDAC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NUSB, DIREK_NUSB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t DIREK_ILEN[DIREK_NTYPES] = {0, 8, 6, 8, 8, 8, 8, 8, 6, 6, 8, 8, 8, 8, 8, 8, 8, 8, 6, 8, 8, 8, 6, 8, 8, 10, 8, 8, 10, 10, 10, 14, 12, 6, 8, 8, 14, 12, 10, 12, 8, 6, 0, 0, 0, 5, 7, 0, 0, 8, 6, 12, 6, 12, 14, 6, 6, 10, 12, 12, 4, 4, 4, 6, 6, 6, 6, 6, 6, 11, 10, 8, 0, 0, 0, 0, 4, 10, 14, 8, 11, 8, 8, 6, 16, 6, 6, 8, 13, 7, 9, 10, 6, 6, 8, 6, 22, 8, 6, 18, 21, 21, 21, 20, 17, 17, 6, 11, 19, 5, 7, 12, 17, 13, 13, 27, 25, 13, 17, 15, 15, 15, 17, 19, 9, 11, 13, 9, 23, 21, 25, 21, 21, 21, 15, 19, 15, 17, 11, 19, 15, 11, 15, 13, 15, 19, 13, 13, 9, 11, 9, 11, 21, 17, 11, 21, 19, 21, 13, 20, 14, 15, 11, 9};
+static const uint8_t DIREK_NSTATE[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 3, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 4, 5, 4, 4, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t DIREK_NIN[DIREK_NTYPES] = {0, 2, 1, 2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 3, 2, 2, 3, 3, 3, 5, 3, 1, 1, 1, 4, 3, 2, 3, 1, 1, 0, 0, 0, 0, 1, 0, 0, 2, 1, 3, 1, 3, 4, 1, 0, 2, 3, 3, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 0, 0, 3, 4, 2, 2, 1, 1, 1, 6, 1, 1, 1, 3, 0, 1, 1, 1, 1, 1, 1, 9, 2, 0, 7, 6, 6, 6, 5, 4, 4, 1, 2, 5, 0, 1, 3, 5, 3, 3, 10, 9, 3, 5, 4, 4, 4, 5, 6, 1, 2, 3, 1, 8, 7, 9, 7, 7, 7, 4, 6, 4, 5, 2, 6, 4, 2, 4, 3, 4, 6, 3, 3, 1, 2, 1, 2, 7, 5, 2, 7, 6, 7, 3, 6, 3, 4, 2, 1};
+static const uint8_t DIREK_IMMLIM[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NADC, DIREK_NDAC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NUSB, DIREK_NUSB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 // aantal uitgangscellen (dst, dst+1, ...): 1, of meer bij een node met meerdere uitgangen (midi.in)
-static const uint8_t DIREK_NOUT[DIREK_NTYPES] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 1, 1, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1};
+static const uint8_t DIREK_NOUT[DIREK_NTYPES] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 1, 1, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1};
 // DaisySP-nodes (alleen met -DDIREK_DAISYSP en core/EngineDaisySP.cpp): [op][dst][ob][ingangen...][adres u24][buffer-id?]
-#define DIREK_DSP_FIRST 111
+#define DIREK_DSP_FIRST 112
 #define DIREK_DSP_MAXIN 10
-// alle nodetypes van de kern (geen DaisySP, geen IF_SKIP en IDLE_SKIP: die springen en staan zelf in de uitvoerlus): X(DIREK_ADD) X(DIREK_SUB) ...
+// alle nodetypes van de kern (geen DaisySP, geen IF_SKIP, IDLE_SKIP en CHANGE_SKIP: die springen en staan zelf in de uitvoerlus): X(DIREK_ADD) X(DIREK_SUB) ...
 #define DIREK_CORE_OPS(X) X(DIREK_SLIDER) X(DIREK_NUM) X(DIREK_ADD) X(DIREK_SUB) X(DIREK_MUL) X(DIREK_DIV) X(DIREK_MOD) X(DIREK_NEG) X(DIREK_ABS) X(DIREK_EQ) X(DIREK_NE) X(DIREK_LT) X(DIREK_GT) X(DIREK_LE) X(DIREK_GE) X(DIREK_LAND) X(DIREK_LOR) X(DIREK_LNOT) X(DIREK_BAND) X(DIREK_BOR) X(DIREK_BXOR) X(DIREK_BNOT) X(DIREK_SHL) X(DIREK_SHR) X(DIREK_SEL) X(DIREK_MIN) X(DIREK_MAX) X(DIREK_CLIP) X(DIREK_WRAP) X(DIREK_FOLD) X(DIREK_MAP) X(DIREK_SLIDE) X(DIREK_Z) X(DIREK_DELTA) X(DIREK_CHANGE) X(DIREK_COUNTER) X(DIREK_ACC) X(DIREK_LATCH) X(DIREK_PHASOR) X(DIREK_LFO) X(DIREK_SIN) X(DIREK_ADC) X(DIREK_DAC) X(DIREK_MIDI_CC) X(DIREK_MIDI_NOTE) X(DIREK_MIDI_KEYS) X(DIREK_MIDI_BEND) X(DIREK_MIDI_CCOUT) X(DIREK_MIDI_NOTEOUT) X(DIREK_MTOF) X(DIREK_NOISE) X(DIREK_SAH) X(DIREK_POSDELTA) X(DIREK_NEGDELTA) X(DIREK_SAMPLERATE) X(DIREK_BLOCKSIZE) X(DIREK_UPTIME) X(DIREK_S2MS) X(DIREK_MS2S) X(DIREK_MS2HZ) X(DIREK_HZ2MS) X(DIREK_S2HZ) X(DIREK_HZ2S) X(DIREK_BUFFER) X(DIREK_WRITE) X(DIREK_READ) X(DIREK_MIDI_IN) X(DIREK_MIDI_NRPN) X(DIREK_MIDI_NRPNOUT) X(DIREK_KNOB) X(DIREK_TOGGLE) X(DIREK_TRIGGER) X(DIREK_MOMENTARY) X(DIREK_METER) X(DIREK_MIDI_BIND) X(DIREK_TMP_GET) X(DIREK_TMP_PUT) X(DIREK_ZS) X(DIREK_DELAY_WR) X(DIREK_ZB_RD) X(DIREK_ZB_WR) X(DIREK_MIDI_SYSEXOUTBUF) X(DIREK_TICKS2SAMPS) X(DIREK_SAMPS2TICKS) X(DIREK_IF_HOLD) X(DIREK_SELECTOR) X(DIREK_GATE) X(DIREK_MIDI_BINDC) X(DIREK_SLIDERS) X(DIREK_KNOBS) X(DIREK_NUMS) X(DIREK_TOGGLES) X(DIREK_TRIGGERS) X(DIREK_MOMENTARIES) X(DIREK_MIDI_CLOCK) X(DIREK_GRID_READ) X(DIREK_GRID_WRITE) X(DIREK_USB_IN) X(DIREK_USB_OUT)
 // PONG: welke nodetypes deze firmware kent (bitmap, bit i = type i); de DaisySP-nodes alleen met DIREK_DAISYSP
 #define DIREK_BITMAP_BYTES 21
-static const uint8_t DIREK_SUPPORTED[DIREK_BITMAP_BYTES] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 241, 255, 255, 255, 127, 0, 0, 0, 0, 0, 0, 0};
-static const uint8_t DIREK_SUPPORTED_DSP[DIREK_BITMAP_BYTES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 255, 255, 255, 255, 255, 255, 7};
+static const uint8_t DIREK_SUPPORTED[DIREK_BITMAP_BYTES] = {255, 255, 255, 255, 255, 255, 255, 255, 255, 241, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t DIREK_SUPPORTED_DSP[DIREK_BITMAP_BYTES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 15};

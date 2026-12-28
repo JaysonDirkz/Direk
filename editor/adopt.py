@@ -4,7 +4,7 @@ import struct
 
 from devcommon import OB_NONE, TMP_ADDR, _State
 from graph import cell_fid, has_lamp, lamp_fid, Graph, flatten
-from nodespec import (BINDC, GRID_READ, GRID_WRITE, GRID_IN, GRID_OUT, STATE_OUT, states_of, grid_shape, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BINDC, GRID_READ, GRID_WRITE, GRID_IN, GRID_OUT, STATE_OUT, states_of, grid_shape, CHANGE_SKIP, IDLE_SKIP, NO_LIMIT, grid_cells, BIND, BIND_SRC, DELAY_RD, DELAY_WR, GraphError, IF_HOLD, IF_SKIP, LEARN_WIDGETS, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_RD, ZB_WR, ZS, arg_slots, count_max, delay_late, from_raw, holds_value, is_dsp, is_level, n_outs, to_raw)
 from patchpack import VREF, patch_offset, walk_fids
 
@@ -196,7 +196,7 @@ class _Adoption:
                     tmp_cell[obuf] = ins[0]
                 pc += il
                 continue
-            if spec is IDLE_SKIP:                     # de compiler zet hem er vanzelf weer in
+            if spec is IDLE_SKIP or spec is CHANGE_SKIP:   # de compiler zet ze er vanzelf weer in
                 pc += il
                 continue
             if spec is IF_SKIP or spec is IF_HOLD:    # een if-box: alleen terug te halen met de bewaarde patch (recall)

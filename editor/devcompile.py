@@ -4,7 +4,7 @@ import copy
 
 from devcommon import NTMP, OB, OB_ISLAND, OB_NONE, TMP_ADDR, _addr, _enc_len, prep_cap, prep_words
 from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, plan_blocks
-from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
+from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, CHANGE_SKIP, CTRL_PURE, HOT, HOT_FREE, HOT_PASS, HOT_STOP, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
 
@@ -17,6 +17,7 @@ def _outs(x):
 
 
 CONST = LOOKUP["const"]["id"]
+CHANGE_MIN = 3                                           # zoveel instructies heeft een groep minstens: change.skip kost er zelf ook een
 
 
 def idle_part(eg, an, ctrl_order, names, cond, never=()) -> list:
@@ -97,6 +98,7 @@ class Compilation:
         self.order()
         self.order_ctrl()
         self.split_idle()
+        self.group_changes()
         self.plan_segments()
         self.build_plan()
         self.place_consts()
@@ -546,10 +548,28 @@ class Compilation:
                 apos[wid] = -0.5 + k * 1e-3
             sample_x.insert(at, wid)
 
+    def ctrl_edges(self, base, grids=False):
+        """De paren (a, b) uit het blokdeel (base, in volgorde) waarvan a voor b moet blijven. grids: ook een matrix met een naam en de reads en
+        writes erop."""
+        apos, inb, last = self.apos, set(base), {}
+        edges = {(l[0], l[1]) if apos[l[0]] < apos[l[1]] else (l[1], l[0]) for l in self.eg.links
+                 if l[0] != l[1] and l[0] in inb and l[1] in inb}
+        for u in base:
+            name = self.unit_spec(u)["name"]
+            if self.spec_of[u].get("grid"):
+                strs = [grid_words(self.nodes[u])[0]] if grids and grid_words(self.nodes[u])[0] else []
+            else:
+                strs = split_args(self.nodes[u]["args"])[0] if self.unit_spec(u)["strs"] else []
+            for key in ([("buf", strs[0])] if strs else []) + ([("midi",)] if name in MIDI_OUTS else []):
+                if key in last:
+                    edges.add((last[key], u))
+                last[key] = u
+        return edges | {(c, u) for u, c in self.cond.items() if u in inb and c in inb}
+
     def order_ctrl(self):
         """De volgorde van het blokdeel (ctrl_order). Met if-boxen: elke poort voor zijn inhoud, en de inhoud bij elkaar. Boxen met
         een draad ertussen, een gedeelde buffer of MIDI-uit houden hun onderlinge volgorde (dus ook hun vertragingen)."""
-        an, eg, ctrl, apos, cond = self.an, self.eg, self.ctrl, self.apos, self.cond
+        an, ctrl, apos, cond = self.an, self.ctrl, self.apos, self.cond
         base = self.ctrl_order = [u for u in an.order if u in ctrl]
         if not self.gates:
             return
@@ -557,17 +577,7 @@ class Compilation:
             if u not in ctrl:
                 raise GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
                                  "box die hem levert op block-rate (selecteer hem en druk R)", u)
-        edges = {(l[0], l[1]) if apos[l[0]] < apos[l[1]] else (l[1], l[0]) for l in eg.links
-                 if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl}
-        last = {}
-        for u in base:
-            name = self.unit_spec(u)["name"]
-            strs = split_args(self.nodes[u]["args"])[0] if self.unit_spec(u)["strs"] and not self.spec_of[u].get("grid") else []
-            for key in ([("buf", strs[0])] if strs else []) + ([("midi",)] if name in MIDI_OUTS else []):
-                if key in last:
-                    edges.add((last[key], u))
-                last[key] = u
-        edges |= {(c, u) for u, c in cond.items() if u in ctrl}
+        edges = self.ctrl_edges(base)
         order = group_order(base, edges, apos.get, cond.get)
         if order is None:                                # een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
             raise GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)",
@@ -583,6 +593,85 @@ class Compilation:
             if len(idle) + len(self.s.binds) > 1:        # (overslaan kost zelf ook een instructie)
                 self.idle, self.use_idle = idle, True
                 self.ctrl_order = idle + [u for u in self.ctrl_order if u not in set(idle)]
+
+    def group_changes(self):
+        """change.skip: verdeelt de boxen zonder toestand achter idle.skip in groepen met dezelfde bronnen (self.cgroup: box -> groep, self.csrc:
+        groep -> hoogstens drie cellen) en zet elke groep bij elkaar. Een bron is een cel die uit zichzelf verandert: van een box met toestand,
+        een box in een if, of een vergelijking achter iets dat elke tick verandert. Wat van de bediening of MIDI komt telt niet: na een
+        gebeurtenis draait elke groep. Een box aan een vertraagde draad of een audio-draad doet niet mee en draait gewoon elke tick."""
+        self.cgroup, self.csrc = {}, {}
+        dev, eg, apos, cond = self.dev, self.eg, self.apos, self.cond
+        if dev.supported is not None and CHANGE_SKIP["id"] not in dev.supported:
+            return
+        name = lambda u: self.unit_spec(u)["name"]                       # noqa: E731
+        still = set(idle_part(eg, self.an, self.ctrl_order, name, cond, self.grid_written))
+        rest = self.ctrl_order[len(self.idle):]
+        late = {u for l in eg.links if l in self.an.broken or l in eg.block_delays or apos.get(l[0], -1) >= apos[l[1]] for u in l[:2]}   # (const: -1)
+        owner = {c: u for u in self.real for c in self.cells_of(u)}      # cel -> box
+        slots, linked = {}, set()
+        for (d, slot), (src, o) in self.by_dst.items():
+            slots.setdefault(d, []).append((slot, [c for c in self.chan(src, o) if isinstance(c, int)]))
+        for u in self.cond.values():
+            linked.add(u)                                                # de poort van een if blijft waar hij is
+        srcs, hot = {}, {}                                               # box -> zijn bronnen (cellen; None: doet niet mee); verandert hij steeds?
+        for u in sorted(rest, key=self.ctrl_order.index):
+            nm, cells = name(u), [c for _s, cs in slots.get(u, ()) for c in cs]
+            cells = [c for c in cells if owner[c] not in still and self.spec_of[owner[c]]["kind"] != "const"]
+            inhot = any(hot.get(owner[c], True) for c in cells)          # (een box uit het sampledeel staat er niet in: die verandert steeds)
+            free = nm in HOT_FREE and not any(s == 0 for s, _c in slots.get(u, ()))
+            hot[u] = nm in HOT or free or inhot and nm in HOT_PASS and nm not in HOT_STOP
+            srcs[u] = None
+            if nm not in CTRL_PURE or u in late or u in linked or cond.get(u) is not None or inhot or any(owner[c] not in srcs for c in cells):
+                continue
+            srcs[u] = frozenset().union(*[srcs[owner[c]] if srcs[owner[c]] is not None else (c,) for c in cells])
+        groups = {}
+        for u in rest:
+            if srcs[u] and len(srcs[u]) <= len(CHANGE_SKIP["inputs"]):
+                groups.setdefault(srcs[u], []).append(u)
+        # een groepje dat te klein is voor een eigen change.skip gaat bij een groep waarvan de bronnen de zijne bevatten, of andersom
+        for k in sorted(groups, key=lambda k: (len(groups[k]), sorted(k))):
+            if k not in groups or len(groups[k]) >= CHANGE_MIN:           # (al samengevoegd, of groot genoeg)
+                continue
+            to = [j for j in groups if j < k or j > k]
+            if to:
+                j = max(to, key=lambda j: (len(j & k), len(groups[j]), sorted(j)))
+                us = groups.pop(k) + groups.pop(j)
+                groups.setdefault(j | k, []).extend(us)
+        for i, (k, us) in enumerate(sorted(groups.items(), key=lambda kv: min(map(apos.get, kv[1])))):
+            if len(us) >= CHANGE_MIN:
+                self.csrc[i] = sorted(k)
+                self.cgroup.update((u, i) for u in us)
+        if not self.cgroup:
+            return
+        edges = self.ctrl_edges(rest, grids=True)
+        # wat een groep nodig heeft komt voor de hele groep, dan blijft hij heel. Geeft dat een lus, dan valt een groep in stukken uiteen
+        # (elk met een eigen change.skip): dat scheelt alleen snelheid
+        members = {}
+        for u, i in self.cgroup.items():
+            members.setdefault(i, []).append(u)
+        whole = edges | {(a, v) for a, b in edges if b in self.cgroup and self.cgroup.get(a) != self.cgroup[b] for v in members[self.cgroup[b]]}
+        key = lambda u: ("g", self.cgroup[u]) if u in self.cgroup else cond.get(u)   # noqa: E731
+        order = group_order(rest, whole, apos.get, key) or group_order(rest, edges, apos.get, key)
+        if order is None:                                                # (kan niet: apos zelf voldoet, op de if-boxen na)
+            self.cgroup = {}
+            return
+        self.ctrl_order = self.ctrl_order[:len(self.idle)] + order
+
+    def add_change_skips(self, L):
+        """Zet voor elke reeks instructies van dezelfde groep (group_changes) een change.skip; te korte stukken draaien gewoon altijd."""
+        out, i = [], 0
+        while i < len(L):
+            g, j = L[i].get("cg"), i + 1
+            while j < len(L) and L[j].get("cg") == g and L[j]["mode"] == "ctrl":
+                j += 1
+            run, i = L[i:j], j
+            if g is not None and len(run) >= CHANGE_MIN:
+                n = sum(_enc_len(x["b"]) for x in run)
+                a = [("a", c) for c in self.csrc[g]]
+                a += a[:1] * (len(CHANGE_SKIP["inputs"]) - len(a))
+                out.append({"b": [CHANGE_SKIP["id"], ("a", 0), OB, *a, n & 255, n >> 8], "uid": run[0]["uid"], "mode": "ctrl"})
+            out += run
+        return out
 
     def cond_of(self, u):
         """De poort van box u in het sampledeel (ook van de delen van een gesplitste delay of een draad met blokvertraging: die
@@ -711,9 +800,11 @@ class Compilation:
         for k, uid in enumerate(self.ctrl_order):        # een z in het blokdeel: met toestand, een tick vertraging
             if k == len(self.idle):
                 self.skip_idle(L)
-            L += [{"b": b, "uid": uid, "mode": "ctrl", "cond": self.cond.get(uid)} for b in self.emit(uid, spec_of[uid]["name"] == "z")]
+            L += [{"b": b, "uid": uid, "mode": "ctrl", "cond": self.cond.get(uid), "cg": self.cgroup.get(uid)} for b in self.emit(uid, spec_of[uid]["name"] == "z")]
         if len(self.idle) == len(self.ctrl_order):
             self.skip_idle(L)
+        if self.cgroup:
+            L = self.add_change_skips(L)
         for k, (isl, us) in enumerate(segs):
             conds = {self.cond_of(u) for u in us}
             whole = isl and len(conds) == 1              # een eiland helemaal in een if: in een keer over te slaan
