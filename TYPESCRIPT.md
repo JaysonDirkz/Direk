@@ -208,9 +208,12 @@ te installeren.
 Het schijfje staat op de Daisy: `Direk.html` is teruggelezen gelijk en opent vandaar, en de sequencer bleef ongewijzigd.
 
 De pagina heeft een knop om hem als app te installeren, een knop voor een nieuwe versie, en kan de firmware van de Daisy bijwerken (`README.md`, "Firmware
-bijwerken"). Getest op een nagemaakte Daisy en in de C++-kern, nog niet op de echte.
+bijwerken"). Op de echte Daisy (2026-12-28): een beeld
+waarin alle 70 sectoren anders waren stond er na 4,7 s op en na 9 s was de pagina weer verbonden; de sequencer die onder protocol 41 bewaard
+was kwam uit de flash terug, gelijk aan de kopie, ook na een herstart. Een nieuwe Daisy inrichten (BOOT, WebUSB) en een afgebroken update zijn
+alleen op een nagemaakte Daisy getest.
 
-**Nog te doen:** het bijwerken op de echte Daisy testen; en als de gebruiker de Python-editor weg wil: de tests van de kern op de
+**Nog te doen:** als de gebruiker de Python-editor weg wil: de tests van de kern op de
 TypeScript-compiler laten draaien, en dan pas `editor/`, `packaging/` en de vergelijkingen met Python weghalen.
 
 ## Waar het mis kan gaan
