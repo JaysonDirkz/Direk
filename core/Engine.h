@@ -76,9 +76,8 @@ class Engine {
   void profileSample();                              // vanuit de timer-interrupt: telt bij de instructie die nu draait
   bool profiling() const { return profState_ != kProfOff; }
   // Optioneel: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt) kiest de editor (OVERLOAD):
-  // 0 = gewoon doorrekenen (rafelig), 1 = een blok overslaan met stilte, 2 = overslaan en het vorige blok herhalen,
-  // 3 = halve snelheid, 4 = geleidelijk een lagere samplerate (toonhoogte en tempo blijven). De kern bewaart alleen de keuze (ook in het opslagbeeld); jouw audio-callback doet het werk
-  // (direk::Host in Host.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
+  // 0 = gewoon doorrekenen (rafelig), 1 = een blok overslaan met stilte. De kern bewaart alleen de keuze (ook in het opslagbeeld);
+  // jouw audio-callback doet het werk (direk::Host in Host.h doet het). Zonder setOverloadModes(true) weigert de kern OVERLOAD.
   void setOverloadModes(bool on) { ovlOn_ = on; }
   uint8_t overloadMode() const { return ovl_; }
   // Optioneel: samplerate en blokgrootte kiest de editor (AUDIO), uit wat de firmware hier opgeeft: `n` samplerates (hooguit
@@ -103,7 +102,7 @@ class Engine {
   // Uitgangen die geen dac-node schrijft krijgen 0. Met setUsbAudio(true) volgen op 10..17 de kanalen van usb.in en usb.out.
   // span: voor de tijd van zoveel samples (0 = n). Met n < span rekent de graph op een lagere samplerate, maar toonhoogte en tempo
   // blijven gelijk: phasor/lfo, slide, delay en de DaisySP-boxen rekenen om; de patch zelf blijft de gewone samplerate en blokgrootte
-  // zien. De n samples liggen gelijk verdeeld over de span; het uitrekken naar span samples doet de aanroeper (zie Host.h, modus 4).
+  // zien. De n samples liggen gelijk verdeeld over de span; het uitrekken naar span samples doet de aanroeper. direk::Host gebruikt dit niet.
   void process(const float* const* in, float* const* out, size_t n, size_t span = 0);
 
   // ---- verbinding met de editor -----------------------------------------------
@@ -269,7 +268,7 @@ class Engine {
   uint8_t setUsbOut_ = 0;
   static bool usbOk(uint8_t in, uint8_t out) { return (!in && !out) || (in + out == kUsbCh && !(in & 1)); }
   uint32_t tickEvery_ = 1, tickIn_ = 0, tickSamps_ = 0;   // een tick om de zoveel blokken; blokken tot de volgende; samples per tick
-  volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0..4
+  volatile uint8_t ovl_ = 0;               // gekozen modus (OVERLOAD), 0 of 1
   volatile uint8_t active_ = 0;
   // idle.skip: zoveel ticks draaien de bediening, de MIDI-waarden en wat daarvan afhangt nog. Elke gebeurtenis (MIDI, MEM_WRITE, een ander
   // programma) zet hem op 2, na de wijziging zelf: komt process() er net tussen, dan ziet de tick erna hem. De tweede tick zet de puls van

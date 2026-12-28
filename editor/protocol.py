@@ -264,7 +264,7 @@ def decode_pong(payload: bytes):
 
 
 def msg_overload(mode: int) -> bytes:
-    """Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte, 2 herhalen, 3 halve snelheid, 4 lagere samplerate (PONG-vlag bit 2)."""
+    """Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte (PONG-vlag bit 2)."""
     return encode_frame(CMD["OVERLOAD"], bytes([mode & 0xFF]))
 
 

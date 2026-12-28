@@ -27,7 +27,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
                                          // graph.profileSample() ~20000x/s aanroept, met een hogere interruptprioriteit dan de audio
                                          // (zie projects/seed_mch_node/main.cpp: TIM5 op 19997 Hz)
    graph.setOverloadModes(true);         // optioneel: de editor kiest wat jouw audio-callback bij overbelasting doet;
-                                         // lees het met graph.overloadMode() (0..4; direk::Host doet het al, zie stap 4)
+                                         // lees het met graph.overloadMode() (0 of 1; direk::Host doet het al, zie stap 4)
    graph.setAudioModes(rates, n, 8, 128, 48000, 48);   // optioneel: de editor kiest samplerate en blokgrootte uit deze; vraag dan in de
                                          // hoofdlus graph.takeAudio(&rate, &blok) en zet je codec om (direk::Host vraagt het voor je)
    graph.setUsbAudio(true);              // optioneel: usb.in en usb.out; process() krijgt dan 18 in- en uitgangen (kAllIn/kAllOut): 10..17 zijn
@@ -37,7 +37,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
 
    // audio-callback (interrupt): 10 ingangen en 10 uitgangen, elk n samples; nullptr = stilte / overslaan
    graph.process(in10, out10, n);        // met een vierde argument, span: n samples voor de tijd van span samples (lagere samplerate,
-                                         // zelfde toonhoogte en tempo; direk::Host gebruikt het voor overbelastingsmodus 4)
+                                         // zelfde toonhoogte en tempo; direk::Host gebruikt het niet)
 
    // hoofdlus
    graph.feed(byte);                     // alles wat uit USB/UART van de editor komt

@@ -1605,15 +1605,15 @@ def ovl_sent(link):
     return [d[1][0] for b in link.batches for d in decode(b) if d[0] == OVL]
 edo = editor.Editor(); edo.build(); edo.link = FakeLink(); edo.link.events.put(("pong", PONG7)); edo.poll_events()
 check("overbelasting: zonder PONG-bit 2 geen keuzelijst", fake.config.get(edo.ovl_combo, {}).get("show") is False)
-edo.set_overload(2)
+edo.set_overload(1)
 check("overbelasting: zonder PONG-bit 2 niets gestuurd", not ovl_sent(edo.link), str(edo.link.batches))
-edo = editor.Editor(); edo.build(); edo.link = FakeLink(); edo.ovl = 3
+edo = editor.Editor(); edo.build(); edo.link = FakeLink(); edo.ovl = 1
 edo.link.events.put(("pong", dict(PONG7, flags=5))); edo.poll_events()
 check("overbelasting: keuzelijst zichtbaar met PONG-bit 2", fake.config.get(edo.ovl_combo, {}).get("show") is True)
-check("overbelasting: lege MCU krijgt de modus van de editor", ovl_sent(edo.link) == [3], str(ovl_sent(edo.link)))
+check("overbelasting: lege MCU krijgt de modus van de editor", ovl_sent(edo.link) == [1], str(ovl_sent(edo.link)))
 edo.link.batches.clear(); edo.save_at = None
-fake.callbacks.get(edo.ovl_combo, lambda s, v: edo.set_overload(editor.OVL_LABELS.index(v)))(edo.ovl_combo, editor.OVL_LABELS[1])
-check("overbelasting: kiezen stuurt OVERLOAD 1 en plant opslaan", ovl_sent(edo.link) == [1] and edo.ovl == 1 and edo.save_at is not None,
+fake.callbacks.get(edo.ovl_combo, lambda s, v: edo.set_overload(editor.OVL_LABELS.index(v)))(edo.ovl_combo, editor.OVL_LABELS[0])
+check("overbelasting: kiezen stuurt OVERLOAD 0 en plant opslaan", ovl_sent(edo.link) == [0] and edo.ovl == 0 and edo.save_at is not None,
       str((ovl_sent(edo.link), edo.ovl, edo.save_at)))
 edo.disconnect("test")
 check("overbelasting: keuzelijst weg na verbreken", fake.config.get(edo.ovl_combo, {}).get("show") is False)
@@ -1625,8 +1625,8 @@ edo.link.events.put(("pong", dict(PONG7, flags=5))); edo.poll_events()
 edo.dirty = True; edo.push_program(); edo.dirty = False
 progo = edo.compiled.program
 edo.cv.set_graph(compiler.Graph()); edo.device.reset(); edo.request_dump()
-answer_dump(edo, progo, edo.compiled.watch_n, ovl=2)
-check("overbelasting: modus uit de dump overgenomen", edo.ovl == 2 and fake.values.get(edo.ovl_combo) == editor.OVL_LABELS[2],
+answer_dump(edo, progo, edo.compiled.watch_n, ovl=1)
+check("overbelasting: modus uit de dump overgenomen", edo.ovl == 1 and fake.values.get(edo.ovl_combo) == editor.OVL_LABELS[1],
       str((edo.ovl, fake.values.get(edo.ovl_combo), edo.note)))
 # de MCU antwoordt niet meer tijdens het ophalen: na een paar keer vragen verbreken, zodat niets de patch daar overschrijft
 edo.request_dump(); n_o = len(edo.link.batches); lk = edo.link

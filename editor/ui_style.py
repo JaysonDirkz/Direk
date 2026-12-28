@@ -71,7 +71,7 @@ def usb_label(layout):
     return "usb audio: {} in, {} out".format(*layout) if any(layout) else "usb audio: off"
 
 
-OVL_LABELS = ["overload: ragged", "overload: silence", "overload: repeat", "overload: half speed", "overload: lower rate"]
+OVL_LABELS = ["overload: ragged", "overload: silence"]
 
 
 PROF_WARN = 10                        # % van een blok waarbij het profiler-getal bij een box rood wordt
@@ -121,7 +121,7 @@ HELP_KEYS = [
     ("sample rate / block size", "in het menu Device, bewaard met de patch: wat het apparaat kan. De audio valt even stil en delays en DaisySP-boxen beginnen opnieuw. "
                                  "Een hoge samplerate kost evenredig meer cpu; een kort blok geeft minder vertraging maar kost ook meer. Bediening en MIDI rekenen een keer per blok, "
                                  "bij blokken korter dan 1 ms ongeveer een keer per ms"),
-    ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen, een blok stilte, het vorige blok herhalen of op halve snelheid (octaaf lager), of geleidelijk een lagere samplerate (toonhoogte en tempo blijven gelijk, het klinkt alleen doffer); de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
+    ("overload: ...", "keuzelijst in het menu Device: wat de audio doet als de patch te zwaar is (een blok rekent langer dan het duurt): rafelig doorrekenen of een blok stilte; de editor blijft werken, en haal je een box weg dan herstelt alles. Wordt op de MCU bewaard"),
     ("L", "MIDI-learn: alle geselecteerde midi-boxen en bediening (ook cellen van een matrix en in subpatches) een voor een; wat knippert wacht op een bericht. Nog eens L of Esc stopt"),
     ("Shift+L", "MIDI-learn van de geselecteerde bedieningsboxen loskoppelen"),
     ("F", "alles in beeld"),

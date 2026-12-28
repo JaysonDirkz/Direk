@@ -132,8 +132,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   (`Host::loop` -> `AudioFn`): audio stil, codec om, `Engine::init` met de nieuwe samplerate, audio aan. `init` begint alle DaisySP-boxen
   opnieuw en maakt de buffers leeg: hun coefficienten en tijden hangen van de samplerate af. De editor rekent `samplerate` en `blocksize` in uitdrukkingen
   zelf uit (`SYSTEM_CONSTS`), dus na een keuze compileert hij opnieuw. Kan een apparaat de keuze van een patch niet, dan neemt de editor de
-  dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken; `Host` heeft voor
-  de overbelastingsmodi wel een heel blok nodig (`DIREK_HOST_BLOCK_MAX`, 136 bytes per sample).
+  dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken.
 - **USB-audio (`USB_AUDIO`, `usb.in`/`usb.out`):** de verdeling van de kanalen hoort bij de patch, net als de samplerate, en gewoon staat het uit: aan
   kost het intern geheugen, en de computer ziet een geluidskaart. Voor de kern zijn het gewoon ingang en uitgang 10 t/m 17 van `process()`
   (`kAllIn`/`kAllOut`); een firmware die `setUsbAudio` niet aanroept geeft er 10 en krijgt nooit een programma met deze boxen.
@@ -155,7 +154,9 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - Met de gewone libDaisy bouwt alles, maar zonder USB-audio: `USBD_MAX_NUM_INTERFACES` moet minstens 5 zijn (`DaisyUsb::kAudio`).
 - **Overbelasting:** wat er gebeurt als een blok te laat is, hoort bij de firmware (die meet de tijd en kent de buffers); de kern bewaart
   alleen de keuze (`OVERLOAD`, `overloadMode()`, byte 11 van het opslagbeeld), zodat de editor haar on the fly kan wisselen en ze een
-  herstart overleeft. Zie `core/Host.h` (`audio()`) voor de vijf modi.
+  herstart overleeft. Zie `core/Host.h` (`audio()`) voor de twee modi (0 rafelig, 1 stilte).
+  Er waren er vijf (tot protocol 41). Herhalen, halve snelheid en een lagere samplerate zijn weg: hun buffers kostten 28 kB SRAM (18 kanalen, blokken
+  tot 128), en het belangrijkste is dat niets vastloopt. Die bescherming (hieronder) staat los van de modus.
   Of een blok te laat is, hoort over de hele audio-interrupt te gaan, niet alleen over `process()`: de driver zet er de samples omheen om
   (libDaisy met 10 in en 10 uit: ~38 us per blok van 1 ms). Anders is er een gebied net onder 100% waarin Host niets overslaat en de
   hoofdlus nul rondes krijgt: de editor krijgt dan geen antwoord meer (gemeten op de Daisy). De firmware meldt de volledige duur met
@@ -174,12 +175,12 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Eerst laadde de editor een onvolledige dump soms zonder melding als platte patch. Lukt het ophalen niet, dan verbreekt hij nu de verbinding: anders zou de
   eerste wijziging de patch op de MCU overschrijven. Zendingen van een USB-pakket (geen half gevulde opdracht mogelijk) zijn ook gemeten: geen verschil in
   verlies of tijd bovenop de stukken, dus weggelaten.
-- **Overbelastingsmodus 4 (lagere samplerate):** Host rekent `n` in plaats van 48 samples per blok, elk blok een minder tot het onder 97% komt,
-  en na 100 blokken terug naar het volgende viervoud als dat onder 94% blijft (per vier, want de rekenlussen gaan per vier samples: op de Daisy
-  kostte een sample boven een viervoud bij een lange `+`-keten onevenredig veel). Was langer toch te zwaar, dan wacht de volgende poging twee keer zo lang, tot 3,2 s. `Engine::process(in, out, n, span)` weet dat de `n` samples voor de tijd van `span`
+- **Minder samples per blok (`process()` met `span`):** `Engine::process(in, out, n, span)` weet dat de `n` samples voor de tijd van `span`
   zijn. De patch merkt er niets van: `samplerate`, `blocksize`, `ms2s` enz. geven de gewone waarden (de editor vult die namen ook als vast
   getal in), en de boxen rekenen intern om met `rate_` = n / span en `up_` = span / n (phasor, lfo, slide, uptime). Het blokdeel telt in ticks
-  en verandert dus niet. Host rekent de ingangen terug naar `n` en legt tussen de uitgangssamples rechte lijnen, vanaf de laatste sample van het vorige blok.
+  en verandert dus niet. Host gebruikte dit voor overbelastingsmodus 4 (tot protocol 41); nu gebruikt niets het, en het kost bijna niets.
+  Komt zo'n modus terug, dan kan het zonder extra buffers: de ingangen in hun eigen buffer indikken (van voor naar achter), en de uitgangen in hun eigen
+  buffer uitrekken (van achter naar voor); alleen de laatste sample per uitgang moet bewaard blijven.
   - **DaisySP zonder fork en zonder `Init()`:** `Init()` wist de toestand, dus dat zou elk blok tikken. Frequentie telt in DaisySP als
     f / samplerate en tijd als t x samplerate, dus de wrappers geven f x `gUp` en t x `gRate` door (`kRate` per wrapper zegt welke ingangen
     opnieuw gezet moeten worden als de samplerate verandert; op de gewone samplerate kost dat een vergelijking per blok).

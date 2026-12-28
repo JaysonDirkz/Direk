@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define DIREK_PROTOCOL_VERSION 41
+#define DIREK_PROTOCOL_VERSION 42
 #define DIREK_DEFAULT_SAMPLE_RATE 48000
 #define DIREK_REPORT_HZ 1000
 #define DIREK_MAX_CELLS 4096

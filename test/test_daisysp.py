@@ -1062,7 +1062,7 @@ def test_memory_budget():
 
 
 def test_lower_rate():
-    """Minder samples per blok (process() met span, overbelastingsmodus 4): dezelfde toonhoogte, tijden en niveaus, zonder Init()."""
+    """Minder samples per blok (process() met span): dezelfde toonhoogte, tijden en niveaus, zonder Init()."""
     def meet(box, args, lengtes, sig=None, slag=False, n_in=0, uit=0):
         """-> (nuldoorgangen omhoog, rms, omhullende per 10 blokken) over de blokken; ingang n_in: osc `sig` Hz of een slag/gate"""
         h = Harness7(dsp=True); g = Graph()
