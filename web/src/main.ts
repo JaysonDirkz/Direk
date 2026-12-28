@@ -59,6 +59,10 @@ const session = new Session(() => link, {
     redraw();
   },
   live: buttons, values: redraw, status,
+  looking(): number[] {                                          // ook de uitgang onder de muis: die heeft misschien geen draad
+    const h = hand.hover, f = h?.k === "outlet" && cv.graph.nodes.has(h.uid) ? cv.box(h.uid).fid : null, c = f === null ? undefined : session.compiled?.outCell.get(f);
+    return c === undefined ? view.looking() : [...view.looking(), c];
+  },
   stats(text, bad) { $("stats").textContent = text; $("stats").className = bad ? "fout" : ""; },
 });
 let wrong = false, scene: Scene | null = null;
@@ -68,8 +72,8 @@ const font = new FontFace("DirekMono", bytes(data("font"))), tiles = new Worker(
 tiles.postMessage({ font: bytes(data("font")) });
 document.fonts.add(font);
 const view = new Renderer($<HTMLCanvasElement>("c"), {
-  get compiled() { return session.compiled; }, get flashed() { return session.flashed; },
-  view: (f, extra) => session.view(f, extra), output: (f) => session.output(f), wire: (g, l) => session.wire(g, l),
+  get compiled() { return session.compiled; }, get live() { return session.live; }, get flashed() { return session.flashed; },
+  view: (f, extra) => session.view(f, extra), cells: (g, l) => session.wireCells(g, l), moved: (c) => session.moved[c] ?? -Infinity,
 }, cv, hand, tiles, redraw);
 const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run), menu = new Menu($("menu"), choose);
 
@@ -220,12 +224,12 @@ function showTip() {
     tipFor = key;
     tipOn = false;
     clearTimeout(tipTimer);
-    if (key) tipTimer = window.setTimeout(() => { tipOn = true; redraw(); }, h!.k === "link" ? 150 : 700);
+    if (key) tipTimer = window.setTimeout(() => { tipOn = true; redraw(); }, h!.k === "link" ? 0 : 700);
   }
   const box = $("uitleg"), gone = h && (h.k === "link" ? !cv.hasLink(h.link) : !cv.graph.nodes.has(h.uid));
   box.hidden = !tipOn || !h || !!gone || !hand.mouse;
   if (box.hidden) return;
-  const text = tip(cv, h!, (l) => session.wire(cv.graph, l)).join("\n"), [x, y] = hand.mouse!;
+  const text = tip(cv, h!, (l) => session.wire(cv.graph, l), (f) => session.output(f)).join("\n"), [x, y] = hand.mouse!;
   if (box.textContent !== text) box.textContent = text;
   box.style.left = `${Math.min(x * view.z + view.x + 14, innerWidth - box.offsetWidth - 6)}px`;
   box.style.top = `${Math.min(y * view.z + view.y + view.canvas.offsetTop + 18, innerHeight - box.offsetHeight - 6)}px`;

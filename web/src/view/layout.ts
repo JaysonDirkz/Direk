@@ -39,9 +39,11 @@ export class Nearby {
     for (let i = Math.floor(x / C); i <= Math.floor((x + w) / C); i++) for (let j = Math.floor(y / C); j <= Math.floor((y + h) / C); j++) out.push(i * 0x100000 + j);
     return out;
   }
-  /** Raakt r er geen een? */
-  free(r: Rect): boolean {
-    return !this.keys(r).some((k) => this.cells.get(k)?.some((o) => o[0] < r[0] + r[2] && r[0] < o[0] + o[2] && o[1] < r[1] + r[3] && r[1] < o[1] + o[3]));
+  /** Ligt dit punt in een ervan, of er hoogstens r buiten? */
+  covers(x: number, y: number, r: number): boolean {
+    const some = this.cells.get(Math.floor(x / 128) * 0x100000 + Math.floor(y / 128));
+    if (some) for (const o of some) if (x > o[0] - r && x < o[0] + o[2] + r && y > o[1] - r && y < o[1] + o[3] + r) return true;
+    return false;
   }
 }
 

@@ -137,7 +137,7 @@ stap 4 en 5 ook de bedoeling zijn.
 | Controle | Uitkomst |
 |---|---|
 | 60 reeksen willekeurige muis- en toetsacties in beide editors | 57.397 controles gelijk, dezelfde patch na elke actie |
-| Een patch bouwen in de browser met muis en toetsen, op een nagemaakte Daisy | 68 controles goed; ook na 250 willekeurige bewerkingen heeft de Daisy precies wat er op het scherm staat |
+| Een patch bouwen in de browser met muis en toetsen, op een nagemaakte Daisy | 73 controles goed; ook na 250 willekeurige bewerkingen heeft de Daisy precies wat er op het scherm staat |
 | Op de echte Daisy: je sequencer, 60 keer een box erbij of eraf terwijl hij speelt | geen blok te laat; na alles ongedaan maken dezelfde patch |
 | Een box slepen tussen 2048 boxes en 3000 draden | 8 ms rekenwerk per beeld, honderd boxes tegelijk 16 ms |
 
@@ -147,8 +147,10 @@ stap 4 en 5 ook de bedoeling zijn.
 - De Daisy houdt zijn eigen samplerate en blokgrootte. Vraagt een bestand iets anders, dan zegt de pagina dat (instellen: stap 4).
 - Muis: slepen op een lege plek selecteert, het wiel zoomt, slepen met de middelste of rechter knop schuift, rechtsklikken geeft het menu.
 - Toetsen zoals in de Python-editor. Nieuwe patch en opslaan hebben geen toets maar een knop. Een subpatch open je met Ctrl+klik.
-- De waarden staan midden op de draad. Net als in de Python-editor meldt de Daisy alleen de cellen tot en met de laatste waar een meter of
-  getalbox naar kijkt; andere draden tonen niets.
+- De waarde van een draad zie je als je er met de muis op staat. Over een draad waarvan de waarde verandert lopen stippen, van uitgang naar
+  ingang (wens van de gebruiker, 2026-12-28). De Daisy meldt zelf alleen meters en getalboxen; de cellen van de andere draden vraagt de pagina
+  op, 20 keer per seconde en alleen van wat in beeld is. Op je sequencer kost dat geen meetbare cpu (17%), ook niet met alle 2048 cellen.
+  Een puls die tussen twee vragen valt, zie je niet. Met stippen op 3000 draden tekent de pagina nog 60 beelden per seconde.
 - De vergelijking vond ook fouten in de Python-editor (onder andere een subpatch met draden kopiëren, en losse draden na het weghalen van een
   poort); die zijn daar hersteld. Drie soorten verschil zijn aanvaard: twee even dichtbije vrije plekken of uitlijnlijnen, en een liggende slider in een uitgerekte
   matrix, die de Python-editor als staand behandelt.

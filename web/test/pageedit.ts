@@ -206,10 +206,25 @@ async function main(page: string, script: string, shots?: string) {
     const num = await make("num", 320, 420), noise = await make("noise", 320, 330);
     await drag(await pin("outletAt", noise), await pin("inletAt", num));
     await synced("een getalbox");
-    await js("fake.cells.fill(0.25, 0, fake.watch)");  // (de Daisy meldt de cellen tot en met de laatste waar een getalbox of meter naar kijkt)
+    await js("fake.cells.fill(0.25, 0, 64)");
     await js("fake.report()");
     check("de waarde in de getalbox en op een draad", await b.until(`direk.session.view(${num}) === 0.25 && direk.cv.graph.links.some((l) => direk.session.wire(direk.cv.root, l)?.[0] === 0.25)`));
+    // ---- waarden: alleen onder de muis, en stippen op een draad waarvan de waarde verandert ----
+    const live = () => js<number>(`(() => { const v = direk.view, a = direk.cv.outletAt(${noise}, 0), z = direk.cv.inletAt(${num}, 0), s = v.z * v.dpr, x = Math.min(a[0], z[0]) - 40, y = a[1] + 3;
+      v.draw(); const d = v.g.getImageData((x * v.z + v.x) * v.dpr, (y * v.z + v.y) * v.dpr, (Math.abs(a[0] - z[0]) + 80) * s, (z[1] - a[1] - 6) * s).data;
+      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 1] > d[i] + 20 && d[i + 1] > d[i + 2] + 20) n++; return n; })()`);
+    const wait = (ms: number) => js(`new Promise((r) => setTimeout(r, ${ms}))`);
+    await b.mouse("Moved", 5, 700);
+    check("stippen als de waarde verandert", (await js("fake.cells.fill(0.5, 0, 64)"), await b.until("direk.session.cells[0] === 0.5")) && (await live()) > 4);
     await shot("bew-waarde");
+    await wait(800);
+    check("geen stippen en geen getal als hij gelijk blijft", (await live()) === 0, await live());
+    check("en dan staat het tekenen stil", await js<boolean>("new Promise((r) => { const n = direk.view.frame; setTimeout(() => r(direk.view.frame === n), 200); })"));
+    const [ox, oy] = await pin("outletAt", noise), [ix, iy] = await pin("inletAt", num);
+    await b.mouse("Moved", (ox + ix) / 2, (oy + iy) / 2);
+    check("de waarde onder de muis", await b.until("!document.getElementById('uitleg').hidden && document.getElementById('uitleg').textContent.startsWith('0.5\\n')"), await js("document.getElementById('uitleg').textContent"));
+    await b.mouse("Moved", 5, 700);
+    check("weg zonder muis", await b.until("document.getElementById('uitleg').hidden"));
     // ---- schuiven en zoomen ----
     const view = () => js<XY & number[]>("[direk.view.x, direk.view.y, direk.view.z]"), v0 = await view(), steps = await js<number>("direk.cv.steps[0]");
     for (const button of ["middle", "right"]) {

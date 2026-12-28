@@ -12,26 +12,28 @@ import type { Answer, Ask } from "./tileworker";
 
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
 const REPAINT_MAX = 400;                               // hoogstens zoveel plekken meteen bijwerken; is het meer, dan maakt de thread de tegels opnieuw
-const NOWHERE: readonly number[] = [];
-const VALUE_CHARS = 7, VALUE_H = 13;                   // de waarde op een draad: hoogstens zoveel tekens, zo hoog
-const SPOTS = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82];   // waar op de draad: het midden, of zo dicht mogelijk erbij
-const SILENT = ["knob", "num"];                        // hun waarde staat al in de box
+// Stippen op een draad waarvan de waarde verandert (tijden in ms, maten in css-pixels; ver uitgezoomd even groot en even dicht op het scherm)
+const HOLD = 250, FADE = 350, SPEED = 70, GAP = 26, DOT = 5, DOTS_MAX = 2000;
+const STIP = new OffscreenCanvas(32, 32);              // een kant-en-klare stip: duizenden cirkels tekenen duurt te lang
+{ const g = STIP.getContext("2d")!; g.fillStyle = C.live; g.arc(16, 16, 15, 0, 2 * Math.PI); g.fill(); }
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
 
 /** Waar het tekenen de waarden vandaan haalt. */
 export interface Values {
   compiled: Compiled | null;
+  live: boolean;                                       // loopt het scherm gelijk met de Daisy?
   view(f: Uid, extra?: number): number | null;
-  output(f: Uid): number | null;
-  /** Wat er door een draad gaat: de eerste waarde en het aantal kanalen. */
-  wire(g: Graph, l: Link): [value: number, channels: number] | null;
+  /** De cellen van een draad, en wanneer de waarde van een cel voor het laatst veranderde (performance.now()). */
+  cells(g: Graph, l: Link): number[];
+  moved(cell: number): number;
   flashed: Map<GNode, number>;
 }
 /** Waar de muis is en wat eronder ligt (unit: de stap van het cijfer van een getalbox), en de boxen met een fout. */
 export interface Hand { mouse: Point | null; keys: Keys; hover: Hit | null; unit: number; bad: Set<Uid> }
 
 type Ctx = CanvasRenderingContext2D;
-interface Spot { x: number; y: number; center: boolean; value(): [number, number] | null }
+/** Een draad die kan bewegen: zijn cellen, de lengte langs de bocht en de punten daarvan. */
+interface Flow { c: Bend; box: Rect; cells: number[]; path: { length: number; to: number[]; pts: [number, number][] } | null }
 /** g: hij is hier bijgewerkt. stale: hij klopt niet meer, maar de nieuwe is nog onderweg. */
 interface Tile { image: ImageBitmap | OffscreenCanvas; g: OffscreenCanvasRenderingContext2D | null; used: number; stale: boolean }
 /** De tegels van een vergroting (scale: apparaatpixels per eenheid). */
@@ -40,10 +42,11 @@ interface Layer { nr: number; scale: number; tiles: Map<string, Tile>; asked: Se
 export class Renderer {
   x = 20; y = 20; z = 1;                               // plek van de oorsprong (css-pixels) en vergroting
   private scene: Scene | null = null;
-  private spots: Spot[] | null = null;                 // waar waarden komen; uitgerekend zodra ze voor het eerst te lezen zijn
   private drawing = new Drawing();
-  private spotOf = new WeakMap<Wire, readonly number[]>();   // de plek van de waarde op een draad
-  private rough = false;                               // tijdens het slepen houden de andere draden hun plek
+  private flows: Flow[] | null = null;                 // de draden van deze patch, en waar de boxen liggen: een stip loopt eronderdoor
+  private boxes: Nearby | null = null;
+  private flowOf = new WeakMap<Wire, Flow>();
+  private flowsFor: Compiled | null = null;
   private empty = true;                                // er is nog nooit iets getekend
   private version = 0;
   private first = 0;                                   // de eerste versie van deze patch
@@ -69,9 +72,7 @@ export class Renderer {
   show(scene: Scene) {
     const fresh = scene.graph !== this.scene?.graph;
     this.scene = scene;
-    this.spots = null;
-    this.rough = !fresh && this.cv.drag?.k === "move";
-    if (!this.rough) this.spotOf = new WeakMap();
+    this.flows = this.boxes = null;
     this.version++;
     if (fresh) {
       this.drawing = new Drawing();
@@ -112,27 +113,6 @@ export class Renderer {
       t.image = c;
     }
     paintTile(t.g, this.drawing, l.scale, i, j, dirty);
-  }
-
-  /** De plekken voor de waarden: midden op elke draad, en bij een uitgang zonder draad eronder (gedraaid: ernaast). */
-  private findSpots(): Spot[] {
-    const { graph, boxes, byId, wires } = this.scene!, near = new Nearby(boxes.map((b) => b.at)), w = VALUE_CHARS * CHAR_W + 4, out: Spot[] = [];
-    const silent = (b: Box) => b.spec.name === "const" || SILENT.includes(b.widget ?? ""), used = new Set<Uid>();
-    const place = (c: Bend): readonly number[] => { for (const t of SPOTS) { const [x, y] = along(c, t); if (near.free([x - w / 2, y - VALUE_H / 2, w, VALUE_H])) return [x, y]; } return NOWHERE; };
-    for (const wire of wires) {
-      const src = byId.get(wire.link[0])!, c = bend(wire);
-      used.add(src.uid);
-      if (silent(src)) continue;
-      const at = this.spotOf.get(wire) ?? place(c);
-      this.spotOf.set(wire, at);
-      if (at !== NOWHERE) out.push({ x: at[0], y: at[1], center: true, value: () => this.values.wire(graph, wire.link) });
-    }
-    for (const b of boxes) {
-      if (used.has(b.uid) || !b.outs.length || b.widget || isGrid(b) || silent(b)) continue;
-      const [{ x, y }] = b.outs, at: [number, number] = b.flip ? [x + 6, y] : [x - 3, y + 10];
-      if (near.free([at[0], at[1] - VALUE_H / 2, w, VALUE_H])) out.push({ x: at[0], y: at[1], center: false, value: () => { const v = this.values.output(b.fid); return v === null ? null : [v, 1]; } });
-    }
-    return out;
   }
 
   fit() {
@@ -210,7 +190,6 @@ export class Renderer {
   draw() {
     const { g, dpr, canvas } = this, W = canvas.width, H = canvas.height, s = this.z * dpr, ox = Math.round(this.x * dpr), oy = Math.round(this.y * dpr);
     this.frame++;
-    if (this.rough && !this.cv.drag) { this.rough = false; this.spots = null; this.spotOf = new WeakMap(); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = C.bg;
     if (!this.scene) return g.fillRect(0, 0, W, H);
@@ -241,12 +220,12 @@ export class Renderer {
     g.font = FONT;
     g.textBaseline = "middle";
     this.drawWires(g);
+    this.drawFlow(g, s, x0, y0, x1, y1);
     for (const b of seen) {
       if (b.widget) this.drawWidget(g, b, letters);
       for (const p of b.items) if (p.widget && hits(p.at, x0, y0, x1, y1)) this.drawWidget(g, p, letters);
       for (const p of isGrid(b) ? [b] : b.items) if (isGrid(p)) this.drawChosen(g, p, b);
     }
-    if (letters) this.drawValues(g, x0, y0, x1, y1);
     this.drawEdit(g, seen);
     const { held } = this;
     if (held && (held.widget === "slider" || (held.grid && held.widget === "knob"))) this.drawBubble(g, held);
@@ -314,20 +293,49 @@ export class Renderer {
     }
   }
 
-  /** Op de draden: elke waarde op een vlakje in de kleur van de achtergrond, anders loopt de draad door de cijfers. */
-  private drawValues(g: Ctx, x0: number, y0: number, x1: number, y1: number) {
-    const shown: [string, number, number][] = [];
-    for (const { x, y, center, value } of (this.spots ??= this.findSpots())) {
-      if (x + 60 < x0 || y + 10 < y0 || x - 30 > x1 || y - 10 > y1) continue;
-      const v = value();
-      if (!v) continue;
-      const t = numText(v[0], VALUE_CHARS) + (v[1] > 1 ? ` +${v[1] - 1}` : "");
-      shown.push([t, center ? x - (t.length * CHAR_W) / 2 : x, y]);
+  private flowing(): Flow[] {
+    const { compiled } = this.values;
+    if (!this.scene || !compiled || !this.values.live) return [];
+    if (this.flowsFor !== compiled) { this.flows = null; this.flowOf = new WeakMap(); }
+    this.flowsFor = compiled;
+    const { graph, wires } = this.scene, make = (w: Wire) => { const c = bend(w), f: Flow = { c, box: around4(c), cells: this.values.cells(graph, w.link), path: null }; this.flowOf.set(w, f); return f; };
+    return (this.flows ??= wires.map((w) => this.flowOf.get(w) ?? make(w)));
+  }
+  /** De cellen van de draden in beeld. */
+  looking(): number[] {
+    const [x0, y0] = this.world(0, 0), [x1, y1] = this.world(this.width, this.height);
+    return this.flowing().flatMap((f) => (hits(f.box, x0, y0, x1, y1) ? f.cells : []));
+  }
+  /** Stippen die van uitgang naar ingang lopen, op elke draad waarvan de waarde net veranderde. Blijft hij gelijk, dan doven ze uit. */
+  private drawFlow(g: Ctx, s: number, x0: number, y0: number, x1: number, y1: number) {
+    const { boxes } = this.scene!, now = performance.now(), k = Math.max(1, this.dpr / s);
+    const fresh: Flow[][] = [[], [], [], []];
+    let long = 0;
+    for (const f of this.flowing()) {
+      let at = -Infinity;
+      for (const cell of f.cells) at = Math.max(at, this.values.moved(cell));
+      const left = 1 - (now - at - HOLD) / FADE;
+      if (left <= 0 || !hits(f.box, x0, y0, x1, y1)) continue;
+      fresh[Math.min(3, Math.floor(left * 4))].push(f);
+      long += (f.path ??= measure(f.c)).length;
     }
-    g.fillStyle = C.bg;
-    for (const [t, x, y] of shown) g.fillRect(x - 2, y - VALUE_H / 2, t.length * CHAR_W + 3, VALUE_H);
-    g.fillStyle = C.live;
-    for (const [t, x, y] of shown) g.fillText(t, x, y + 0.5);
+    if (!long) return;
+    let gap = GAP * k;
+    while (long / gap > DOTS_MAX) gap *= 2;            // elke tweede stip weg: de andere lopen gewoon door
+    const near = (this.boxes ??= new Nearby(boxes.map((b) => b.at))), r = (DOT * k) / 2, first = ((now / 1000) * SPEED * k) % gap;
+    fresh.forEach((some, i) => {
+      g.globalAlpha = (i + 1) / 4;
+      for (const f of some) {
+        const { length, to, pts } = f.path!;
+        for (let d = first, j = 1; d < length; d += gap) {
+          while (to[j] < d) j++;
+          const t = (d - to[j - 1]) / (to[j] - to[j - 1]), x = pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * t, y = pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * t;
+          if (x >= x0 && y >= y0 && x <= x1 && y <= y1 && !near.covers(x, y, r)) g.drawImage(STIP, x - r, y - r, 2 * r, 2 * r);
+        }
+      }
+    });
+    g.globalAlpha = 1;
+    this.redraw();
   }
 
   private drawWidget(g: Ctx, p: Part, letters: boolean) {
@@ -433,3 +441,10 @@ export class Renderer {
   }
 }
 const close = (t: Tile) => { if (!t.g) (t.image as ImageBitmap).close(); };
+/** De rechthoek om een bocht. */
+const around4 = (c: Bend): Rect => { const xs = [c[0], c[2], c[4], c[6]], ys = [c[1], c[3], c[5], c[7]], x = Math.min(...xs), y = Math.min(...ys); return [x, y, Math.max(...xs) - x, Math.max(...ys) - y]; };
+function measure(c: Bend): NonNullable<Flow["path"]> {
+  const n = 24, pts = Array.from({ length: n + 1 }, (_, i) => along(c, i / n)), to = [0];
+  for (let i = 1; i <= n; i++) to.push(to[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { length: to[n], to, pts };
+}

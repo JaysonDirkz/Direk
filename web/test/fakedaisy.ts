@@ -55,7 +55,7 @@ export class FakeDaisy extends EventTarget {
   }
   command(cmd: number, p: Uint8Array) {
     const v = viewOf(p);
-    this.commands.push(cmd);
+    if (cmd !== CMD.DUMP || p[0] !== DUMP_CELLS) this.commands.push(cmd);     // (waarden vraagt de pagina de hele tijd)
     if ([CMD.SAVE, CMD.META_WRITE].includes(cmd)) this.touched++;
     if (cmd === CMD.RESET) { this.wipes++; this.prog.fill(0); this.cells.fill(0); this.plen = this.watch = this.ctrl = 0; }
     if (cmd === CMD.PING) { this.report(); this.send(EVT.PONG, this.pong()); this.report(); }        // (hij meldt zijn waarden de hele tijd)

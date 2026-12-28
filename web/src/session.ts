@@ -1,7 +1,7 @@
 /** De patch op de Daisy: ophalen, de waarden volgen, en elke wijziging meteen sturen. Er wordt niets op de Daisy bewaard: na uitzetten draait
  *  weer wat er bewaard stond. */
 import {
-  decodeCells, decodeDump, decodeError, decodePong, decodeStats, Device, DumpReader, EVT, Graph, GraphError, gridCells, isValueWidget, msgPing, push, setAudio, SPEC, stateIndex,
+  DUMP_CELLS, DUMP_END, decodeCells, decodeDump, decodeError, decodePong, decodeStats, Device, DumpReader, EVT, Graph, GraphError, gridCells, isValueWidget, msgDump, msgPing, push, setAudio, SPEC, stateIndex,
   statesOf, toRaw, typeOf, unpackPatch, walkFids, type Compiled, type GNode, type GraphDict, type Link as Wire, type Pong, type Uid,
 } from "./core";
 import type { Link } from "./link";
@@ -18,10 +18,13 @@ export interface SessionEvents {
   values(): void;                                      // waarden of standen veranderd
   status(text: string, bad?: boolean): void;
   stats(text: string, bad: boolean): void;
+  /** De cellen waar het scherm nu de waarde van wil weten. */
+  looking(): number[];
 }
 type Settings = Pick<GraphDict, "samplerate" | "blocksize" | "usb_in" | "usb_out">;
 
 const PING_MS = 500, TICK_MS = 100;
+const LOOK_MS = 50, LOOK_WAIT = 500, LOOK_CELLS = 1024, LOOK_GAP = 16;   // cellen opvragen: hooguit zo vaak, zo lang wachten op antwoord, zoveel per keer; kleine gaten gaan mee
 const now = () => performance.now() / 1000;
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -30,7 +33,7 @@ export class Session {
   compiled: Compiled | null = null;                    // de laatste keer dat hij klopte
   settings: Settings = {};
   cells = new Float32Array(0);
-  known = 0;                                           // zoveel cellen meldde de Daisy al
+  moved = new Float64Array(0);                         // wanneer elke cel voor het laatst veranderde (performance.now())
   audio: Settings = {};                                // samplerate en blokgrootte zolang de patch niet op de Daisy staat
   held: Uid | null = null;                             // de bediening die je nu vasthoudt: die loopt niet mee met de Daisy
   flashed = new Map<GNode, number>();                  // knoppen die even oplichten, tot dit tijdstip (ms)
@@ -70,7 +73,7 @@ export class Session {
   closed() {
     this.pong = null;
     this.dump = null;
-    this.known = 0;
+    this.look = null;
     this.follow = [];
     this.setLive(false);
   }
@@ -93,6 +96,52 @@ export class Session {
       this.lastPing = now();
       this.send(msgPing());
     } else if (this.dump) this.step(this.dump.tick(now()));
+    else this.ask();
+  }
+
+  // ---- de waarden op de draden in beeld ---------------------------------------------------------------------------------------
+  /** De Daisy meldt zelf alleen de cellen van meters en getalboxen. De andere vragen we op, en alleen wat in beeld is: dan kost het de Daisy niets
+   *  als er niemand kijkt. Steeds een vraag tegelijk; todo: de stukken [eerste, aantal] die in deze ronde nog moeten. */
+  private lookAt = 0;                                  // eerder begint er geen nieuwe ronde
+  private look: { asked: number; start: number; todo: [number, number][] } | null = null;
+  private ask() {
+    const t = performance.now();
+    if (this.look ? t - this.look.asked < LOOK_WAIT : t < this.lookAt) return;
+    this.look = null;
+    if (!this.isLive || document.hidden) return;
+    const todo: [number, number][] = [];
+    for (const c of [...new Set(this.on.looking())].sort((a, b) => a - b)) {
+      const last = todo.at(-1);
+      if (last && c - last[0] < LOOK_CELLS && c - (last[0] + last[1]) <= LOOK_GAP) last[1] = c - last[0] + 1;
+      else todo.push([c, 1]);
+    }
+    if (todo.length) this.next((this.look = { asked: t, start: t, todo }));
+  }
+  private next(l: NonNullable<Session["look"]>) {
+    const p = l.todo.shift();
+    if (p) {
+      l.asked = performance.now();
+      return this.send(msgDump(DUMP_CELLS, 4 * p[0], 4 * p[1]));
+    }
+    this.look = null;
+    this.lookAt = l.start + LOOK_MS;
+    setTimeout(() => { if (this.pong && !this.dump) this.ask(); }, Math.max(0, this.lookAt - performance.now()) + 1);
+  }
+  /** Nieuwe waarden, vanaf cel first. True: er is er een veranderd. */
+  private store(first: number, vals: ArrayLike<number>): boolean {
+    const { cells } = this, at = performance.now(), n = Math.min(vals.length, cells.length - first);
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      if (Object.is(cells[first + i], vals[i])) continue;
+      cells[first + i] = vals[i];
+      this.moved[first + i] = at;
+      any = true;
+    }
+    return any;
+  }
+  private take(cells: typeof this.cells) {
+    this.cells = cells;
+    this.moved = new Float64Array(cells.length).fill(-Infinity);
   }
 
   /** Alles (opnieuw) van de Daisy ophalen. */
@@ -102,6 +151,7 @@ export class Session {
     this.odd = 0;
     this.changed.clear();
     this.started = performance.now();
+    this.look = null;
     this.dump = new DumpReader(p.prog_bytes, p.cells, p.meta_bytes);
     this.step(this.dump.start(now()));
   }
@@ -121,8 +171,7 @@ export class Session {
     const rec = await unpackPatch(meta);
     if (this.dump !== d) return;                       // intussen verbroken of opnieuw begonnen
     this.dump = null;
-    this.cells = Float32Array.from(cells);
-    this.known = d.watch;
+    this.take(Float32Array.from(cells));
     this.settings = daisy;
     this.log.retries += d.retries;
     this.log.readMs = Math.round(performance.now() - this.started);
@@ -179,13 +228,16 @@ export class Session {
       if (this.dump || !this.isLive) return;           // (hij begint al te melden voor de patch gelezen is)
       const [first, vals] = decodeCells(p);
       this.log.cells++;
-      if (first < this.cells.length) this.cells.set(vals.slice(0, this.cells.length - first), first);
-      if (!this.changed.size) this.followMcu();
-      this.on.values();
+      const any = this.store(first, vals), turned = !this.changed.size && this.followMcu();
+      if (any || turned) this.on.values();
     } else if (cmd === EVT.DUMP && this.dump) {
       const d = this.dump, f = d.feed(decodeDump(p), now());
       this.step(f);
       if (d.done) void this.finish(d);
+    } else if (cmd === EVT.DUMP && this.look) {        // het antwoord op ask()
+      const m = decodeDump(p);
+      if (m.kind === DUMP_CELLS && this.store(m.at / 4, new Float32Array(m.bytes.slice().buffer))) this.on.values();
+      if (m.kind === DUMP_END) this.next(this.look);
     } else if (cmd === EVT.STATS && this.pong && !this.dump) this.stats(decodeStats(p));
     else if (cmd === EVT.ERROR && this.isLive) {
       const [name, at] = decodeError(p), uid = this.compiled?.offsets.get(at), box = name.startsWith("BAD_") && uid !== undefined ? ` bij box ${uid}` : "";
@@ -226,7 +278,8 @@ export class Session {
       if (cell !== undefined && c.mcuSets.has(f)) this.follow.push({ cell, f, n, widget: spec.widget ?? "", states: statesOf(n, spec).length });
     }
   }
-  private followMcu() {
+  private followMcu(): boolean {
+    let any = false;
     for (const { cell, f, n, widget, states } of this.follow) {
       if (f === this.held) continue;
       let v = this.cells[cell];
@@ -240,7 +293,9 @@ export class Session {
       if (n.val === v) continue;
       n.val = v;
       this.device.layout.shadow.set(cell, toRaw(v));
+      any = true;
     }
+    return any;
   }
 
   /** De waarde die box f van de Daisy terugkreeg, of null. */
@@ -250,12 +305,17 @@ export class Session {
   }
   wire(g: Graph, l: Wire): [number, number] | null {
     const c = this.isLive ? this.compiled : null, cells = c?.wire(g, l) ?? [], first = cells[0] ?? null;
-    return first === null || first >= Math.min(this.known, c!.watchN) ? null : [this.cells[first], cells.length];
+    return first === null ? null : [this.cells[first], cells.length];
   }
-  /** Wat er uit een gewone box komt, als de Daisy die cel meldt. */
+  /** De cellen van een draad, een per kanaal. */
+  wireCells(g: Graph, l: Wire): number[] {
+    const c = this.isLive ? this.compiled : null;
+    return (c?.wire(g, l) ?? []).filter((x): x is number => x !== null);
+  }
+  /** Wat er uit een gewone box komt. */
   output(f: Uid): number | null {
     const c = this.isLive ? this.compiled?.outCell.get(f) : undefined;
-    return c === undefined || c >= Math.min(this.known, this.compiled!.watchN) ? null : this.cells[c];
+    return c === undefined ? null : this.cells[c];
   }
 
   // ---- bedienen ------------------------------------------------------------------------------------------------------------
@@ -302,8 +362,7 @@ export class Session {
     this.root = root;
     this.device = device;
     this.sent = null;
-    this.known = 0;
-    this.cells = new Float32Array(this.pong.cells);
+    this.take(new Float32Array(this.pong.cells));
     this.synced = true;
     this.setLive(true);
     if (root.nodes.size) this.edited(0);
@@ -348,7 +407,6 @@ export class Session {
       this.odd = 0;
       this.sent = this.compiled;
       this.index();
-      this.known = Math.max(this.known, this.compiled.watchN);
       this.synced = true;
     }
     this.on.problem(null);
