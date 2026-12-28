@@ -46,8 +46,13 @@ export class Chrome {
     if (!exe) throw new Error("geen Chrome of Edge gevonden");
     const dir = mkdtempSync(join(tmpdir(), "direk-")), p = spawn(exe, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${dir}`, "--no-first-run", "--window-size=1400,900", "about:blank"],
       { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }), c = new Chrome(p, dir);
-    const { targetInfos } = await c.cmd<{ targetInfos: { type: string; targetId: string }[] }>("Target.getTargets");
-    c.session = (await c.cmd<{ sessionId: string }>("Target.attachToTarget", { targetId: targetInfos.find((t) => t.type === "page")!.targetId, flatten: true })).sessionId;
+    let tab: { type: string; targetId: string } | undefined;
+    for (const end = Date.now() + 20000; !tab && Date.now() < end;) {      // op een drukke computer is het tabblad er nog niet meteen
+      tab = (await c.cmd<{ targetInfos: { type: string; targetId: string }[] }>("Target.getTargets")).targetInfos.find((t) => t.type === "page");
+      if (!tab) await new Promise((r) => setTimeout(r, 50));
+    }
+    if (!tab) throw new Error("de browser opent geen tabblad");
+    c.session = (await c.cmd<{ sessionId: string }>("Target.attachToTarget", { targetId: tab.targetId, flatten: true })).sessionId;
     for (const d of ["Runtime", "Page", "Network"]) await c.cmd(`${d}.enable`);
     await c.cmd("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     if (script) await c.cmd("Page.addScriptToEvaluateOnNewDocument", { source: script });

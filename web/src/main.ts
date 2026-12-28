@@ -549,8 +549,20 @@ const partInfo = (p: Part) => {
 // Op een website (tools/build_web.py --site): een kopie die ook zonder internet opent, en zichzelf bijwerkt.
 if (document.querySelector("link[rel=manifest]") && "serviceWorker" in navigator) {
   const sw = navigator.serviceWorker, old = sw.controller;
-  sw.addEventListener("controllerchange", () => { if (old) status("er is een nieuwe versie van Direk: ververs de pagina als het uitkomt"); });
+  sw.addEventListener("controllerchange", () => { if (old) $("update").hidden = false; });      // (een knop: een melding is zo overschreven)
+  $("update").onclick = () => location.reload();
   sw.register("sw.js").catch(() => {});                // (dan alleen met internet)
+  // De browser meldt zelf of installeren kan (niet als de app er al is); zijn vraag mag maar een keer gesteld worden.
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    $("install").hidden = false;
+    $("install").onclick = () => { $("install").hidden = true; void (e as Event & { prompt(): Promise<unknown> }).prompt(); };
+  });
+  addEventListener("appinstalled", () => { $("install").hidden = true; status("Direk is als app geïnstalleerd"); });
+} else {                                               // een los bestand kan niet geïnstalleerd worden, de website wel
+  const site = document.querySelector<HTMLMetaElement>("meta[name=website]")!.content;
+  $("install").hidden = !site;
+  $("install").onclick = () => { open(site, "_blank", "noopener"); };
 }
 session.root = cv.root;
 session.autosave = remembered("bewaren") !== "nee";

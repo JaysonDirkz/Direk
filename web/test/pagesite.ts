@@ -14,6 +14,10 @@ async function one(dir: string, exe: string) {
     if (!up) return void q.socket.destroy();
     const name = q.url!.split("?")[0].replace("/direk/", "") || "index.html";
     if (q.url === "/direk/anders.html") return void r.writeHead(200, { "content-type": "text/html" }).end("<title>iets anders</title>");
+    if (name === "los.html") {                         // zoals dist/Direk.html: zonder manifest
+      const page = readFileSync(`${dir}/index.html`, "utf8").replace(/<link rel="manifest"[^>]*>/, "");
+      return void r.writeHead(200, { "content-type": "text/html" }).end(q.url!.includes("adres") ? page.replace('name="website" content=""', 'name="website" content="https://voorbeeld.test/direk/"') : page);
+    }
     try {
       let text = readFileSync(`${dir}/${name}`, "utf8");
       if (next) text = name === "sw.js" ? text.replace('"direk-', '"direk-nieuw') : name === "index.html" ? text.replace("<title>", '<meta name="proef" content="nieuw"><title>') : text;
@@ -27,6 +31,20 @@ async function one(dir: string, exe: string) {
     check("de offline-kopie staat klaar", await b.until("navigator.serviceWorker.controller"));
     check("te installeren als app", !(await b.cmd<{ errors: unknown[] }>("Page.getAppManifest")).errors.length && !(await b.cmd<{ installabilityErrors: { errorId: string }[] }>("Page.getInstallabilityErrors")).installabilityErrors.filter((e) => e.errorId !== "in-incognito").length,
       JSON.stringify(await b.cmd("Page.getInstallabilityErrors")));
+    // De installatieknop: eerst het echte bericht van de browser, daarna een nagemaakt bericht om de klik te volgen.
+    const first = await js<boolean>("document.getElementById('update').hidden"), seen = "!document.getElementById('install').hidden", ask = "(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.asked = 0; e.prompt = () => { window.asked++; return Promise.resolve(); }; dispatchEvent(e); return e.defaultPrevented; })()";
+    check("de browser biedt installeren zelf aan", await b.until(seen, 10000));
+    check("installeren kan: de knop is er", (await js<boolean>(ask)) && (await js<boolean>(seen)));
+    await js("document.getElementById('install').click()");
+    check("een klik stelt de vraag, een keer", (await js("window.asked")) === 1 && !(await js(seen)));
+    await js(ask);
+    await js("dispatchEvent(new Event('appinstalled'))");
+    check("geinstalleerd: de knop is weg, met een melding", !(await js(seen)) && (await js<string>("document.getElementById('status').textContent")).includes("geïnstalleerd"));
+    await go(`${url}los.html`);
+    check("los bestand zonder adres: geen knop", (await b.until("window.direk")) && !(await js(seen)));
+    await go(`${url}los.html?adres`);
+    await js("window.open = (u) => { window.opened = u; }");
+    check("los bestand met adres: een knop daarheen", (await b.until("window.direk")) && (await js<boolean>(seen)) && (await js("(document.getElementById('install').click(), window.opened)")) === "https://voorbeeld.test/direk/");
     await go(`${url}anders.html`);
     check("een andere pagina in dezelfde map blijft die pagina", await b.until("document.title === 'iets anders'"), await js("document.title"));
     up = false;
@@ -36,8 +54,9 @@ async function one(dir: string, exe: string) {
     await js("direk.openText('{\"format\":\"direk\",\"version\":6,\"nodes\":[],\"wires\":[]}', 'leeg.direk')");      // (anders vraagt hij of je weg wilt)
     up = next = true;
     await go(url);
-    check("een nieuwe versie wordt gemeld", (await b.until("window.direk")) && (await b.until("document.getElementById('status').textContent.includes('nieuwe versie')", 10000)), await js("document.getElementById('status').textContent"));
-    await go(url);
+    check("zonder nieuwe versie geen knop daarvoor", (await b.until("window.direk")) && first);
+    check("een nieuwe versie geeft een knop", await b.until("!document.getElementById('update').hidden", 20000));
+    await js("setTimeout(() => document.getElementById('update').click(), 0)");
     check("en is er na verversen", (await b.until("window.direk")) && (await b.until("document.querySelector('meta[name=proef]')")));
     check("de oude kopie is weg", (await js<number>("caches.keys().then((k) => k.length)")) === 1);
     check("geen fouten in de pagina", !b.errors.length, b.errors);

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:">
+<!-- het adres van de editor op een website: dan krijgt het losse bestand een knop daarheen om te installeren (leeg = geen knop) -->
+<meta name="website" content="">
 <title>Direk</title>
 <style>
 html { color-scheme: dark; }
@@ -32,6 +34,7 @@ canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; he
 #menu kbd { font: inherit; color: #8f97a8; } #menu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 4px 0; }
 #uitleg { pointer-events: none; padding: 5px 9px; max-width: 520px; white-space: pre-wrap; color: #d8dbe2; }
 [hidden] { display: none !important; }
+#update { background: #3f6b3a; }
 </style>
 </head>
 <body>
@@ -39,7 +42,7 @@ canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; he
   <button id="connect">Verbinden</button><button id="file">Bestand</button><button id="edit">Bewerken</button><button id="settings" title="samplerate, blokgrootte, USB-audio, bewaren">Daisy</button>
   <button id="fit" title="alles in beeld (F)">Passend</button><button id="send" title="zet deze patch op de Daisy; daarna gaat elke wijziging er meteen heen" hidden>Naar de Daisy</button>
   <button id="daisy" title="laat weer zien wat er op de Daisy draait" hidden>Terug naar de Daisy</button>
-  <button id="help" title="F1">Hulp</button><span id="path"></span><span id="status"></span><span id="nieuw" title="nieuwe fouten: klik op de melding" hidden></span>
+  <button id="help" title="F1">Hulp</button><button id="install" title="Direk als app op deze computer: eigen venster, opent ook zonder internet" hidden>Installeren</button><button id="update" title="er is een nieuwe versie van Direk opgehaald: klik om de pagina te verversen" hidden>Nieuwe versie</button><span id="path"></span><span id="status"></span><span id="nieuw" title="nieuwe fouten: klik op de melding" hidden></span>
 </div>
 <canvas id="c"></canvas>
 <textarea id="tekst" spellcheck="false" autocomplete="off" hidden></textarea>
