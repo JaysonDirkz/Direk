@@ -31,6 +31,7 @@ export class Hands {
     c.addEventListener("pointerdown", (e) => this.down(e));
     c.addEventListener("pointermove", (e) => this.move(e));
     c.addEventListener("pointerup", (e) => this.up(e));
+    c.addEventListener("mouseup", (e) => { if (e.button === 1) e.preventDefault(); });     // (op Linux plakt de middelste knop anders het klembord)
     c.addEventListener("pointercancel", () => this.release());
     c.addEventListener("lostpointercapture", (e) => {  // de browser laat hem soms los terwijl de knop nog ingedrukt is
       if (e.buttons && (this.left || this.pan)) c.setPointerCapture(e.pointerId);

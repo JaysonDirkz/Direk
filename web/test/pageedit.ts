@@ -258,7 +258,7 @@ async function main(page: string, script: string, shots?: string) {
     check("schuiven met de middelste en rechter knop", Math.abs(v1[0] - v0[0] - 120) < 1 && Math.abs(v1[1] - v0[1] - 60) < 1 && !(await seen("menu")), [v0, v1]);
     await b.cmd("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 500, deltaX: 0, deltaY: -300 });
     check("wiel zoomt", await b.until(`direk.view.z > ${v1[2] * 1.2}`));
-    check("dat is geen bewerking", (await js<number>("direk.cv.steps[0]")) === steps);
+    check("dat is geen bewerking", (await js<number>("direk.cv.steps[0]")) === steps, [steps, await js("direk.cv.steps[0]"), await status()]);
     check("bijgewerkte tegels zijn gelijk aan opnieuw tekenen", (diff = await js<number[]>(REDRAWN))[0] < 40, diff);
 
     if (shots && diff[0] >= 40) for (const k of [0, 1]) writeFileSync(`${shots}/bew-tegel${k}.png`, Buffer.from((await js<string>(`two[${k}]`)).split(",")[1], "base64"));
