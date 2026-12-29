@@ -215,7 +215,7 @@ Alle waarden zijn float32; delen door 0 geeft 0, `%` is `fmodf`, bit-nodes werke
 
 ## Wat getest is en wat niet
 Getest op de PC (`python3 test/test_daisy.py`): de bibliotheek zelf, tegen de echte Python-compiler en het protocol, inclusief elke node tegen een float-referentie.
-DaisySP (`python3 test/test_daisysp.py`, met DaisySP in `$DAISYSP_DIR`, naast deze repository of in `third_party/`): elke DaisySP-node draait met echte DaisySP-code (eindig, maakt geluid),
+DaisySP (`python3 test/test_daisysp.py`, met DaisySP in `$DAISYSP_DIR` of in `third_party/`): elke DaisySP-node draait met echte DaisySP-code (eindig, maakt geluid),
 `osc`/`delay`/`adsr`/`svf`/`metro` tegen een referentie, toestand behouden bij patchen, nieuwe objecten starten opnieuw, een volle pool (de editor weigert, oud programma blijft) en geen lek bij vervangen, de controle van de indeling op de MCU, looper/granular op buffers,
 bewaren + herstarten, terughalen uit de MCU (ook met de complete patch), en of het geheugen op een Daisy Seed past (compileren met `arm-none-eabi-g++`).
 Gelinkt met libDaisy en arm-none-eabi-gcc: `examples/seed_basic` met DaisySP (`BOOT_SRAM`, zie boven) en zonder (`USE_DAISYSP = 0`, interne flash).

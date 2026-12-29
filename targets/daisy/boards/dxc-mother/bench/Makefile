@@ -3,8 +3,8 @@
 TARGET = bench
 
 DIREK_DIR = ../../../../..
-LIBDAISY_DIR ?= $(DIREK_DIR)/$(if $(wildcard $(DIREK_DIR)/../libDaisy/src/daisy_dxc_mother.h),../libDaisy,third_party/libDaisy-dxc)
-DAISYSP_DIR ?= $(DIREK_DIR)/$(if $(wildcard $(DIREK_DIR)/../DaisySP/Source/daisysp.h),../DaisySP,third_party/DaisySP)
+LIBDAISY_DIR ?= $(DIREK_DIR)/third_party/libDaisy-dxc
+DAISYSP_DIR ?= $(DIREK_DIR)/third_party/DaisySP
 
 CPP_SOURCES = \
 	main.cpp \

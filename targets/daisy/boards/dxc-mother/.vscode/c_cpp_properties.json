@@ -11,8 +11,8 @@
       ],
       "includePath": [
         "${workspaceFolder}/**",
-        "${workspaceFolder}/../../../../../libDaisy/**",
-        "${workspaceFolder}/../../../../../DaisySP/**",
+        "${workspaceFolder}/../../../../third_party/libDaisy-dxc/**",
+        "${workspaceFolder}/../../../../third_party/DaisySP/**",
         "${workspaceFolder}/../../../../core/**"
       ],
       "name": "Win32",
@@ -29,8 +29,8 @@
       ],
       "includePath": [
         "${workspaceFolder}/**",
-        "${workspaceFolder}/../../../../../libDaisy/**",
-        "${workspaceFolder}/../../../../../DaisySP/**",
+        "${workspaceFolder}/../../../../third_party/libDaisy-dxc/**",
+        "${workspaceFolder}/../../../../third_party/DaisySP/**",
         "${workspaceFolder}/../../../../core/**"
       ],
       "name": "macOS"

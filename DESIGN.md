@@ -526,7 +526,7 @@ pagina zelf meteen bij in die tegels.
 GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware `examples/seed_basic` op de gewone libDaisy, die
 voor de DXC Mother, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
 
-DaisySP staat in `$DAISYSP_DIR`, naast deze repository of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
+DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.
 
 ## 7. Afspraken

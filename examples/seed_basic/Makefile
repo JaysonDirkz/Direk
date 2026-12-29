@@ -12,13 +12,13 @@ C_DEFS += -DDIREK_POOL_SDRAM
 # het voorbereide programma in het DTCM (anders past het SRAM niet); de stack staat daar ook: houd ruimte over
 C_DEFS += -DDIREK_DTCM
 
-# standaard: libDaisy en DaisySP naast de Direk-repository, anders de submodules in third_party/
-LIBDAISY_DIR ?= $(if $(wildcard ../../../libDaisy/core/Makefile),../../../libDaisy,../../third_party/libDaisy)
+# standaard: de vaste versies in third_party/ (submodules); een andere: make LIBDAISY_DIR=...
+LIBDAISY_DIR ?= ../../third_party/libDaisy
 
 # DaisySP-nodes (osc, svf, adsr, drums, effecten, ...): bouw eerst DaisySP (make in DAISYSP_DIR; master, niet de tag v1.0.0).
 # Zet USE_DAISYSP = 0 voor een firmware zonder DaisySP; de editor weigert die nodes dan.
 USE_DAISYSP ?= 1
-DAISYSP_DIR ?= $(if $(wildcard ../../../DaisySP/Source/daisysp.h),../../../DaisySP,../../third_party/DaisySP)
+DAISYSP_DIR ?= ../../third_party/DaisySP
 ifeq ($(USE_DAISYSP),1)
 CPP_SOURCES += ../../core/EngineDaisySP.cpp
 C_DEFS += -DDIREK_DAISYSP
