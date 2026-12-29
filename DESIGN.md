@@ -12,7 +12,7 @@ oriëntatie en verwijst naar de bron.
 | Geheugen | intern RAM (budget voor de kern: 128 kB, zie 3), 64 MB SDRAM, QSPI-flash voor opslag |
 | Audio | standaard 48 kHz, blokgrootte 48 (1 ms per blok); per patch te kiezen uit wat de firmware kan (`AUDIO`); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
-| Bibliotheken | de originele libDaisy (v9) en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
+| Bibliotheken | de originele libDaisy (v9) van Electro-Smith, en DaisySP (optioneel, `-DDIREK_DAISYSP`): de targets gebruiken onze [snelle fork](https://github.com/JaysonDirkz/DaisySP/tree/fast) (zie 4). De gewone DaisySP werkt ook, vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
 | Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `targets/daisy/platform/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
 | Editor | een webpagina in TypeScript (`web/`), voor browsers op basis van Chromium (Web Serial). `editor/` is de compiler in Python: geen programma, maar de referentie voor de tests (zie 6) |
 
@@ -49,7 +49,7 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
-  - het voorbereide programma ≤ 90 kB DTCM;
+  - het voorbereide programma en de profilertellers ≤ 97 kB DTCM (dat laat 31 kB voor de stack);
   - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB.
 - **Vrijgeven:** geheugen dat bij een compilatie vrijkomt wordt pas bij de **volgende** compilatie weer uitgedeeld: het oude programma
   draait door tot de wissel, en de MCU start nieuwe objecten en wist nieuwe buffers vóór de wissel. De MCU weigert (`BAD_ADDR`) een
@@ -183,7 +183,7 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   en verandert dus niet. Host gebruikte dit voor overbelastingsmodus 4 (tot protocol 41); nu gebruikt niets het, en het kost bijna niets.
   Komt zo'n modus terug, dan kan het zonder extra buffers: de ingangen in hun eigen buffer indikken (van voor naar achter), en de uitgangen in hun eigen
   buffer uitrekken (van achter naar voor); alleen de laatste sample per uitgang moet bewaard blijven.
-  - **DaisySP zonder fork en zonder `Init()`:** `Init()` wist de toestand, dus dat zou elk blok tikken. Frequentie telt in DaisySP als
+  - **DaisySP zonder `Init()`, ook met de gewone DaisySP:** `Init()` wist de toestand, dus dat zou elk blok tikken. Frequentie telt in DaisySP als
     f / samplerate en tijd als t x samplerate, dus de wrappers geven f x `gUp` en t x `gRate` door (`kRate` per wrapper zegt welke ingangen
     opnieuw gezet moeten worden als de samplerate verandert; op de gewone samplerate kost dat een vergelijking per blok).
   - **Delay:** wat al in de lijn staat is met de oude samplerate geschreven. De vertraging schuift daarom in precies een vertragingstijd naar zijn
@@ -197,7 +197,18 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     op deze na binnen ~2 dB per band: `phaser` (volgt zijn eigen lfo in vaste samples: tot 7 dB verschil in de filterdalen), `autowah`
     (vaste volgtijden: tot 6 dB), `hihat` en `hihat.ring` (ruis met een vaste klok: tot 5 en 3 dB), `dust`, `drip` en `stringvoice` (toeval en
     ruis per sample: tot 3 a 5 dB). Bij 24 samples wijken ook `snare`, `synthsd` en `bassdrum` hoorbaar af (vaste pulsen: 2 dB harder, 5 tot 8 dB in een band).
-    Alleen voor deze zou een wijziging in DaisySP iets opleveren.- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
+    Alleen voor deze zou een wijziging in DaisySP iets opleveren.
+- **Snelle DaisySP (2026-12-29):** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid. Waarom een fork: DaisySP rekent veel
+  coefficienten elke sample opnieuw uit met `powf`, `sinf` en `tanf` van newlib, en daar kan de kern niets aan doen (met alleen een snellere kern ging
+  `snare` van 7753 naar 7525 cycli). De fork rekent ze uit als een instelling verandert, met polynomen (fout ~1e-7), dus ook per sample
+  gemoduleerd blijft het licht. Hij verhelpt ook inf/NaN bij uiterste instellingen (o.a. `snare` met een hoge freq) en `granular` die buiten zijn buffer las.
+  In de kern heeft elke wrapper nu `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`): staan de instellingen stil,
+  dan kost een sample alleen `tick()`. Gemeten op de DXC Mother, cycli per sample (vast / alles per sample gemoduleerd; voor -> na): `snare` 7753 / 7861 -> 426 / 1283,
+  `modal` 3986 / 4156 -> 706 / 2918, `resonator` 3574 / 3705 -> 561 / 2494, `hihat` 3277 / 3366 -> 418 / 931, `synthsd` 3536 / 3634 -> 421 / 1267, `bassdrum` 2102 / 2295 -> 347 / 743,
+  `svf` 198 / 1347 -> 136 / 386, `osc` 291 / 319 -> 136 / 222, `dcblock` 57 -> 14. Een patch met alleen een `snare`: 869 -> 111 µs per blok van 1000. De code groeide ~25 kB; daarom staan de profilertellers nu in het
+  DTCM, wordt de fork met `-O2` gebouwd en delen alle typen de lus voor bewegende instellingen (`blockRun`). SRAM 99 % (4 kB vrij).
+  De kern moet ook met de gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
+- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
   elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
   telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `targets/daisy/boards/dxc-mother/bench`), in cycli per
@@ -234,8 +245,7 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   komt een cel alleen uit het blokdeel of van de PC); geen test per sample, de cel krijgt aan het eind de laatste sample. Zonder ob
   rekent een type zonder toestand alleen de laatste sample (de cel is dan het enige dat telt); met toestand schrijft hij naar
   `junk_`. Twee-ingangen-kernels hebben vier varianten (buffer/cel) en zijn vier keer uitgerold (`DIREK_UNROLL`, ~6 kB code, `+` 10,0 ->
-  8,7). DaisySP: `dsp::processBlock` (ingangen als pointer + stap, een lus per blok; een bloklus per type kopieerde alle wrappers en
-  kostte 9 kB). Dezelfde uitdrukkingen als in `step()`, dus `test_block_diff` blijft gelijk. Gemeten: `+` 21,6 -> 8,7 (waarvan ~2,4 de
+  8,7). DaisySP: `dsp::processBlock` (ingangen als pointer + stap, een bloklus per type: zie "Snelle DaisySP"). Dezelfde uitdrukkingen als in `step()`, dus `test_block_diff` blijft gelijk. Gemeten: `+` 21,6 -> 8,7 (waarvan ~2,4 de
   vaste kosten van `process()`); `phasor` 42,9 -> 34,5 (de Kahan-keten is per sample afhankelijk); `ladder` 716 -> 665 (voor stap 1:
   690); patch.json 24,7 -> 21,6, cpu 20,3 % (voor stap 1 ~26 %; 67 van zijn 94 instructies zitten in het blokdeel, het meeste
   rekenwerk is nu DaisySP). SRAM 93 %.
