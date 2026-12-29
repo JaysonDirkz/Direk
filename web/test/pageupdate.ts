@@ -83,10 +83,10 @@ async function main(page: string, script: string, shots?: string) {
 
     // ---- wat er mis kan gaan ----
     const back = async (more: string) => { await js("fake.unplug()"); await until("!direk.link.connected"); await js(`${more}; gezegd.length = 0; fake.plug()`); await until("direk.session.ready"); };
-    await back("fake.version = 1; fake.badFlash = 1; fake.updated = null");
+    await back("fake.version = 1; fake.badFlash = 1; fake.updated = null; fake.boots = 0");
     await until(seen("firmware"));
     await click("firmware");
-    check("een keer een flash-fout: hij probeert het zelf nog eens", (await until("fake.version === 2 && direk.session.ready", 15000)) && (await same()), await js("gezegd.slice(-4)"));
+    check("een keer een flash-fout: hij probeert het zelf nog eens", (await until("fake.boots && fake.version === 2 && direk.session.ready", 15000)) && (await same()), await js("gezegd.slice(-4)"));
     await back("fake.version = 1; fake.badFlash = 9");
     await until(seen("firmware"));
     await click("firmware");

@@ -55,6 +55,7 @@ export class FakeDaisy extends EventTarget {
     const k = this.kept;
     if (k) Object.assign(this, structuredClone(k)); else { this.prog.fill(0); this.cells.fill(0); this.meta.fill(0); this.plen = this.watch = this.ctrl = 0; }
     await new Promise((r) => setTimeout(r, 50));
+    this.boots++;
     this.plug();
   }
   // ---- firmware-update (core/Update.h) ----
@@ -63,6 +64,7 @@ export class FakeDaisy extends EventTarget {
   flash = new Uint8Array(256 * 1024).fill(255);        // de vakken met bewaarde patches
   loseData = 0; badFlash = 0; stuckAt = -1;            // zoveel DATA-berichten kwijtraken; zo vaak een flash-fout; hier trekt iemand de kabel eruit
   updated: Uint8Array | null = null;
+  boots = 0;                                           // zo vaak herstart: 50 ms na een geslaagde update pas
   private image = new Uint8Array(0); private have = 0; private crc = 0; private seq = 0;
   /** Het opslagbeeld in de flash zetten, zoals FlashStore: twee vakken om en om. */
   private store() {

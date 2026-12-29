@@ -73,29 +73,31 @@ section("namen", () => {
   check("naam weer weg", !cv.graph.node(u).label && !cv.box(u).strip);
   cv.type(u, 'slider 0 10 "440 Hz"');
   same("naam met een getal", [cv.graph.node(u).label, cv.text(u)], ["440 Hz", 'slider 0 10 "440 Hz"']);
-  const a = cv.put_("audio.in 1 gitaar", 200, 40), d = cv.put_("dc.in 2 pedaal", 200, 90), p = cv.put_("digital.in 7 knop", 200, 140);
+  const a = cv.put_("audio.in 1 gitaar", 200, 40), d = cv.put_("dc.in 2 pedaal", 200, 90), p = cv.put_("digital.in P8 knop", 200, 140);
   same("IO met een naam", [a, d, p].map((k) => [typeOf(cv.graph.node(k)).name, cv.graph.node(k).args, cv.graph.node(k).label, cv.box(k).lines.join()]),
-    [["audio.in", [1], "gitaar", "audio.in 1 gitaar"], ["dc.in", [2], "pedaal", "dc.in 2 pedaal"], ["digital.in", [7], "knop", "digital.in D7 up knop"]]);
+    [["audio.in", [1], "gitaar", "audio.in 1 gitaar"], ["dc.in", [2], "pedaal", "dc.in 2 pedaal"], ["digital.in", [7], "knop", "digital.in P8 up knop"]]);
   const pin = (t: string) => { const c = new Desk(), k = c.put_(t, 40, 40), b = c.graph.node(k); return [b.args, b.label ?? "", c.text(k)]; };
   for (const [t, args, label, shown] of [
-    ["analog.out D23", [0], "", "analog.out D23"], ["analog.out a7 cv", [1], "cv", "analog.out D22 cv"], ["analog.out 1", [1], "", "analog.out D22"], ["analog.out", [], "", "analog.out D23"],
-    ["analog.in D15", [0], "", "analog.in D15"], ["analog.in A11", [11], "", "analog.in D28"], ["digital.out d8", [8], "", "digital.out D8"], ["gpio.in A0 down", [15, -1], "", "digital.in D15 down"],
-    ["digital.in D7", [7], "", "digital.in D7 up"], ["digital.in D7 none voet", [7, 0], "voet", "digital.in D7 none voet"], ["digital.in 7 -1", [7, -1], "", "digital.in D7 down"],
+    ["analog.out P29", [1], "", "analog.out P29"], ["analog.out p30 cv", [0], "cv", "analog.out P30 cv"], ["analog.out 29", [1], "", "analog.out P29"], ["analog.out pin 29 cv", [1], "cv", "analog.out P29 cv"],
+    ["analog.out D22", [1], "", "analog.out P29"], ["analog.out a8", [0], "", "analog.out P30"], ["analog.out", [], "", "analog.out P30"], ["analog.in P22", [0], "", "analog.in P22"], ["analog.in A11", [11], "", "analog.in P35"],
+    ["digital.in P1 down", [0, -1], "", "digital.in P1 down"], ["digital.out P15", [14], "", "digital.out P15"], ["digital.out P37", [30], "", "digital.out P37"], ["gpio.in A0 down", [15, -1], "", "digital.in P22 down"],
+    ["digital.in D7", [7], "", "digital.in P8 up"], ["digital.in P8 none voet", [7, 0], "voet", "digital.in P8 none voet"], ["digital.in 8 -1", [7, -1], "", "digital.in P8 down"],
   ] as [string, unknown[], string, string][]) {
     same(`pin ${t}`, pin(t), [args, label, shown]);
     same(`pin ${t}: dezelfde tekst geeft hetzelfde`, pin(shown)[2], shown);
   }
-  const ex = new Desk(), e = ex.put_("digital.in(D7, down) + analog.in(A0)", 40, 40);
-  same("pinnen in een expressie", [ex.graph.node(e).args[0], ex.text(e)], ["digital.in(7, -1) + analog.in(0)", "digital.in(D7, down) + analog.in(D15)"]);
-  const bad = new Desk();
-  bad.newBox(40, 40);
-  same("een pin die geen DAC heeft", [bad.commitEdit("analog.out D7"), bad.msg], [false, "analog.out kan niet op D7; wel op D23 (A8), D22 (A7)"]);
+  const ex = new Desk(), e = ex.put_("digital.in(P8, down) + analog.in(A0)", 40, 40);
+  same("pinnen in een expressie", [ex.graph.node(e).args[0], ex.text(e)], ["digital.in(7, -1) + analog.in(0)", "digital.in(P8, down) + analog.in(P22)"]);
+  const wrong = (t: string) => { const c = new Desk(); c.newBox(40, 40); return [c.commitEdit(t), c.msg]; };
+  same("een pin die geen DAC heeft", wrong("analog.out P8"), [false, "analog.out kan niet op P8; wel op P30 (D23, A8), P29 (D22, A7)"]);
+  same("een pin voor audio of voeding", wrong("digital.in 20"), [false, "digital.in kan niet op P20; wel op P1 t/m P15 en P22 t/m P37"]);
   const pick = (t: string, free: Gpio | null = null) => ex.pinChoices(t, free).map((x) => x.join(": "));
-  same("lijst: de DAC-pinnen", pick("analog.out "), ["analog.out D22: A7", "analog.out D23: A8"]);
-  same("lijst: bezet staat achteraan", pick("analog.in D1").slice(0, 2).concat(pick("analog.in D1").at(-1)!), ["analog.in D16: A1", "analog.in D17: A2", "analog.in D15: A0, al gebruikt door analog.in"]);
-  same("lijst: alleen vrije pinnen", pick("digital.out ", { digital: 0b110, ain: 0, aout: 0 }), ["digital.out D1: ", "digital.out D2: "]);
-  same("lijst: pulls", ex.pinChoices("digital.in D8 ", null).map((x) => x[0]), ["digital.in D8 up", "digital.in D8 down", "digital.in D8 none"]);
-  same("lijst: niet bij een andere node", [pick("slider "), pick("digital.in"), pick("digital.in D7 up knop")], [[], [], []]);
+  same("lijst: de DAC-pinnen", pick("analog.out "), ["analog.out P29: D22, A7", "analog.out P30: D23, A8"]);
+  same("lijst: bezet staat achteraan", pick("analog.in P2").slice(0, 2).concat(pick("analog.in P2").at(-1)!), ["analog.in P23: D16, A1", "analog.in P24: D17, A2", "analog.in P22: D15, A0, al gebruikt door analog.in"]);
+  same("lijst: alleen vrije pinnen", pick("digital.out ", { digital: 0b110, ain: 0, aout: 0 }), ["digital.out P2: D1", "digital.out P3: D2"]);
+  same("lijst: zoeken", ["analog.out pin 29", "analog.out 29", "analog.out d22"].map((t) => pick(t)), Array(3).fill(["analog.out P29: D22, A7"]));
+  same("lijst: pulls", ex.pinChoices("digital.in P9 ", null).map((x) => x[0]), ["digital.in P9 up", "digital.in P9 down", "digital.in P9 none"]);
+  same("lijst: niet bij een andere node", [pick("slider "), pick("digital.in"), pick("digital.in P8 up knop")], [[], [], []]);
   cv.sel = new Set([a]);
   cv.copy();
   cv.paste(null, [400, 400]);

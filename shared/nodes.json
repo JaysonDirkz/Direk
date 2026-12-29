@@ -2972,7 +2972,7 @@
     }
    ],
    "immlen": 1,
-   "doc": "digitale pin D0..D30 van de Daisy Seed lezen: 1 = hoog, 0 = laag. Achter de pin: up = pull-up (standaard; een knop naar massa geeft dan 0), down = pull-down, none = geen. Altijd block-rate, zonder ontdendering",
+   "doc": "digitale pin P1..P15 (D0..D14) of P22..P37 (D15..D30) van de Daisy Seed lezen: 1 = hoog, 0 = laag. Achter de pin: up = pull-up (standaard; een knop naar massa geeft dan 0), down = pull-down, none = geen. Altijd block-rate, zonder ontdendering",
    "out": "1 of 0",
    "id": 111
   },
@@ -2994,7 +2994,7 @@
     "io": "gpio",
     "default": 0
    },
-   "doc": "digitale pin D0..D30 van de Daisy Seed zetten: hoog (3,3 V) als v groter dan 0 is, anders laag; geeft v door. Altijd block-rate",
+   "doc": "digitale pin P1..P15 (D0..D14) of P22..P37 (D15..D30) van de Daisy Seed zetten: hoog (3,3 V) als v groter dan 0 is, anders laag; geeft v door. Altijd block-rate",
    "out": "v (gaat ook naar de pin)",
    "id": 112
   },
@@ -3007,7 +3007,7 @@
     "io": "ain",
     "default": 0
    },
-   "doc": "analoge ingang A0..A11 van de Daisy Seed (de ADC van de chip, voor potmeters en CV): 0 V = 0, 3,3 V = 1. Altijd block-rate. A0..A10 zijn dezelfde pinnen als D15..D25, A11 is D28",
+   "doc": "analoge ingang P22..P32 (A0..A10) of P35 (A11) van de Daisy Seed (de ADC van de chip, voor potmeters en CV): 0 V = 0, 3,3 V = 1. Altijd block-rate. Dezelfde pinnen als D15..D25 en D28",
    "out": "0..1",
    "id": 113
   },
@@ -3026,7 +3026,7 @@
     "io": "aout",
     "default": 0
    },
-   "doc": "analoge uitgang van de Daisy Seed (de DAC van de chip, 12 bit): 0..1 wordt 0..3,3 V; geeft v door. Alleen op D23 (A8, DAC OUT 1) en D22 (A7, DAC OUT 2). Altijd block-rate",
+   "doc": "analoge uitgang van de Daisy Seed (de DAC van de chip, 12 bit): 0..1 wordt 0..3,3 V; geeft v door. Alleen op P29 (D22, DAC OUT 2) en P30 (D23, DAC OUT 1). Altijd block-rate",
    "out": "v (gaat ook naar de pin)",
    "id": 114
   },

@@ -84,10 +84,11 @@ def check_pins(g, boxes):
         analog = SPEC["analog_pins"]
         pin = imm if name.startswith("digital") else (analog if name == "analog.in" else SPEC["dac_pins"])[imm]
         pull = (node["args"][1:2] or [spec["nums"][0]["default"]])[0] if name == "digital.in" else None
-        was = used.setdefault(pin, (name, pull, f"{name} D{pin}"))
+        leg = pin + (1 if pin < 15 else 7)         # het pootje op het bordje
+        was = used.setdefault(pin, (name, pull, f"{name} P{leg}"))
         if was[:2] != (name, pull):
-            label = f"D{pin}" + (f" (A{analog.index(pin)})" if pin in analog else "")
-            raise GraphError(f"{name} D{pin}: pin {label} is al in gebruik door {was[2]}{' met een andere pull' if was[2] == f'{name} D{pin}' else ''}", uid)
+            label = f"P{leg} (D{pin}" + (f", A{analog.index(pin)})" if pin in analog else ")")
+            raise GraphError(f"{name} P{leg}: {label} is al in gebruik door {was[2]}{' met een andere pull' if was[2] == f'{name} P{leg}' else ''}", uid)
 
 
 class Compilation:
