@@ -25,7 +25,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
                                          // argument (int(void*): 0 bezig, 1 klaar, -1 mislukt) in stappen vanuit poll()
    graph.setProfiler(MijnTimerAanUit);   // optioneel, voor 'cpu per box' in de editor: void(bool) zet een timer aan/uit die
                                          // graph.profileSample() ~20000x/s aanroept, met een hogere interruptprioriteit dan de audio
-                                         // (zie projects/seed_mch_node/main.cpp: TIM5 op 19997 Hz)
+                                         // (zie targets/daisy/boards/dxc-mother/main.cpp: TIM5 op 19997 Hz)
    graph.setOverloadModes(true);         // optioneel: de editor kiest wat jouw audio-callback bij overbelasting doet;
                                          // lees het met graph.overloadMode() (0 of 1; direk::Host doet het al, zie stap 4)
    graph.setAudioModes(rates, n, 8, 128, 48000, 48);   // optioneel: de editor kiest samplerate en blokgrootte uit deze; vraag dan in de
@@ -90,8 +90,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    laatste, dus valt de stroom weg tijdens een SAVE, dan laadt de vorige patch. Alleen sectoren die anders zijn worden gewist en
    geschreven, en een beeld dat gelijk is aan het bewaarde schrijft niets. Het gaat in stappen (per `poll()` hooguit een sector wissen
    of schrijven), zodat de editor tussendoor zijn meters en waarden krijgt.
-   Getest op de PC (`test_host`, `test_flashstore`, ook stroomuitval en een beschadigd vak) en in `projects/seed_mch_node`
-   (DaisyMultichannel) op de Daisy.
+   Getest op de PC (`test_host`, `test_flashstore`, ook stroomuitval en een beschadigd vak) en in `targets/daisy/boards/dxc-mother`
+   op de Daisy.
 
 Threads: `process()` mag in de audio-interrupt, `feed`, `poll` en `serialize` in je hoofdlus. `midiIn`, `midiOut` en `sysexOut` horen bij elkaar:
 allemaal in de hoofdlus, of allemaal in de audio-callback (`midiIn` voor `process()`, de andere erna; zo doet `direk::Host` het). Een nieuw programma wordt in de ongebruikte

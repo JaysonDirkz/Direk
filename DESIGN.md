@@ -199,7 +199,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     Alleen voor deze zou een wijziging in DaisySP iets opleveren.- **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
   elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
-  telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `projects/seed_mch_node/bench`), in cycli per
+  telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `targets/daisy/boards/dxc-mother/bench`), in cycli per
   instructie per sample, voor en na deze indeling: `+` 27,5 -> 20,5; `phasor` 68 -> 58; DaisySP `ladder` 729 -> 690; patch.json 31 -> 27.
   Een grote `switch` tegenover computed goto scheelde in een prototype niets (13,2 tegen 12,9): wat per sample overblijft is de
   pointer per ingang (ook voor een constante) en de sprong. Blokuitvoering (een box rekent een heel blok) kwam in hetzelfde prototype op
@@ -339,7 +339,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   `latch` werden er trager van (25,9 -> 29,7 en 19,5 -> 26,0), `||` lijkt op `&&`.
 - **Control-rate-nodes (onderzocht, niet gebouwd).** Vraag: wat levert het op als boxen met toestand (`lfo`, `slide`, `counter`...)
   een keer per blok rekenen in plaats van per sample? Eerlijk vergeleken: c-rate naar audio heeft smoothing nodig. Bench
-  `run.py --krate` (`seed_mch_node/bench`), 8 stemmen, bs48, cycli per blok (budget 480000): *audio* = `lfo -> scale -> doel`;
+  `run.py --krate` (`targets/daisy/boards/dxc-mother/bench`), 8 stemmen, bs48, cycli per blok (budget 480000): *audio* = `lfo -> scale -> doel`;
   *c-smooth* = `knob -> scale` (blokdeel; de bench zet de knob elk blok op een nieuwe waarde, zoals een c-rate-lfo) `-> slide 48 -> doel`,
   plus wat 8 x lfo+scale een keer per blok kosten (3300, gemeten met een `process()` van 1 sample min een lege); *c-step* = zonder slide
   (trapjes per blok, ter vergelijking). Ladder-cutoff: audio 364264, c-smooth 359598 (0,12 % cpu per stem minder), c-step 322251
@@ -355,7 +355,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   grootste post; alleen een c-rate-ingang op de DSP-node zelf (`SetFreq` een keer per blok, zoals c-step: ~1,1 % per ladder, met
   trapjes in de coefficienten op 1 kHz) haalt die weg. Samengevat: met `slide` levert c-rate bijna niets op (~0,1 % per pad), met een
   ramp ~0,4..0,5 % per pad, met een c-rate-ingang op de DSP-node ~1 %.
-  Sequencer (bench `--seq`, `seed_mch_node/sequencer/sequencer.json`): de metro (phasor) maakt alles erachter per sample (61 van de
+  Sequencer (bench `--seq`, `bench/seq_metro.direk`): de metro (phasor) maakt alles erachter per sample (61 van de
   176 instructies). Nagebootst met een block-rate metro (een knob die de bench in tempo aan/uit zet) en de boxen met toestand erachter
   in het blokdeel (16 per sample over): 78044 -> 45307 + 1448 (de metro zelf een keer per blok) cycli per blok, 16,3 -> 9,7 % cpu.
   Geen smoother nodig (stappen zijn de bedoeling), dus de volle winst. Daarom gekozen voor block-rate als tweede samplerate (zie
@@ -519,8 +519,8 @@ of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukk
 stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
 pagina zelf meteen bij in die tegels.
 
-GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware `examples/seed_basic` op de gewone libDaisy en een
-controle of `direk_types.h` en `NODES.md` bij `nodes.json` horen. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware `examples/seed_basic` op de gewone libDaisy, die
+voor de DXC Mother, en een controle of `direk_types.h` en `NODES.md` bij `nodes.json` horen. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
 
 DaisySP staat in `$DAISYSP_DIR`, naast deze repository of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

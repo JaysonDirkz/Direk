@@ -7,7 +7,7 @@
 //               sectoren die anders zijn, in stappen (de editor blijft zijn meters krijgen)
 //
 // De firmware levert alleen de aansluitingen op de hardware: een klok (Host::setClock), een MIDI-poort (MidiPort) en de
-// flash (Flash). Gebruik (zie projects/seed_mch_node/main.cpp of examples/seed_basic/main.cpp):
+// flash (Flash). Gebruik (zie targets/daisy/boards/dxc-mother/main.cpp of examples/seed_basic/main.cpp):
 //
 //   static direk::Engine graph;   static direk::Host host(graph);   static MijnFlash flash;   static direk::FlashStore<> store(flash, 0);
 //   main:        graph.init(sr); host.setWriter(...); host.setClock(...); host.setMidi(&poort); store.begin(graph);

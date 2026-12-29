@@ -16,6 +16,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `platform/daisy/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
   `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is,
   `DaisyUsb.h`, de USB-poort als seriele poort en geluidskaart (`DaisyUsbAudio.h`) tegelijk, en `DaisyQspiPause.h`, de flash veilig schrijven
+- `targets/daisy/boards/dxc-mother/`: de firmware voor de DXC Mother (10 in, 10 uit, UART-MIDI, USB-audio), met een eigen libDaisy; zie [CLAUDE.md](targets/daisy/boards/dxc-mother/CLAUDE.md)
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
@@ -29,7 +30,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), en de webpagina (`test_web.py`, `web/test/`)
 
 Gebruik je Direk in een eigen project, dan levert dat project libDaisy (en eventueel DaisySP) en verwijst het naar `core/`. De submodules in `third_party/`
-(gewone libDaisy en DaisySP) zijn alleen voor de tests en `examples/`; staan die twee naast deze repository, dan heb je de submodules niet nodig.
+(gewone libDaisy, de libDaisy voor de DXC Mother, en DaisySP) zijn alleen voor de tests, `examples/` en `targets/`; staan ze naast deze repository, dan heb je de submodules niet nodig.
 
 ## Starten
 1. Bouw en flash een firmware die `core/` gebruikt (bijv. `examples/seed_basic/`, of je eigen project)
@@ -46,24 +47,23 @@ Brave verschijnt een knop Installeren: dan is het een app met een eigen venster 
 (`<meta name="website">`), dan heeft het losse `Direk.html` ook zo'n knop, die naar je website gaat. In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
 
 **Vanzelf bijwerken:** na elke wijziging op `main` draait GitHub de tests (`.github/workflows/ci.yml`). Slagen ze allemaal, dan bouwt hij de website met de
-firmware voor de DXC Mother uit de repository DaisyMultichannel; het resultaat staat als `website` bij die run. Online zetten staat uit tot je dit een keer instelt:
+firmware voor de DXC Mother; het resultaat staat als `website` bij die run. Online zetten staat uit tot je dit een keer instelt:
 1. Maak een sleutel met `ssh-keygen -t ed25519 -N "" -C direk-website -f website_key`.
 2. Zet de inhoud van `website_key.pub` in de repository `jaysondirkz.github.io` bij Settings > Deploy keys, met schrijfrechten.
 3. Zet de inhoud van `website_key` in de repository Direk bij Settings > Secrets and variables > Actions als secret `WEBSITE_KEY`, en gooi beide bestanden weg.
 4. Maak daar bij Variables een variabele `WEBSITE` met de waarde `aan`.
 
-De app en de firmware moeten hetzelfde protocol hebben, anders gaat er niets online. Na een protocolwijziging: eerst Direk op `main`, dan in DaisyMultichannel de submodule
-en de versie in `FirmwareId` bijwerken, en dan de taak `website` opnieuw starten.
+Verandert de firmware, verhoog dan in dezelfde wijziging de versie in `FirmwareId`: de app biedt alleen een hogere versie aan.
 
 ### Firmware bijwerken
 De webpagina kan firmware meenemen en die op de Daisy zetten:
 
-    py -3 tools/build_web.py --firmware ../projects/seed_mch_node/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
+    py -3 tools/build_web.py --firmware targets/daisy/boards/dxc-mother/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
 
 (met `--site` erbij voor de website; `--firmware` mag vaker, een per bord). Heeft de Daisy een lagere versie van hetzelfde bord, dan verschijnt de knop
 Installeer nieuwe firmware. In het venster Daisy staat bij Versies of alles bij is. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
 controleert het beeld voordat hij iets wist, en je patch blijft staan.
-- **Een uitgave maken:** verhoog de versie in `FirmwareId` (in `projects/seed_mch_node/main.cpp`), bouw de firmware en dan de pagina.
+- **Een uitgave maken:** verhoog de versie in `FirmwareId` (in `targets/daisy/boards/dxc-mother/main.cpp`), bouw de firmware en dan de pagina.
 - **In je eigen firmware:** `core/Update.h` (uitleg bovenin). De app moet uit het RAM draaien (`APP_TYPE = BOOT_SRAM`).
 - **De eerste keer** moet er firmware op staan die dit al kan. Op een lege Daisy zet je bootloader en firmware met Daisy > Nieuwe Daisy inrichten
   (BOOT en RESET, via WebUSB). Windows heeft daarvoor soms de driver WinUSB nodig (Zadig), Linux een udev-regel voor 0483:df11.

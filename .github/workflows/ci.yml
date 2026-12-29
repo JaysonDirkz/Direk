@@ -1,5 +1,5 @@
-# De tests bij elke pull request en op main. Slaagt alles op main, dan bouwt de laatste taak de website met de firmware erin, en
-# zet die online als de variabele WEBSITE op "aan" staat (zie README.md, "Op een website").
+# De tests bij elke pull request en op main. Slaagt alles, dan bouwt de laatste taak de website met de firmware erin. Op main zet hij
+# die online als de variabele WEBSITE op "aan" staat (zie README.md, "Op een website").
 name: CI
 
 on:
@@ -77,54 +77,53 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: python3 test/test_web.py ${{ matrix.deel }}
 
-  seed:
-    name: firmware met gewone libDaisy
+  firmware:
+    name: firmware (${{ matrix.bord }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { bord: seed, map: examples/seed_basic, libdaisy: third_party/libDaisy }                        # de gewone libDaisy
+          - { bord: dxc-mother, map: targets/daisy/boards/dxc-mother, libdaisy: third_party/libDaisy-dxc }  # de fork met dit bord
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/arm-gcc
       - name: libDaisy en DaisySP
         run: |
-          git submodule update --init --depth 1 third_party/DaisySP third_party/libDaisy
-          git -C third_party/libDaisy submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library
+          git submodule update --init --depth 1 third_party/DaisySP ${{ matrix.libdaisy }}
+          git -C ${{ matrix.libdaisy }} submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library
           make -s -j4 -C third_party/DaisySP
-          make -s -j4 -C third_party/libDaisy
-      - run: make -j4 -C examples/seed_basic
+          make -s -j4 -C ${{ matrix.libdaisy }}
+      - run: make -j4 -C ${{ matrix.map }}
+      - name: Firmware en bootloader voor de website
+        if: matrix.bord == 'dxc-mother'
+        run: |
+          mkdir uit
+          cp ${{ matrix.map }}/build/main.bin uit/dxc-mother.bin
+          cp ${{ matrix.libdaisy }}/core/dsy_bootloader_v6_4-intdfu-2000ms.bin uit/bootloader.bin
+      - uses: actions/upload-artifact@v7
+        if: matrix.bord == 'dxc-mother'
+        with: { name: firmware, path: uit, if-no-files-found: error }
 
   website:
-    needs: [gegenereerd, kern, web, seed]
-    if: github.event_name != 'pull_request'
+    needs: [gegenereerd, kern, web, firmware]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    concurrency: { group: website }
+    timeout-minutes: 10
+    concurrency: { group: "website-${{ github.ref }}" }
     steps:
       - uses: actions/checkout@v7
         with: { path: Direk }
-      # De firmware van de DXC Mother staat in een eigen repository, met een eigen libDaisy. Hij wordt gebouwd met de Direk die daar vastligt.
-      - uses: actions/checkout@v7
-        with: { repository: JaysonDirkz/DaisyMultichannel, path: mch }
-      - uses: ./Direk/.github/actions/arm-gcc
-      - name: Firmware voor de DXC Mother
-        working-directory: mch
-        run: |
-          git submodule update --init --depth 1 Direk libDaisy DaisySP JasonDSP
-          app=$(jq .protocol_version ../Direk/shared/nodes.json) fw=$(jq .protocol_version Direk/shared/nodes.json)
-          if [ "$app" != "$fw" ]; then
-            echo "::error::De app heeft protocol $app en de firmware $fw. Werk in DaisyMultichannel de submodule Direk en de firmwareversie bij, en start deze taak opnieuw."
-            exit 1
-          fi
-          git -C libDaisy submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library
-          make -s -j4 -C DaisySP
-          make -s -j4 -C libDaisy
-          make -j4 -C projects/seed_mch_node
+      - uses: actions/download-artifact@v8
+        with: { name: firmware, path: firmware }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - name: De pagina
         working-directory: Direk
         run: |
           (cd web && npm ci --ignore-scripts)
-          python3 tools/build_web.py --site ../uit --firmware ../mch/projects/seed_mch_node/build/main.bin --bootloader ../mch/libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
+          python3 tools/build_web.py --site ../uit --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
       - uses: actions/upload-artifact@v7
         with: { name: website, path: uit }
       - uses: actions/checkout@v7
