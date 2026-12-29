@@ -1,6 +1,7 @@
 [submodule "third_party/DaisySP"]
 	path = third_party/DaisySP
-	url = https://github.com/electro-smith/DaisySP.git
+	url = https://github.com/JaysonDirkz/DaisySP.git
+	branch = fast
 [submodule "third_party/libDaisy"]
 	path = third_party/libDaisy
 	url = https://github.com/electro-smith/libDaisy.git

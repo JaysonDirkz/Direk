@@ -128,7 +128,7 @@ alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG
 
 // Het voorbereide programma: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
 // libDaisy), zonder wachttijd en buiten het SRAM. Die sectie wordt bij het opstarten niet gewist: dat hoeft niet, want dec_ wordt
-// alleen gelezen tot dlen_ (0 tot de eerste decode()). De tellers van de profiler staan in het gewone geheugen.
+// alleen gelezen tot dlen_ (0 tot de eerste decode()), en de tellers van de profiler worden gewist als het meten begint.
 #if defined(DIREK_DTCM) && !defined(DIREK_FAST_ATTR)
 #define DIREK_FAST_ATTR __attribute__((section(".dtcmram_bss")))
 #endif
@@ -136,7 +136,7 @@ alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG
 #define DIREK_FAST_ATTR
 #endif
 static Engine::DWord g_dec[2][kDecWords] DIREK_FAST_ATTR;
-static uint16_t g_profAcc[DIREK_MAX_PROG / 4 + 1];
+static uint16_t g_profAcc[DIREK_MAX_PROG / 4 + 1] DIREK_FAST_ATTR;
 
 // De velden hebben hun beginwaarde in Engine.h; hier de pool en de grote tabellen.
 Engine::Engine() {

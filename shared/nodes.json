@@ -3609,7 +3609,7 @@
    "dsp": {
     "class": "AdEnv",
     "group": "control",
-    "size": 88
+    "size": 96
    },
    "immlen": 3,
    "doc": "attack/decay-envelope (DaisySP AdEnv)",
@@ -3784,7 +3784,7 @@
    "dsp": {
     "class": "AnalogBassDrum",
     "group": "drums",
-    "size": 192
+    "size": 232
    },
    "immlen": 3,
    "doc": "analoge (808-achtige) basdrum (DaisySP AnalogBassDrum)",
@@ -3842,7 +3842,7 @@
    "dsp": {
     "class": "AnalogSnareDrum",
     "group": "drums",
-    "size": 568
+    "size": 352
    },
    "immlen": 3,
    "doc": "analoge (808-achtige) snaredrum (DaisySP AnalogSnareDrum)",
@@ -3912,7 +3912,7 @@
    "dsp": {
     "class": "SyntheticBassDrum",
     "group": "drums",
-    "size": 224
+    "size": 256
    },
    "immlen": 3,
    "doc": "synthetische basdrum (DaisySP SyntheticBassDrum)",
@@ -3970,7 +3970,7 @@
    "dsp": {
     "class": "SyntheticSnareDrum",
     "group": "drums",
-    "size": 320
+    "size": 376
    },
    "immlen": 3,
    "doc": "synthetische snaredrum (DaisySP SyntheticSnareDrum)",
@@ -4028,7 +4028,7 @@
    "dsp": {
     "class": "HiHat<SquareNoise, LinearVCA>",
     "group": "drums",
-    "size": 256
+    "size": 280
    },
    "immlen": 3,
    "doc": "hihat (blokgolf-ruis, 808-achtig) (DaisySP HiHat<SquareNoise, LinearVCA>)",
@@ -4086,7 +4086,7 @@
    "dsp": {
     "class": "HiHat<RingModNoise, SwingVCA>",
     "group": "drums",
-    "size": 504
+    "size": 288
    },
    "immlen": 3,
    "doc": "hihat met ringmodulatie-ruis (metaliger) (DaisySP HiHat<RingModNoise, SwingVCA>)",
@@ -4127,7 +4127,7 @@
    "dsp": {
     "class": "Autowah",
     "group": "effects",
-    "size": 104
+    "size": 80
    },
    "immlen": 3,
    "doc": "auto-wah (envelope-gestuurd filter) (DaisySP Autowah)",
@@ -4180,7 +4180,7 @@
    "dsp": {
     "class": "Chorus",
     "group": "effects",
-    "size": 19320
+    "size": 19328
    },
    "immlen": 3,
    "outs": [
@@ -4360,7 +4360,7 @@
    "dsp": {
     "class": "Phaser",
     "group": "effects",
-    "size": 77224
+    "size": 77232
    },
    "immlen": 3,
    "doc": "phaser (DaisySP Phaser)",
@@ -4401,7 +4401,7 @@
    "dsp": {
     "class": "PitchShifter",
     "group": "effects",
-    "size": 131232
+    "size": 65688
    },
    "immlen": 3,
    "doc": "toonhoogte verschuiven (delay-based) (DaisySP PitchShifter)",
@@ -4551,7 +4551,7 @@
    "dsp": {
     "class": "Svf",
     "group": "filters",
-    "size": 96
+    "size": 104
    },
    "immlen": 3,
    "outs": [
@@ -4696,7 +4696,7 @@
    "dsp": {
     "class": "Soap",
     "group": "filters",
-    "size": 64
+    "size": 72
    },
    "immlen": 3,
    "outs": [
@@ -4871,7 +4871,7 @@
    "dsp": {
     "class": "Particle",
     "group": "noise",
-    "size": 152
+    "size": 160
    },
    "immlen": 3,
    "outs": [
@@ -4928,7 +4928,7 @@
    "dsp": {
     "class": "String",
     "group": "physical",
-    "size": 5248
+    "size": 5272
    },
    "immlen": 3,
    "doc": "Karplus-Strong-snaar (heeft een excitatie aan de ingang nodig) (DaisySP String)",
@@ -5015,7 +5015,7 @@
    "dsp": {
     "class": "ModalVoice",
     "group": "physical",
-    "size": 400
+    "size": 816
    },
    "immlen": 3,
    "outs": [
@@ -5078,7 +5078,7 @@
    "dsp": {
     "class": "Resonator",
     "group": "physical",
-    "size": 344
+    "size": 736
    },
    "immlen": 3,
    "doc": "resonator met 24 modi (rings) (DaisySP Resonator)",
@@ -5136,7 +5136,7 @@
    "dsp": {
     "class": "StringVoice",
     "group": "physical",
-    "size": 5376
+    "size": 5424
    },
    "immlen": 3,
    "outs": [
@@ -5277,7 +5277,7 @@
    "dsp": {
     "class": "GranularPlayer",
     "group": "time",
-    "size": 1152
+    "size": 1168
    },
    "immlen": 4,
    "strs": [

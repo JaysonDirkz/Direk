@@ -33,7 +33,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), en de webpagina (`test_web.py`, `web/test/`)
 
 Gebruik je Direk in een eigen project, dan levert dat project libDaisy (en eventueel DaisySP) en verwijst het naar `core/`. De submodules in `third_party/`
-(gewone libDaisy, de libDaisy voor de DXC Mother, en DaisySP) zijn alleen voor de tests en `targets/`.
+(gewone libDaisy, de libDaisy voor de DXC Mother, en een [snellere DaisySP](https://github.com/JaysonDirkz/DaisySP/tree/fast)) zijn alleen voor de tests en `targets/`.
 
 ## Starten
 1. Bouw en flash een firmware die `core/` gebruikt (bijv. `targets/daisy/boards/seed/`, of je eigen project)

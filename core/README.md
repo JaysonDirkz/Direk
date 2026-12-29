@@ -157,7 +157,8 @@ LDSCRIPT     = Direk/targets/daisy/platform/STM32H750IB_sram_bss.lds
 ```
 `targets/daisy/platform/firmware.mk` doet dit allemaal al (`USE_DAISYSP = 0` zet het uit).
 
-- **DaisySP-versie:** gebruik DaisySP **master** van Electro-Smith. De laatste tag (v1.0.0) is te oud: daar ontbreekt `LadderFilter`
+- **DaisySP-versie:** het liefst de branch `fast` van [onze fork](https://github.com/JaysonDirkz/DaisySP/tree/fast): hetzelfde geluid voor veel minder cpu (`snare` 18 keer).
+  De **master** van Electro-Smith werkt ook. De laatste tag (v1.0.0) is te oud: daar ontbreekt `LadderFilter`
   en neemt `PitchShifter::Process` een `float&`. Bouw DaisySP na het bijwerken opnieuw (`make` in `DAISYSP_DIR`).
 - **Bootloader:** met de DaisySP-nodes is de code ca. 160 kB (zonder ca. 97 kB), meer dan de 128 kB interne flash. De firmware draait daarom
   via de [Daisy-bootloader](https://github.com/electro-smith/libDaisy/blob/master/doc/md/_a7_Getting-Started-Daisy-Bootloader.md) uit het SRAM
@@ -187,8 +188,7 @@ Hoe het werkt:
 - Geen heap en geen statische constructors: objecten worden met placement-new in de pool gebouwd (de SDRAM is pas na `hw.Init()` bruikbaar).
 - Aanname: `process()` draait in de audio-interrupt op dezelfde kern als de hoofdlus (zoals op de Daisy), zodat het geheugen van een oud object na de wissel vrij is.
 - `dsy.looper naam` en `dsy.granular naam` werken op een buffer uit `buffer naam grootte`; een looper wist zijn buffer als hij (opnieuw) start.
-- Rekentijd: elk object kost wat het in DaisySP kost (per sample). Zware objecten zijn `pitchshift`, `phaser` (tot 8 polen), `resonator`/`modal`/`stringvoice` (24 modi)
-  en `harmosc`; objecten in de SDRAM zijn iets trager dan in het interne RAM. Meet `process()` en houd de cpu-meter in de editor in de gaten.
+- Rekentijd: elk object kost wat het in DaisySP kost (per sample). Het zwaarst zijn `modal`, `resonator` en `snare`, vooral als hun instellingen per sample bewegen; objecten in de SDRAM zijn iets trager dan in het interne RAM. Meet `process()` en houd de cpu-meter in de editor in de gaten.
 
 ## Meer nodes, buffers en meters
 - **Signaal/besturing:** `noise` (ruis -1..1), `sah ctrl sig` (sample and hold: bij `ctrl` niet 0 volgt hij `sig`), `counter inc min max reset` (telt `inc` per sample en geeft meteen de nieuwe stand; begint op `min`, `max` exclusief, begint dan weer bij `min`; `reset` > 0 zet hem op `min`),

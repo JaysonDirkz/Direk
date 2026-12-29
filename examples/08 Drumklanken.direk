@@ -98,7 +98,7 @@
   {"id": 24, "type": "audio.out", "args": [0], "pos": [564, 835]},
   {"id": 25, "type": "audio.out", "args": [1], "pos": [673, 835]},
   {"id": 26, "type": "meter", "pos": [782, 835]},
-  {"id": 27, "type": "comment", "args": ["Drumklanken. De zes drums van DaisySP, een tegelijk. Snare is de zwaarste: die kost alleen al driekwart van wat de Daisy kan."], "pos": [40, 40], "w": 620},
+  {"id": 27, "type": "comment", "args": ["Drumklanken. De zes drums van DaisySP, een tegelijk."], "pos": [40, 40], "w": 620},
   {"id": 28, "type": "comment", "args": ["Kies een klank: 0 bassdrum, 1 synthbd, 2 snare, 3 synthsd, 4 hihat, 5 hihat.ring. Elke drum zit in een if-box die alleen rekent als hij gekozen is. Ctrl+klik op een if-box laat zien wat erin zit."], "pos": [40, 108], "w": 460}],
  "wires": [
   [1, 0, 2, 0],
