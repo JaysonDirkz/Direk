@@ -99,6 +99,7 @@ export type FileDict = FileGraph & Obj & { subs?: Map<string, FileGraph | null> 
 /** Graph.toDict() (eventueel met de instellingen) -> de dict van het bestand. */
 export function encode(data: GraphDict): FileDict {
   const enc = new Encoder(), head: Obj = { format: FORMAT, version: VERSION };
+  if (data.board) head.board = data.board;
   for (const k of SETTINGS) if ((data[k] ?? null) !== null) head[k] = data[k];
   const out: FileDict = { ...head, ...enc.graph(data) };
   if (enc.subs.size) out.subs = enc.subs;
@@ -118,7 +119,7 @@ function graphText(g: FileGraph, pad: string): string {
 
 /** De dict van een bestand -> zijn tekst. */
 export function fileText(f: FileDict): string {
-  const head = ["format", "version", ...SETTINGS].filter((k) => f[k] !== undefined).map((k) => `"${k}": ${pyJson(f[k])}`).join(", ");
+  const head = ["format", "version", "board", ...SETTINGS].filter((k) => f[k] !== undefined).map((k) => `"${k}": ${pyJson(f[k])}`).join(", ");
   const subs = f.subs ? `,\n "subs": {${[...f.subs].map(([k, g]) => `\n  ${pyJson(k)}: {\n${graphText(g!, "   ")}}`).join(",")}}` : "";
   return `{${head},\n${graphText(f, " ")}${subs}}\n`;
 }
@@ -331,6 +332,8 @@ export function decode(f: unknown): GraphDict {
   need(version === VERSION || version === 6, `onbekende bestandsversie ${version}`);
   need(isObj(subs), "\"subs\" klopt niet");
   const out = nested(() => new Decoder(subs).graph(f, "de patch"));
+  const board = get(f, "board");
+  if (isStr(board) && board) out.board = board;
   for (const k of SETTINGS) { const v = get(f, k); if (isNum(v)) out[k] = v; }
   return out;
 }

@@ -1,5 +1,6 @@
 /** Het bord waar de patch voor is: audiokanalen, pinnen en namen. De borden uit deze repository zitten in de pagina (shared/boards.json, uit de
- *  board.json van elk bord); een aangesloten apparaat stuurt zijn eigen beschrijving (BOARD), en die gaat dan voor. */
+ *  board.json van elk bord); een aangesloten apparaat stuurt zijn eigen beschrijving (BOARD), en die gaat dan voor. Zonder apparaat kies je het bord
+ *  in het venster Daisy, of kiest het patchbestand het (main.ts). Er is er altijd een: de patch en het apparaat hebben nooit een ander bord. */
 import raw from "../../../shared/boards.json";
 
 export interface Channels { count: number; coupling: "ac" | "dc"; label: string }
@@ -13,7 +14,7 @@ export interface Board {
 export type Way = "in" | "out";
 export const BOARDS = raw as unknown as Record<string, Board>;
 
-/** Het bord van nu. Alleen setBoard zet hem. */
+/** Het bord van nu. Alleen setBoard zet hem; tot dan het bord waar de Python-compiler mee rekent. */
 export let BOARD: Board = BOARDS["dxc-mother"];
 const changed: (() => void)[] = [];
 export function setBoard(b: Board) { BOARD = b; for (const f of changed) f(); }

@@ -1,8 +1,8 @@
 /** De patch op de Daisy: ophalen, de waarden volgen, elke wijziging meteen sturen, en hem daar bewaren als het even stil is. */
 import {
-  decodeBoard, msgBoard, parseBoard, setBoard, CMD, DUMP_CELLS, DUMP_END, decodeActivity, decodeCells, decodeDump, decodeError, decodeLearned, decodePong, decodeProfile, decodeStats, Device, DumpReader, EVT, Graph, GraphError, gridCells, isValueWidget,
+  decodeBoard, freePins, msgBoard, parseBoard, CMD, DUMP_CELLS, DUMP_END, decodeActivity, decodeCells, decodeDump, decodeError, decodeLearned, decodePong, decodeProfile, decodeStats, Device, DumpReader, EVT, Graph, GraphError, gridCells, isValueWidget,
   META_CHUNK, metaBytes, msgAudio, msgDump, msgLearn, msgMetaWrite, msgOverload, msgPing, msgProfile, msgSave, msgSettings, msgUsbAudio, push, setAudio, sortBy, sortedJson, SPEC, stateIndex, statesOf, toRaw, typeOf,
-  unpackPatch, walkFids, type Compiled, type GNode, type GraphDict, type Link as Wire, type Pong, type Uid,
+  unpackPatch, walkFids, type Board, type Compiled, type GNode, type GraphDict, type Link as Wire, type Pong, type Uid,
 } from "./core";
 import type { Stored } from "./firmware";
 import type { Link } from "./link";
@@ -13,6 +13,8 @@ export interface SessionEvents {
   patch(root: Graph | null, file: string): Graph | null;
   /** Staat er op het scherm iets dat hier bewerkt is? Dan is dat de goede versie, niet wat er op de Daisy staat. */
   edited(): boolean;
+  /** Het apparaat vertelt welk bord het is: dat is dan ook het bord van de patch. */
+  board(b: Board): void;
   /** Een fout in de patch, of null als hij klopt. */
   problem(e: GraphError | null): void;
   live(on: boolean): void;                             // het scherm en de Daisy lopen (niet) meer gelijk
@@ -57,8 +59,8 @@ export class Session {
   log = { cells: 0, compiles: 0, sent: 0, retries: 0, readMs: 0 };   // voor de test
   private isLive = false;
   private device = new Device();
-  /** Welke pinnen de firmware vrijgeeft; null: niet verbonden geweest. */
-  get gpio() { return this.device.gpio; }
+  /** Welke pinnen er vrij zijn: volgens de firmware, en zonder apparaat volgens de beschrijving van het bord. */
+  get gpio() { return this.pong?.gpio ?? freePins(); }
   private offline = new Device();                      // om te controleren zonder Daisy
   private sent: Compiled | null = null;                // wat er op de Daisy draait, als wij het gestuurd of gelezen hebben
   private dirty = false;                               // het programma is veranderd en nog niet gestuurd
@@ -249,11 +251,13 @@ export class Session {
       c = this.device.compile(g, true);
     } catch (e) {
       this.useAudio();
+      this.check();
       return this.on.status(`de patch op de Daisy is niet te laden: ${(e as Error).message}`, true);
     }
     const root = this.on.patch(g, file || "patch.direk");
     if (!root) {
       this.useAudio();
+      this.check();
       return this.on.status("verbonden: op de Daisy staat een andere patch dan op het scherm");
     }
     this.settings = daisy;
@@ -284,7 +288,7 @@ export class Session {
     w.got.push(...bytes);
     if (w.got.length < total) return this.send(msgBoard(w.got.length));
     this.greet = null;
-    try { setBoard(parseBoard(new TextDecoder().decode(Uint8Array.from(w.got)))); } catch (e) { this.on.status(`het bord is niet te herkennen: ${(e as Error).message}`, true); }
+    try { this.on.board(parseBoard(new TextDecoder().decode(Uint8Array.from(w.got)))); } catch (e) { this.on.status(`het bord is niet te herkennen: ${(e as Error).message}`, true); }
     this.hello(w.pong);
   }
   private hello(m: Pong) {
@@ -459,8 +463,11 @@ export class Session {
     this.compiled = null;
     this.owed = false;
     if (this.isLive) this.setLive(false);
+    this.on.settings();
     this.edited(0);
   }
+  /** Een ander bord: klopt de patch op het scherm daar? (Loopt hij op de Daisy, dan rekent de pagina al met dat bord.) */
+  check() { if (!this.isLive) this.edited(0); }
   /** De patch is veranderd: controleren, en sturen als hij op de Daisy staat. Een paar wijzigingen vlak na elkaar gaan samen. */
   edited(ms = 40) {
     this.dirty = true;
@@ -520,6 +527,7 @@ export class Session {
   private compile(): Uint8Array[] {
     const live = this.isLive;
     this.useAudio();
+    this.offline.gpio = this.gpio;
     try { this.compiled = live ? this.device.compile(this.root) : this.offline.compile(this.root, true); } catch (e) {
       if (!(e instanceof GraphError)) throw e;
       this.broken = true;

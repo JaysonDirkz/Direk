@@ -96,12 +96,20 @@ function immOf(n: GNode): number | null {
   return a === undefined ? spec.imm?.default ?? null : isExpr(a) || typeof a !== "number" ? null : a;
 }
 
-/** Een pin kan maar een ding tegelijk, en alleen als de firmware hem vrijgeeft (free: uit PONG; null: onbekend). imm: het uitgerekende nummer. */
+/** De vrije pinnen volgens de beschrijving van het bord, voor als er geen apparaat is dat het zegt (PONG). */
+export function freePins(): Gpio {
+  const { legs, analog_in, analog_out } = pins(), bits = (all: number[]) => all.reduce((m, pin, nr) => (reservedFor(pin) ? m : m | (1 << nr)), 0);
+  return { digital: bits(legs.map((_, k) => k)), ain: bits(analog_in), aout: bits(analog_out) };
+}
+
+/** Een pin kan maar een ding tegelijk, en alleen als hij er is en vrij is (free: uit PONG of freePins; null: niet nakijken). imm: het uitgerekende nummer. */
 export function checkPins(nodes: Iterable<[Uid, GNode, number]>, free: Gpio | null) {
   const used = new Map<number, { role: string; name: string }>();
   for (const [u, n, imm] of nodes) {
-    const spec = typeOf(n), pin = pinOf[spec.name]?.(imm);
-    if (pin === undefined) continue;
+    const spec = typeOf(n);
+    if (!isPin(spec)) continue;
+    const pin = pinOf[spec.name](imm);
+    if (pin === undefined || pins().legs[pin] === undefined) throw new GraphError(`${spec.name} ${imm}: die pin heeft ${BOARD.name} niet`, u);
     const text = `${spec.name} P${leg(pin)}`, pull = spec.name === "digital.in" ? n.args[1] ?? spec.nums[0].default : "", role = `${spec.name} ${pull}`, was = used.get(pin);
     if (free && !((free[mask[spec.name]] >> imm) & 1)) throw new GraphError(`${text}: ${pinName(n, imm)} is niet vrij op ${BOARD.name}: ${reservedFor(pin) ? `gebruikt voor ${reservedFor(pin)}` : "de firmware gebruikt hem zelf"}`, u);
     if (was && was.role !== role) throw new GraphError(`${text}: ${pinName(n, imm)} is al in gebruik door ${was.name}${was.name === text ? " met een andere pull" : ""}`, u);

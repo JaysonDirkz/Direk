@@ -125,6 +125,7 @@ specs
           modus steeds: zolang gate > 0; met modus verandering: een keer per blok als een byte van de eerste helft verandert, de tweede helft
           is de kopie van het laatst verstuurde). Elk element is een byte, tot de eerste negatieve waarde of het eind van de buffer
 * audio in en uit heten `audio.in 0..` en `audio.out 0..` (heetten adc en dac); hoeveel er zijn zegt het bord, en een kanaal dat er niet is, is stil
+    - zonder apparaat kies je het bord zelf; met een apparaat eraan bepaalt dat het. Een patch onthoudt zijn bord in het bestand, en er verdwijnt niets uit als je hem voor een ander bord opent
     - op de DXC Mother: 0 en 1 zijn van de Daisy Seed zelf en AC-gekoppeld, 2 t/m 9 DC-gekoppeld; dat is te zien in de uitleg en in de andere namen:
       `ac.in 1..2`, `ac.out 1..2`, `dc.in 1..8`, `dc.out 1..8`
 * GPIO van de Daisy Seed, altijd block-rate: `digital.in`, `digital.out`, `analog.in`, `analog.out`

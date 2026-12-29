@@ -1,5 +1,5 @@
 /** De webpagina van Direk: een patch bekijken, bedienen en bewerken, op de Daisy of uit een bestand. Alles zit in een HTML-bestand (tools/build_web.py). */
-import { dumps, firstSubs, Graph, GraphError, LIM, loads, SETTINGS, sortedJson, SUB_TEXT, subName, subStates, typeOf, type SubState, type Uid } from "./core";
+import { BOARD, BOARDS, dumps, firstSubs, Graph, GraphError, LIM, loads, setBoard, SETTINGS, sortedJson, SUB_TEXT, subName, subStates, typeOf, type Board, type SubState, type Uid } from "./core";
 import { Canvas } from "./edit/mouse";
 import type { UsbLike } from "./dfu";
 import { Firmware, type Bundle } from "./firmware";
@@ -23,12 +23,16 @@ interface Pickers { showOpenFilePicker?(o: object): Promise<FileHandle[]>; showS
 const pickers = window as unknown as Pickers, serial = (navigator as unknown as { serial?: SerialLike }).serial;
 const KIND = [{ description: "Direk-patch", accept: { "application/json": [".direk"] } }];
 
+/** De borden die in de pagina zitten; het laatst gebruikte is het bord om mee te beginnen, de eerste keer de Daisy Seed. */
+const boardOf = (id: string | null | undefined): Board | undefined => (id && Object.hasOwn(BOARDS, id) ? BOARDS[id] : undefined);
+setBoard(boardOf(remembered("bord")) ?? BOARDS.seed);
+
 // ---- wat je ziet ------------------------------------------------------------------------------------------------------------
 const cv = new Canvas(), hand: Hand = { mouse: null, keys: {}, hover: null, unit: 0, bad: new Set() }, NEW = "patch.direk";
 let name = NEW;
 let own = false;                                       // zelf geopend of nieuw gemaakt: gaat alleen met de knop naar de Daisy
 let mine = false;                                      // staat op de Daisy door de knop: wat hier staat is de goede versie
-let saved: [mark: unknown, settings: string] = [null, ""];     // de stand van ongedaan maken en de instellingen toen hij het laatst opgeslagen was
+let saved: [mark: unknown, settings: string] = [null, ""];     // de stand van ongedaan maken, en de instellingen met het bord, toen hij het laatst opgeslagen was
 const project = new Project();
 cv.files = project;
 let views: [number, number, number][] = [];            // hoe je in de patches daarboven keek
@@ -62,6 +66,11 @@ const session = new Session(() => link, {
     return g;
   },
   edited: () => cv.edited || mine,
+  board(b) {
+    const was = BOARD;
+    useBoard(b);
+    if (b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is nu voor ${b.name} (was ${was.name}): dat bord is aangesloten`);
+  },
   problem(e) {
     hand.bad = new Set(e ? cv.scene().boxes.filter((b) => b.fid === (e.innerUid ?? e.uid) || (!cv.path.length && b.uid === e.uid)).map((b) => b.uid) : []);
     if (e) status(`${e.message}${session.live ? " (de vorige versie blijft spelen)" : ""}`, true);
@@ -91,7 +100,7 @@ let pageState = "los bestand: de nieuwste staat op de website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
-const panel = new DaisyPanel($("instellingen"), session, (on) => remember("bewaren", on ? "ja" : "nee"), [
+const panel = new DaisyPanel($("instellingen"), session, (id) => useBoard(boardOf(id) ?? BOARD, true), (on) => remember("bewaren", on ? "ja" : "nee"), [
   ["App", "de app zoekt zelf naar een nieuwe versie als je hem opent, en als je dit venster opent", () => $("update").hidden ? pageState : "er is een nieuwe versie", () => $("update")],
   ["Firmware", "de firmware op de Daisy; nieuwe firmware komt mee met een nieuwe versie van de app", () => firmware.about, () => $("firmware")],
 ], setup ? [el("button", { textContent: "Nieuwe Daisy inrichten", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
@@ -176,7 +185,7 @@ function show(g: Graph, file: string) {
   cv.maxNodes = LIM.out_cells;
   name = file;
   fresh = true;
-  mine = false;
+  mine = wrong = false;                                // (een fout was van de vorige patch)
   if (!again) views = [];
   for (const u of path) cv.enter(u);
   shown.path = String(path);
@@ -186,9 +195,22 @@ function show(g: Graph, file: string) {
 }
 const shape = (g: Graph): string => [...g.nodes].map(([u, n]) => `${u}:${n.type}${n.sub ? `(${shape(n.sub)})` : ""}`).join();
 let fresh = false;                                     // net van de Daisy gelezen: zijn instellingen komen nog
-const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings })];
+const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings, board: BOARD.id })];
 function markSaved() { saved = stand(); fresh = false; }
 const unsaved = () => stand().some((v, k) => v !== saved[k]);
+
+/** Een ander bord voor de patch op het scherm. picked: zelf gekozen, en dat is een wijziging om op te slaan; een apparaat dat zijn bord noemt niet. */
+function useBoard(b: Board, picked = false) {
+  if (boardOf(b.id)) remember("bord", b.id);
+  if (JSON.stringify(b) === JSON.stringify(BOARD)) return;
+  const clean = !unsaved();
+  setBoard(b);
+  if (clean && !(picked && cv.root.nodes.size)) saved = stand();
+  cv.newBoard();
+  session.check();
+  panel.update();
+  refresh();
+}
 
 function buttons() {
   $("daisy").hidden = $("send").hidden = session.live || !link?.connected;
@@ -399,10 +421,16 @@ if (serial) {
 // ---- bestanden ----------------------------------------------------------------------------------------------------------------
 function openText(text: string, file: string) {
   const data = loads(text), g = Graph.fromDict(data), settings: Settings = Object.fromEntries(SETTINGS.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
+  const want = data.board, known = boardOf(want);
+  let note = "";
+  if (want && want !== BOARD.id) {                     // een aangesloten apparaat bepaalt het bord, anders het bestand
+    if (known && !session.can) { setBoard(known); remember("bord", known.id); }
+    else note = known ? `; hij was voor ${known.name}, nu voor ${BOARD.name}: dat bord is aangesloten` : `; hij was voor het bord "${want}", dat kent Direk niet: nu voor ${BOARD.name}`;
+  }
   own = true;
   show(g, file);
   states = project.active ? subStates(cv.root, project) : new Map();
-  status(`${file} geopend: ${countBoxes(g)} boxen (staat niet op de Daisy)${cv.msg ? `; ${cv.msg}` : ""}${syncNote(states)}`);
+  status(`${file} geopend: ${countBoxes(g)} boxen (staat niet op de Daisy)${note}${cv.msg ? `; ${cv.msg}` : ""}${syncNote(states)}`);
   session.open(g, settings);
   markSaved();
   run(() => {});
@@ -429,7 +457,7 @@ function download(text: string) {
   Object.assign(document.createElement("a"), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const patchText = () => dumps({ ...cv.root.toDict(), ...session.settings });
+const patchText = () => dumps({ ...cv.root.toDict(), board: BOARD.id, ...session.settings });
 
 let folder: { dir: DirHandle; files: FileHandle[] } | null = null;       // een map met meer patches: de keuze staat open
 async function openFolder(dir: DirHandle) {

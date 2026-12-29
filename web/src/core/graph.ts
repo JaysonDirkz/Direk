@@ -17,6 +17,7 @@ export interface NodeDict {
 }
 export interface GraphDict {
   version: number; nodes: NodeDict[]; links: number[][]; outlets: number[][]; fixed_delays: number[][]; block_delays?: number[][];
+  board?: string;                                      // het id van het bord (board.ts); alleen bij de hele patch, net als de instellingen hieronder
   update_hz?: number; samplerate?: number; blocksize?: number; usb_in?: number; usb_out?: number;
 }
 

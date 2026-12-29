@@ -443,6 +443,8 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   - de inhoud van een module staat bij zijn naam in `subs`; de standen en MIDI-learn van boxes erin zijn per module-box eigen en staan
     bij die box in `state`, met het pad van id's als sleutel. De inhoud van een expressiebox volgt uit zijn tekst (`_expr_body`). Zou
     dat iets anders geven dan er is, dan schrijft `_Encoder` de inhoud in de box zelf (`sub`): opslaan verliest nooit iets;
+  - vooraan staan het bord (`board`, het id uit `board.json`) en de instellingen van de patch. Een module, het klembord en de patch op de MCU hebben geen `board`: daar is het bord al bekend.
+    Een oudere app slaat het veld over, dus de versie bleef 7;
   - getallen zijn exact (geen afronding zoals in Pd), dus lezen geeft precies dezelfde patch: zelfde uid's, zelfde programma, en de
     `content_hash` van een module is de md5 van zijn bestandstekst zonder standen;
   - `patchfile.write` schrijft naast het bestand en wisselt dan om: een mislukte opslag laat het oude bestand heel. Lezen controleert de
@@ -479,7 +481,8 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
   bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.
 - **Het bord** (`board.json`, zie `BORDEN.md`): kanalen, pinnen en namen staan op een plek. De firmware kent ze bij het compileren (`board.h`), dus dat kost niets, en stuurt de tekst op verzoek
-  (`BOARD`); de app gebruikt altijd wat het apparaat stuurt (`web/src/core/board.ts`). Een audiokanaal dat er niet is wijst `decode()` naar een lege plek achter de andere, zodat het
+  (`BOARD`); de app gebruikt altijd wat het apparaat stuurt (`web/src/core/board.ts`). Er is een bord tegelijk: zonder apparaat kiest de gebruiker of het patchbestand het, en rekent de
+  app de vrije pinnen uit de beschrijving (`freePins`), zodat een pin die niet kan ook dan een fout geeft; met een apparaat telt wat `PONG` meldt. Een audiokanaal dat er niet is wijst `decode()` naar een lege plek achter de andere, zodat het
   draaiende programma er niet naar hoeft te kijken. Zo'n kanaal is stil en geen fout, want de rest van een patch voor een ander bord blijft dan bruikbaar; een pin die niet kan
   blijft een fout, want die kan hardware beschadigen.
 - **Frames:** `COBS(cmd | payload | crc8) 0x00`, CRC-8 poly 0x07, little-endian, payload ≤ 200 bytes.

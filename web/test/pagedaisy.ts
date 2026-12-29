@@ -27,7 +27,36 @@ async function main(page: string, script: string, shots?: string) {
   const live = (n: number) => until(`fake.opens === ${n} && direk.session.live && !direk.session.busy`);
   try {
     // ---- instellingen zonder Daisy ----
+    const bars = () => js<string>("[...document.querySelectorAll('#onder canvas')].map((c) => c.width / 7).join()"), star = () => js<boolean>("document.getElementById('path').textContent.endsWith('*')");
+    const field = (label: string) => `[...document.querySelectorAll("#instellingen label")].find((l) => l.textContent.startsWith("${label}")).lastChild`, options = (label: string) => js<string>(`[...${field(label)}.options].map((o) => o.value).join()`);
     await click("settings");
+    check("de eerste keer: een Daisy Seed", (await get("Bord")) === "seed" && (await options("Bord")) === "dxc-mother,seed" && (await bars()) === "2,2", [await get("Bord"), await bars()]);
+    check("Seed: alleen wat hij kan", (await options("Samplerate")) === "48000" && (await options("Blokgrootte")) === "48" && (await options("USB-audio")) === "0 0", [await options("Samplerate"), await options("Blokgrootte"), await options("USB-audio")]);
+    await shot("bord-seed");
+    await set("Bord", "dxc-mother");
+    check("een ander bord kiezen", (await bars()) === "10,10" && (await options("Samplerate")) === "16000,32000,48000,96000" && (await js<string>("direk.patchText()")).startsWith('{"format": "direk", "version": 7, "board": "dxc-mother", '), await js("direk.patchText()"));
+    check("in een lege patch is dat niets om op te slaan", !(await star()));
+
+    // ---- het bord in het bestand, zonder Daisy ----
+    const file = (board: string | undefined, nodes: object[]) => js(`direk.openText(${JSON.stringify(JSON.stringify({ format: "direk", version: 7, board, nodes, wires: [] }))}, "bord.direk")`);
+    const pin = { id: 1, type: "digital.in", args: [13, 1], pos: [40, 40] }, far = { id: 2, type: "audio.in", args: [4], pos: [40, 140] }, faults = () => js<string>("[...direk.view.hand.bad].join()");
+    await file("seed", [pin, far]);
+    check("openen kiest het bord van de patch", (await get("Bord")) === "seed" && (await bars()) === "2,2" && !(await star()), [await get("Bord"), await status()]);
+    check("bezette pin: een fout bij de box, met de reden", (await until("document.getElementById('status').textContent.includes('niet vrij op Daisy Seed: gebruikt voor MIDI')")) && (await faults()) === "1", [await status(), await faults()]);
+    await shot("bord-fout");
+    await set("Bord", "dxc-mother");
+    check("op een ander bord is die pin vrij", (await until("document.getElementById('status').textContent === 'de patch klopt weer'")) && (await faults()) === "" && (await star()), await status());
+    await set("Bord", "seed");
+    check("terug naar het bord van het bestand: niets om op te slaan", !(await star()));
+    check("er verdwijnt niets", (await js<string>("direk.patchText()")).includes('"audio.in", "args": [4]') && (await js<number>("direk.cv.root.nodes.size")) === 2);
+    await file("bestaat-niet", [far]);
+    check("een bord dat Direk niet kent: het gekozen bord blijft", (await get("Bord")) === "seed" && (await status()).includes('het bord "bestaat-niet"'), await status());
+    await file(undefined, [far]);
+    check("een patch zonder bord ook", (await get("Bord")) === "seed" && !(await star()), await status());
+    await js("direk.choose('file_new')");
+    check("nieuwe patch: hetzelfde bord", (await until("direk.cv.root.nodes.size === 0")) && (await get("Bord")) === "seed");
+    await set("Bord", "dxc-mother");
+    check("het laatst gebruikte bord wordt onthouden", (await js("localStorage.getItem('direk.bord')")) === "dxc-mother");
     await set("Samplerate", "96000");
     await set("USB-audio", "4 4");
     check("instellingen zonder Daisy komen in de patch", /"samplerate": 96000, "usb_in": 4, "usb_out": 4/.test(await js("direk.patchText()")), (await js<string>("direk.patchText()")).slice(0, 200));
@@ -136,7 +165,7 @@ async function main(page: string, script: string, shots?: string) {
     check("een lege Daisy krijgt de patch weer", (await until("fake.plen > 0 && direk.session.live")) && (await status()).startsWith("weer verbonden"), await status());
 
     // ---- een ander bord, ook een dat de app niet kent ----
-    const bars = () => js<string>("[...document.querySelectorAll('#onder canvas')].map((c) => c.width / 7).join()"), opens = await js<number>("fake.opens");
+    const opens = await js<number>("fake.opens");
     check("DXC Mother: tien meters", (await bars()) === "10,10", await bars());
     await js("window.dxc = fake.describes; fake.describes = { ...dxc, id: 'eigen', name: 'Eigen \u00e9\u00e9n', audio: { ...dxc.audio, in: [{ count: 3, coupling: 'dc', label: 'CV' }], out: [{ count: 1, coupling: 'ac', label: 'Uit' }] } }; fake.loseBoard = 1; fake.unplug(); fake.plug()");
     check("een onbekend bord vertelt zelf wat het is, ook als er een stuk wegraakt", (await live(opens + 1)) && (await bars()) === "3,1", [await bars(), await status()]);
@@ -144,6 +173,21 @@ async function main(page: string, script: string, shots?: string) {
     check("firmware zonder beschrijving werkt ook", await live(opens + 2), await status());
     await js("fake.flags |= 32; fake.unplug(); fake.plug()");
     check("weer de DXC Mother", (await live(opens + 3)) && (await bars()) === "10,10", [await bars(), await status()]);
+    await click("settings");
+    check("aangesloten: het bord is alleen te lezen", (await js<boolean>(`${field("Bord")}.disabled`)) && (await get("Bord")) === "dxc-mother");
+    await js("window.keep = direk.patchText()");
+    await file("seed", [pin, far]);
+    check("een patch van een ander bord: het apparaat bepaalt het", (await status()).includes("hij was voor Daisy Seed, nu voor DXC Mother") && (await get("Bord")) === "dxc-mother" && !(await star()) && (await js<string>("direk.patchText()")).includes('"board": "dxc-mother"'), await status());
+    await js("fake.unplug()");
+    check("losgekoppeld: hetzelfde bord, weer te kiezen", (await until(`!${field("Bord")}.disabled`)) && (await get("Bord")) === "dxc-mother");
+    await set("Bord", "seed");
+    await js("window.gezegd = []; fake.plug()");
+    check("weer aangesloten: de patch gaat mee naar dat bord, met melding", (await until("gezegd.some((t) => t.includes('is nu voor DXC Mother (was Daisy Seed)'))")) && (await until("direk.session.ready")) && (await bars()) === "10,10", await js("gezegd"));
+    check("en klopt daar", await until("direk.view.hand.bad.size === 0"), await status());
+    await js("direk.openText(keep, 'traag.direk')");
+    await click("send");
+    check("en verder met de vorige patch", await until("direk.session.live && !direk.session.busy"), await status());
+    await click("settings");
 
     // ---- de balk onderin ----
     await idle();

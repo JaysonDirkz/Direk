@@ -1,8 +1,8 @@
 /** De vensters over de patch: instellingen van de Daisy, de meldingen en de hulp. */
-import { argNames, BANK, IF, LOOKUP_NODE, SPEC, SYSEX_TEXT, type Spec } from "./core";
+import { argNames, BANK, BOARD, BOARDS, IF, LOOKUP_NODE, SPEC, SYSEX_TEXT, type Spec } from "./core";
 import { DEFAULTS, type Session, type Settings } from "./session";
 
-const RATES = [16000, 32000, 48000, 96000], BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
+const BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
 const OVERLOAD = ["rafelig doorrekenen", "stilte"], LOG_MAX = 300;
 type Item = Node | string;
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: Item[]): HTMLElementTagNameMap[K] {
@@ -34,24 +34,28 @@ export class Panel {
   }
 }
 
-/** Instellingen: die van de patch (samplerate, blok, USB, hoe vaak waarden komen) en die van de Daisy. */
+/** Instellingen: die van de patch (bord, samplerate, blok, USB, hoe vaak waarden komen) en die van de Daisy. */
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, private session: Session, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement][], more: Node[] = []) {
+  constructor(box: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement][], more: Node[] = []) {
     super(box, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
+    const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);
     head("Bij deze patch");
+    this.select("Bord", "het bord waar de patch voor is: daar horen de audiokanalen en pinnen bij. Zit er een apparaat aan, dan bepaalt dat het bord",
+      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard, () => !!session.can);
     this.select("Samplerate", "de audio valt even stil; een hogere samplerate kost evenredig meer rekentijd", () => {
-      const r = session.can?.rates;
-      return (r?.length ? r : r ? [now().samplerate] : RATES).map((v) => [String(v), `${v / 1000} kHz`]);
+      const r = session.can?.rates ?? BOARD.audio.rates; // (wat er al staat blijft te zien, ook als dit bord het niet kan)
+      return sorted([...r, now().samplerate]).map((v) => [String(v), `${v / 1000} kHz`]);
     }, () => String(now().samplerate), (v) => session.set({ samplerate: Number(v) }));
     this.select("Blokgrootte", "een kort blok geeft minder vertraging, maar kost meer rekentijd", () => {
-      const [lo, hi] = session.can?.blocks ?? [8, 128], s = now().blocksize;
-      return [...new Set([...(session.can && !session.can.rates.length ? [] : BLOCKS.filter((b) => b >= lo && b <= hi)), s])].sort((a, b) => a - b).map((v) => [String(v), `${v} samples`]);
+      const [lo, hi] = session.can?.blocks ?? BOARD.audio.blocks;
+      return sorted([...(session.can && !session.can.rates.length ? [] : BLOCKS.filter((b) => b >= lo && b <= hi)), now().blocksize]).map((v) => [String(v), `${v} samples`]);
     }, () => String(now().blocksize), (v) => session.set({ blocksize: Number(v) }));
     this.select("USB-audio", "de Daisy als geluidskaart van de computer; bij een andere keuze is hij even weg", () => {
-      const s = now(), all = USB.some(([i, o]) => i === s.usb_in && o === s.usb_out) ? USB : [...USB, [s.usb_in, s.usb_out]];
+      const s = now(), some = (session.can ? session.can.flags & 16 : BOARD.features.includes("usb_audio")) ? USB : [[0, 0]];
+      const all = some.some(([i, o]) => i === s.usb_in && o === s.usb_out) ? some : [...some, [s.usb_in, s.usb_out]];
       return all.map(([i, o]) => [`${i} ${o}`, usbText(i, o)]);
     }, () => `${now().usb_in} ${now().usb_out}`, (v) => { const [usb_in, usb_out] = v.split(" ").map(Number); session.set({ usb_in, usb_out }); });
     const hz = el("input", { type: "number", min: "1", max: "100", step: "1" });
@@ -77,7 +81,7 @@ export class DaisyPanel extends Panel {
     this.box.append(el("label", { title }, label, input));
     this.rows.push(update);
   }
-  private select(label: string, title: string, options: () => [string, string][], value: () => string, set: (v: string) => void) {
+  private select(label: string, title: string, options: () => [string, string][], value: () => string, set: (v: string) => void, locked = () => false) {
     const s = el("select");
     let shown = "";
     s.onchange = () => { set(s.value); this.update(); };
@@ -86,6 +90,7 @@ export class DaisyPanel extends Panel {
       if (key !== shown) s.replaceChildren(...all.map(([v, text]) => el("option", { value: v, textContent: text })));
       shown = key;
       s.value = value();
+      s.disabled = locked();
     });
   }
   private check(label: string, title: string, value: () => boolean, set: (on: boolean) => void) {

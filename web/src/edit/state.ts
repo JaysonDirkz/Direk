@@ -279,6 +279,8 @@ export class State {
     this.boxes.clear();
     this.version++;
   }
+  /** Een ander bord: dezelfde patch, maar de pinnen kunnen er anders heten. */
+  newBoard() { this.changed(); }
   /** Na een wijziging die alleen deze box raakt (plek of maat). */
   protected touched(u: Uid) {
     this.boxes.delete(u);
