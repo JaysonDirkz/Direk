@@ -52,6 +52,24 @@ async function main(page: string, script: string, shots?: string) {
   const msg = () => js<string>("direk.cv.msg"), inside = async (uid: number, text: string) => { await js(`direk.run(() => direk.cv.enter(${uid}))`); await make(text, 300, 300); await js("direk.run(() => direk.cv.leave())"); };
   const state = (name: string, want: string) => until(`direk.states.get("${name}") === "${want}"`), echo = () => js<string>("at('A/modules/echo.direk').text"), count = (uid: number) => js<number>(`direk.cv.graph.node(${uid}).sub.nodes.size`);
   try {
+    // ---- voorbeelden ----
+    const list = () => js<string[]>("[...document.querySelectorAll('#menu button')].map((b) => b.firstChild.textContent)");
+    await js("document.getElementById('examples').click()");
+    const names = await list();
+    check("menu Voorbeelden", names.length > 10 && names[0] === "Eerste geluid", names);
+    await js("document.querySelector('#menu button').click()");
+    check("een voorbeeld openen", (await said("Eerste geluid.direk geopend")) && (await js<number>("direk.cv.root.nodes.size")) > 5, await status());
+    await make("noise", 900, 60);
+    await js("said = []; answer = false; document.getElementById('examples').click()");
+    await js("document.querySelectorAll('#menu button')[1].click()");
+    check("vraagt het als er iets niet opgeslagen is", (await js<number>("said.length")) === 1 && (await status()).includes("Eerste geluid") && (await js<string>("document.getElementById('path').textContent")).startsWith("Eerste geluid"), await status());
+    await js("answer = true; document.getElementById('examples').click()");
+    await js("[...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Mixer')).click()");
+    check("een voorbeeld voor een bord kiest dat bord", await until("direk.patchText().includes('\"board\": \"dxc-mother\"')"));
+    await js("document.getElementById('file').click()");
+    await js("document.querySelector('#menu [data-what=file_new]').click()");
+    await js("said = []");
+
     // ---- een los bestand ----
     const s = await make("slider 0 10", 60, 60);
     check("nog niet opgeslagen", (await js<string>("document.getElementById('path').textContent")).endsWith("*"));

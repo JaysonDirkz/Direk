@@ -1,8 +1,10 @@
 """Hulpmiddelen voor de Daisy-tests: C++-bibliotheek als subproces + float-referentie van de nodes."""
 import math
+import os
 import struct
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,7 +21,6 @@ def f32(x):
 
 def daisysp_dir():
     """De DaisySP-bron (map met Source/daisysp.h): $DAISYSP_DIR of de submodule; None als hij er niet is."""
-    import os
     for d in (os.environ.get("DAISYSP_DIR"), ROOT / "third_party" / "DaisySP"):
         if d and (Path(d) / "Source" / "daisysp.h").is_file():
             return Path(d)
@@ -43,12 +44,11 @@ def build_harness(dsp=False, defs=()):
         if d is None:
             raise RuntimeError("DaisySP niet gevonden: doe `git submodule update --init third_party/DaisySP`, of zet DAISYSP_DIR")
         src = sorted((d / "Source").rglob("*.cpp"))
-        objs = []
+        objs = [str(tmp / f"dsp{k}.o") for k in range(len(src))]
         # DaisySP los vertalen (zonder -Wall: niet onze waarschuwingen). _USE_MATH_DEFINES: MinGW (Windows) geeft M_E/M_PI anders niet bij -std=c++14
-        for k, f in enumerate(src):
-            o = tmp / f"dsp{k}.o"
-            subprocess.run(["g++", "-std=c++14", "-O1", "-c", "-D_USE_MATH_DEFINES", "-I", str(d / "Source"), "-I", str(d / "Source" / "Utility"), "-o", str(o), str(f)], check=True)
-            objs.append(str(o))
+        flags = ["g++", "-std=c++14", "-O1", "-c", "-D_USE_MATH_DEFINES", "-I", str(d / "Source"), "-I", str(d / "Source" / "Utility")]
+        with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as pool:
+            list(pool.map(lambda x: subprocess.run([*flags, "-o", x[0], str(x[1])], check=True), zip(objs, src)))
         # op de PC is er geen SDRAM: geef het grote deel van de pool 16 MB (veel delays), tenzij de test zelf iets kiest
         defs = list(defs) or ["DIREK_POOL_BIG_BYTES=16777216u"]
         cmd = cmd[:-1] + ["-DDIREK_DAISYSP", "-D_USE_MATH_DEFINES"] + [f"-D{d}" for d in defs] + ["-isystem", str(d / "Source"), str(lib / "Engine.cpp"), str(lib / "EngineDaisySP.cpp")] + objs

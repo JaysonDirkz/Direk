@@ -515,6 +515,7 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
 python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-patch, opslaan, dump/adopt (g++ voor de PC)
 python3 test/test_if.py           # de if-box: overslaan, vasthouden, nesten, validatie, blok == per sample
 python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, geheugenbudget op de Seed (DaisySP + arm-none-eabi-g++)
+python3 test/test_examples.py     # de voorbeeldpatches: compileren voor hun bord, draaien in de kern, en elke node komt erin voor (DaisySP, g++ voor de PC)
 python3 test/test_patchstore.py   # de complete patch in de meta
 python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (poort weg) stopt de leesthread
 python3 test/test_subfiles.py     # projectmappen en modules als bestand
@@ -536,6 +537,10 @@ bewerken wat er aan het programma verandert, en RESET alleen als de patch op het
 of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukken mee die veranderd zijn (`web/src/session.ts`). Het
 stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
 pagina zelf meteen bij in die tegels.
+
+De voorbeelden (`examples/*.direk`) zijn gewone patches: maak of wijzig ze in de app. De bestandsnaam geeft de volgorde en de naam in het menu
+(`NN Naam`, of `Seed N Naam` en `DXC N Naam` voor een enkel bord; het bord staat ook in het bestand). `tools/build_web.py` zet ze in de pagina.
+Een nieuwe node moet in minstens een voorbeeld zitten, anders faalt `test_examples.py`.
 
 GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware van elk bord (`seed` op de gewone
 libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.

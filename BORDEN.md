@@ -1,6 +1,6 @@
 # Bordbeschrijvingen en voorbeeldpatches
 
-Status: stap 1 (protocol 45), 2 en 3 zijn gebouwd, stap 4 nog niet.
+Status: stap 1 (protocol 45), 2, 3 en 4 zijn gebouwd.
 
 ## Doel
 - Elk bord vertelt zelf wat het is: naam, audiokanalen, pinnen en mogelijkheden. De app weet niets meer van een bepaald bord.
@@ -98,20 +98,23 @@ In de app staan ze onder Voorbeelden; openen maakt een kopie en stuurt nog niets
 | 2. Bediening | alle knoppen en schuiven, ook als matrix, met kromme, stappen en eigen naam; MIDI-learn |
 | 3. Rekenen | operatoren, expressies, `lookup`, `scale`, `selector` en `gate`, parameters |
 | 4. Synth | MIDI-noten, envelope, filter, pitchbend |
-| 5. Meerstemmig | `for`, `midi.keys`, bussen |
-| 6. Drums en sequencer | block-rate, tellers, matrix als patroon, MIDI-klok, DaisySP-drums |
-| 7. Effecten | audio-ingang, delay, feedback met `z`, DaisySP-effecten |
-| 8. Sampler | `buffer`, `bank`, `read`, `write`, looper, granular |
-| 9. Snaren en ruis | physical modeling, ruisbronnen |
-| 10. Modules | modules met eigen parameters, `if` die cpu spaart |
-| 11. MIDI uit | noten, cc, nrpn, sysex |
+| 5. Oscillatoren | alle oscillatoren naast elkaar |
+| 6. Meerstemmig | `for`, stemmen verdelen, bussen |
+| 7. Drums en sequencer | block-rate, tellers, matrix als patroon, MIDI-klok, zelf gemaakte snare en hihat |
+| 8. Drumklanken | DaisySP-drums, elk in een `if` zodat alleen de gekozen rekent |
+| 9. Effecten | audio-ingang, delay, DaisySP-effecten |
+| 10. Filters | DaisySP-filters, feedback met `z` |
+| 11. Sampler | `buffer`, `bank`, `read`, `write`, looper, granular |
+| 12. Snaren en ruis | physical modeling, ruisbronnen |
+| 13. Modules | modules met eigen parameters, `if` die cpu spaart |
+| 14. MIDI | noten, cc, nrpn en sysex, in en uit |
+| 15. USB-geluidskaart | geluidskaart voor de computer (`usb.*`) |
 
 | Alleen op | Laat zien |
 |---|---|
 | Daisy Seed | knop, potmeter en led op de pinnen (`digital.*`, `analog.*`) |
 | DXC Mother | mixer met 10 kanalen (`bus.audio.*`) |
-| DXC Mother | CV in en uit (`dc.*`) en de vrije pinnen |
-| DXC Mother | geluidskaart voor de computer (`usb.*`) |
+| DXC Mother | CV in en uit (uitgang en ingang 2 en hoger) en de vrije pinnen |
 
 **CI bewaakt ze.** Elk voorbeeld moet compileren voor elk bord waar het bij hoort, en in de kern een paar seconden draaien zonder ongeldige waarden.
 Een tweede controle eist dat **elke node die je kunt plaatsen in minstens een voorbeeld zit**. Een nieuwe node zonder voorbeeld maakt CI dus rood.
