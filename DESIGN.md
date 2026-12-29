@@ -519,7 +519,10 @@ of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukk
 stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
 pagina zelf meteen bij in die tegels.
 
-DaisySP staat in `$DAISYSP_DIR` of naast deze repository. Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
+GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware `examples/seed_basic` op de gewone libDaisy en een
+controle of `direk_types.h` en `NODES.md` bij `nodes.json` horen. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+
+DaisySP staat in `$DAISYSP_DIR`, naast deze repository of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.
 
 ## 7. Afspraken

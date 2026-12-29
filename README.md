@@ -28,7 +28,8 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), en de webpagina (`test_web.py`, `web/test/`)
 
-Direk heeft zelf geen submodules: je project levert libDaisy (en eventueel DaisySP) en verwijst naar `core/`.
+Gebruik je Direk in een eigen project, dan levert dat project libDaisy (en eventueel DaisySP) en verwijst het naar `core/`. De submodules in `third_party/`
+(gewone libDaisy en DaisySP) zijn alleen voor de tests en `examples/`; staan die twee naast deze repository, dan heb je de submodules niet nodig.
 
 ## Starten
 1. Bouw en flash een firmware die `core/` gebruikt (bijv. `examples/seed_basic/`, of je eigen project)
@@ -43,6 +44,16 @@ keer `npm ci --ignore-scripts` in `web/`).
 opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Installeer nieuwe app-versie. In Chrome, Edge en
 Brave verschijnt een knop Installeren: dan is het een app met een eigen venster en pictogram. Zet het adres van je website in `web/index.html`
 (`<meta name="website">`), dan heeft het losse `Direk.html` ook zo'n knop, die naar je website gaat. In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
+
+**Vanzelf bijwerken:** na elke wijziging op `main` draait GitHub de tests (`.github/workflows/ci.yml`). Slagen ze allemaal, dan bouwt hij de website met de
+firmware voor de DXC Mother uit de repository DaisyMultichannel; het resultaat staat als `website` bij die run. Online zetten staat uit tot je dit een keer instelt:
+1. Maak een sleutel met `ssh-keygen -t ed25519 -N "" -C direk-website -f website_key`.
+2. Zet de inhoud van `website_key.pub` in de repository `jaysondirkz.github.io` bij Settings > Deploy keys, met schrijfrechten.
+3. Zet de inhoud van `website_key` in de repository Direk bij Settings > Secrets and variables > Actions als secret `WEBSITE_KEY`, en gooi beide bestanden weg.
+4. Maak daar bij Variables een variabele `WEBSITE` met de waarde `aan`.
+
+De app en de firmware moeten hetzelfde protocol hebben, anders gaat er niets online. Na een protocolwijziging: eerst Direk op `main`, dan in DaisyMultichannel de submodule
+en de versie in `FirmwareId` bijwerken, en dan de taak `website` opnieuw starten.
 
 ### Firmware bijwerken
 De webpagina kan firmware meenemen en die op de Daisy zetten:
@@ -546,7 +557,7 @@ een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patc
 ## Tests
 Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
 
-- `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR` of naast deze repository), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
+- `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR`, naast deze repository of in `third_party/`), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
 - `python3 test/test_usb_audio.py`: USB-audio zonder hardware: de descriptors, en een minuut geluid met verschillende klokken en blokken zonder gat of sprong
 - `python3 test/test_daisy.py`: de bibliotheek (`test/harness7.cpp`, per sample, `test/sim7.py` met float-referenties): elke node tegen de referentie, audio in/uit, bus.audio.in/out, GPIO, kromme en stap, MIDI in/uit, learn,
   hot-patch, ongeldige programma's, programma > 255 bytes, u16-celadressen, opslaan/herstarten, dump -> adopt, CELLS bij een volle buffer. Vereist een `g++` voor de PC (niet de ARM-g++).

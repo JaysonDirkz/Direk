@@ -1,0 +1,144 @@
+# De tests bij elke pull request en op main. Slaagt alles op main, dan bouwt de laatste taak de website met de firmware erin, en
+# zet die online als de variabele WEBSITE op "aan" staat (zie README.md, "Op een website").
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gegenereerd:
+    name: gegenereerde bestanden
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: direk_types.h en NODES.md horen bij nodes.json
+        run: |
+          python3 tools/gen_header.py
+          python3 tools/gen_docs.py
+          git diff --exit-code
+
+  kern:
+    name: kern (${{ matrix.deel }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { deel: daisy, suites: daisy }
+          - { deel: daisysp, suites: daisysp }
+          - { deel: overig, suites: if patchstore link subfiles patchfile boxtext usb_audio }
+    steps:
+      - uses: actions/checkout@v7
+      - run: git submodule update --init --depth 1 third_party/DaisySP
+      - uses: ./.github/actions/arm-gcc              # het geheugenbudget van de Seed
+        if: matrix.deel == 'daisysp'
+      - run: |
+          fout=0
+          for t in ${{ matrix.suites }}; do
+            echo "::group::test_$t.py"
+            python3 "test/test_$t.py" || { fout=1; echo "::error::test_$t.py is mislukt"; }
+            echo "::endgroup::"
+          done
+          exit $fout
+
+  web:
+    name: web (${{ matrix.deel }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        deel: [compiler, pagina]
+    steps:
+      - uses: actions/checkout@v7
+      - run: git submodule update --init --depth 1 third_party/DaisySP
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+        working-directory: web
+      - name: Browsers mogen hun sandbox gebruiken
+        if: matrix.deel == 'pagina'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: python3 test/test_web.py ${{ matrix.deel }}
+
+  seed:
+    name: firmware met gewone libDaisy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/arm-gcc
+      - name: libDaisy en DaisySP
+        run: |
+          git submodule update --init --depth 1 third_party/DaisySP third_party/libDaisy
+          git -C third_party/libDaisy submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library
+          make -s -j4 -C third_party/DaisySP
+          make -s -j4 -C third_party/libDaisy
+      - run: make -j4 -C examples/seed_basic
+
+  website:
+    needs: [gegenereerd, kern, web, seed]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: { group: website }
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: Direk }
+      # De firmware van de DXC Mother staat in een eigen repository, met een eigen libDaisy. Hij wordt gebouwd met de Direk die daar vastligt.
+      - uses: actions/checkout@v7
+        with: { repository: JaysonDirkz/DaisyMultichannel, path: mch }
+      - uses: ./Direk/.github/actions/arm-gcc
+      - name: Firmware voor de DXC Mother
+        working-directory: mch
+        run: |
+          git submodule update --init --depth 1 Direk libDaisy DaisySP JasonDSP
+          app=$(jq .protocol_version ../Direk/shared/nodes.json) fw=$(jq .protocol_version Direk/shared/nodes.json)
+          if [ "$app" != "$fw" ]; then
+            echo "::error::De app heeft protocol $app en de firmware $fw. Werk in DaisyMultichannel de submodule Direk en de firmwareversie bij, en start deze taak opnieuw."
+            exit 1
+          fi
+          git -C libDaisy submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library
+          make -s -j4 -C DaisySP
+          make -s -j4 -C libDaisy
+          make -j4 -C projects/seed_mch_node
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: De pagina
+        working-directory: Direk
+        run: |
+          (cd web && npm ci --ignore-scripts)
+          python3 tools/build_web.py --site ../uit --firmware ../mch/projects/seed_mch_node/build/main.bin --bootloader ../mch/libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
+      - uses: actions/upload-artifact@v7
+        with: { name: website, path: uit }
+      - uses: actions/checkout@v7
+        if: vars.WEBSITE == 'aan' && github.ref == 'refs/heads/main'
+        with: { repository: JaysonDirkz/jaysondirkz.github.io, path: site, ssh-key: "${{ secrets.WEBSITE_KEY }}" }
+      - name: Online zetten
+        if: vars.WEBSITE == 'aan' && github.ref == 'refs/heads/main'
+        working-directory: site
+        run: |
+          mkdir -p direk
+          cp ../uit/* direk/
+          git add direk
+          git diff --cached --quiet && { echo "er is niets veranderd"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Direk: update from ${GITHUB_SHA::7}"
+          git push

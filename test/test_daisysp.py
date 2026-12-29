@@ -1,5 +1,5 @@
 """Tests voor de DaisySP-nodes: de echte C++-kern met DaisySP (-DDIREK_DAISYSP) gestuurd met de echte Python-compiler.
-Draaien:  python3 test/test_daisysp.py   (DaisySP: $DAISYSP_DIR, of een clone naast deze repository)
+Draaien:  python3 test/test_daisysp.py   (DaisySP: $DAISYSP_DIR, een clone naast deze repository, of de submodule in third_party/)
 """
 import math
 import struct
@@ -1132,7 +1132,7 @@ def test_lower_rate():
 
 def main():
     if daisysp_dir() is None:
-        print("DaisySP niet gevonden ($DAISYSP_DIR of ../DaisySP): alleen de test zonder DaisySP")
+        print("DaisySP niet gevonden ($DAISYSP_DIR, ../DaisySP of third_party/DaisySP): alleen de test zonder DaisySP")
         test_without_daisysp()
     else:
         test_without_daisysp()

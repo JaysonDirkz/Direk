@@ -18,9 +18,9 @@ def f32(x):
 
 
 def daisysp_dir():
-    """De DaisySP-bron (map met Source/daisysp.h): $DAISYSP_DIR, of DaisySP naast deze repository; None als hij er niet is."""
+    """De DaisySP-bron (map met Source/daisysp.h): $DAISYSP_DIR, DaisySP naast deze repository, of de submodule; None als hij er niet is."""
     import os
-    for d in (os.environ.get("DAISYSP_DIR"), ROOT.parent / "DaisySP", ROOT / "DaisySP"):
+    for d in (os.environ.get("DAISYSP_DIR"), ROOT.parent / "DaisySP", ROOT / "third_party" / "DaisySP"):
         if d and (Path(d) / "Source" / "daisysp.h").is_file():
             return Path(d)
     return None
@@ -41,7 +41,7 @@ def build_harness(dsp=False, defs=()):
     if dsp:
         d = daisysp_dir()
         if d is None:
-            raise RuntimeError("DaisySP niet gevonden: zet DAISYSP_DIR of clone DaisySP naast deze repository")
+            raise RuntimeError("DaisySP niet gevonden: doe `git submodule update --init third_party/DaisySP`, of zet DAISYSP_DIR")
         src = sorted((d / "Source").rglob("*.cpp"))
         objs = []
         # DaisySP los vertalen (zonder -Wall: niet onze waarschuwingen). _USE_MATH_DEFINES: MinGW (Windows) geeft M_E/M_PI anders niet bij -std=c++14
