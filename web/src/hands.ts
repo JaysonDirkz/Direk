@@ -31,7 +31,6 @@ export class Hands {
     c.addEventListener("pointerdown", (e) => this.down(e));
     c.addEventListener("pointermove", (e) => this.move(e));
     c.addEventListener("pointerup", (e) => this.up(e));
-    c.addEventListener("mouseup", (e) => { if (e.button === 1) e.preventDefault(); });     // (op Linux plakt de middelste knop anders het klembord)
     c.addEventListener("pointercancel", () => this.release());
     c.addEventListener("lostpointercapture", (e) => {  // de browser laat hem soms los terwijl de knop nog ingedrukt is
       if (e.buttons && (this.left || this.pan)) c.setPointerCapture(e.pointerId);
@@ -45,6 +44,9 @@ export class Hands {
     addEventListener("keydown", (e) => this.key(e));
     addEventListener("keyup", (e) => this.shift(e));
   }
+
+  /** De middelste of rechter knop is ingedrukt. */
+  get panning(): boolean { return !!this.pan; }
 
   private at(e: MouseEvent): [number, number] { return this.r.world(e.offsetX, e.offsetY); }
   private keys(e: MouseEvent | KeyboardEvent): Keys { return (this.hand.keys = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey }); }

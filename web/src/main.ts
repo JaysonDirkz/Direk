@@ -293,7 +293,7 @@ function choose(what: string) {
   });
 }
 let menuAt: [number, number] | null = null;            // waar het menu geopend is: daar komt wat je plakt
-new Hands(view, cv, hand, {
+const hands = new Hands(view, cv, hand, {
   run, choose, redraw,
   stop() { const { on } = learn; learn.stop("MIDI-learn gestopt"); return on; },
   menu(items, e) {
@@ -336,6 +336,7 @@ for (const kind of ["copy", "cut"] as const) {
 addEventListener("paste", (e) => {
   if (typing(e)) return;
   e.preventDefault();
+  if (hands.panning) return;                           // op Linux plakt Chrome bij het loslaten van de middelste knop, net voor de pagina dat ziet
   run(() => cv.paste(e.clipboardData?.getData("text/plain") ?? null, hand.mouse));
 });
 

@@ -252,6 +252,7 @@ async function main(page: string, script: string, shots?: string) {
       const buttons = button === "right" ? 2 : 4;
       await b.mouse("Pressed", 700, 500, { button, buttons });
       await b.mouse("Moved", 760, 530, { button, buttons });
+      await clip("paste");                             // (zoals Chrome op Linux bij het loslaten van de middelste knop)
       await b.mouse("Released", 760, 530, { button, buttons: 0 });
     }
     const v1 = await view();
