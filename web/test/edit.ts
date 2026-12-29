@@ -1,6 +1,6 @@
 /** Bewerken zonder venster: de handelingen op het canvas (web/src/edit), elk met wat eruit moet komen, en daarna lange reeksen willekeurige
  *  handelingen waarbij de patch heel moet blijven. Gebruik: node edit.mjs [aantal reeksen] */
-import { flatten, Graph, GraphError, linkKey, LinkSet, portName, portsOf, typeOf, type GraphDict, type Uid } from "../src/core";
+import { flatten, Graph, GraphError, linkKey, LinkSet, portName, portsOf, typeOf, type Gpio, type GraphDict, type Uid } from "../src/core";
 import { splitLabel, suggestions } from "../src/edit/boxes";
 import { Canvas, type Keys } from "../src/edit/mouse";
 import type { Point } from "../src/edit/geometry";
@@ -75,7 +75,27 @@ section("namen", () => {
   same("naam met een getal", [cv.graph.node(u).label, cv.text(u)], ["440 Hz", 'slider 0 10 "440 Hz"']);
   const a = cv.put_("audio.in 1 gitaar", 200, 40), d = cv.put_("dc.in 2 pedaal", 200, 90), p = cv.put_("digital.in 7 knop", 200, 140);
   same("IO met een naam", [a, d, p].map((k) => [typeOf(cv.graph.node(k)).name, cv.graph.node(k).args, cv.graph.node(k).label, cv.box(k).lines.join()]),
-    [["audio.in", [1], "gitaar", "audio.in 1 gitaar"], ["dc.in", [2], "pedaal", "dc.in 2 pedaal"], ["digital.in", [7], "knop", "digital.in 7 knop"]]);
+    [["audio.in", [1], "gitaar", "audio.in 1 gitaar"], ["dc.in", [2], "pedaal", "dc.in 2 pedaal"], ["digital.in", [7], "knop", "digital.in D7 up knop"]]);
+  const pin = (t: string) => { const c = new Desk(), k = c.put_(t, 40, 40), b = c.graph.node(k); return [b.args, b.label ?? "", c.text(k)]; };
+  for (const [t, args, label, shown] of [
+    ["analog.out D23", [0], "", "analog.out D23"], ["analog.out a7 cv", [1], "cv", "analog.out D22 cv"], ["analog.out 1", [1], "", "analog.out D22"], ["analog.out", [], "", "analog.out D23"],
+    ["analog.in D15", [0], "", "analog.in D15"], ["analog.in A11", [11], "", "analog.in D28"], ["digital.out d8", [8], "", "digital.out D8"], ["gpio.in A0 down", [15, -1], "", "digital.in D15 down"],
+    ["digital.in D7", [7], "", "digital.in D7 up"], ["digital.in D7 none voet", [7, 0], "voet", "digital.in D7 none voet"], ["digital.in 7 -1", [7, -1], "", "digital.in D7 down"],
+  ] as [string, unknown[], string, string][]) {
+    same(`pin ${t}`, pin(t), [args, label, shown]);
+    same(`pin ${t}: dezelfde tekst geeft hetzelfde`, pin(shown)[2], shown);
+  }
+  const ex = new Desk(), e = ex.put_("digital.in(D7, down) + analog.in(A0)", 40, 40);
+  same("pinnen in een expressie", [ex.graph.node(e).args[0], ex.text(e)], ["digital.in(7, -1) + analog.in(0)", "digital.in(D7, down) + analog.in(D15)"]);
+  const bad = new Desk();
+  bad.newBox(40, 40);
+  same("een pin die geen DAC heeft", [bad.commitEdit("analog.out D7"), bad.msg], [false, "analog.out kan niet op D7; wel op D23 (A8), D22 (A7)"]);
+  const pick = (t: string, free: Gpio | null = null) => ex.pinChoices(t, free).map((x) => x.join(": "));
+  same("lijst: de DAC-pinnen", pick("analog.out "), ["analog.out D22: A7", "analog.out D23: A8"]);
+  same("lijst: bezet staat achteraan", pick("analog.in D1").slice(0, 2).concat(pick("analog.in D1").at(-1)!), ["analog.in D16: A1", "analog.in D17: A2", "analog.in D15: A0, al gebruikt door analog.in"]);
+  same("lijst: alleen vrije pinnen", pick("digital.out ", { digital: 0b110, ain: 0, aout: 0 }), ["digital.out D1: ", "digital.out D2: "]);
+  same("lijst: pulls", ex.pinChoices("digital.in D8 ", null).map((x) => x[0]), ["digital.in D8 up", "digital.in D8 down", "digital.in D8 none"]);
+  same("lijst: niet bij een andere node", [pick("slider "), pick("digital.in"), pick("digital.in D7 up knop")], [[], [], []]);
   cv.sel = new Set([a]);
   cv.copy();
   cv.paste(null, [400, 400]);

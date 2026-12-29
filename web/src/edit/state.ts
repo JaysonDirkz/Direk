@@ -1,8 +1,8 @@
 /** De toestand van het canvas: de patch, wat er open en geselecteerd is, ongedaan maken, en waar alles zit. Zonder scherm,
  *  dus los te testen. change.ts bewerkt, mouse.ts is de muis. */
 import {
-  cmpSeq, Graph, gridCells, linkKey, LinkSet, LIM, placeOf, pruneAll, sameLink, shapeOf, shareModules, sorted, sortedJson, stateIndex, SYSTEM_CONSTS, LOOKUP, typeOf, valueAt, walkFids,
-  type Arg, type Cell, type GNode, type GraphDict, type Link, type Uid,
+  cmpSeq, Graph, gridCells, linkKey, LinkSet, LIM, pinChoices, pinNumber, placeOf, pruneAll, sameLink, shapeOf, shareModules, sorted, sortedJson, stateIndex, SYSTEM_CONSTS, LOOKUP, typeOf, valueAt, walkFids,
+  type Arg, type Cell, type GNode, type Gpio, type GraphDict, type Link, type Uid,
 } from "../core";
 import { enter, limitsOf, makeBox, numField, opens, rootPlace, tagRect, valueOf, wraps, type Box, type Part, type Pin, type Place, type Rect, type Scene, type Wire } from "../view/layout";
 import { along, bend } from "../view/paint";
@@ -157,6 +157,20 @@ export class State {
       for (const [w] of body.matchAll(NAME)) if (!assigned.has(w) && !LOOKUP.has(w.toLowerCase()) && !FREE_NOT.has(w)) known.add(w);
     }
     return [...loop, ...sorted([...known].filter((k) => !loop.includes(k)))];
+  }
+
+  /** De pinnen en pulls die achter een GPIO-node te kiezen zijn; bij een pin die een andere box al gebruikt staat welke. */
+  pinChoices(text: string, free: Gpio | null): [string, string][] {
+    const used = new Map<number, string>(), skip = this.edit?.uid ?? null, here = this.graph;
+    const walk = (g: Graph) => {
+      for (const [u, n] of g.nodes) {
+        const pin = g === here && u === skip ? null : pinNumber(n);
+        if (pin !== null) used.set(pin, `${typeOf(n).name}${n.label ? ` ${n.label}` : ""}`);
+        if (n.sub && !(g === here && u === skip)) walk(n.sub);
+      }
+    };
+    walk(this.root);
+    return pinChoices(text, used, free);
   }
 
   // ---- ongedaan maken --------------------------------------------------------------------------------------------------------

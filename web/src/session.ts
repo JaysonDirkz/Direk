@@ -57,6 +57,8 @@ export class Session {
   log = { cells: 0, compiles: 0, sent: 0, retries: 0, readMs: 0 };   // voor de test
   private isLive = false;
   private device = new Device();
+  /** Welke pinnen de firmware vrijgeeft; null: niet verbonden geweest. */
+  get gpio() { return this.device.gpio; }
   private offline = new Device();                      // om te controleren zonder Daisy
   private sent: Compiled | null = null;                // wat er op de Daisy draait, als wij het gestuurd of gelezen hebben
   private dirty = false;                               // het programma is veranderd en nog niet gestuurd

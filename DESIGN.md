@@ -96,6 +96,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     box). Geforceerd sample-rate: nooit in het blokdeel, en wat erop volgt dus ook niet. Geforceerd block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert de laatste
     sample van de vorige tick). Niet block-rate te forceren: DaisySP, `audio.in`, `audio.out`, `meter` en de interne blok-typen (`can_force` in
     `nodespec.py`). Een module-, expressie-, loop- of macrobox geeft zijn rate door aan alles erin zonder eigen rate.
+  - **Een GPIO-pin heet in de box zoals op de pinout** (`analog.out D23`, `digital.in D7 up`): de nummers van de chip (DAC 0 is D23, 1 is D22) onthoudt niemand. Alleen de tekst kent de
+    namen (`web/src/core/pins.ts`); het bestand en de Daisy houden het nummer, dus daar verandert niets.
   - **GPIO is altijd block-rate** (`digital.in/out`, `analog.in/out`), ook niet naar sample-rate te forceren: een pin per sample lezen of zetten kost te veel en heeft geen
     vaste maat (de ADC loopt zelf door). `validate()` weigert ze buiten het blokdeel. Een audio-ingang op `digital.out` levert de laatste sample van de vorige tick.
   - **Tijd per rate:** een box rekent in de samples van zijn eigen rate. Hz is overal gelijk: een geforceerde `phasor`/`lfo` stapt met de

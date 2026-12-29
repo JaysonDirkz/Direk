@@ -1,5 +1,5 @@
 /** Tekst en maten van boxes. */
-import { argValue, boxToText, firstStr, isExpr, portNr, SYSEX_TEXT, type Arg, type GNode, type Spec } from "../core";
+import { argValue, boxToText, firstStr, isExpr, numbersToPins, pinArgs, portNr, SYSEX_TEXT, type Arg, type GNode, type Spec } from "../core";
 
 export const CHAR_W = 7, TEXT_PAD = 5, WRAP_PAD = 5, BOX_H = 20, LINE_H = 14, MIN_W = 36, NUM_W = 62, NUM_MIN = 28, KNOB_HEAD = 16;
 export const FONT_PX = CHAR_W / 0.60205;               // DirekMono (DejaVu Sans Mono): een teken is 0,602 van de lettermaat breed
@@ -30,7 +30,7 @@ export function fmtG(v: number, p = 6): string {
 const fmtArg = (a: Arg | undefined): string => (isExpr(a) ? a.expr.replaceAll(" ", "") : typeof a === "string" ? a : fmtG(Number(argValue(a ?? 0))));
 
 function boxText(spec: Spec, args: Arg[]): string {
-  if (spec.kind === "expr") return String(args[0] ?? "");
+  if (spec.kind === "expr") return numbersToPins(String(args[0] ?? ""));
   if (spec.kind === "comment") return args[0] ? `// ${args[0]}` : "//";
   if (spec.name === "const") return fmtArg(args.length ? args[0] : spec.args[0].default);
   if (spec.kind === "param") return [String(args[0] ?? "?"), ...args.slice(1, 2).map(fmtArg)].join(" ");
@@ -39,8 +39,8 @@ function boxText(spec: Spec, args: Arg[]): string {
     const nr = portNr({ args }), name = firstStr({ args });
     return [spec.name === "inlet" ? "in" : "out", ...(nr === null ? [] : [String(nr)]), ...(name ? [name] : [])].join(" ");
   }
-  if (args.some((a) => a === null) || spec === SYSEX_TEXT) return boxToText(spec, args);
-  return [spec.name, ...args.map(fmtArg)].join(" ");
+  if (args.some((a) => a === null) || spec === SYSEX_TEXT) return numbersToPins(boxToText(spec, args));
+  return numbersToPins([spec.name, ...pinArgs(spec, args).map(fmtArg)].join(" "));
 }
 
 /** De naam die je een box zelf gaf, zoals je hem achteraan typt: met aanhalingstekens waar hij anders een getal zou zijn. */

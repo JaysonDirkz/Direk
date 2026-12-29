@@ -1,6 +1,6 @@
 /** Bewerken: boxen in draden zetten, verwijderen, kopieren, modules maken en uitklappen, uitlijnen, en de tekst van een box. */
 import {
-  canForce, codeModule, contentHash, copyDef, empty, EXPR, exprGraph, Graph, gridWords, LinkMap, LinkSet, LOOKUP, named, newSub, numberPorts, PARAM, portName, portsOf, pyParse, reloadSub, renameName, renumberCells,
+  canForce, codeModule, contentHash, copyDef, empty, EXPR, exprGraph, Graph, gridWords, LinkMap, LinkSet, LOOKUP, named, newSub, numberPorts, PARAM, pinsToNumbers, portName, portsOf, pyParse, reloadSub, renameName, renumberCells,
   snapValue,  sortBy, sorted, sortedJson, subName, subState, substExpr, sumNames, SYSTEM_CONSTS, TextError, typeOf, walkPatchers,
   type Arg, type Expr, type GNode, type Learn, type Link, type Rate, type Spec, type SubFiles, type SubState, type Uid,
 } from "../core";
@@ -560,7 +560,7 @@ export class Changes extends State {
     const n = this.graph.node(u), [x, y] = n.pos!;
     this.sel = new Set([u]);
     this.msg = "";
-    const plain = textOf(n, typeOf(n)), text = n.label && splitLabel(plain, this.names())[1] !== n.label ? textOf(n, typeOf(n), true) : plain;
+    const plain = textOf(n, typeOf(n)), text = n.label && splitLabel(pinsToNumbers(plain, this.names()), this.names())[1] !== n.label ? textOf(n, typeOf(n), true) : plain;
     this.edit = { uid: u, x, y, text, insert: null };
   }
   cancelEdit() { this.edit = null; }
@@ -583,6 +583,7 @@ export class Changes extends State {
   }
 
   private read(text: string, ed: Edit): Typed {
+    text = pinsToNumbers(text, this.names());
     const sub = this.subText(text, ed);
     if (sub) return sub;
     const [body, label] = splitLabel(text, this.names()), [spec, args] = parseBoxText(body, this.names(body));

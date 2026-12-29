@@ -125,7 +125,7 @@ const view = new Renderer($<HTMLCanvasElement>("c"), {
   view: (f, extra) => session.view(f, extra), cells: (g, l) => session.wireCells(g, l), moved: (c) => session.moved[c] ?? -Infinity,
   get learning() { return learn.here; }, cost, unsynced: (b) => !!SUB_TEXT[stateOf(b) ?? "ok"],
 }, cv, hand, tiles, redraw);
-const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run), menu = new Menu($("menu"), choose);
+const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run, () => session.gpio), menu = new Menu($("menu"), choose);
 
 /** Rekentijd per box, uitgerekend zolang de meting en de tekening dezelfde zijn. */
 let costFor: [unknown, number, Map<Uid, number | null>] = [null, -1, new Map()];

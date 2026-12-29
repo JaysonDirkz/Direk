@@ -2968,11 +2968,11 @@
     {
      "name": "pull",
      "default": 1,
-     "doc": "1 = pull-up (los = 1, knop naar massa = 0), -1 = pull-down, 0 = geen"
+     "doc": "up (1) = pull-up (los = 1, knop naar massa = 0), down (-1) = pull-down, none (0) = geen"
     }
    ],
    "immlen": 1,
-   "doc": "digitale pin D0..D30 van de Daisy Seed lezen: 1 = hoog, 0 = laag. Tweede argument: 1 pull-up (standaard; een knop naar massa geeft dan 0), -1 pull-down, 0 geen. Altijd block-rate, zonder ontdendering",
+   "doc": "digitale pin D0..D30 van de Daisy Seed lezen: 1 = hoog, 0 = laag. Achter de pin: up = pull-up (standaard; een knop naar massa geeft dan 0), down = pull-down, none = geen. Altijd block-rate, zonder ontdendering",
    "out": "1 of 0",
    "id": 111
   },
@@ -3026,7 +3026,7 @@
     "io": "aout",
     "default": 0
    },
-   "doc": "analoge uitgang van de Daisy Seed (de DAC van de chip, 12 bit): 0..1 wordt 0..3,3 V; geeft v door. 0 = DAC OUT 1 (pin A8/D23), 1 = DAC OUT 2 (pin A7/D22). Altijd block-rate",
+   "doc": "analoge uitgang van de Daisy Seed (de DAC van de chip, 12 bit): 0..1 wordt 0..3,3 V; geeft v door. Alleen op D23 (A8, DAC OUT 1) en D22 (A7, DAC OUT 2). Altijd block-rate",
    "out": "v (gaat ook naar de pin)",
    "id": 114
   },

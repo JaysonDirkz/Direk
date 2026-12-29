@@ -28,7 +28,7 @@ select, input { font: inherit; color: inherit; background: #272a31; border: 1px 
 canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; height: calc(100% - 58px); touch-action: none; }
 #tekst { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; border: 1px solid #e6cf9c; border-radius: 0; background: #14161a; color: #e4e7ee; font-family: DirekMono, monospace; resize: none; overflow: hidden; outline: none; white-space: pre; }
 #keuze, #menu, #uitleg { position: absolute; z-index: 3; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; }
-#keuze { max-width: 700px; } #keuze div { padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #8f97a8; } #keuze b { color: #e4e7ee; font-weight: normal; } #keuze i { font-style: normal; font-size: 11px; }
+#keuze { max-width: 700px; max-height: 260px; overflow-y: auto; } #keuze div { padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #8f97a8; } #keuze b { color: #e4e7ee; font-weight: normal; } #keuze i { font-style: normal; font-size: 11px; }
 #keuze div:hover, #keuze .nu { background: #3a3f4a; }
 #menu { padding: 4px 0; } #menu button { display: flex; justify-content: space-between; gap: 28px; width: 100%; background: none; border-radius: 0; padding: 4px 12px; } #menu button:hover:enabled { background: #3a3f4a; }
 #menu kbd { font: inherit; color: #8f97a8; } #menu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 4px 0; }

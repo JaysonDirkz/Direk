@@ -79,7 +79,7 @@ ingedrukt altijd de draden).
   annuleert. Ongeldige tekst blijft open met een melding; klik je ernaast, dan vervalt ongeldige tekst.
 - **Keuzelijst**: zodra je de naam typt klapt een lijst met passende nodes en modules uit (met argumentnamen en uitleg). Pijltjes of klik kiezen, Tab neemt de
   naam over zodat je de argumenten typt; nog een Tab bevestigt de box.
-- **Eigen naam achteraan:** `slider 0 1 volume`, `audio.in 2 gitaar`, `midi.cc 1 74 filter`, `digital.in 7 voetschakelaar`. Alle bediening en alle in- en uitgangen
+- **Eigen naam achteraan:** `slider 0 1 volume`, `audio.in 2 gitaar`, `midi.cc 1 74 filter`, `digital.in D7 voetschakelaar`. Alle bediening en alle in- en uitgangen
   (audio, USB, MIDI, GPIO) kunnen er een hebben. Hij begint bij het eerste woord dat geen getal of bekende parameter is; begint hij wel zo, zet hem dan tussen
   aanhalingstekens (`slider 0 1 "3 dB"`). Bij bediening staat hij in een strook boven de box (daar pak je de box ook vast), bij in- en uitgangen in de tekst. De
   naam doet verder niets. Een matrix heeft zijn naam vooraan, die geldt ook voor `read` en `write`.
@@ -114,9 +114,11 @@ ingedrukt altijd de draden).
   gelijkspanning. Kanaal 2 t/m 9 (de andere codec) zijn **DC-gekoppeld** en dus ook bruikbaar voor CV. Daarom zijn er ook namen die dat zeggen: `ac.in 1`, `ac.in 2`, `ac.out 1`, `ac.out 2` zijn
   audiokanaal 0 en 1, en `dc.in 1` t/m `8` en `dc.out 1` t/m `8` zijn kanaal 2 t/m 9 (deze tellen vanaf 1). De uitleg bij de muis zegt bij `audio.in` ook wat het is.
 - **GPIO, de pinnen van de Daisy Seed:** altijd een keer per blok, dus niet voor audio.
-  - `digital.in 7`: pin D7 als ingang, 0 of 1. Gewoon staat de pull-up aan (een knop naar massa geeft 0 als je drukt); `digital.in 7 -1` kiest de pull-down, `digital.in 7 0` geen.
-  - `digital.out 8`: pin D8, hoog (3,3 V) zolang de ingang boven 0 is. `gpio.in` en `gpio.out` zijn andere namen voor deze twee.
-  - `analog.in 0`: ADC-pin A0 (D15), 0..1 voor 0..3,3 V. `analog.out 0`: DAC-pin (D23, of `analog.out 1`: D22), 0..1.
+  - De pin heet zoals op de pinout: `D7`, of `A0` voor een analoge. Achter de naam van de node verschijnt een lijst met de pinnen die kunnen, met erbij welke je al gebruikt.
+    Een kaal nummer mag ook nog (`analog.out 0` wordt `analog.out D23`).
+  - `digital.in D7`: pin D7 als ingang, 0 of 1. Gewoon staat de pull-up aan (`up`: een knop naar massa geeft 0 als je drukt); `digital.in D7 down` kiest de pull-down, `digital.in D7 none` geen.
+  - `digital.out D8`: pin D8, hoog (3,3 V) zolang de ingang boven 0 is. `gpio.in` en `gpio.out` zijn andere namen voor deze twee.
+  - `analog.in D15` (of `A0`): een ADC-pin, 0..1 voor 0..3,3 V. `analog.out D23` of `analog.out D22`: de twee DAC-pinnen, 0..1.
   - Een pin kan maar een ding tegelijk, en alleen als de firmware hem niet zelf gebruikt; anders zegt de editor dat bij de box. De uitleg bij de muis noemt de pin.
     In je eigen firmware: zie [core/README.md](core/README.md).
 - **Getalbox** (`num`, of `num min max` met grenzen): zonder draad op zijn ingang stel je er een getal mee in: sleep verticaal over een cijfer, of typ een getal zoals in Max/Pd: kies de box, typ cijfers (`.`, `-` vooraan) en druk Enter; de waarde wordt begrensd op de grenzen, Esc of een klik elders annuleert. De linker- en bovenrand slepen de box, en Ctrl+slepen overal.
