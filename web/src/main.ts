@@ -1,5 +1,5 @@
 /** De webpagina van Direk: een patch bekijken, bedienen en bewerken, op de Daisy of uit een bestand. Alles zit in een HTML-bestand (tools/build_web.py). */
-import { dumps, firstSubs, Graph, GraphError, LIM, loads, SETTINGS, sortedJson, SUB_DIR, SUB_TEXT, subName, subStates, typeOf, type SubState, type Uid } from "./core";
+import { dumps, firstSubs, Graph, GraphError, LIM, loads, SETTINGS, sortedJson, SUB_TEXT, subName, subStates, typeOf, type SubState, type Uid } from "./core";
 import { Canvas } from "./edit/mouse";
 import type { UsbLike } from "./dfu";
 import { Firmware, type Bundle } from "./firmware";
@@ -9,7 +9,7 @@ import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
 import { choice, contextMenu, editMenu, fileMenu, Menu } from "./menu";
 import { DaisyPanel, el, Help, Log } from "./panels";
-import { EXT, patchesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
+import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
 import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
 import { Setup } from "./setup";
 import { TextField } from "./textfield";
@@ -125,7 +125,7 @@ const view = new Renderer($<HTMLCanvasElement>("c"), {
   view: (f, extra) => session.view(f, extra), cells: (g, l) => session.wireCells(g, l), moved: (c) => session.moved[c] ?? -Infinity,
   get learning() { return learn.here; }, cost, unsynced: (b) => !!SUB_TEXT[stateOf(b) ?? "ok"],
 }, cv, hand, tiles, redraw);
-const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run), menu = new Menu($("menu"), choose);
+const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run, () => session.gpio), menu = new Menu($("menu"), choose);
 
 /** Rekentijd per box, uitgerekend zolang de meting en de tekening dezelfde zijn. */
 let costFor: [unknown, number, Map<Uid, number | null>] = [null, -1, new Map()];
@@ -141,7 +141,7 @@ function cost(b: Box): number | null {
   return v;
 }
 
-// ---- hoe de subpatches zich verhouden tot hun bestanden ----
+// ---- hoe de modules zich verhouden tot hun bestanden ----
 let states = new Map<string, SubState>(), statesFor = "", statesTimer = 0;
 const stateOf = (b: Box) => (b.spec.kind === "sub" ? states.get(subName(b.n) ?? "") : undefined);
 function compare() {
@@ -158,11 +158,11 @@ let polling = false;
 setInterval(async () => {                              // ook een ander programma kan een bestand veranderen
   if (!project.active || document.hidden || polling) return;
   polling = true;
-  try { await project.poll(); } catch (e) { status(`${SUB_DIR} is niet te lezen: ${(e as Error).message}`, true); project.loose(project.file); }
+  try { await project.poll(); } catch (e) { status(`${project.dir} is niet te lezen: ${(e as Error).message}`, true); project.loose(project.file); }
   polling = false;
   if (!cv.drag) compare();
 }, 1000);
-/** Achter een melding: welke subpatches niet gelijk lopen met hun bestand. */
+/** Achter een melding: welke modules niet gelijk lopen met hun bestand. */
 const syncNote = (all: Map<string, SubState>): string => {
   const off = [...all].filter(([, s]) => SUB_TEXT[s]).sort();
   return off.length ? `; niet gelijk: ${off.map(([k, s]) => `${k} (${SUB_TEXT[s]})`).join(", ")}: rechtsklik op de box` : "";
@@ -200,7 +200,7 @@ function buttons() {
 const shown = { path: "", version: -1, crumbs: "", msg: "" };
 function refresh(all = false) {
   const path = String(cv.path);
-  if (path !== shown.path) {                           // een subpatch in of uit
+  if (path !== shown.path) {                           // een module in of uit
     const deeper = cv.path.length > (shown.path ? shown.path.split(",").length : 0);
     if (deeper) views.push([view.x, view.y, view.z]);
     scene = cv.scene();
@@ -230,6 +230,13 @@ function crumbs() {
     b.onclick = () => run(() => { while (cv.path.length > k) cv.leave(); });
     return k ? ["/", b] : [b];
   }));
+  if (!cv.path.length) return;
+  const back = document.createElement("button");       // uit de module, een stap terug
+  back.id = "terug";
+  back.textContent = "\u2190 Terug";
+  back.title = "uit deze module (Esc of Backspace)";
+  back.onclick = () => run(() => cv.leave());
+  $("path").prepend(back);
 }
 
 /** Voert een bewerking uit en laat de gevolgen zien: op het scherm en op de Daisy. Gaat er iets mis, dan blijft de patch zoals hij was. */
@@ -438,7 +445,7 @@ async function openHandle(h: FileHandle) {
   project.loose(h);
   openText(text, h.name);
 }
-/** Schrijft de patch, en in een project ook de subpatches die nieuw of hier veranderd zijn. */
+/** Schrijft de patch, en in een project ook de modules die nieuw of hier veranderd zijn. */
 async function writePatch(h: FileHandle) {
   const left = await project.saveSubs(cv.root);
   await writeText(h, patchText());
@@ -449,7 +456,7 @@ async function writePatch(h: FileHandle) {
   statesFor = "";
   compare();
   refresh();
-  status(`${name} opgeslagen${project.active ? ` met ${SUB_DIR}` : ""}${syncNote(left)}`, left.size > 0);
+  status(`${name} opgeslagen${project.active ? ` met ${project.dir}` : ""}${syncNote(left)}`, left.size > 0);
 }
 async function saveLoose() {
   if (!pickers.showSaveFilePicker) { download(patchText()); markSaved(); return refresh(); }
@@ -457,12 +464,12 @@ async function saveLoose() {
   project.loose();
   await writePatch(h);
 }
-/** In een map met subpatchers/ komt de patch erin; anders maken we er een map met zijn naam in. */
+/** In een map met modules/ komt de patch erin; anders maken we er een map met zijn naam in. */
 async function saveProject() {
   if (!pickers.showDirectoryPicker) return saveLoose();
   let dir = await pickers.showDirectoryPicker({ mode: "readwrite" });
-  const there = async (f: Promise<unknown>) => f.then(() => true, (e: Error) => { if (e.name === "NotFoundError") return false; throw e; });
-  const inside = await there(dir.getDirectoryHandle(SUB_DIR)), typed = prompt(inside ? `Naam van de patch in project ${dir.name}:` : `Naam van de patch (er komt een map met die naam in ${dir.name}):`, stem(name))?.trim();
+  const inside = !!(await modulesIn(dir)), there = async (f: Promise<unknown>) => f.then(() => true, (e: Error) => { if (e.name === "NotFoundError") return false; throw e; });
+  const typed = prompt(inside ? `Naam van de patch in project ${dir.name}:` : `Naam van de patch (er komt een map met die naam in ${dir.name}):`, stem(name))?.trim();
   if (!typed) return;
   const clean = stem(typed).replace(/[<>:"/\\|?*]/g, "_"), file = clean + EXT;
   if (!inside) dir = await dir.getDirectoryHandle(clean, { create: true });
@@ -476,7 +483,7 @@ async function subToFile() {
   if (!sub || !firstSubs(cv.root).has(sub)) return;
   await project.saveOne(cv.root, sub);
   compare();
-  status(`'${sub}' opgeslagen in ${SUB_DIR} (het bestand is overschreven)`);
+  status(`'${sub}' opgeslagen in ${project.dir} (het bestand is overschreven)`);
 }
 async function files(what: string) {
   if (cv.edit) run(() => cv.finishEdit(field.text));

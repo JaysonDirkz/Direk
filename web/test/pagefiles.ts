@@ -1,4 +1,4 @@
-/** Bestanden in de webpagina, met een nagemaakte schijf: los bestand, projectmap met subpatchers/ (zoals test/test_subfiles.py), en erin slepen.
+/** Bestanden in de webpagina, met een nagemaakte schijf: los bestand, projectmap met modules/ (zoals test/test_subfiles.py), en erin slepen.
  *  node pagefiles.mjs Direk.html fakedaisy.js [map voor schermafdrukken] */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -50,7 +50,7 @@ async function main(page: string, script: string, shots?: string) {
   /** Een box typen; geeft zijn nummer, of 0 met de melding in cv.msg. */
   const make = (text: string, x: number, y: number) => js<number>(`(() => { const cv = direk.cv; let ok; direk.run(() => { cv.newBox(${x}, ${y}); ok = cv.commitEdit(${JSON.stringify(text)}); }); if (!ok) { const m = cv.msg; direk.run(() => cv.cancelEdit()); cv.msg = m; return 0; } return Math.max(...cv.graph.nodes.keys()); })()`);
   const msg = () => js<string>("direk.cv.msg"), inside = async (uid: number, text: string) => { await js(`direk.run(() => direk.cv.enter(${uid}))`); await make(text, 300, 300); await js("direk.run(() => direk.cv.leave())"); };
-  const state = (name: string, want: string) => until(`direk.states.get("${name}") === "${want}"`), echo = () => js<string>("at('A/subpatchers/echo.direk').text"), count = (uid: number) => js<number>(`direk.cv.graph.node(${uid}).sub.nodes.size`);
+  const state = (name: string, want: string) => until(`direk.states.get("${name}") === "${want}"`), echo = () => js<string>("at('A/modules/echo.direk').text"), count = (uid: number) => js<number>(`direk.cv.graph.node(${uid}).sub.nodes.size`);
   try {
     // ---- een los bestand ----
     const s = await make("slider 0 10", 60, 60);
@@ -80,8 +80,8 @@ async function main(page: string, script: string, shots?: string) {
     const ea = await make("echo wrap(in(0), , 100) * 0.5", 60, 60);
     await js("pick = disk; typed = 'A'");
     await file("file_as");
-    check("nieuw project: map, patch en subpatchers", (await said("opgeslagen met subpatchers")) && (await js("!!at('A/A.direk') && !!at('A/subpatchers/echo.direk')")), await status());
-    check("subpatch gelijk aan zijn bestand", await state("echo", "ok"));
+    check("nieuw project: map, patch en modules", (await said("opgeslagen met modules")) && (await js("!!at('A/A.direk') && !!at('A/modules/echo.direk')")), await status());
+    check("module gelijk aan zijn bestand", await state("echo", "ok"));
     check("in het bestand geen standen of synced", !(await echo()).includes("synced") && (await js<string>("at('A/A.direk').text")).includes("synced"));
     await js("pick = at('A'); typed = 'A'; answer = false; direk.project.file = null");
     await file("file_as");
@@ -96,14 +96,14 @@ async function main(page: string, script: string, shots?: string) {
     check("in een bestaand project", (await said("B.direk opgeslagen")) && (await js("!!at('A/B.direk') && !at('A/B')")), await status());
     await js("direk.run(() => direk.cv.newBox(300, 60))");
     await b.cmd("Input.insertText", { text: "ec" });
-    check("suggesties uit subpatchers", (await js<string>("document.getElementById('keuze').textContent")).includes("echo"));
+    check("suggesties uit modules", (await js<string>("document.getElementById('keuze').textContent")).includes("echo"));
     await js("direk.run(() => direk.cv.cancelEdit())");
     const eb = await make("echo", 300, 60);
     check("[echo] uit het bestand", eb > 0 && (await count(eb)) > 3 && (await state("echo", "ok")), await msg());
     await inside(eb, "+ 1");
     check("hier veranderd: lokaal", await state("echo", "lokaal"), await js("direk.states.get('echo')"));
     await key("s", 2);
-    check("opslaan schrijft het bestand", (await state("echo", "ok")) && (await until("at('A/subpatchers/echo.direk').writes === 2")));
+    check("opslaan schrijft het bestand", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 2")));
 
     // ---- terug naar A: het bestand is nieuwer ----
     await js("pick = at('A')");
@@ -126,8 +126,8 @@ async function main(page: string, script: string, shots?: string) {
     await key("z", 2);
     check("Ctrl+Z: weer de eigen versie", (await state("echo", "beide")) && (await count(ea)) === mine);
     await js(`direk.cv.sel = new Set([${ea}]); direk.choose("sub_tofile")`);
-    check("opslaan naar bestand", (await state("echo", "ok")) && (await until("at('A/subpatchers/echo.direk').writes === 3")), await status());
-    await js(`(() => { const f = at("A/subpatchers/echo.direk"); f.set(f.text.replace('"args": [100]', '"args": [50]').replace("100", "50")); })()`);
+    check("opslaan naar bestand", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 3")), await status());
+    await js(`(() => { const f = at("A/modules/echo.direk"); f.set(f.text.replace('"args": [100]', '"args": [50]').replace("100", "50")); })()`);
     check("een ander programma verandert het bestand: vanzelf nieuwer", await state("echo", "nieuwer"), await echo());
 
     // ---- namen die al een bestand zijn ----
@@ -137,11 +137,11 @@ async function main(page: string, script: string, shots?: string) {
     await said("A.direk geopend");
     await js("(() => { const cv = direk.cv; cv.sel = new Set(cv.graph.nodes.keys()); direk.run(() => cv.deleteSelection()); })()");
     check("[echo code] als echo al een bestand is: melding", !(await make("echo wrap(in(0), , 5)", 60, 60)) && (await msg()).includes("bestand"), await msg());
-    check("[echo 1 + 2] (een parameter): melding", !(await make("echo 1 + 2", 60, 60)) && (await msg()).includes("subpatch"), await msg());
-    await js("(async () => { const f = await at('A/subpatchers').getFileHandle('metro.direk', { create: true }); f.set(at('A/subpatchers/echo.direk').text); })()");
+    check("[echo 1 + 2] (een parameter): melding", !(await make("echo 1 + 2", 60, 60)) && (await msg()).includes("module"), await msg());
+    await js("(async () => { const f = await at('A/modules').getFileHandle('metro.direk', { create: true }); f.set(at('A/modules/echo.direk').text); })()");
     await until("direk.project.names().includes('metro')");
     const m = await make("metro", 60, 60);
-    check("[metro] met een bestand metro: de subpatch, niet de oude nodenaam", (await js(`!!direk.cv.graph.node(${m}).sub`)), await msg());
+    check("[metro] met een bestand metro: de module, niet de oude nodenaam", (await js(`!!direk.cv.graph.node(${m}).sub`)), await msg());
 
     // ---- erin slepen ----
     const drop = (what: string) => js(`(() => { const h = ${what}, e = new Event("drop", { cancelable: true }); e.dataTransfer = { items: [{ kind: "file", getAsFile: () => h.kind === "file" ? new File([h.text], h.name) : null, getAsFileSystemHandle: async () => h }] }; dispatchEvent(e); })()`);

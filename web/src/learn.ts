@@ -1,4 +1,4 @@
-/** MIDI-learn (editor/ed_device.py): de geselecteerde bediening en midi-boxen koppelen, een voor een in leesvolgorde. Wat knippert is aan de beurt
+/** MIDI-learn: de geselecteerde bediening en midi-boxen koppelen, een voor een in leesvolgorde. Wat knippert is aan de beurt
  *  en wacht op een bericht van de Daisy. */
 import type { Uid } from "./core";
 import { canUnlearn, learnMode } from "./edit/learnable";
@@ -51,7 +51,7 @@ export class Learn {
     if (text) this.say(text);
   }
 
-  /** Doet f op de plek van wat aan de beurt is; dat kan een andere subpatch zijn dan wat je nu ziet. */
+  /** Doet f op de plek van wat aan de beurt is; dat kan een andere module zijn dan wat je nu ziet. */
   private there<T>(f: (p: Part, box: Box) => T): T | null {
     const { path, ref } = this.todo[0], { cv } = this;
     return cv.has(path) ? cv.within(path, () => { const p = cv.part(ref); return p && learnMode(p) ? f(p, cv.box(ref.uid)) : null; }) : null;
@@ -90,7 +90,7 @@ export class Learn {
         else this.cv.setArgs(box.uid, mode === "ch" ? [ch + 1, ...args.slice(1)] : [ch + 1, num, ...(mode === "nrpn" ? args.slice(2) : [])], learn);      // (nrpn: het aantal bits blijft)
         return `MIDI-learn: '${partName(p)}' ${partMidiText(p.n, p.spec) || boxMidiText(this.cv.graph, box.uid)}`;
       });
-      if (this.todo[0].path.length > this.cv.path.length) this.cv.fixOverlaps();        // het label maakt de bediening groter, en zo ook de box van de subpatch
+      if (this.todo[0].path.length > this.cv.path.length) this.cv.fixOverlaps();        // het label maakt de bediening groter, en zo ook de box van de module
       if (said) this.used.add(key);
       this.todo.shift();
       this.next(said ?? "");

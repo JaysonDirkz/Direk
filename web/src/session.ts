@@ -57,6 +57,8 @@ export class Session {
   log = { cells: 0, compiles: 0, sent: 0, retries: 0, readMs: 0 };   // voor de test
   private isLive = false;
   private device = new Device();
+  /** Welke pinnen de firmware vrijgeeft; null: niet verbonden geweest. */
+  get gpio() { return this.device.gpio; }
   private offline = new Device();                      // om te controleren zonder Daisy
   private sent: Compiled | null = null;                // wat er op de Daisy draait, als wij het gestuurd of gelezen hebben
   private dirty = false;                               // het programma is veranderd en nog niet gestuurd
@@ -241,7 +243,7 @@ export class Session {
         try {
           g = this.device.recall(rec, prog, cells);
           file = rec.file ?? "";
-        } catch (e) { how = ` (zonder subpatches: ${(e as Error).message})`; }
+        } catch (e) { how = ` (zonder modules: ${(e as Error).message})`; }
       }
       if (g.hasIf) throw new GraphError(`er staat een if-box in, en de complete patch staat niet (goed) op de Daisy${how}`);
       c = this.device.compile(g, true);

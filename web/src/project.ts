@@ -1,7 +1,7 @@
-/** Waar de patch staat: een los bestand, of een projectmap met de subpatches als bestanden in subpatchers/ (zie core/subfiles.ts). Het canvas leest
+/** Waar de patch staat: een los bestand, of een projectmap met de modules als bestanden in modules/ (zie core/subfiles.ts). Het canvas leest
  *  die bestanden zonder te wachten: daarom staan ze hier in het geheugen, en kijken we elke seconde of er op schijf iets veranderde (ook een
  *  andere editor kan ze bewerken). */
-import { contentHash, fileName, firstSubs, Graph, loads, markSub, SUB_DIR, subState, subText, type SubFiles, type SubState } from "./core";
+import { contentHash, fileName, firstSubs, Graph, loads, markSub, SUB_DIRS, subState, subText, type SubFiles, type SubState } from "./core";
 
 /** Wat we van de File System Access API gebruiken (staat niet volledig in de types van TypeScript). */
 export interface FileHandle { kind: "file"; name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(t: string): Promise<void>; close(): Promise<void> }>; isSameEntry?(o: Handle): Promise<boolean> }
@@ -22,6 +22,12 @@ export async function patchesIn(dir: DirHandle): Promise<FileHandle[]> {
   return out.sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
+/** De map met modules in een projectmap, of null. */
+export async function modulesIn(dir: DirHandle): Promise<DirHandle | null> {
+  for (const name of SUB_DIRS) { const h = await maybe(dir.getDirectoryHandle(name)); if (h) return h; }
+  return null;
+}
+
 interface Kept { name: string; stamp: string; g: Graph | null }
 export class Project implements SubFiles {
   file: FileHandle | null = null;                      // het bestand van de patch, als we er weer in mogen schrijven
@@ -29,6 +35,7 @@ export class Project implements SubFiles {
   private kept = new Map<string, Kept>();              // naam in kleine letters: op Windows is Echo.direk hetzelfde bestand als echo.direk
   private epoch = 0;                                   // gaat omhoog als we zelf schrijven of een andere map kiezen: een lopende ronde telt dan niet meer
   version = 0;                                         // gaat omhoog als er een bestand veranderde
+  get dir(): string { return this.subs?.name ?? SUB_DIRS[0]; }
   get active(): boolean { return !!this.subs; }
 
   read(name: string): Graph | null { return this.kept.get(fileName(name).toLowerCase())?.g ?? null; }
@@ -36,9 +43,9 @@ export class Project implements SubFiles {
 
   /** Een los bestand, of niets. */
   loose(file: FileHandle | null = null) { this.use(null, file); }
-  /** Een patch in map dir. Alleen met een map subpatchers/ erin (create: die komt er) is het een project. */
+  /** Een patch in map dir. Alleen met een map modules/ of (van vroeger) subpatchers/ erin (create: die komt er) is het een project. */
   async open(dir: DirHandle, file: FileHandle | null, create = false) {
-    this.use(create ? await dir.getDirectoryHandle(SUB_DIR, { create }) : await maybe(dir.getDirectoryHandle(SUB_DIR)), file);
+    this.use(await modulesIn(dir) ?? (create ? await dir.getDirectoryHandle(SUB_DIRS[0], { create }) : null), file);
     await this.poll();
   }
   private use(subs: DirHandle | null, file: FileHandle | null) {
@@ -77,7 +84,7 @@ export class Project implements SubFiles {
     this.version++;
     this.kept.set(file.toLowerCase(), { name: file, stamp: `${f.lastModified} ${f.size}`, g: Graph.fromDict(loads(text)) });
   }
-  /** Bij het opslaan van de patch: schrijft nieuwe en hier veranderde subpatches. Geeft wat niet gelijk loopt met zijn bestand; dat blijft zo. */
+  /** Bij het opslaan van de patch: schrijft nieuwe en hier veranderde modules. Geeft wat niet gelijk loopt met zijn bestand; dat blijft zo. */
   async saveSubs(root: Graph): Promise<Map<string, SubState>> {
     const left = new Map<string, SubState>();
     if (!this.subs) return left;
@@ -90,7 +97,7 @@ export class Project implements SubFiles {
     }
     return left;
   }
-  /** Het bestand van deze subpatch wordt de versie uit de patch. */
+  /** Het bestand van deze module wordt de versie uit de patch. */
   async saveOne(root: Graph, name: string) {
     const n = firstSubs(root).get(name);
     if (!n || !this.subs) return;

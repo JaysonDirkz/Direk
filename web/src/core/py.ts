@@ -2,7 +2,7 @@
  *  verschillen staan bij elkaar op een plek: nummers van boxen, sorteren, getallen als tekst en verzamelingen van draden. */
 
 // ---- nummers van boxen --------------------------------------------------------------------------------------------------
-/** Het nummer van een box in de platte graph. In diep geneste subpatches wordt dat te groot voor een gewoon getal (2^53); dan is het een
+/** Het nummer van een box in de platte graph. In diep geneste modules wordt dat te groot voor een gewoon getal (2^53); dan is het een
  *  bigint. Elk nummer heeft precies een vorm, dus het mag als sleutel in een Map. Vergelijken met < werkt ook door elkaar. */
 export type Uid = number | bigint;
 

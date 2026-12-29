@@ -187,6 +187,7 @@ bool Engine::takeAudio(uint32_t* rate, uint16_t* block) {
 static inline bool isDsp(uint8_t op) { return op >= DIREK_DSP_FIRST && op < DIREK_NTYPES; }
 
 static inline bool usbOp(uint8_t op) { return op == DIREK_USB_IN || op == DIREK_USB_OUT; }   // alleen met setUsbAudio
+static inline bool gpioOp(uint8_t op) { return op >= DIREK_DIGITAL_IN && op <= DIREK_ANALOG_OUT; }                 // alleen met setGpio
 static inline bool supported(uint8_t op) {
 #ifdef DIREK_DAISYSP
   if (DIREK_SUPPORTED_DSP[op >> 3] & (1u << (op & 7))) return true;
@@ -294,6 +295,7 @@ void Engine::reset() {
   patching_ = false;
   watch_ = 0;
   sweep_ = 0;
+  setPins(nullptr, 0);
   for (int i = 0; i < DIREK_MAX_CELLS; i++) m_[i] = 0;
   memset(keep_, 0, sizeof keep_);          // de editor schrijft daarna alles opnieuw
 }
@@ -383,7 +385,7 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
 
 void Engine::cmdPing() {
   constexpr int kNdsp = DIREK_NTYPES - DIREK_DSP_FIRST;
-  uint8_t b[10 + DIREK_BITMAP_BYTES + 11 + 10 + 2 * kNdsp + 7 + 4 * kAudioRates];
+  uint8_t b[10 + DIREK_BITMAP_BYTES + 11 + 10 + 2 * kNdsp + 7 + 4 * kAudioRates + 7];
   b[0] = DIREK_PROTOCOL_VERSION; wr16(b + 1, DIREK_MAX_CELLS); wr16(b + 3, DIREK_OUT_CELLS); b[5] = DIREK_NTYPES;
   wr16(b + 6, DIREK_MAX_PROG); wr16(b + 8, DIREK_META_BYTES);
   for (int i = 0; i < DIREK_BITMAP_BYTES; i++) {
@@ -392,8 +394,8 @@ void Engine::cmdPing() {
     b[10 + i] |= DIREK_SUPPORTED_DSP[i];
 #endif
   }
-  if (!usbCan_)
-    for (int t = 0; t < DIREK_NTYPES; t++) if (usbOp((uint8_t)t)) b[10 + t / 8] &= (uint8_t)~(1u << (t & 7));
+  for (int t = 0; t < DIREK_NTYPES; t++)
+    if ((usbOp((uint8_t)t) && !usbCan_) || (gpioOp((uint8_t)t) && !gpio_)) b[10 + t / 8] &= (uint8_t)~(1u << (t & 7));
   uint8_t* q = b + 10 + DIREK_BITMAP_BYTES;
   wr16(q, plen_[active_]); wr16(q + 2, DIREK_REPORT_HZ); wr16(q + 4, cellsDivMs);
   wr32(q + 6, (uint32_t)(sr_ + 0.5f));
@@ -414,7 +416,10 @@ void Engine::cmdPing() {
   q += 10 + 2 * kNdsp;
   wr16(q, audBlock_); wr16(q + 2, audLo_); wr16(q + 4, audHi_); q[6] = audN_;
   for (uint8_t k = 0; k < audN_; k++) wr32(q + 7 + 4 * k, audRates_[k]);
-  if (!send(DIREK_EVT_PONG, b, (size_t)(q - b) + 7 + 4 * audN_)) pongReq_ = true;
+  // de pinnen die een patch mag gebruiken: digitaal u32, analoog in u16, analoog uit u8 (bit k = pin of kanaal k)
+  q += 7 + 4 * audN_;
+  wr32(q, gpio_ ? gpio_->digitalPins() : 0); wr16(q + 4, gpio_ ? gpio_->analogIns() : 0); q[6] = gpio_ ? gpio_->analogOuts() : 0;
+  if (!send(DIREK_EVT_PONG, b, (size_t)(q - b) + 7)) pongReq_ = true;
 }
 
 void Engine::cmdMemWrite(const uint8_t* p, size_t len) {
@@ -482,7 +487,7 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     uint8_t op = p[pc];
     if (op >= DIREK_NTYPES) FAIL(DIREK_ERR_BAD_OP);
     uint8_t il = DIREK_ILEN[op];
-    if (il == 0 || pc + il > len || !supported(op) || (usbOp(op) && !usbCan_)) FAIL(DIREK_ERR_BAD_OP);
+    if (il == 0 || pc + il > len || !supported(op) || (usbOp(op) && !usbCan_) || (gpioOp(op) && !gpio_)) FAIL(DIREK_ERR_BAD_OP);
     words += 3u + DIREK_NIN[op] + (il > immAt(op) || op == DIREK_NOISE ? 2u : (DIREK_NSTATE[op] ? 1u : 0u));
     if (words > kDecWords) FAIL(DIREK_ERR_TOO_BIG);
     if ((unsigned)rd16(p + pc + 1) + DIREK_NOUT[op] > DIREK_OUT_CELLS) FAIL(DIREK_ERR_BAD_ADDR);   // alle uitgangscellen (midi.in: 4)
@@ -551,6 +556,11 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
     const uint8_t* q = p + pc + immAt(op);
     uint8_t lim = DIREK_IMMLIM[op];
     if (lim && q[0] >= lim) FAIL(DIREK_ERR_BAD_IMM);
+    if (gpioOp(op)) {                                    // alleen in het blokdeel, en een pin die van de patch is
+      const uint32_t may = op == DIREK_ANALOG_IN ? gpio_->analogIns() : op == DIREK_ANALOG_OUT ? gpio_->analogOuts() : gpio_->digitalPins();
+      if (pc >= ctl) FAIL(DIREK_ERR_BAD_ADDR);
+      if (!(may >> q[0] & 1u)) FAIL(DIREK_ERR_BAD_IMM);
+    }
     if (op == DIREK_BUFFER || op == DIREK_READ || op == DIREK_WRITE) {
       if (q[0] >= DIREK_NBUF || (op != DIREK_BUFFER && q[1] > 3)) FAIL(DIREK_ERR_BAD_IMM);
     }
@@ -568,6 +578,22 @@ bool Engine::validate(const uint8_t* p, size_t len, size_t ctl, uint16_t* at, ui
   }
   return true;
 #undef FAIL
+}
+
+void Engine::setPins(const uint8_t* p, size_t len) {
+  if (!gpio_) return;
+  GpioUse u;
+  memset(&u, 0, sizeof u);                               // ook de opvulling: memcmp hieronder
+  for (size_t pc = 0; pc < len; pc += DIREK_ILEN[p[pc]]) {
+    const uint8_t op = p[pc], *q = p + pc + immAt(op);
+    if (op == DIREK_DIGITAL_IN) { if (u.digital[q[0]] != GpioUse::kOut) u.digital[q[0]] = q[1] == 1 ? GpioUse::kInUp : q[1] == 255 ? GpioUse::kInDown : GpioUse::kIn; }
+    else if (op == DIREK_DIGITAL_OUT) u.digital[q[0]] = GpioUse::kOut;
+    else if (op == DIREK_ANALOG_IN) u.ain |= (uint16_t)(1u << q[0]);
+    else if (op == DIREK_ANALOG_OUT) u.aout |= (uint8_t)(1u << q[0]);
+  }
+  if (!memcmp(&u, &pins_, sizeof u)) return;
+  memcpy(&pins_, &u, sizeof u);
+  gpio_->setup(pins_);
 }
 
 bool Engine::onBoundary(const uint8_t* p, size_t len, size_t at) {
@@ -592,6 +618,7 @@ bool Engine::install(uint8_t slot, uint16_t n, uint16_t ctl, uint16_t* at, uint8
   }
   decode(slot);
   startNew(slot);
+  setPins(prog_[slot], n);
   return true;
 }
 
@@ -1467,7 +1494,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         break;
       }
       case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: {
-        // MIDI-learn op een bedieningsbox: bij een nieuwe MIDI-waarde de doelcel (IN(5)) bijwerken. De eigen cel onthoudt de
+        // MIDI-learn op een bedieningsbox: bij een nieuwe MIDI-waarde de doelcel (IN(7)) bijwerken. De eigen cel onthoudt de
         // laatst geziene waarde + 1; 0 = net gemaakt: dan alleen onthouden, zodat de box niet verspringt bij het laden.
         const int ch = chanOf(IN(0)), mode = (int)(IN(2) + 0.5f), src = mode & 7, act = (mode >> 3) & 3;
         const Chan& c = chan_[ch];
@@ -1496,13 +1523,23 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         v = x + 1.0f;
         if (last == 0.0f || last == v) break;
         if (src == 4 && x > 127.0f) x -= 128.0f;                         // de velocity zonder het wisselbit
-        float* const t = INP(5);
-        if (act == 0) *t = IN(3) + x / full * (IN(4) - IN(3));        // schalen naar lo..hi
+        float* const t = INP(7);
+        if (act == 0) {                                                 // schalen naar lo..hi, met de kromme en de stapgrootte van de box
+          const float lo = IN(3), hi = IN(4), cu = IN(5), sz = IN(6);
+          float y = x / full;
+          if (cu > 0.0f && cu != 1.0f) y = powf(y, cu);
+          y = lo + y * (hi - lo);
+          if (sz > 0.0f) {
+            const float most = floorf(fabsf(hi - lo) / sz + 1e-4f), k = floorf(fabsf(y - lo) / sz + 0.5f);
+            y = lo + (hi < lo ? -sz : sz) * (k < most ? k : most);
+          }
+          *t = y;
+        }
         else if (act == 3) *t = x;                                      // ruwe waarde (getalbox zonder grenzen)
         else if (x > 0.0f && last <= 1.0f)                              // indrukken (van 0 naar meer)
           *t = act == 1 ? (*t + 1.0f < IN(4) ? *t + 1.0f : 0.0f) : *t + (op == DIREK_MIDI_BINDC ? 1.0f : 0.5f);   // toggle: de volgende van IN(4) standen / klikteller van een trigger
         else break;                                                     // loslaten
-        if (op == DIREK_MIDI_BINDC && !((src == 3 || src == 4) && x == 0.0f)) *INP(6) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen (loslaten van een noot kiest niets)
+        if (op == DIREK_MIDI_BINDC && !((src == 3 || src == 4) && x == 0.0f)) *INP(8) = (float)((mode >> 5) + 2);   // een cel van een matrix: die is nu gekozen (loslaten van een noot kiest niets)
         break;
       }
       case DIREK_METER: { float a = fabsf(IN(0)), d = *dst * meterK_; v = a > d ? a : d; break; }   // piek met verval
@@ -1630,6 +1667,10 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_DAC: { v = IN(0); float* o = out ? out[IMM[0]] : nullptr; if (o) o[s] = v; break; }
       case DIREK_USB_IN: { const float* src = in ? in[kAudioIn + IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
       case DIREK_USB_OUT: { v = IN(0); float* o = out ? out[kAudioOut + IMM[0]] : nullptr; if (o) o[s] = v; break; }
+      case DIREK_DIGITAL_IN: v = b2f(gpio_ && gpio_->digitalIn(IMM[0])); break;
+      case DIREK_DIGITAL_OUT: v = IN(0); if (gpio_) gpio_->digitalOut(IMM[0], v > 0.0f); break;
+      case DIREK_ANALOG_IN: v = gpio_ ? gpio_->analogIn(IMM[0]) : 0.0f; break;
+      case DIREK_ANALOG_OUT: v = IN(0); if (gpio_) gpio_->analogOut(IMM[0], v > 0.0f ? (v < 1.0f ? v : 1.0f) : 0.0f); break;
       case DIREK_MIDI_CC: v = chan_[chanOf(IN(0))].cc[ccOf(IN(1))] * (1.0f / 127.0f); break;
       case DIREK_MIDI_NOTE:                                   // drie uitgangscellen: gate, pitch, vel: het notenbericht van deze tick, anders blijft alles staan
         v = *dst;
@@ -1769,6 +1810,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
 static inline bool pureOp(uint8_t op) {
   if (DIREK_NSTATE[op]) return false;
   switch (op) {
+    case DIREK_DIGITAL_IN: case DIREK_DIGITAL_OUT: case DIREK_ANALOG_IN: case DIREK_ANALOG_OUT:
     case DIREK_WRITE: case DIREK_DAC: case DIREK_USB_OUT: case DIREK_METER: case DIREK_MIDI_BIND: case DIREK_MIDI_BINDC: case DIREK_TMP_GET: case DIREK_TMP_PUT:
     case DIREK_ZB_RD: case DIREK_ZB_WR: case DIREK_DELAY_WR: case DIREK_MIDI_IN: case DIREK_MIDI_CLOCK: case DIREK_MIDI_NOTE: case DIREK_IF_HOLD: return false;
     default: return true;
@@ -1874,7 +1916,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
 
 // ---- eigen blokkernels -----------------------------------------------------------------------------------------------
 // Alleen voor typen waar het blokalgoritme anders is dan een lus over step(): de phasor-vorm zonder sprong, z (een sample verschoven),
-// blokvertraging, adc/dac (de audiobuffers), delay in een lus en DaisySP (een aanroep per blok). Alle andere typen doet runGen.
+// blokvertraging, audio.in/out (de audiobuffers), delay in een lus en DaisySP (een aanroep per blok). Alle andere typen doet runGen.
 namespace {
 struct Src {
   const float* p;

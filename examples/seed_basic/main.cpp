@@ -2,6 +2,7 @@
 //   - audio: 2 ingangen/2 uitgangen van de codec naar graph-kanaal 0/1; kanalen 2..9 zijn voor jouw eigen hardware
 //   - patchen: de node-editor op de PC praat via de USB-poort (CDC, de gewone Micro-USB van de Seed)
 //   - MIDI: UART-MIDI (rx = D14, tx = D13 op de Seed) gaat door de graph; learn werkt vanuit de editor (toets L)
+//   - pinnen: digital.in/out (D0..D30) en analog.in/out, behalve wat hier in gebruik is (D13 en D14 voor MIDI)
 //   - bewaren: de graph blijft na uitzetten bewaard in de QSPI-flash
 // Het werk rond de graph doen direk::Host en direk::FlashStore (core/Host.h, zonder libDaisy); hier staan alleen de
 // aansluitingen op libDaisy.
@@ -13,6 +14,7 @@
 #include "Engine.h"
 #include "Host.h"
 #include "DaisyAudioTime.h"  // platform/daisy: de hele audio-interrupt meten
+#include "DaisyGpio.h"       // platform/daisy: digital.in/out en analog.in/out
 #include "DaisyMidiUart.h"   // platform/daisy: UART-MIDI per audioblok
 #include "DaisyUsbFlow.h"
 
@@ -20,6 +22,7 @@ using namespace daisy;
 
 static DaisySeed hw;
 static direk::DaisyMidiUart midi;
+static direk::DaisyGpio gpio;
 static direk::Engine graph;
 static direk::Host host(graph);
 
@@ -72,6 +75,8 @@ int main() {
   host.setClock(Ticks, System::GetTickFreq() / 1000000);
   midi.Init(UartHandler::Config::Peripheral::USART_1, seed::D13, seed::D14);   // tx, rx
   host.setMidi(&midi);
+  gpio.reserve(13); gpio.reserve(14);           // de UART van MIDI
+  graph.setGpio(&gpio);
   store.begin(graph);                           // de bewaarde patch terugladen (voor de audio start)
 
   hw.usb_handle.Init(UsbHandle::FS_INTERNAL);

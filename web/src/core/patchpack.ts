@@ -1,4 +1,4 @@
-/** De complete patch in de meta-ruimte van de MCU (editor/patchpack.py), en walkFids: de nummering van flatten, ook in subpatches.
+/** De complete patch in de meta-ruimte van de MCU (editor/patchpack.py), en walkFids: de nummering van flatten, ook in modules.
  *  Meta: [posities 2 x out_cells][mc-tabel ... tot PATCH_OFF][NGP3][lengte u32][zlib(JSON)]. Alleen als de meta-ruimte groot genoeg is; anders
  *  alleen posities en de mc-tabel. Verwijzingen in de mc-tabel zijn u16: een cel, of VREF + i voor de i-de virtuele box. */
 import type { Compiled } from "./compile";
@@ -35,7 +35,7 @@ export function withParams(g: Graph, from: Env): Env {
   return env;
 }
 
-/** (nummer in de platte graph, node) voor alle boxes, ook die in subpatches. Een box in een loop-box komt een keer per kopie. */
+/** (nummer in de platte graph, node) voor alle boxes, ook die in modules. Een box in een loop-box komt een keer per kopie. */
 export function* walkFids(g: Graph, base: Uid | null = null, from: Env = SYSTEM_CONSTS): Generator<[Uid, GNode]> {
   const env = withParams(g, from);
   for (const [u, n] of g.nodes) {
@@ -74,7 +74,7 @@ export function packText(root: Graph, c: Compiled, bufs: Map<string, Region>, ex
 const pipe = async (b: Uint8Array, by: CompressionStream | DecompressionStream) =>
   new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(by as ReadableWritablePair<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>)).arrayBuffer());
 
-/** De complete patch (subpatches, namen, formaten, MIDI-learn) plus de celindeling, gecomprimeerd, voor in de meta-ruimte. */
+/** De complete patch (modules, namen, formaten, MIDI-learn) plus de celindeling, gecomprimeerd, voor in de meta-ruimte. */
 export async function packPatch(root: Graph, c: Compiled, bufs: Map<string, Region>, extra: Record<string, unknown> = {}): Promise<Uint8Array> {
   const z = await pipe(new TextEncoder().encode(packText(root, c, bufs, extra)), new CompressionStream("deflate")), out = new Uint8Array(8 + z.length);
   out.set(MAGIC);

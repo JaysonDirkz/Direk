@@ -14,7 +14,7 @@ oriëntatie en verwijst naar de bron.
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
 | Bibliotheken | de originele libDaisy (v9) en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
 | Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `core/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
-| Editor | Python 3 met Dear PyGui (`editor/`); compiler en protocol hebben geen GUI-afhankelijkheden |
+| Editor | een webpagina in TypeScript (`web/`), voor browsers op basis van Chromium (Web Serial). `editor/` is de compiler in Python: geen programma, maar de referentie voor de tests (zie 6) |
 
 Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder DaisySP); draaien op een echte Daisy is **nog niet getest** (zie `core/README.md`).
 
@@ -22,15 +22,9 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 
 - **Editor** (PC): compileert de graph naar bytecode, deelt **al het geheugen** in (cellen, DaisySP-objecten, buffers), weigert wat
   niet past (bij de box), en houdt bij wat de MCU heeft, zodat hij alleen verschillen stuurt.
-  De editor valt nooit om en blijft nooit half staan: elke stap van de hoofdlus en elke callback (die met
-  `manual_callback_management` ook in de hoofdlus lopen) is bewaakt; een onverwachte fout komt met traceback in Messages,
-  een halve bewerking wordt teruggedraaid (een bewerking is een transactie) en een graph die niet meer heel is gaat terug
-  naar het laatste herstelpunt. Daarna werkt de editor gewoon door. Ook de leesthread van de seriele verbinding stopt
-  alleen als de poort weg is (`closed`); een fout bij het ontleden of ontcijferen komt als `fault` in Messages, de parser
-  begint schoon en de thread leest door. Valt de poort weg (of mislukt versturen), dan verbindt de editor elke seconde
-  opnieuw met dezelfde poort, tot het lukt of de gebruiker zelf verbindt, op Disconnect klikt of een andere poort kiest.
-  Is het daarna hetzelfde apparaat (zelfde PONG-limieten), dan gaat de patch uit de editor zonder vraag mee; bij een
-  ander apparaat komt de gewone vraag (laden of uploaden).
+  De editor valt nooit om en blijft nooit half staan: een onverwachte fout komt in de meldingen, een halve bewerking wordt teruggedraaid (een bewerking
+  is een transactie, `web/src/edit/change.ts`) en daarna werkt de editor gewoon door. Valt de poort weg, dan verbindt hij opnieuw met dezelfde poort zodra die er weer is. Is het
+  daarna hetzelfde apparaat (zelfde PONG-limieten), dan gaat de patch uit de editor zonder vraag mee; bij een ander apparaat komt de gewone vraag (laden of uploaden).
 - **MCU** (`core/`): voert de bytecode uit, **deelt zelf niets uit** (geen allocator, geen heap) en **controleert** alles wat binnenkomt:
   een ongeldig programma geeft een `ERROR` en het draaiende programma blijft ongemoeid.
 - De MCU meldt in `PONG` wat de editor moet weten: versie, limieten, ondersteunde nodetypes, poolgroottes en de grootte van elk
@@ -91,17 +85,21 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
     blokdeel beschreven wordt. Eén audio-rate ingang en de box is sample-rate: er wordt nooit stilletjes gedownsampled. Een box
     zonder aangesloten ingangen (alleen constanten) is ook block-rate: een `counter` die per sample moet tellen (bijv. als schrijfindex)
     krijgt een audio-rate ingang of wordt geforceerd.
-  - **Automatisch sample-rate** (tenzij geforceerd, zie hieronder): wat op samples loopt of audio maakt: `adc`, `dac`, `phasor`, `lfo`,
+  - **Automatisch sample-rate** (tenzij geforceerd, zie hieronder): wat op samples loopt of audio maakt: `audio.in`, `audio.out`, `phasor`, `lfo`,
     `noise`, `uptime`, `slide` (de smoother van block naar audio), `meter`, delays, en alle DaisySP-nodes (gestart op de audio-samplerate).
-  - **Achter een `dac`:** de uitgang van een `dac` is dezelfde draad als zijn ingang (keuze van de gebruiker, 2026-12-25). De compiler legt
-    zulke draden vooraf om naar de bron (`through_dacs`), dus een `dac` kost geen tick, verandert de rate niet en breekt geen lus. Eerst was
-    alles erachter sample-rate en zag een block-rate box het een tick later (een sysex met het nieuwe nummer en de oude waarde). Een `dac`
-    zonder draad erin geeft 0; `bus.dac` geeft zijn kanalen nog zelf door.
+  - **Achter een `audio.out`:** de uitgang van een `audio.out` is dezelfde draad als zijn ingang (keuze van de gebruiker, 2026-12-25). De compiler legt
+    zulke draden vooraf om naar de bron (`through_dacs`), dus een `audio.out` kost geen tick, verandert de rate niet en breekt geen lus. Eerst was
+    alles erachter sample-rate en zag een block-rate box het een tick later (een sysex met het nieuwe nummer en de oude waarde). Een `audio.out`
+    zonder draad erin geeft 0; `bus.audio.out` geeft zijn kanalen nog zelf door.
   - **Block → audio:** de waarde blijft de hele tick staan (trapjes); smoothing is een box (`slide`).
   - **Forceren** (protocol 26): per box `"rate": "block"` of `"sample"` in de patch (editor: rechtsklik of R, een `b`/`s` rechtsboven in de
     box). Geforceerd sample-rate: nooit in het blokdeel, en wat erop volgt dus ook niet. Geforceerd block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert de laatste
-    sample van de vorige tick). Niet block-rate te forceren: DaisySP, `adc`, `dac`, `meter` en de interne blok-typen (`can_force` in
-    `nodespec.py`). Een subpatch-, expressie-, loop- of macrobox geeft zijn rate door aan alles erin zonder eigen rate.
+    sample van de vorige tick). Niet block-rate te forceren: DaisySP, `audio.in`, `audio.out`, `meter` en de interne blok-typen (`can_force` in
+    `nodespec.py`). Een module-, expressie-, loop- of macrobox geeft zijn rate door aan alles erin zonder eigen rate.
+  - **Een GPIO-pin heet in de box naar het pootje op het bordje** (`analog.out P29`, `digital.in P8 up`): dat kun je aftellen, de nummers van de chip (DAC 1) en de namen (D22, A7)
+    moet je opzoeken. Alleen de tekst kent het pootje (`web/src/core/pins.ts`, en een kaal getal is dat ook); het bestand en de Daisy houden het nummer van de chip.
+  - **GPIO is altijd block-rate** (`digital.in/out`, `analog.in/out`), ook niet naar sample-rate te forceren: een pin per sample lezen of zetten kost te veel en heeft geen
+    vaste maat (de ADC loopt zelf door). `validate()` weigert ze buiten het blokdeel. Een audio-ingang op `digital.out` levert de laatste sample van de vorige tick.
   - **Tijd per rate:** een box rekent in de samples van zijn eigen rate. Hz is overal gelijk: een geforceerde `phasor`/`lfo` stapt met de
     tickduur (`oscInv_` in de kern, `n / samplerate` tijdens het blokdeel), dus 100 Hz blijft 100 Hz. Tijden in samples (`slide`,
     `counter`-stappen) tellen in het blokdeel in ticks; `ms2s` e.d. geven altijd audio-samples, `ticks2samps`/`samps2ticks` rekenen om
@@ -109,7 +107,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - **Tick bij korte blokken:** duurt een blok korter dan 1 ms, dan is een tick k blokken, met k = de blokken per ms afgerond
     (`Host::setAudio`, `Engine::setBlocksPerTick`). Zo kost een blok van 8 niet zes keer zoveel bediening als een van 48. Het blokdeel
     valt dan wel in een blok van de k: de piek per blok blijft, en die telt voor het budget. Vanaf 1 ms: een tick per blok.
-  - **Editor:** sample-rate boxen hebben een dikke rand, block-rate boxen een gewone (en in de gewone kleurmodi een eigen kleur); hun draden zijn dunner.
+  - **Editor:** sample-rate boxen hebben een dikke rand, block-rate boxen een gewone. Een draad is dik en licht (sample-rate) of dun en grijs (block-rate); de uitgang waar hij
+    uit komt bepaalt dat (`blockWires` in `graph.ts`), ook door de rand van een module heen.
   - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
@@ -125,7 +124,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   dat bij `cur_` telt. Treffers / steekproeven = deel van de rekentijd. Exact meten met een klok per instructie kostte ~7,6% cpu, dit ~2%.
   Na een seconde zet de hoofdlus `kProfFreeze`; de volgende steekproef telt niet en bevestigt met `kProfFrozen`, daarna leest de hoofdlus
   de tellers zonder dat de interrupt ertussen schrijft, stuurt ze en zet de meting weer aan. Een programmawissel in de meting (`profDirty_`)
-  gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een patcher
+  gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een module
   alles erin op. De tests bouwen met `DIREK_PROFILE_EACH_INSTR`: een steekproef per uitgevoerde instructie, zodat de tellingen vastliggen.
 - **Samplerate en blokgrootte (`AUDIO`):** horen bij de patch: in het bestand (alleen als ze anders zijn dan 48000 en 48) en in het
   opslagbeeld. De firmware meldt wat ze kan (`setAudioModes`, in PONG), de kern bewaart de keuze, en de firmware zet hem in de hoofdlus om
@@ -169,7 +168,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   een dump op de grens ging van 14 s naar hooguit 2 s. Ontvangen gaat met tegendruk (`Host::setRxHold`, NAK op USB): eerder viel weg wat
   niet in de ring paste (`BAD_CRC`). Draait de hoofdlus 250 blokken niet, dan laat Host de pc weer door, zodat een commando naar de
   bootloader nog aankomt.
-- **Uitlezen (`DUMP`, `editor/dumpread.py`):** de editor vraagt de graph in stukken van 4 kB, een tegelijk, en controleert elk stuk (alle bytes binnen,
+- **Uitlezen (`DUMP`, `web/src/core/dump.ts`):** de editor vraagt de graph in stukken van 4 kB, een tegelijk, en controleert elk stuk (alle bytes binnen,
   CRC-32). Reden: op Windows kunnen bytes wegvallen die de Daisy al bevestigd kreeg. Staat er zo'n 13 kB ongelezen klaar (de pc hoeft bij een dump maar
   ~15 ms te haperen), dan annuleert `usbser.sys` zijn lopende leesopdracht van 4096 bytes en geeft het de 1 tot 5 pakketten die er al in zaten niet door
   (gezien in een USB-logboek van Windows, 2026-12-26; met en zonder hub, ook met een kale testfirmware). Een grotere ontvangstbuffer hielp niet, en de
@@ -229,8 +228,8 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   tegelijk: alles per sample. `test_block_diff` vergelijkt 40 willekeurige patches (lussen, z, toestand, buffer) sample voor sample met
   alles-per-sample: gelijk. Gemeten: `+` 24,7 -> 21,6; `phasor` 61,5 -> 42,9; `ladder` 692 -> 716; patch.json 28,0 -> 24,7. De
   bloklus is nog algemeen (per sample per ingang een masker, de cel elke sample, de ob-test): 15 instructies voor `+`.
-  Stap 3: `runFast()` (voor de algemene bloklus): kernels voor `+ - * / min max < > <= >= neg abs num clip map slide phasor lfo
-  z.blk adc dac`. Een ingang wordt een keer per blok bekeken (buffer: per sample; cel: het hele blok gelijk, want in het sampledeel
+  Stap 3: `runFast()` (voor de algemene bloklus): kernels voor `+ - * / min max < > <= >= neg abs num clip scale slide phasor lfo
+  z.blk audio.in audio.out`. Een ingang wordt een keer per blok bekeken (buffer: per sample; cel: het hele blok gelijk, want in het sampledeel
   komt een cel alleen uit het blokdeel of van de PC); geen test per sample, de cel krijgt aan het eind de laatste sample. Zonder ob
   rekent een type zonder toestand alleen de laatste sample (de cel is dan het enige dat telt); met toestand schrijft hij naar
   `junk_`. Twee-ingangen-kernels hebben vier varianten (buffer/cel) en zijn vier keer uitgerold (`DIREK_UNROLL`, ~6 kB code, `+` 10,0 ->
@@ -325,12 +324,12 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Verder in `runGen`: een zuiver type (geen toestand, geen bijwerking) zonder tijdelijke uitgangsbuffer rekent alleen de laatste
   sample; het gewone geval (signaal op ingang 0, de rest vast) heeft een eigen lus zonder masker; de goedkoopste typen (`tinyOp`:
   `+ - * neg abs min max < > <= >= == != num z`) hebben een lus per combinatie van vaste en per-sample ingangen, vier samples per ronde.
-  De oude losse kernels voor `+ - * / min max < > <= >= neg abs num clip map slide` zijn weg; `runFast()` houdt alleen typen met een
-  ander blokalgoritme (phasor, z buiten een lus, blokvertraging, adc/dac, delay in een lus, DaisySP); `runProg` kiest een keer per
+  De oude losse kernels voor `+ - * / min max < > <= >= neg abs num clip scale slide` zijn weg; `runFast()` houdt alleen typen met een
+  ander blokalgoritme (phasor, z buiten een lus, blokvertraging, audio.in/audio.out, delay in een lus, DaisySP); `runProg` kiest een keer per
   instructie (een `switch`), alleen die typen en DaisySP gaan naar `runFast()`. Eerst riep `runProg` voor elke instructie `runFast()`
   aan (een echte aanroep die bij de meeste typen `false` gaf): dat kostte ~15 cycli per instructie per blok (add100 +3,5 %).
   Gemeten (bench `--ops`: per type een keten van 16, cycli per node per sample na aftrek van een leeg programma): bijna alles
-  10..40 % sneller (`==` 30,7 -> 19,5, `clip` 47,5 -> 29,0, `map` 72 -> 44, `counter` 94 -> 73, `read` 83 -> 72, `posdelta` 40 -> 28,
+  10..40 % sneller (`==` 30,7 -> 19,5, `clip` 47,5 -> 29,0, `scale` 72 -> 44, `counter` 94 -> 73, `read` 83 -> 72, `posdelta` 40 -> 28,
   `?` 32 -> 19), de goedkoopste iets sneller (`+` 12,6 -> 12,1), `/` 30 -> 32 (de deling zelf bepaalt het; unroll hielp niet).
   Echte patches (bs48): `patch.json` 17,3 -> 14,5 % cpu, `add100` 9,1 -> 8,6 %, delay-lussen en DaisySP gelijk. Ook kleine
   blokken: bs4 `add100` 28,9 -> 22,1 %, bs1 96,6 -> 68,5 %, `patch.json` bs1 175,6 -> 167,2 %. Eilanden: gelijk, behalve `read`/`write`
@@ -340,16 +339,16 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   `latch` werden er trager van (25,9 -> 29,7 en 19,5 -> 26,0), `||` lijkt op `&&`.
 - **Control-rate-nodes (onderzocht, niet gebouwd).** Vraag: wat levert het op als boxen met toestand (`lfo`, `slide`, `counter`...)
   een keer per blok rekenen in plaats van per sample? Eerlijk vergeleken: c-rate naar audio heeft smoothing nodig. Bench
-  `run.py --krate` (`seed_mch_node/bench`), 8 stemmen, bs48, cycli per blok (budget 480000): *audio* = `lfo -> map -> doel`;
-  *c-smooth* = `knob -> map` (blokdeel; de bench zet de knob elk blok op een nieuwe waarde, zoals een c-rate-lfo) `-> slide 48 -> doel`,
-  plus wat 8 x lfo+map een keer per blok kosten (3300, gemeten met een `process()` van 1 sample min een lege); *c-step* = zonder slide
+  `run.py --krate` (`seed_mch_node/bench`), 8 stemmen, bs48, cycli per blok (budget 480000): *audio* = `lfo -> scale -> doel`;
+  *c-smooth* = `knob -> scale` (blokdeel; de bench zet de knob elk blok op een nieuwe waarde, zoals een c-rate-lfo) `-> slide 48 -> doel`,
+  plus wat 8 x lfo+scale een keer per blok kosten (3300, gemeten met een `process()` van 1 sample min een lege); *c-step* = zonder slide
   (trapjes per blok, ter vergelijking). Ladder-cutoff: audio 364264, c-smooth 359598 (0,12 % cpu per stem minder), c-step 322251
-  (1,1 % per stem). VCA (`*`): audio 50731, c-smooth 46452 (0,11 % per stem), c-step 27321 (0,6 % per stem). Lfo+map per sample kost
+  (1,1 % per stem). VCA (`*`): audio 50731, c-smooth 46452 (0,11 % per stem), c-step 27321 (0,6 % per stem). Lfo+scale per sample kost
   ~60 cycli per stem per sample, de `slide` die ervoor in de plaats komt ~50 (een deling per sample): de ruil is bijna een op een, omdat
   de blokuitvoering per-sample-rekenen al goedkoop maakt. Bij de ladder kost `SetFreq` met een cutoff die per sample verandert ~120
   cycli per sample, in beide varianten.
-  Lineaire ramp als smoother (*c-ramp*: knob nieuw en vorig blok -> map, `d = t - p` in het blokdeel, per sample `p + d * r` met `*` en
-  `+`; r = adc 1, de ramp zelf kost dan niets), zelfde meting (andere build, audio/c-smooth/c-step binnen 0,1 % gelijk): ladder 348619
+  Lineaire ramp als smoother (*c-ramp*: knob nieuw en vorig blok -> scale, `d = t - p` in het blokdeel, per sample `p + d * r` met `*` en
+  `+`; r = audio.in 1, de ramp zelf kost dan niets), zelfde meting (andere build, audio/c-smooth/c-step binnen 0,1 % gelijk): ladder 348619
   (0,41 % per stem minder dan audio), VCA 33771 (0,44 % per stem). Het `*`+`+`-paar kost ~16 cycli per stem per sample. Een echte
   ramp-kernel (`y += stap`) in het prototype van de bench: 4,1 cycli per sample, tegenover 30,6 voor de slide-kernel (zelfde VM).
   Een ramp-node zou dus ~0,5 % per pad schelen (geschat, dicht bij c-step bij de VCA). Bij de ladder blijft `SetFreq` per sample de
@@ -360,16 +359,18 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   176 instructies). Nagebootst met een block-rate metro (een knob die de bench in tempo aan/uit zet) en de boxen met toestand erachter
   in het blokdeel (16 per sample over): 78044 -> 45307 + 1448 (de metro zelf een keer per blok) cycli per blok, 16,3 -> 9,7 % cpu.
   Geen smoother nodig (stappen zijn de bedoeling), dus de volle winst. Daarom gekozen voor block-rate als tweede samplerate (zie
-  Block-rate in sectie 4). Met de echte compiler (protocol 26, bench-modus `forced`: de metro-subpatch met de hand op block-rate,
+  Block-rate in sectie 4). Met de echte compiler (protocol 26, bench-modus `forced`: de metro-module met de hand op block-rate,
   verder ongewijzigd): 76692 -> 44007 cycli per blok, 15,9 -> 9,1 % cpu; de metro zelf kost in het blokdeel vrijwel niets (de
   nagebootste versie zonder metro: 44021). Een lege `process()` (uitgangen op 0 en de piekmeters) kost al 12417 cycli (2,5 %).
 
 ## 5. Bytecode en protocol
 
+De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/core` hetzelfde in camelCase.
+
 - **Een bron:** `shared/nodes.json`. `core/direk_types.h` (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`) worden
   daaruit gegenereerd en **niet met de hand bewerkt**. Nieuwe DaisySP-nodes staan achteraan, in dezelfde volgorde als `DIREK_DSP_LIST`;
   de DaisySP-nodes zijn het laatste blok (de MCU herkent ze aan `op >= DIREK_DSP_FIRST`), dus een nieuwe gewone node komt ervoor en de nummers erna schuiven op.
-  Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `editor/nodespec.py` (id -1): hij bestaat
+  Uitzondering: de commentaarbox (`// tekst`, type `comment`) staat niet in `nodes.json` maar in `nodespec` (id -1): hij bestaat
   alleen in de editor, en zo veranderen de type-id's en `direk_types.h` van de MCU niet. `flatten()` laat hem weg.
   Een slider, knob of num met een draad (`level_in` in `nodes.json`, `is_level`) maakt `flatten()` tot een `num` die zijn ingang kopieert: hij toont
   de waarde en geeft hem door. Een num zonder draad leest zijn eigen cel, waar de editor (of `midi.bind`) de stand in schrijft: zo is een
@@ -385,6 +386,11 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   (`STATE_OUT`; `val` in de editor, en waar `midi.bind` in schrijft) en een cel per waarde. Zo kost het geen extra instructie, en een andere waarde stuurt
   alleen die cel. Vanaf drie standen (`is_stepped`) is hij voor het canvas een slider (`Canvas.widget`, `stepped`). MIDI schrijft bij een regelaar een
   waarde van 0 t/m n in die cel; de MCU en de editor (`state_index`) ronden die naar beneden af, zodat elke stand een even groot deel krijgt.
+  **Kromme en stap** (`slider lo hi kromme stap`, ook `knob`, `sliders`, `knobs`): de editor rekent plek -> waarde (`lo + plek ^ kromme * (hi - lo)`, daarna op het raster vanaf `lo`), en
+  `midi.bind`/`midi.bindc` doen precies hetzelfde voor een geleerde regelaar; daarom staan beide als ingangen in die instructies. De node zelf kent ze niet: een waarde die er met een draad
+  in komt blijft zoals hij is, en zonder MIDI kosten ze niets.
+  **Eigen naam** (`label`): bediening en alle in- en uitgangen hebben een naam achteraan in de tekst (`splitLabel`, `web/src/edit/boxes.ts`). Hij staat naast de argumenten, niet erin: hij gaat niet
+  naar de MCU en verandert het programma niet.
   Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`, `momentaries`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
   `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles, triggers en momentaries). De uitgangscellen zijn rij, kolom,
   waarde, index en daarachter een cel per stand; `draden` zegt welke van rij, kolom, waarde en index (en stand, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
@@ -397,45 +403,48 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   `[modus][aantal cellen][standen]` erachter; `cellen` is het adres van de eerste cel (geen draad: het bepaalt geen volgorde, net als bij een buffer). `grid.write` schrijft
   alleen bij een verandering, anders is de cel niet meer te bedienen. Een matrix waar een `write` in schrijft valt buiten `idle.skip`, en zijn cellen staan in `views`. (Tot versie 30 was een matrix een veld losse boxes met een bus: `bus.knob`
   e.d. Kiezen op rij en kolom vroeg dan een `bus.read` erbij en alle cellen kostten elke tick rekentijd. `patchfile.py` zet zo'n oude box om in
-  een subpatch met dezelfde bediening, `OLD_GRIDS`.) Een bus heeft hoogstens 64 kanalen (`MAXCH`), een matrix hoogstens 64 cellen.
+  een module met dezelfde bediening, `OLD_GRIDS`.) Een bus heeft hoogstens 64 kanalen (`MAXCH`), een matrix hoogstens 64 cellen.
   De standen en MIDI-learn per cel staan als `cells` bij de box, en horen net als `val` en `learn` bij de box en niet bij het bestand van
-  een subpatch.
-  De bediening in een subpatch staat ook in de box van dat subpatch (`canvas_panel.py`): een onderdeel heeft een pad (box, onderdeel, ...) en `fid()`
+  een module.
+  De bediening in een module staat ook in de box van die module (`web/src/view/layout.ts`): een onderdeel heeft een pad (box, onderdeel, ...) en `fid()`
   geeft er het nummer in de platte graph bij, zodat er maar een stand is, waar je hem ook bedient.
+  De plek volgt uit die in de module, tot je er een verzet (Ctrl+slepen): dan staat hij als `panel` bij de box in de module. Hij hoort dus bij de inhoud, en alle boxen van die module krijgen hem.
+  Boxen in en uit een module slepen (`web/src/edit/modules.ts`): elke draad die de rand over gaat krijgt een in- of uitgang, een die er al was voor dezelfde bron wordt hergebruikt, en een die
+  leeg raakt verdwijnt, behalve als de module vaker voorkomt (dan zou een andere box een aansluiting verliezen). De test eist dat de patch daarna hetzelfde blijft rekenen.
   Net zo de loop-box (`for i 0 8`, type `for`, id -2): `flatten()` rolt hem uit tot een kopie per waarde; kopie k van loop-box
   f krijgt basis `f * 1000 + k` (`LOOP_MUL`), een box erin dus `(f * 1000 + k + 1) * 100000 + uid`. Een argument dat van een
   loopvariabele afhangt staat als `{"expr": "i+2"}` in de patch; `flatten()` rekent het per kopie uit (`eval_expr`).
   De if-box (type `if`, id -9) staat er ook niet in; op de MCU bestaat hij als `&&`, `if.skip` en `if.hold` (zie sectie 4).
-  En de expressiebox (meerdere nodes op een regel, `wrap(adc(0) + 5, change())`, type `expr`, id -3): het tekstargument is de
+  En de expressiebox (meerdere nodes op een regel, `wrap(audio.in(0) + 5, change())`, type `expr`, id -3): het tekstargument is de
   expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per uitgang (`boxtext.expr_graph`, dezelfde tekst
-  geeft dezelfde uid's). `flatten()` klapt hem open als een subpatch (zelfde nummering); hij deelt niets en je opent hem niet.
+  geeft dezelfde uid's). `flatten()` klapt hem open als een module (zelfde nummering); hij deelt niets en je opent hem niet.
   Een box kan meerdere regels hebben (`_box_program`: regels zonder `=`, `naam = ...` en `out(k) = ...`); `expr_graph`
   bouwt ze met een gedeelde teller voor de pinnen, gelezen `out(n)` wordt intern de naam `"out(n)"` in de env van de builder, `program_text` is de vaste
   schrijfwijze (args[0]).
-  `[naam code]` gebruikt dezelfde code voor een subpatch: `code_subpatch` (= `expr_graph` plus een indeling in lagen),
-  `Canvas._sub_text` kiest tussen node, subpatch-instantie, hernoemen en nieuwe subpatch. In- en uitgangen hebben een nummer
+  `[naam code]` gebruikt dezelfde code voor een module: `code_module` (= `expr_graph` plus een indeling in lagen),
+  `web/src/edit/change.ts` kiest tussen node, bestaande module, hernoemen en nieuwe module. In- en uitgangen hebben een nummer
   in hun args (`port_nr`); `ports_of` sorteert daarop, `number_ports` nummert oude patches (van links naar rechts) en
   `port_problem` meldt gaten en dubbele nummers (in `flatten`).
   Parameters gebruiken hetzelfde mechanisme als loopvariabelen: een parameterbox (type `param`, id -4, args `[naam, waarde]`)
-  en `node["params"]` van een subpatch-box (`{naam: waarde}`) vullen `ctx.env` in `flatten()` (`params()` rekent de
+  en `node["params"]` van een module-box (`{naam: waarde}`) vullen `ctx.env` in `flatten()` (`params()` rekent de
   parameterboxen van een graph uit, ook als ze elkaar gebruiken; `SYSTEM_CONSTS` = samplerate/blocksize). Een naam als getal
   staat als `{"expr": "fb"}` in de args. Een parameterbox met een draad wordt een constante.
-  Subpatches als bestanden (`editor/subfiles.py`): een project is een map met `subpatchers/`; elke subpatch-box bewaart in
+  Modules als bestanden (`web/src/core/subfiles.ts`): een project is een map met `modules/` (heet hij in een ouder project `moduleers/`, dan blijft dat zo); elke module-box bewaart in
   `synced` de hash (`content_hash`: de inhoud zonder standen, MIDI-learn en synced) die hij het laatst met zijn bestand deelde.
   `status` vergelijkt inhoud, bestand en synced: nieuw, ok, lokaal (wordt geschreven), nieuwer of beide (niet synchroon,
   wordt niet overschreven). `save_all` draait in `write_patch` voor het patchbestand geschreven wordt (synced staat er dan
-  in); de editor ververst de status elke seconde voor het `*`-teken en de gele rand.
-- **Bestandsformaat** (`.direk`, versie 5, `editor/patchfile.py`): JSON met een box en een draad per regel, zodat een wijziging in
+  in).
+- **Bestandsformaat** (`.direk`, versie 7, `web/src/core/patchfile.ts`): JSON met een box en een draad per regel, zodat een wijziging in
   git een regel is. Het bestand volgt `Graph.to_dict()` (de vorm in het geheugen, ook van undo en klembord), maar alles staat er een keer in:
-  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `adc 0`), `args`, `pos` en wat er verder gezet is. Diezelfde
+  - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `audio.in 0`), `args`, `pos` en wat er verder gezet is. Diezelfde
     naam staat in de box;
   - een draad is `[bron, uitgang, doel, ingang]`, met `"sample"` of `"block"` erachter bij een vaste vertraging. De volgorde telt
     (een lus breekt op de laatst gemaakte draad);
-  - de inhoud van een subpatch staat bij zijn naam in `subs`; de standen en MIDI-learn van boxes erin zijn per subpatch-box eigen en staan
+  - de inhoud van een module staat bij zijn naam in `subs`; de standen en MIDI-learn van boxes erin zijn per module-box eigen en staan
     bij die box in `state`, met het pad van id's als sleutel. De inhoud van een expressiebox volgt uit zijn tekst (`_expr_body`). Zou
     dat iets anders geven dan er is, dan schrijft `_Encoder` de inhoud in de box zelf (`sub`): opslaan verliest nooit iets;
   - getallen zijn exact (geen afronding zoals in Pd), dus lezen geeft precies dezelfde patch: zelfde uid's, zelfde programma, en de
-    `content_hash` van een subpatch is de md5 van zijn bestandstekst zonder standen;
+    `content_hash` van een module is de md5 van zijn bestandstekst zonder standen;
   - `patchfile.write` schrijft naast het bestand en wisselt dan om: een mislukte opslag laat het oude bestand heel. Lezen controleert de
     vorm en geeft een `PatchFileError` met de box erbij, geen halve patch. Een bestand van een nieuwere versie wordt geweigerd.
   - De patch op de MCU (`patchpack`, in de meta vanaf byte 8192) is dezelfde inhoud: `NGP3` + lengte + zlib(JSON `{"patch", "cells",
@@ -444,24 +453,31 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   - Waarom geen Pd-tekst meer (versie 3 en 4, 2026-12-21): die moest ook in Pd te openen zijn. Dat kostte `@`-attributen, boxen in draden,
     GUI-objecten met een ander aantal velden, nieuwe nummers bij elk openen, afgeronde posities en een kopie van elke subpatch per box, en
     elke nieuwe eigenschap van een box moest ook in Pd passen. De Pd-external ligt stil (`pd/README.md`), dus alleen de node-editor telt.
-  - Direk is niet in productie: bij een nieuwe versie worden de patches omgezet, de editor heeft geen leescode voor oude formaten.
-    `tools/convert_patches.py` is de enige plek die `.pd` en `.json` nog leest.
+  - Versie 7 (protocol 44) heeft `label` en `panel` erbij. Versie 6 opent ook: er is alleen iets bijgekomen, dus dat kost geen leescode.
+  - Direk is niet in productie: bij een nieuwe versie die iets verandert worden de patches omgezet, de editor heeft geen leescode voor oude formaten.
+    Oude namen van nodes (`adc`, `map`) zijn aliassen in `nodes.json`. `tools/convert_patches.py` is de enige plek die `.pd` en `.json` nog leest.
 - **Namen op het scherm:** een box heet overal hetzelfde: de Direk-naam uit nodes.json, in de box, in een expressie en in het bestand
-  (`phasor`, `adc 0`; kanalen tellen vanaf 0). Van 2026-12-21 tot 2026-12-22 waren het Pd/cyclone-namen (`phasor~`, `adc~ 1`); zonder
-  Pd-external gaf dat alleen verwarring, want `adc~ 1` was `adc(0)` in een expressie. Alleen `tools/convert_patches.py` kent ze nog
+  (`phasor`, `audio.in 0`; kanalen tellen vanaf 0). Van 2026-12-21 tot 2026-12-22 waren het Pd/cyclone-namen (`phasor~`, `adc~ 1`); zonder
+  Pd-external gaf dat alleen verwarring, want `adc~ 1` was `adc(0)` in een expressie. `audio.in` en `audio.out` heetten tot protocol 44 `adc` en `dac`; dat
+  verwarde met de ADC en DAC van de chip zelf, die nu `analog.in` en `analog.out` zijn. `ac.in 1..2` en `dc.in 1..8` (en `.out`) zijn andere namen voor dezelfde kanalen, met de koppeling erin. Alleen `tools/convert_patches.py` kent ze nog
   (`PD_NAMES`). De standaardwaarden van een ongekoppelde ingang van toen zijn gebleven, anders zouden patches anders klinken (`[*]` = maal
-  0, `[phasor]` = 0 Hz, `[mtof]` = 0, `[map]` inhi 127).
+  0, `[phasor]` = 0 Hz, `[mtof]` = 0, `[scale]` inhi 127).
 - **Stilgezet (2026-12-22):** de code editor (de hele patch als tekst) en de Pd-external. Reden: elke wijziging aan de node-editor moest
   ook daarin passen. De code editor is uit de editor gehaald en staat in git, commit `f2c51de` (`editor/textmode.py`, `textparse.py`,
   `text2graph.py`, `graph2text.py`, `ed_code.py`). De tekst in een box (expressiebox, `[naam code]`) hoort bij de node-editor en staat nu
-  in `editor/boxtext.py`. `pd/` blijft zoals het was en wordt niet meegegenereerd.
-- **Interne nodes** (`"internal": true`, nu alleen `midi.bind`) maakt de compiler zelf; ze zijn niet te typen en staan niet in de hulp of `NODES.md`.
+  in `web/src/core/boxtext.ts`. `pd/` blijft zoals het was en wordt niet meegegenereerd.
+- **Weg uit deze branch (2026-12-28):** de Python-editor met vensters, met zijn updater en bouwscripts. De webpagina is de editor; twee keer dezelfde
+  bediening bijhouden kostte alleen tijd. Hij staat, zoals hij het laatst werkte, in de branch `python-editor` (protocol 43).
+- **Interne nodes** (`"internal": true`, zoals `midi.bind`) maakt de compiler zelf; ze zijn niet te typen en staan niet in de hulp of `NODES.md`.
   `midi.bind` (MIDI-learn op een bedieningsbox) staat vooraan in het programma en schrijft via een ingang-pointer in de cel van de box;
   zijn eigen cel onthoudt de laatst geziene MIDI-waarde + 1, zodat alleen een nieuw bericht de box zet. Bij velocity (0 na noot uit) wisselt een bit per bericht
   (`nvel`, bit 7), anders deed een pad dat altijd even hard slaat niets. De MCU houdt daarvoor per kanaal
   velocity en polyfone aftertouch per noot, kanaal-aftertouch en program change bij (≈ 4 kB).
 - **Instructie:** `[op][dst u16][toestand u16?][ingangen u16...][imm u8?][ruwe bytes]`; DaisySP: ruwe bytes `[adres u24][buffer-id?]`;
   `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `DIREK_ILEN` (≤ 255).
+- **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `platform/daisy/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
+  (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
+  bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.
 - **Frames:** `COBS(cmd | payload | crc8) 0x00`, CRC-8 poly 0x07, little-endian, payload ≤ 200 bytes.
 - **Opnieuw sturen:** noemt STATS (1x per seconde) een andere programmalengte dan de editor stuurde, dan is de MCU herstart of ging er een
   frame verloren, en stuurt de editor RESET en alles opnieuw. Pas bij twee keer op rij sinds de laatste wijziging: een enkele STATS kan van
@@ -480,25 +496,23 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 
 ```sh
 python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-patch, opslaan, dump/adopt (g++ voor de PC)
-python3 test/test_if.py           # de if-box: overslaan, vasthouden, nesten, validatie, blok == per sample, canvas
+python3 test/test_if.py           # de if-box: overslaan, vasthouden, nesten, validatie, blok == per sample
 python3 test/test_daisysp.py      # DaisySP-nodes, geheugenindeling, validatie, geheugenbudget op de Seed (DaisySP + arm-none-eabi-g++)
 python3 test/test_patchstore.py   # de complete patch in de meta
 python3 test/test_link.py         # de seriele verbinding: alleen een leesfout (poort weg) stopt de leesthread
-python3 test/test_subfiles.py     # projectmappen en subpatches als bestand
+python3 test/test_subfiles.py     # projectmappen en modules als bestand
 python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
-python3 test/test_update.py       # nieuwe versies: kijken, downloaden, vervangen (met een webserver op localhost)
-python3 test/test_canvas.py       # canvas-logica
-python3 test/test_editor_smoke.py # editor zonder echte GUI
-python3 test/test_web.py          # de webpagina: compiler en weergave gelijk aan die in Python, en bedienen in een browser
+python3 test/test_web.py          # de webpagina: compiler gelijk aan die in Python, bewerken, en bedienen in een browser
 ```
 
 `test_web.py` heeft Node en Chrome (of Edge) nodig, en een keer `npm ci --ignore-scripts` in `web/`. `tools/record.py` neemt op wat de Python-compiler doet in de andere
 suites en in willekeurige patches, boxteksten en berichten; `web/test/compare.ts` doet dezelfde aanroepen in TypeScript. Verandert er iets aan de
 compiler, boxtekst, het bestandsformaat of protocol, dan moet dat dus in `editor/` en in `web/src/core` gebeuren.
-Hetzelfde geldt voor de maten en plaatsen van boxen: `editor/canvas*.py` en `web/src/view/layout.ts` (`test/layout_cases.py` vergelijkt ze),
-en voor het bewerken: `editor/canvas*.py` en `web/src/edit` (`test/edit_cases.py` doet dezelfde handelingen in allebei).
+De Python-compiler blijft daarvoor bestaan: hij is los van de webpagina geschreven, dus een fout in een van beide valt op, en de tests van de kern gebruiken hem.
+Het bewerken test `web/test/edit.ts` zonder Python: elke handeling met de uitkomst erbij, en willekeurige reeksen. Na elke stap moet de patch heel zijn (compileren, opslaan en
+terughalen geeft hetzelfde), en na boxen in of uit een module moet hij hetzelfde blijven rekenen.
 De pagina (`web/src/main.ts`, gebouwd door `tools/build_web.py`) stuurt bij bedienen alleen de cellen die veranderen (`Device.turn`), bij
 bewerken wat er aan het programma verandert, en RESET alleen als de patch op het scherm die op de Daisy vervangt. SAVE volgt na 10 seconden rust,
 of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukken mee die veranderd zijn (`web/src/session.ts`). Het

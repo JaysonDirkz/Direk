@@ -33,14 +33,37 @@ inline uint32_t crc32Add(uint32_t c, const uint8_t* d, size_t n) {
 
 // grootste opslagbeeld (ca. 29 kB: programma, cellen, meta met de complete patch van de editor); meestal veel kleiner, zie serialize()
 // Woorden voor het voorbereide programma (decode()), per programma: 11/16 per byte bytecode. Gewone patches gebruiken er 0,59 a 0,64; een paar
-// types zonder ingangen meer (adc: 1). validate() weigert wat niet past (TOO_BIG); de editor rekent het zelf na (prep_cap in devcommon.py).
+// types zonder ingangen meer (audio.in: 1). validate() weigert wat niet past (TOO_BIG); de editor rekent het zelf na (prep_cap in devcommon.py).
 constexpr size_t kDecWords = DIREK_MAX_PROG / 16 * 11;
 constexpr size_t kBlobHead = 24;                    // kop van het opslagbeeld
 constexpr size_t kBlobMax = kBlobHead + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
 constexpr int kAudioIn = DIREK_NADC;     // 10
 constexpr int kAudioOut = DIREK_NDAC;    // 10
 constexpr int kUsbCh = DIREK_NUSB;       // 8 kanalen USB-audio, in en uit samen
-constexpr int kAllIn = kAudioIn + kUsbCh, kAllOut = kAudioOut + kUsbCh;   // met USB-audio (setUsbAudio): usb.in/usb.out komen na adc/dac
+// Pinnen van de chip (digital.in/out, analog.in/out). Wat een programma gebruikt:
+struct GpioUse {
+  enum : uint8_t { kFree, kIn, kInUp, kInDown, kOut };   // per digitale pin: vrij, ingang (zwevend, pull-up, pull-down) of uitgang
+  uint8_t digital[DIREK_NGPIO];
+  uint16_t ain;                                          // bit k: analoge ingang k
+  uint8_t aout;                                          // bit k: analoge uitgang k
+};
+// De aansluiting op de hardware. Op een Daisy: platform/daisy/DaisyGpio.h.
+class GpioPort {
+ public:
+  // Welke pinnen een patch mag gebruiken (bit k = pin of kanaal k); laat weg wat de firmware zelf nodig heeft. De editor weigert de rest.
+  virtual uint32_t digitalPins() = 0;
+  virtual uint16_t analogIns() = 0;
+  virtual uint8_t analogOuts() = 0;
+  // Zet de pinnen klaar: in de hoofdlus, voordat een programma met andere pinnen gaat draaien (het vorige draait dan nog). Alles op kFree: los.
+  virtual void setup(const GpioUse& use) = 0;
+  // Een keer per tick vanuit process(), dus vanuit de audio-interrupt: zonder wachten. Analoog is 0..1.
+  virtual bool digitalIn(uint8_t pin) = 0;
+  virtual void digitalOut(uint8_t pin, bool high) = 0;
+  virtual float analogIn(uint8_t ch) = 0;
+  virtual void analogOut(uint8_t ch, float v) = 0;
+};
+
+constexpr int kAllIn = kAudioIn + kUsbCh, kAllOut = kAudioOut + kUsbCh;   // met USB-audio (setUsbAudio): usb.in/usb.out komen na audio.in/audio.out
 
 // Bytes naar de PC (USB-CDC of UART). Geef true terug als alles in de verzendbuffer is gekomen; false = busy, de kern probeert later opnieuw.
 typedef bool (*WriteFn)(const uint8_t* data, size_t len, void* user);
@@ -97,6 +120,9 @@ class Engine {
   // hebben in[] en out[] van process() kAllIn en kAllOut pointers. Zonder setUsbAudio kent de kern usb.in en usb.out niet.
   void setUsbAudio(bool on) { usbCan_ = on; }
   bool usbAudio() const { return usbCan_; }
+  // Optioneel: pinnen van de chip voor digital.in/out en analog.in/out (GpioPort). Zonder setGpio kent de kern die nodes niet. Roep dit aan voor
+  // deserialize().
+  void setGpio(GpioPort* p) { gpio_ = p; }
   uint8_t usbIn() const { return usbIn_; }
   uint8_t usbOut() const { return usbOut_; }
   // Een tick (blokdeel, bediening, MIDI) om de zoveel process()-aanroepen: voor blokken die veel korter zijn dan 1 ms. Gewoon 1.
@@ -104,7 +130,7 @@ class Engine {
 
   // ---- audio ----------------------------------------------------------------
   // in[0..9] en out[0..9]: pointers naar `n` samples; `in` zelf of een nullptr-ingang is stilte, een nullptr-uitgang wordt overgeslagen.
-  // Uitgangen die geen dac-node schrijft krijgen 0. Met setUsbAudio(true) volgen op 10..17 de kanalen van usb.in en usb.out.
+  // Uitgangen die geen audio.out schrijft krijgen 0. Met setUsbAudio(true) volgen op 10..17 de kanalen van usb.in en usb.out.
   // span: voor de tijd van zoveel samples (0 = n). Met n < span rekent de graph op een lagere samplerate, maar toonhoogte en tempo
   // blijven gelijk: phasor/lfo, slide, delay en de DaisySP-boxen rekenen om; de patch zelf blijft de gewone samplerate en blokgrootte
   // zien. De n samples liggen gelijk verdeeld over de span; het uitrekken naar span samples doet de aanroeper. direk::Host gebruikt dit niet.
@@ -178,6 +204,7 @@ class Engine {
   bool regionOf(const uint8_t* p, Region* r) const;         // het geheugen van een instructie (buffer of DaisySP-object)
   bool inPool(const Region& r) const;                       // binnen een stuk van de pool, niet in de cellen
   void buildBufTable(uint8_t slot);
+  void setPins(const uint8_t* p, size_t len);               // de pinnen van dit programma klaarzetten, als het andere zijn dan nu
   bool isNew(uint8_t slot, const uint8_t* p) const;         // object/buffer zit niet (zo) in het draaiende programma
   bool prepare(uint8_t slot, uint16_t* at);                 // false: een nieuw object/buffer overlapt het draaiende programma
   void startNew(uint8_t slot);                              // nieuwe buffers wissen, nieuwe DaisySP-objecten starten
@@ -187,7 +214,7 @@ class Engine {
   void runProg(const DWord* w, const DWord* end, const float* const* in, float* const* out, uint32_t n);
   uint32_t runN_ = 1;                                     // samples van het stuk dat runProg nu draait (midi.sysexoutbuf verandering: alleen de laatste)
   void runIsland(const DWord* w, const DWord* end, const float* const* in, float* const* out, uint32_t s);
-  // eigen bloklus voor typen met een ander blokalgoritme (phasor, z, blokvertraging, adc/dac, delay, DaisySP); false = runGen
+  // eigen bloklus voor typen met een ander blokalgoritme (phasor, z, blokvertraging, audio.in/out, delay, DaisySP); false = runGen
   bool runFast(uint8_t op, const DWord* w, uint32_t n, const float* const* in, float* const* out);
   // een instructie, sample s; B: in een blok (een ingang kan een tijdelijke buffer zijn), anders in een eiland (alleen cellen)
   // Wat een instructie in blokmodus nodig heeft, een keer per stuk uit het programma gehaald (runGen): ingangen (pointer en masker:
@@ -271,6 +298,8 @@ class Engine {
   uint16_t audLo_ = 0, audHi_ = 0, audBlock_ = 0, setBlock_ = 0;
   uint32_t audRate_ = 0, setRate_ = 0;
   bool usbCan_ = false;                      // USB_AUDIO: kan het, de keuze, en wat er al is ingesteld
+  GpioPort* gpio_ = nullptr;
+  GpioUse pins_ = {};                        // wat er nu klaarstaat
   uint8_t usbIn_ = 0, usbOut_ = 0, setUsbIn_ = 0;
   uint8_t setUsbOut_ = 0;
   static bool usbOk(uint8_t in, uint8_t out) { return (!in && !out) || (in + out == kUsbCh && !(in & 1)); }

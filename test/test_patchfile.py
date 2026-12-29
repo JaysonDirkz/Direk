@@ -71,7 +71,7 @@ full = dict(g.to_dict(), update_hz=25)
 text = pf.dumps(full)
 f = json.loads(text)
 check("heen en terug: precies dezelfde patch (ook 0.1 + 0.2 en halve pixels)", same(full))
-check("vooraan staat wat het is", text.startswith('{"format": "direk", "version": 6, "update_hz": 25,\n'), text[:80])
+check("vooraan staat wat het is", text.startswith('{"format": "direk", "version": 7, "update_hz": 25,\n'), text[:80])
 lines = text.splitlines()
 check("een box en een draad per regel", sum('"id": ' in ln for ln in lines) == text.count('"id": ')
       and f"  [{x}, 0, {d}, 0]," in lines, text)
@@ -81,7 +81,7 @@ check("... de standen per box", box[e1]["state"] == {str(kb): {"val": 0.25}}
       and box[e2]["state"] == {str(kb): {"val": 0.75, "learn": {"kind": "cc", "ch": 3, "num": 74}}}, (box[e1], box[e2]))
 check("een expressiebox: alleen zijn tekst", box[x] == {"id": x, "type": "expr", "args": [g.nodes[x]["args"][0]], "pos": box[x]["pos"]}, box[x])
 check("hele getallen zonder .0, tekst leesbaar", box[a]["args"] == [1] and "één" in text)
-check("Direk-namen, los van de namen op het scherm", box[a]["type"] == "adc")
+check("Direk-namen, los van de namen op het scherm", box[a]["type"] == "audio.in")
 moved = plain(full); next(n for n in moved["nodes"] if n["uid"] == k)["pos"] = [5.0, 5.0]
 check("een box verplaatsen verandert een regel", sum(p != q for p, q in zip(lines, pf.dumps(moved).splitlines())) == 1)
 check("herhaald schrijven geeft dezelfde tekst", pf.dumps(pf.loads(text)) == text)
@@ -160,7 +160,7 @@ base = '{"format": "direk", "version": 6, "nodes": [%s], "wires": [%s]}'
 A, B = '{"id": 1, "type": "adc"}', '{"id": 2, "type": "dac"}'
 for text_, want in (("", "geen Direk-patch"), ("[]", "geen Direk-patch"), ("{}", "geen Direk-patch"),
                     ("#N canvas 0 50 450 300 12;", "convert_patches"), ('{"version": 2, "nodes": []}', "convert_patches"),
-                    ('{"format": "direk", "version": 7}', "nieuwere Direk"), ('{"format": "direk", "version": 5}', "convert_patches"), ('{"format": "direk", "version": 6}', "ontbreekt"),
+                    ('{"format": "direk", "version": 8}', "nieuwere Direk"), ('{"format": "direk", "version": 5}', "convert_patches"), ('{"format": "direk", "version": 6}', "ontbreekt"),
                     (base % ('{"id": 1, "type": "bestaatniet"}', ""), "bestaat niet"), (base % (A + "," + A, ""), "hetzelfde id"),
                     (base % (A, "[1, 0, 9, 0]"), "die er niet is"), (base % (A + "," + B, '[1, 0, 2]'), "klopt niet"),
                     (base % (A + "," + B, '[1, 0, 2, 0, "later"]'), "klopt niet"),
@@ -243,24 +243,24 @@ for n in g.nodes.values():
     by.setdefault(TYPES[n["type"]]["name"], []).append(n)
 check("omzetten: snelheid, stand, learn, maat, rate", nd["update_hz"] == 25 and by["knob"][0]["val"] == 0.7 and by["knob"][0]["w"] == 60.0
       and by["knob"][0]["learn"] == {"kind": "cc", "ch": 3, "num": 74} and by["toggle"][0]["val"] == 1.0
-      and [n.get("rate") for n in by["dac"]].count("sample") == 1)
-check("omzetten: kanalen tellen weer vanaf 0", sorted(n["args"][0] for n in by["dac"]) == [0.0, 1.0, 2.0, 3.0], by["dac"])
+      and [n.get("rate") for n in by["audio.out"]].count("sample") == 1)
+check("omzetten: kanalen tellen weer vanaf 0", sorted(n["args"][0] for n in by["audio.out"]) == [0.0, 1.0, 2.0, 3.0], by["audio.out"])
 check("omzetten: vertraagde draden", len(g.fixed_delays) == 1 and len(g.block_delays) == 1)
-check("omzetten: parameters en uitdrukkingen", sorted(map(str, (n["params"] for n in by["patcher"])))
-      == sorted(map(str, ({"time_ms": 6.0, "k": {"expr": "fb*2"}}, {"time_ms": 9.0, "k": 1.0}))), by["patcher"])
-names = sorted(n["args"][0] for n in by["patcher"][0]["sub"].nodes.values() if TYPES[n["type"]]["kind"] == "port" and isinstance(n["args"][0], str))
+check("omzetten: parameters en uitdrukkingen", sorted(map(str, (n["params"] for n in by["module"])))
+      == sorted(map(str, ({"time_ms": 6.0, "k": {"expr": "fb*2"}}, {"time_ms": 9.0, "k": 1.0}))), by["module"])
+names = sorted(n["args"][0] for n in by["module"][0]["sub"].nodes.values() if TYPES[n["type"]]["kind"] == "port" and isinstance(n["args"][0], str))
 check("omzetten: de naam van een ingang wordt zijn argument, andere namen vervallen", names == ["x"] and all("name" not in n for n in g.nodes.values()), names)
 with open(new, encoding="utf-8") as fb:
     t = fb.read()
 check("omzetten: expressies zonder inhoud, echo een keer", t.count('"sub"') == 1 and list(json.loads(t)["subs"]) == ["echo"], t)
 check("omzetten: commentaar", by["comment"][0]["args"] == ["een, twee; drie $1"], by["comment"])
 flat = [TYPES[n["type"]]["name"] for n in flatten(g)[0].nodes.values()]
-check("omzetten: compileert, de loop draait 3 keer", isinstance(program(g), bytes) and flat.count("adc") == 5, program(g))
+check("omzetten: compileert, de loop draait 3 keer", isinstance(program(g), bytes) and flat.count("audio.in") == 5, program(g))
 ok, msg = convert_patches.convert(old)
 check("omzetten: een bestaand .direk-bestand blijft staan (zonder --force)", ok is None and "bestaat al" in msg, msg)
 jd = json.loads(json.dumps(g.to_dict()))
 next(n for n in jd["nodes"] if n.get("learn"))["learn"]["ch"] = 2       # daar lopen de MIDI-kanalen van 0 t/m 15
-sub_d = by["patcher"][0]["sub"].to_dict()
+sub_d = by["module"][0]["sub"].to_dict()
 for name, data in (("oud2.json", dict(jd, update_hz=12)), (os.path.join("subpatchers", "echo.json"), {"subpatch": 1, "graph": sub_d}),
                    ("prefs.json", {"mode": "donker"}), ("oud.json", {"version": 2, "nodes": [], "links": []})):
     with open(os.path.join(proj, name), "w", encoding="utf-8") as fb:
@@ -300,7 +300,7 @@ ok, msg = convert_patches.convert(v5)
 with open(v5, encoding="utf-8") as fb:
     f6 = json.load(fb)
 n6 = {n["id"]: n for n in f6["nodes"]}
-check("versie 5: bijgewerkt, en gemeld dat een kanaal via een draad komt", ok and f6["version"] == 6 and "1 midi-box" in msg and "midi.keys" in msg, msg)
+check("versie 5: bijgewerkt, en gemeld dat een kanaal via een draad komt", ok and f6["version"] == 7 and "1 midi-box" in msg and "midi.keys" in msg, msg)
 check("versie 5: kanalen in de boxen + 1, de rest gelijk", (n6[1]["args"], n6[2]["args"], n6[3]["args"], "args" in n6[4], n6[5]["args"], n6[9]["args"])
       == ([1], [16, 0], [4, 0.5], False, [0], ["a", 5]) and f6["subs"]["s"]["nodes"][1]["args"] == [2], f6)
 check("versie 5: expressie, learn, cellen en standen in een subpatch", n6[6]["args"] == ["midi.cc(3, 74) * 2"] and n6[2]["learn"]["ch"] == 16

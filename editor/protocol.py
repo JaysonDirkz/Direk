@@ -241,7 +241,8 @@ def decode_activity(payload: bytes):
 def decode_pong(payload: bytes):
     """ver, cells u16, out_cells u16, ntypes | prog_bytes u16, meta_bytes u16 | bitmap | prog_len u16, report_hz u16, cells_div u16, sample_rate u32, flags
     | pool_fast u32, pool_big u32 (bytes) | dsp_first, n | n x u16: grootte van elk DaisySP-object in eenheden van 8 bytes (0 = niet ingebouwd)
-    | gekozen, kleinste en grootste blok (u16) | n | n x u32: de samplerates die de editor kan kiezen (geen: niet instelbaar).
+    | gekozen, kleinste en grootste blok (u16) | n | n x u32: de samplerates die de editor kan kiezen (geen: niet instelbaar)
+    | vrije pinnen: digitaal u32, analog.in u16, analog.out u8 (een bit per nummer).
     Alleen de versie is zeker: een andere versie geeft alleen {"version": ...} (de editor meldt dat)."""
     ver = payload[0]
     if ver != SPEC["protocol_version"]:
@@ -257,10 +258,11 @@ def decode_pong(payload: bytes):
     at += 10 + 2 * n
     block, lo, hi, k = struct.unpack_from("<HHHB", payload, at)
     rates = list(struct.unpack_from(f"<{k}I", payload, at + 7))
+    gpio = struct.unpack_from("<IHB", payload, at + 7 + 4 * k)
     return {"version": ver, "block": block, "blocks": (lo, hi), "rates": rates, "cells": cells, "out_cells": out_cells, "prog_bytes": prog_bytes, "meta_bytes": meta_bytes,
             "ntypes": ntypes, "supported": caps, "prog_len": prog_len, "report_hz": hz, "cells_div": div,
             "sample_rate": sr, "flags": flags, "pool_fast": fast, "pool_big": big,
-            "dsp_size": {first + k: 8 * v for k, v in enumerate(sizes) if v}}
+            "dsp_size": {first + k: 8 * v for k, v in enumerate(sizes) if v}, "gpio": gpio}
 
 
 def msg_overload(mode: int) -> bytes:

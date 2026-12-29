@@ -11,6 +11,7 @@ import {
   GRID_WRITE, gridCells, gridShape, gridWords, holdsValue, IDLE_OK, IDLE_SKIP, IF_FREE, IF_HOLD, IF_SKIP, isDsp, isValueWidget, mcArgsError, mcChannels, mcRole, midiBind,
   named, nInputsOf, nOuts, push, splitArgs, STATE_OUT, statesOf, TMP_GET, TMP_PUT, toRaw, typeOf, TYPES, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, type GNode, type Spec,
 } from "./nodespec";
+import { checkPins } from "./pins";
 import { absUid, cmp, cmpSeq, LinkMap, LinkSet, neg, sameLink, sortBy, sorted, type Link, type Uid } from "./py";
 
 /** Het resultaat van een compilatie. */
@@ -29,8 +30,9 @@ export interface Compiled {
   ctrl: Set<Uid>;                                      // de boxen in dat blokdeel
   mcuSets: Set<Uid>;                                   // bediening waarvan de MCU de stand zelf kan zetten
   flat: Graph;                                         // de opengeklapte graph
-  owner: Map<Uid, Uid>;                                // box in een subpatch -> de subpatch-box op het hoogste niveau
+  owner: Map<Uid, Uid>;                                // box in een module -> de module-box op het hoogste niveau
   delayWires: Map<Graph, LinkSet>;                     // de vertraagde draden in elke (sub)graph
+  blockWires: Map<Graph, LinkSet>;                     // en de draden die een keer per blok veranderen
   wire: (g: Graph, l: Link) => (number | null)[];      // de cellen met wat er door een draad gaat, een per kanaal
   boxesUsed: number;                                   // bezette uitgangscellen
   cellsUsed: number;                                   // bezette cellen in totaal
@@ -64,7 +66,7 @@ function inPos(x: Ins): number[] {
  *  getekende draad). Een draad met een vaste vertraging erin houdt de dac als bron. */
 function throughDacs(g: Graph): [Graph, LinkMap<Link>] {
   const into = new Map<Uid, Link>(), drawn = new LinkMap<Link>();
-  const dacs = new Set([...g.nodes].filter(([, n]) => ["dac", "usb.out"].includes(typeOf(n).name)).map(([u]) => u));
+  const dacs = new Set([...g.nodes].filter(([, n]) => ["audio.out", "usb.out"].includes(typeOf(n).name)).map(([u]) => u));
   for (const l of g.links) if (dacs.has(l[1]) && !g.blockDelays.has(l) && !g.fixedDelays.has(l)) into.set(l[1], l);
   const h = new Graph();
   h.nodes = g.nodes;
@@ -206,6 +208,7 @@ export class Compilation {
     }
     if (total > dev.outCells) throw new GraphError(`te veel nodes: ${total} (max ${dev.outCells})`);
     for (const u of this.real) this.resolved.set(u, g.resolveArgs(u));
+    checkPins(this.real.map((u) => [u, this.node(u), this.resolved.get(u)![1] ?? 0]), dev.gpio);
     if (this.gates.size && !this.knows(IF_SKIP, IF_HOLD)) throw new GraphError("de MCU-firmware kent de if-box niet (firmware bijwerken)", sorted(this.gates.keys())[0]);
   }
 
@@ -421,7 +424,7 @@ export class Compilation {
           if (!b) return;
           const f = cellFid(u, k);
           this.bindBox.set(f, u);
-          binds.set(f, [...[b[0], b[1], b[2] + 32 * k, b[3], b[4]].map(toRaw), base + k, touch]);
+          binds.set(f, [...[b[0], b[1], b[2] + 32 * k, ...b.slice(3)].map(toRaw), base + k, touch]);
         });
         continue;
       }
@@ -529,6 +532,7 @@ export class Compilation {
       for (let i = 0; i < nInputsOf(n, spec); i++) if (this.wireTo(u, i)) wired |= 1 << i;
       b.push(wired, ...gridShape(n), ...(spec.states ? [statesOf(n, spec).length] : []));
     } else if (spec.states) b.push(statesOf(n, spec).length + (this.wireTo(u, 1) ? 128 : 0));   // hoeveel standen, en of index een draad heeft
+    else if (spec.name === "digital.in") b.push(((n.args[1] ?? 1) as number) & 255);   // pull-up (1), pull-down (255) of geen
     else if (spec.immlen) b.push(...this.bufBytes(u));
     return [b];
   }
@@ -728,7 +732,7 @@ export class Compilation {
   private instructions(segs: Segment[]): Ins[] {
     const s = this.s, out: Ins[] = [];
     for (const [u, { cell, key }] of [...s.binds].sort((a, b) => cmp(a[1].cell, b[1].cell)))   // op celvolgorde: adopt geeft hetzelfde programma
-      out.push({ b: [(key.length > 6 ? BINDC : BIND).id, A(cell), OB, ...key.slice(0, 5).map(C), ...key.slice(5).map(A)], uid: this.bindBox.get(u)!, mode: "ctrl", cond: null });
+      out.push({ b: [(key.length > 8 ? BINDC : BIND).id, A(cell), OB, ...key.slice(0, 7).map(C), ...key.slice(7).map(A)], uid: this.bindBox.get(u)!, mode: "ctrl", cond: null });
     this.ctrlOrder.forEach((u, k) => {                 // een z in het blokdeel: met toestand, een tick vertraging
       if (k === this.idle.length) this.skipIdle(out);
       for (const b of this.emit(u, this.spec(u).name === "z" && !this.zCopy.has(u))) out.push({ b, uid: u, mode: "ctrl", cond: this.cond.get(u) ?? null });
@@ -955,7 +959,7 @@ export class Compilation {
     return {
       program: Uint8Array.from(prog), order: this.seq, outCell, watchN, delays: new LinkSet([...this.an.broken].map((l) => this.drawn.get(l) ?? l)),
       writes: [...this.writes].sort((a, b) => a[0] - b[0]), fresh: this.fresh, offsets: this.offsets, views, chan: new Map(real.map((u) => [u, [...this.cellsOf(u)]])),
-      ctrlLen: this.ctrlLen, ctrl: this.ctrl, mcuSets, wire: (_g, l) => this.wireCells(l), flat: this.g, owner: new Map(), delayWires: new Map(), boxesUsed: 0, cellsUsed: 0,
+      ctrlLen: this.ctrlLen, ctrl: this.ctrl, mcuSets, wire: (_g, l) => this.wireCells(l), flat: this.g, owner: new Map(), delayWires: new Map(), blockWires: new Map(), boxesUsed: 0, cellsUsed: 0,
     };
   }
 }

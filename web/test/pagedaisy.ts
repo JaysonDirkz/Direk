@@ -56,11 +56,11 @@ async function main(page: string, script: string, shots?: string) {
     check("alleen veranderde stukken van de beschrijving", meta < 40, await js("fake.commands.join()"));
     await until("direk.session.saved && !direk.session.isSaving");
 
-    // ---- uit en weer aan: de bewaarde patch komt terug, met subpatch, naam en stand ----
+    // ---- uit en weer aan: de bewaarde patch komt terug, met module, naam en stand ----
     await js("fake.reboot()");
     check("na uitzetten weer verbonden", await live(2), await status());
     check("met dezelfde patch", (await js<string>("direk.patchText()")).replace(/, "val": 0.25/, "") === before, await js("direk.patchText()"));
-    check("subpatch, naam en stand", (await js<string>("direk.cv.root.node(8).args[0] + direk.cv.root.node(1).val + document.getElementById('path').textContent")) === "mix0.25proef.direk", await js("document.getElementById('path').textContent"));
+    check("module, naam en stand", (await js<string>("direk.cv.root.node(8).args[0] + direk.cv.root.node(1).val + document.getElementById('path').textContent")) === "mix0.25proef.direk", await js("document.getElementById('path').textContent"));
     check("niets veranderd: niets te bewaren", (await stored()) === "bewaard" && (await js<number>("direk.session.saveAt")) === 0);
 
     // ---- de Daisy zet zelf een stand ----
@@ -182,7 +182,7 @@ async function main(page: string, script: string, shots?: string) {
     check("Ctrl+Z zet terug", (await learnAt(1)) !== "null");
     await js("direk.cv.sel = new Set([8])");
     await key("l");
-    check("bediening in een subpatch", (await status()).includes("(1 van 2)"), await status());
+    check("bediening in een module", (await status()).includes("(1 van 2)"), await status());
     await js("direk.run(() => direk.cv.enter(8))");
     await learned(2, 3, 0);
     check("ook als je hem intussen opent", (await until("direk.cv.graph.node(1).learn?.kind === 'bend'")), await status());

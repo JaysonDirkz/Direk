@@ -1,8 +1,8 @@
-/** De toestand van het canvas: de patch, wat er open en geselecteerd is, ongedaan maken, en waar alles zit (editor/canvas.py). Zonder scherm,
+/** De toestand van het canvas: de patch, wat er open en geselecteerd is, ongedaan maken, en waar alles zit. Zonder scherm,
  *  dus los te testen. change.ts bewerkt, mouse.ts is de muis. */
 import {
-  cmpSeq, Graph, gridCells, linkKey, LinkSet, LIM, pruneAll, sameLink, shareSubpatches, sorted, sortedJson, stateIndex, SYSTEM_CONSTS, LOOKUP, typeOf, walkFids,
-  type Arg, type Cell, type GNode, type GraphDict, type Link, type Uid,
+  cmpSeq, Graph, gridCells, linkKey, LinkSet, LIM, pinChoices, pinNumber, placeOf, pruneAll, sameLink, shapeOf, shareModules, sorted, sortedJson, stateIndex, SYSTEM_CONSTS, LOOKUP, typeOf, valueAt, walkFids,
+  type Arg, type Cell, type GNode, type Gpio, type GraphDict, type Link, type Uid,
 } from "../core";
 import { enter, limitsOf, makeBox, numField, opens, rootPlace, tagRect, valueOf, wraps, type Box, type Part, type Pin, type Place, type Rect, type Scene, type Wire } from "../view/layout";
 import { along, bend } from "../view/paint";
@@ -26,13 +26,15 @@ export type Hit = { k: "outlet" | "inlet"; uid: Uid; slot: number } | { k: "box"
 export type Drag =
   | { k: "link"; from?: { uid: Uid; out: number }; to?: { uid: Uid; slot: number }; start: Point; cur: Point; moved?: boolean; hang?: boolean; rewire?: Loose[] }
   | { k: "rubber"; start: Point; cur: Point; base: Set<Uid>; baseLinks: LinkSet }
-  | { k: "resize"; uid: Uid; w: boolean; h: boolean; start: Point; w0: number; h0: number; touching?: boolean }
+  | { k: "resize"; uid: Uid; w: boolean; h: boolean; start: Point; w0: number; h0: number; touching?: boolean; guides: Guide[] }
   | { k: "slider" | "press"; ref: Ref } | { k: "value"; ref: Ref; fine: boolean; y0: number; v0: number; unit: number }
-  | { k: "move"; start: Point; toggle: Uid | null; click: Uid | null; orig: Map<Uid, Point>; alt: boolean; moved?: boolean; copied?: boolean; detached?: boolean; bridged?: number; shift?: boolean; guides: Guide[] };
+  | { k: "move"; start: Point; toggle: Uid | null; click: Uid | null; orig: Map<Uid, Point>; alt: boolean; moved?: boolean; copied?: boolean; detached?: boolean; bridged?: number; shift?: boolean; into?: Uid | null; guides: Guide[] }
+  | { k: "part"; uid: Uid; child: Uid; start: Point; orig: Point; moved?: boolean; guides: Guide[] };
 /** Een losgehaalde draad, om hem zo nodig terug te zetten. */
 export interface Loose { link: Link; out: number; fixed: boolean; block: boolean }
 export type Guide = { up: boolean; at: number; from: number; to: number };
-export interface Edit { uid: Uid | null; x: number; y: number; text: string; insert: Link | null }
+/** port: de tekst is de naam van deze in- of uitgang van module `of`. */
+export interface Edit { uid: Uid | null; x: number; y: number; text: string; insert: Link | null; port?: { of: Uid; kind: "inlet" | "outlet"; nr: number } }
 
 /** Zet de standen van de boxen in `old` over naar dezelfde boxen in `now`. */
 export function keepValues(old: Graph, now: Graph) {
@@ -56,11 +58,13 @@ export function keepValues(old: Graph, now: Graph) {
 
 const same = (a: Rect, x: number, y: number) => x >= a[0] && y >= a[1] && x <= a[0] + a[2] && y <= a[1] + a[3];
 export const inside = (p: Part, x: number, y: number): boolean => same(p.at, x, y);
+/** Onder de strook met zijn naam: daar bedien je hem, aan de strook pak je de box. */
+const working = (p: Part, y: number): boolean => y > p.at[1] + p.strip || !p.strip;
 const NAME = /(?<![\p{L}\p{N}_.])[A-Za-z_][\p{L}\p{N}_]*(?![\p{L}\p{N}_.(])/gu, ASSIGNED = /(?<![\p{L}\p{N}_.])([A-Za-z_][\p{L}\p{N}_]*)\s*=(?!=)/gu;
 const clamp = (v: number, [a, b]: [number, number]) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), v));
 
 export class State {
-  path: Uid[] = [];                                    // de subpatches waar je in zit
+  path: Uid[] = [];                                    // de modules waar je in zit
   sel = new Set<Uid>();
   selLinks = new LinkSet();
   edit: Edit | null = null;                            // de box waarvan je de tekst typt
@@ -72,7 +76,8 @@ export class State {
   version = 0;                                         // gaat omhoog als er iets anders getekend moet worden
   maxNodes = LIM.out_cells;
   zoom = 1;                                            // schermpixels per eenheid: draaien aan een knop gaat bij elke vergroting even snel
-  protected renamed: Uid[][] = [];                     // subpatches die in de lopende bewerking een andere naam kregen
+  protected edits: Uid[][] = [];                       // modules die van buiten veranderd zijn (niet geopend): die inhoud geldt voor alle met die naam
+  protected renamed: Uid[][] = [];                     // modules die in de lopende bewerking een andere naam kregen
   private undos: GraphDict[] = [];
   private redos: GraphDict[] = [];
   private pre: GraphDict | null = null;                // de patch aan het begin van de lopende bewerking
@@ -98,7 +103,7 @@ export class State {
     this.changes = [];
     this.clear();
     this.changed();
-    const said = shareSubpatches(g).pop(), moved = this.fixOverlaps();        // zelfde naam met een andere inhoud: een eigen naam
+    const said = shareModules(g).pop(), moved = this.fixOverlaps();        // zelfde naam met een andere inhoud: een eigen naam
     this.msg = said ?? (moved ? `${moved} overlappende ${moved === 1 ? "box" : "boxen"} uit elkaar gezet` : "");
     this.undos = [];
     this.changes = [];
@@ -109,7 +114,7 @@ export class State {
     this.edit = this.drag = this.typing = this.focus = null;
     this.msg = "";
   }
-  /** Opent een subpatch, loop of if. */
+  /** Opent een module, loop of if. */
   enter(uid: Uid): boolean {
     const n = this.graph.nodes.get(uid);
     if (!n || !opens(n)) return false;
@@ -141,8 +146,8 @@ export class State {
     }
     return out;
   }
-  /** Namen die hier als getal mogen: loopvariabelen, parameters, samplerate en blocksize. In een subpatch (of zijn code, free) ook elke
-   *  andere naam in `text` die geen node is: een parameter die de subpatch-box geeft. */
+  /** Namen die hier als getal mogen: loopvariabelen, parameters, samplerate en blocksize. In een module (of zijn code, free) ook elke
+   *  andere naam in `text` die geen node is: een parameter die de module-box geeft. */
   names(text = "", free = false): string[] {
     const loop = this.loopVars(), known = new Set([...this.paramNames(), ...SYSTEM_CONSTS.keys()]);
     let g = this.root;
@@ -152,6 +157,20 @@ export class State {
       for (const [w] of body.matchAll(NAME)) if (!assigned.has(w) && !LOOKUP.has(w.toLowerCase()) && !FREE_NOT.has(w)) known.add(w);
     }
     return [...loop, ...sorted([...known].filter((k) => !loop.includes(k)))];
+  }
+
+  /** De pinnen en pulls die achter een GPIO-node te kiezen zijn; bij een pin die een andere box al gebruikt staat welke. */
+  pinChoices(text: string, free: Gpio | null): [string, string][] {
+    const used = new Map<number, string>(), skip = this.edit?.uid ?? null, here = this.graph;
+    const walk = (g: Graph) => {
+      for (const [u, n] of g.nodes) {
+        const pin = g === here && u === skip ? null : pinNumber(n);
+        if (pin !== null) used.set(pin, `${typeOf(n).name}${n.label ? ` ${n.label}` : ""}`);
+        if (n.sub && !(g === here && u === skip)) walk(n.sub);
+      }
+    };
+    walk(this.root);
+    return pinChoices(text, used, free);
   }
 
   // ---- ongedaan maken --------------------------------------------------------------------------------------------------------
@@ -165,11 +184,12 @@ export class State {
   }
   protected begin() { this.pre ??= this.root.toDict(); }
   protected end() {
-    const { pre, renamed } = this;
+    const { pre, renamed, edits } = this;
     this.pre = null;
     this.renamed = [];
+    this.edits = [];
     if (!pre || this.key(pre) === this.key(this.root.toDict())) return;
-    this.share(renamed);
+    this.share(renamed, edits);
     if (pruneAll(this.root)) {
       this.changed();
       this.restructure();
@@ -194,15 +214,16 @@ export class State {
     const { pre } = this;
     this.pre = null;
     this.renamed = [];
+    this.edits = [];
     if (pre) this.restore(pre);
     this.edit = this.drag = this.typing = null;
   }
 
-  /** Subpatches met dezelfde naam zijn een definitie: wat hier veranderde, gaat naar alle andere met die naam. */
-  private share(renamed: Uid[][]) {
-    const edited = this.path.map((_, k) => this.path.slice(0, this.path.length - k));
+  /** Modules met dezelfde naam zijn een definitie: wat hier veranderde, gaat naar alle andere met die naam. */
+  private share(renamed: Uid[][], inside: Uid[][]) {
+    const edited = [...inside, ...this.path.map((_, k) => this.path.slice(0, this.path.length - k))];
     if (!edited.length && !renamed.length && ![...this.root.nodes.values()].some((n) => n.sub)) return;
-    const before = this.key(this.root.toDict()), said = shareSubpatches(this.root, edited, renamed);
+    const before = this.key(this.root.toDict()), said = shareModules(this.root, edited, renamed);
     if (said.length) this.msg = said[said.length - 1];
     if (this.key(this.root.toDict()) === before) return;
     this.changed();
@@ -214,7 +235,7 @@ export class State {
     keepValues(root, g);
     g.nextUid = Math.max(root.nextUid, g.nextUid);
     Object.assign(root, { nodes: g.nodes, links: g.links, outlets: g.outlets, fixedDelays: g.fixedDelays, blockDelays: g.blockDelays, nextUid: g.nextUid });
-    while (this.path.length) {                         // de subpatch waar je in zat bestaat misschien niet meer
+    while (this.path.length) {                         // de module waar je in zat bestaat misschien niet meer
       try { if (this.graph) break; } catch { /* hij is weg */ }
       this.path.pop();
     }
@@ -347,15 +368,16 @@ export class State {
       if (pin) return pin;
       if (!on) continue;
       const p = this.partAt(uid, px, py), k = p && !p.level ? USABLE[p.widget ?? ""] : undefined, tag = tagRect(b)[0];
-      if (p && p !== b && k) return { k, uid, p };
-      if (!b.level && (b.widget === "knob" || px > x + EDGE) && (b.widget === "num" ? py > y + 2 : b.widget === "knob" ? py > y + KNOB_HEAD : (b.widget === "slider" || b.widget === "momentary") && py > y + EDGE && py < y + tag[3]))
+      if (p && p !== b && k && working(p, py)) return { k, uid, p };
+      const top = tag[1];
+      if (!b.level && (b.widget === "knob" || px > x + EDGE) && (b.widget === "num" ? py > top + 2 : b.widget === "knob" ? py > top + KNOB_HEAD : (b.widget === "slider" || b.widget === "momentary") && py > top + EDGE && py < top + tag[3]))
         return { k: USABLE[b.widget!], uid, p: b };
       return { k: "box", uid, at: [px, py] };
     }
     const link = this.linesNear([px - HIT, py - HIT, 2 * HIT, 2 * HIT]).find(({ pts }) => pts.some((p, k) => k > 0 && segDist(px, py, pts[k - 1], p) <= HIT))?.link;
     return link ? { k: "link", link } : null;
   }
-  /** Het onderdeel van box uid onder de muis (een cel, bediening van een subpatch), de box zelf als hij bediening is, of null. */
+  /** Het onderdeel van box uid onder de muis (een cel, bediening van een module), de box zelf als hij bediening is, of null. */
   partAt(uid: Uid, x: number, y: number): Part | null {
     const b = this.box(uid);
     return b.items.findLast((p) => inside(p, x, y)) ?? (b.widget ? b : null);
@@ -407,12 +429,14 @@ export class State {
   /** Een schuif volgt de muis langs zijn lengte. */
   protected slide(p: Part, px: number, py: number) {
     const [x, y, w, h] = tagRect(p)[0], t = w > h ? (px - x) / w : (y + h - py) / h, [lo, hi] = limitsOf(p)!;
-    this.setValue(p, p.stepped ? stateIndex(t * (hi + 1), hi + 1) : lo + (hi - lo) * Math.max(0, Math.min(1, t)));
+    this.setValue(p, p.stepped ? stateIndex(t * (hi + 1), hi + 1) : valueAt(t, [lo, hi], shapeOf(p, p.spec)));
   }
   /** Begin van het slepen aan een knob of getalbox. */
   protected startTurn(uid: Uid, p: Part, px: number, py: number, fine: boolean) {
-    this.drag = { k: "value", ref: { uid, fid: p.fid }, fine, y0: py, v0: valueOf(p), unit: p.widget === "num" ? this.unitAt(p, px) : 0 };
+    this.drag = { k: "value", ref: { uid, fid: p.fid }, fine, y0: py, v0: this.turned(p), unit: p.widget === "num" ? this.unitAt(p, px) : 0 };
   }
+  /** Waar het draaien begint: bij een knob de plek (0..1) op zijn schaal, bij een getalbox de waarde. */
+  private turned(p: Part): number { return p.widget === "knob" ? placeOf(valueOf(p), limitsOf(p)!, shapeOf(p, p.spec)) : valueOf(p); }
   /** De stap van het cijfer van een getalbox op x: links groot, rechts klein. */
   unitAt(p: Part, px: number): number {
     const [x, n] = numField(p);
@@ -422,9 +446,10 @@ export class State {
   protected turn(d: Drag & { k: "value" }, py: number, shift: boolean) {
     const p = this.part(d.ref);
     if (!p) return;
-    if (shift !== d.fine) Object.assign(d, { fine: shift, y0: py, v0: valueOf(p) });
+    if (shift !== d.fine) Object.assign(d, { fine: shift, y0: py, v0: this.turned(p) });
     const lims = limitsOf(p), fine = shift ? 0.1 : 1, up = (d.y0 - py) * this.zoom;
-    const v = d.unit ? Number((d.v0 + Math.trunc(up / NUM_PX) * d.unit * fine).toFixed(12)) : d.v0 + ((up * (lims![1] - lims![0])) / KNOB_PX) * fine;
+    if (!d.unit) return this.setValue(p, valueAt(d.v0 + (up / KNOB_PX) * fine, lims!, shapeOf(p, p.spec)));
+    const v = Number((d.v0 + Math.trunc(up / NUM_PX) * d.unit * fine).toFixed(12));
     this.setValue(p, lims ? clamp(v, lims) : v);
   }
 

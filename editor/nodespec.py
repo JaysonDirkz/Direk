@@ -472,7 +472,7 @@ NO_NUM = ("bend", "at", "prog")                    # berichten zonder nummer
 
 
 def midi_bind(node, spec):
-    """(kanaal, nummer, modus, lo, hi) van midi.bind voor een bedieningsbox met MIDI-learn, of None.
+    """(kanaal, nummer, modus, lo, hi, kromme, stapgrootte) van midi.bind voor een bedieningsbox met MIDI-learn, of None.
     modus = bron + 8 x actie (0 schalen naar lo..hi, 1 toggle: de volgende van hi standen, 2 trigger-teller, 3 ruwe waarde)."""
     widget, lr = spec.get("widget"), node.get("learn")
     if widget not in LEARN_WIDGETS or not isinstance(lr, dict):
@@ -483,15 +483,21 @@ def midi_bind(node, spec):
         return None
     ch, num = min(max(int(lr.get("ch", 1)), 1), 16), 0 if kind in NO_NUM else int(lr.get("num", 0))
     if stepped and kind != "note":                         # een regelaar: elke stand een even groot deel van zijn bereik
-        return ch, num, BIND_SRC[kind], 0.0, float(len(node["args"]))
+        return ch, num, BIND_SRC[kind], 0.0, float(len(node["args"])), 1.0, 0.0
     if widget in ("toggle", "trigger"):
-        return ch, num, 3 + 8 * (1 if widget == "toggle" else 2), 0.0, float(len(node["args"]) if stepped else 2) if widget == "toggle" else 1.0
+        return ch, num, 3 + 8 * (1 if widget == "toggle" else 2), 0.0, float(len(node["args"]) if stepped else 2) if widget == "toggle" else 1.0, 1.0, 0.0
     if widget == "momentary":                              # ruw: 1 zolang de noot ingedrukt is, dan 0
-        return ch, num, 3 + 8 * 3, 0.0, 1.0
+        return ch, num, 3 + 8 * 3, 0.0, 1.0, 1.0, 0.0
     lims = widget_limits(node, spec)
     if lims is None or lims[1] == float("inf"):
-        return ch, num, BIND_SRC[kind] + 8 * 3, 0.0, 1.0
-    return ch, num, BIND_SRC[kind], float(lims[0]), float(lims[1])
+        return ch, num, BIND_SRC[kind] + 8 * 3, 0.0, 1.0, 1.0, 0.0
+    return ch, num, BIND_SRC[kind], float(lims[0]), float(lims[1]), *slider_shape(node, spec)
+
+
+def slider_shape(node, spec):
+    """(kromme, stapgrootte) van een slider of knob; een andere box is recht en traploos."""
+    args = node["args"] if spec.get("widget") in ("slider", "knob") else []
+    return tuple(float(args[k]) if len(args) > k and args[k] is not None else d for k, d in ((2, 1.0), (3, 0.0)))
 
 
 def slider_limits(node, spec):
@@ -539,10 +545,11 @@ GRID_NAMES = {n["name"] for n in SPEC["nodes"] if n.get("grid")}
 # MIDI in en uit zijn per definitie block-rate: altijd in het blokdeel, ook met een audio-ingang (die levert dan zijn laatste
 # sample) en niet te forceren naar sample-rate.
 MIDI_BLOCK = {"midi.in", "midi.clock", "midi.cc", "midi.note", "midi.keys", "midi.bend", "midi.nrpn",
-              "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf"}
+              "midi.ccout", "midi.noteout", "midi.nrpnout", "midi.sysexoutbuf",
+              "digital.in", "digital.out", "analog.in", "analog.out"}
 
 # Typen die niet block-rate te forceren zijn: de audio zelf, delays in stukken, tijdelijke buffers en DaisySP (zie can_force).
-NO_BLOCK = {"adc", "dac", "usb.in", "usb.out", "delay.wr", "zb.rd", "zb.wr", "z.blk", "tmp.get", "tmp.put", "meter"}
+NO_BLOCK = {"audio.in", "audio.out", "usb.in", "usb.out", "delay.wr", "zb.rd", "zb.wr", "z.blk", "tmp.get", "tmp.put", "meter"}
 
 
 def can_force(spec, rate) -> bool:
@@ -560,7 +567,7 @@ def can_force(spec, rate) -> bool:
 
 
 CTRL_PURE = {"+", "-", "*", "/", "%", "neg", "abs", "==", "!=", "<", ">", "<=", ">=", "&&", "||", "!", "&", "|", "^", "~",
-             "<<", ">>", "?", "min", "max", "clip", "wrap", "fold", "map", "sin", "mtof",
+             "<<", ">>", "?", "min", "max", "clip", "wrap", "fold", "scale", "sin", "mtof",
              "s2ms", "ms2s", "ms2hz", "hz2ms", "s2hz", "hz2s", "num", "buffer", "gate", "selector"}
 
 
@@ -819,6 +826,10 @@ def grid_error(spec, args):
             return err
     elif len(args) > len(spec["nums"]):
         return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
+    if len(spec["nums"]) > 4:
+        err = shape_error(name, args[4:6])
+        if err:
+            return err
     if args and math.prod(args[:2]) > MAXCH:
         return f"{name}: hoogstens {MAXCH} cellen"
     return None
@@ -834,12 +845,24 @@ def count_max(spec) -> int:
     return len(spec["inputs"]) - 1 if spec["count"] == "in" else len(spec["outs"])
 
 
+def shape_error(name, args):
+    """Melding als de kromme of stapgrootte van een slider of knob niet kan."""
+    curve, step = (list(args) + [None, None])[:2]
+    if isinstance(curve, (int, float)) and curve <= 0:
+        return f"{name}: de kromme is groter dan 0 (1 = recht, 3 = fijner aan de onderkant)"
+    return f"{name}: de stapgrootte is 0 (traploos) of meer" if isinstance(step, (int, float)) and step < 0 else None
+
+
 def count_error(spec, args):
     """Melding als het aantal in- of uitgangen van een selector of gate niet kan (of de maat van een matrix), anders None."""
     if spec.get("grid"):
         return grid_error(spec, args)
     if spec["states"]:
         return states_error(spec, args)
+    if spec.get("widget") in ("slider", "knob"):
+        return shape_error(spec["name"], args[2:4])
+    if spec["name"] == "digital.in" and len(args) > 1 and not is_expr(args[1]) and args[1] not in (-1, 0, 1):
+        return "digital.in: pull is 1 (pull-up), -1 (pull-down) of 0 (geen)"
     if spec["count"] and any(a is None or isinstance(a, str) or is_expr(a) or a != int(a) or not 1 <= a <= count_max(spec) for a in args[:1]):
         return f"{spec['name']}: kies 1 t/m {count_max(spec)} {'ingangen' if spec['count'] == 'in' else 'uitgangen'}"
     return None

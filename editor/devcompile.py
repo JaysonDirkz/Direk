@@ -7,6 +7,7 @@ from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, pl
 from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
+from protocol import SPEC
 
 
 def _outs(x):
@@ -45,7 +46,7 @@ def _inpos(x):
 def through_dacs(g):
     """De uitgang van een dac is dezelfde draad als zijn ingang: wie een dac leest, leest de bron ervan. (graph, omgelegde draad -> de
     getekende draad.) Een dac zonder draad erin geeft zijn eigen waarde; een draad met een vaste vertraging erin houdt de dac als bron."""
-    dacs = {u for u, n in g.nodes.items() if TYPES[n["type"]]["name"] in ("dac", "usb.out")}
+    dacs = {u for u, n in g.nodes.items() if TYPES[n["type"]]["name"] in ("audio.out", "usb.out")}
     into = {l[1]: l for l in g.links if l[1] in dacs and l not in g.block_delays and l not in g.fixed_delays}
     h, drawn = copy.copy(g), {}
     h.links, h.outlets = [], dict(g.outlets)
@@ -69,6 +70,25 @@ def through_dacs(g):
                 d.discard(l)
                 d.add(new)
     return (h, drawn) if drawn else (g, {})
+
+
+def check_pins(g, boxes):
+    """Een pin van de Daisy Seed kan maar een ding tegelijk (zie web/src/core/pins.ts; die kijkt ook welke pinnen vrij zijn)."""
+    used = {}
+    for uid, imm in boxes:
+        node = g.nodes[uid]
+        spec = TYPES[node["type"]]
+        name = spec["name"]
+        if name not in ("digital.in", "digital.out", "analog.in", "analog.out"):
+            continue
+        analog = SPEC["analog_pins"]
+        pin = imm if name.startswith("digital") else (analog if name == "analog.in" else SPEC["dac_pins"])[imm]
+        pull = (node["args"][1:2] or [spec["nums"][0]["default"]])[0] if name == "digital.in" else None
+        leg = pin + (1 if pin < 15 else 7)         # het pootje op het bordje
+        was = used.setdefault(pin, (name, pull, f"{name} P{leg}"))
+        if was[:2] != (name, pull):
+            label = f"P{leg} (D{pin}" + (f", A{analog.index(pin)})" if pin in analog else ")")
+            raise GraphError(f"{name} P{leg}: {label} is al in gebruik door {was[2]}{' met een andere pull' if was[2] == f'{name} P{leg}' else ''}", uid)
 
 
 class Compilation:
@@ -126,6 +146,7 @@ class Compilation:
         if sum(nch.values()) + len(g.block_delays) > dev.out_cells:   # een draad met blokvertraging telt als een box (een uitgangscel)
             raise GraphError(f"te veel nodes: {sum(nch.values()) + len(g.block_delays)} (max {dev.out_cells})")
         self.resolved = {uid: g.resolve_args(uid) for uid in real}
+        check_pins(g, [(uid, self.resolved[uid][1] or 0) for uid in real])
         if self.gates and dev.supported is not None and not {IF_SKIP["id"], IF_HOLD["id"]} <= dev.supported:
             raise GraphError("de MCU-firmware kent de if-box niet (firmware bijwerken)", min(self.gates))
 
@@ -346,7 +367,7 @@ class Compilation:
                     if b is not None:
                         f = cell_fid(uid, k)
                         self.bind_box[f] = uid
-                        binds[f] = tuple(to_raw(x) for x in (b[0], b[1], b[2] + 32 * k, b[3], b[4])) + (base + k, touch)
+                        binds[f] = tuple(to_raw(x) for x in (b[0], b[1], b[2] + 32 * k, *b[3:])) + (base + k, touch)
                 continue
             b = midi_bind(nodes[uid], spec_of[uid])
             if b is None:
@@ -497,6 +518,8 @@ class Compilation:
                 ins_bytes.append(len(states_of(n, spec)))
         elif spec["states"]:                             # toggle: hoeveel standen, en of index een draad heeft
             ins_bytes.append(len(states_of(n, spec)) + (128 if (uid, 1) in by_dst else 0))
+        elif spec["name"] == "digital.in":               # pull-up (1), pull-down (255) of geen
+            ins_bytes.append(int(n["args"][1] if len(n["args"]) > 1 else 1) & 255)
         elif spec["immlen"]:
             ins_bytes += self.bufbytes(uid)
         return [ins_bytes]
@@ -730,7 +753,7 @@ class Compilation:
         L = []
         for uid in sorted(s.binds, key=lambda u: s.binds[u][0]):   # eerst MIDI-learn (op celvolgorde: adopt geeft hetzelfde programma)
             cell, key = s.binds[uid]
-            L.append({"b": [(BINDC if len(key) > 6 else BIND)["id"], ("a", cell), OB] + [("c", r) for r in key[:5]] + [("a", c) for c in key[5:]],
+            L.append({"b": [(BINDC if len(key) > 8 else BIND)["id"], ("a", cell), OB] + [("c", r) for r in key[:7]] + [("a", c) for c in key[7:]],
                       "uid": self.bind_box[uid], "mode": "ctrl"})
         for k, uid in enumerate(self.ctrl_order):        # een z in het blokdeel: met toestand, een tick vertraging
             if k == len(self.idle):

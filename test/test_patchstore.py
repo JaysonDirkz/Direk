@@ -180,7 +180,7 @@ flat = dev2.adopt(len(c.program), c.watch_n, c.program, cells, meta)
 g2 = dev2.recall(rec, c.program, cells)
 check("recall: patcher met naam", g2.nodes[ids["patcher"]]["args"] == ["versterker"])
 sub2 = g2.nodes[ids["patcher"]]["sub"]
-check("recall: genest subpatch met naam", any(n["args"] == ["binnen"] for n in sub2.nodes.values() if name_of(n) == "patcher"))
+check("recall: genest subpatch met naam", any(n["args"] == ["binnen"] for n in sub2.nodes.values() if name_of(n) == "module"))
 check("recall: boxformaat in het subpatch", sub2.nodes[ids["slider"][1]].get("w") == 70.0)
 check("recall: sliderstand van de MCU", sub2.nodes[ids["slider"][1]].get("val") == 0.5, sub2.nodes[ids["slider"][1]].get("val"))
 check("recall: losse const-box komt terug (zat niet in het programma)", name_of(g2.nodes[ids["const"]]) == "const" and g2.nodes[ids["const"]]["args"] == [0.75])

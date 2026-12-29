@@ -1,9 +1,9 @@
 /** Het graph-model zonder MCU (editor/graph.py): de Graph zelf, de analyse (volgorde, feedback, blokken), flatten() en het delen van
- *  subpatches. Zie compile.ts voor het geheugenmodel van de MCU. */
+ *  modules. Zie compile.ts voor het geheugenmodel van de MCU. */
 import {
   argSlots, argValue, BUF_MAX, bankSize, cellsDict, clearArg, countError, delayLate, dropWiredArgs, firstStr, GraphError, gridCells, GRID_IN, gridLimits, hasSub,
   IO, isExpr, isLevel, keptVal, LOOKUP, LOOKUP_NODE, LOOP_MUL, macroError, MAX_LOOP, maxArgs, mcArgsError, mcRole, nInputsOf, nOutletsOf, nOuts, named, numArg, numberPorts,
-  portName, portProblem, portsOf, push, renumberCells, splitArgs, strsError, SYSEX_MAX, SYSEX_TEXT, SYSTEM_CONSTS, toRaw, typeOf, visibleInputs,
+  portName, portProblem, portsOf, push, renumberCells, splitArgs, strsError, SYSEX_MAX, SYSEX_TEXT, SYSTEM_CONSTS, toRaw, typeOf, unalias, visibleInputs,
   type Arg, type Cell, type Env, type GNode, type Learn, type Rate, type Spec,
 } from "./nodespec";
 import { cmpSeq, empty, Heap, LinkMap, LinkSet, minBy, sameLink, sortBy, sorted, sortedJson, uidCalc, type Link, type Uid } from "./py";
@@ -12,7 +12,7 @@ export type { Link, Uid } from "./py";
 
 /** Een graph als gewone gegevens (Graph.toDict): voor opslaan, kopieren en vergelijken. */
 export interface NodeDict {
-  uid: Uid; type: string; args: Arg[]; pos: number[]; val?: number | null; w?: number | null; h?: number | null; flip?: boolean; learn?: Learn | null; cells?: Cell[];
+  uid: Uid; type: string; args: Arg[]; pos: number[]; val?: number | null; w?: number | null; h?: number | null; flip?: boolean; label?: string; panel?: number[]; learn?: Learn | null; cells?: Cell[];
   params?: Record<string, Arg>; synced?: string; rate?: string; sub?: GraphDict | null;
 }
 export interface GraphDict {
@@ -25,7 +25,7 @@ const isRate = (r: unknown): r is Rate => r === "block" || r === "sample";
 const txt = (e: unknown): string => (e as Error).message;
 
 // ---- macro's ------------------------------------------------------------------------------------------------------------------------
-/** De nodes waar een lookup-, bank- of midi.sysexout-box uit bestaat, als subpatch. De waarden van lookup zijn dan al uitgerekend. */
+/** De nodes waar een lookup-, bank- of midi.sysexout-box uit bestaat, als module. De waarden van lookup zijn dan al uitgerekend. */
 export function macroSub(n: { type: number; args: Arg[] }, fid: Uid = 0): Graph {
   const spec = typeOf(n), g = new Graph(), num = (a: Arg) => (typeof a === "number" ? a : 0);
   const write = (name: string, at: number, src: () => Uid) => {          // een write op een vaste plek
@@ -277,7 +277,7 @@ export class Graph {
       const sp = this.spec(u);
       return ["sub", "port", "virtual", "expr", "if"].includes(sp.kind) || mcRole(sp) === "chan" || nOuts(sp) > 1;
     });
-    return bad ? "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, bus of box met meer uitgangen)" : "";
+    return bad ? "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen module, expressiebox, bus of box met meer uitgangen)" : "";
   }
 
   /** Blokvertraging op een draad aan/uit. Geeft een melding. */
@@ -368,6 +368,8 @@ export class Graph {
       if ((n.w ?? null) !== null) d.w = n.w;
       if ((n.h ?? null) !== null) d.h = n.h;
       if (n.flip) d.flip = true;                       // ingangen links, uitgangen rechts
+      if (n.label) d.label = n.label;
+      if (n.panel) d.panel = [...n.panel];             // plek in de box van de module eromheen
       if (!empty(n.learn)) d.learn = { ...n.learn! };
       if (cells.some((c) => !empty(c))) d.cells = cells;
       if (!empty(n.params)) d.params = { ...n.params };
@@ -390,6 +392,8 @@ export class Graph {
       if ((d.w ?? null) !== null) n.w = Number(d.w);
       if ((d.h ?? null) !== null) n.h = Number(d.h);
       if (d.flip) n.flip = true;
+      if (d.label) n.label = d.label;
+      if (d.panel) n.panel = [d.panel[0], d.panel[1]];
       if (d.learn) n.learn = { ...d.learn };
       if (d.cells && typeOf(n).grid) {
         n.cells = d.cells.map((c) => ({ ...((c.val ?? null) !== null ? { val: Number(c.val) } : {}), ...(c.learn ? { learn: { ...c.learn } } : {}) }));
@@ -447,7 +451,7 @@ export type Part = [Graph, Link];
 export type Prov = LinkMap<Part[]>;
 
 let ctxCount = 0;
-/** Een plek waar een graph opengeklapt wordt: een subpatch-box, of een kopie van een loop. */
+/** Een plek waar een graph opengeklapt wordt: een module-box, of een kopie van een loop. */
 class Ctx {
   readonly id = ctxCount++;
   readonly children = new Map<Uid, Ctx | Ctx[]>();     // (een lijst: de kopieen van een loop)
@@ -463,11 +467,11 @@ class Ctx {
 
 type Source = { u: Uid; out: number; path: [Ctx, Link][] };
 
-/** Klapt subpatches open tot een gewone graph. Een box in een subpatch krijgt het nummer (nummer van de subpatch-box + 1) * 100000 + eigen
- *  nummer. Geeft (platte graph, box in een subpatch -> de subpatch-box op het hoogste niveau). prov: platte draad -> de draden in de
+/** Klapt modules open tot een gewone graph. Een box in een module krijgt het nummer (nummer van de module-box + 1) * 100000 + eigen
+ *  nummer. Geeft (platte graph, box in een module -> de module-box op het hoogste niveau). prov: platte draad -> de draden in de
  *  (sub)graphs waar hij uit bestaat. Een if-box wordt een poort (gate) met het nummer van de box; elke box erin krijgt cond: die poort. */
 export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid, Uid>] {
-  const plain = ![...root.nodes].some(([u, n]) => ["sub", "comment", "loop", "expr", "param", "macro", "if"].includes(typeOf(n).kind) || n.args.some(isExpr)
+  const plain = ![...root.nodes].some(([u, n]) => ["sub", "comment", "loop", "expr", "param", "macro", "if", "alias"].includes(typeOf(n).kind) || n.args.some(isExpr)
     || isLevel(root, u) || hasLamp(root, u));
   if (plain) {
     if (prov) for (const l of root.links) prov.set(l, [[root, l]]);
@@ -519,7 +523,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
       }
       if (kind === "sub" || kind === "expr" || kind === "if") {
         const env: Env = new Map(ctx.env);
-        for (const [k, v] of Object.entries(n.params ?? {})) {   // [echo time_ms=6]: geldt binnen deze subpatch
+        for (const [k, v] of Object.entries(n.params ?? {})) {   // [echo time_ms=6]: geldt binnen deze module
           try { env.set(k, numArg(v, ctx.env)); } catch (e) {
             if (e instanceof GraphError) throw new GraphError(`${nm(n)}: ${k}: ${e.message}`, f);
             throw e;
@@ -527,7 +531,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
         }
         const child = new Ctx(n.sub!, f, ctx, u, top, env, null, rate, kind === "if" ? f : null);
         ctx.children.set(u, child);
-        try { build(child); } catch (e) {              // een ontbrekende waarde: zeg in welke subpatch
+        try { build(child); } catch (e) {              // een ontbrekende waarde: zeg in welke module
           if (e instanceof GraphError && kind === "sub" && e.message.includes("geen waarde") && !e.message.startsWith(`${nm(n)}:`))
             throw new GraphError(`${nm(n)}: ${e.message}`, e.uid ?? f);
           throw e;
@@ -572,6 +576,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
           if (e instanceof GraphError) throw new GraphError(e.message, f);
           throw e;
         }
+        if (kind === "alias") Object.assign(c, unalias(c));
         if (hasLamp(ctx.g, u)) lamps.set(lampFid(f), f);
         if (isLevel(ctx.g, u)) {                       // een slider of num met een draad toont het signaal; de stand telt dan niet
           Object.assign(c, { type: NUM, args: [], follow: true });
@@ -644,13 +649,13 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
   return [flat, owner];
 }
 
-// ---- subpatches met dezelfde naam delen hun inhoud ----------------------------------------------------------------------------------------------
-/** Per subpatch-box eigen: stand en MIDI-learn van bedieningsboxen erin. */
+// ---- modules met dezelfde naam delen hun inhoud ----------------------------------------------------------------------------------------------
+/** Per module-box eigen: stand en MIDI-learn van bedieningsboxen erin. */
 export const INSTANCE_KEYS = ["val", "learn", "cells"] as const;
-/** De naam van een subpatch-box, of null. */
+/** De naam van een module-box, of null. */
 export const subName = firstStr;
 
-/** Hernoemt een parameternaam overal waar hij in graph g gebruikt wordt, ook dieper. Waar de naam iets anders betekent stopt het. In subpatches
+/** Hernoemt een parameternaam overal waar hij in graph g gebruikt wordt, ook dieper. Waar de naam iets anders betekent stopt het. In modules
  *  met een naam uit `keep` moet de gedeelde inhoud blijven: daar krijgt de box `old=new`. Geeft het aantal gewijzigde plekken. */
 export function renameName(g: Graph, old: string, now: string, keep: Set<string> = new Set()): number {
   const pat = new RegExp(`(?<![\\p{L}\\p{N}_.])${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_(])`, "gu");
@@ -684,22 +689,22 @@ export function renameName(g: Graph, old: string, now: string, keep: Set<string>
   return count;
 }
 
-/** Alle subpatch-boxes, ook geneste, diepte eerst: [pad, graph waar hij in staat, node]. */
+/** Alle module-boxes, ook geneste, diepte eerst: [pad, graph waar hij in staat, node]. */
 export function walkPatchers(g: Graph, path: Uid[] = []): [Uid[], Graph, GNode][] {
   return sorted(g.nodes.keys()).flatMap((u) => {
     const n = g.node(u), kind = typeOf(n).kind, p = [...path, u];
     if (kind === "sub") return [[p, g, n] as [Uid[], Graph, GNode], ...walkPatchers(n.sub!, p)];
-    return kind === "loop" || kind === "if" ? walkPatchers(n.sub!, p) : [];      // deelt niets, maar subpatches erin wel
+    return kind === "loop" || kind === "if" ? walkPatchers(n.sub!, p) : [];      // deelt niets, maar modules erin wel
   });
 }
 
-/** pruneLinks() in de hele patch: haal je in een subpatch een in- of uitgang weg, dan vervallen zijn draden buiten de box. */
+/** pruneLinks() in de hele patch: haal je in een module een in- of uitgang weg, dan vervallen zijn draden buiten de box. */
 export function pruneAll(g: Graph): boolean {
   const inner = [...g.nodes.values()].map((n) => (n.sub ? pruneAll(n.sub) : false));
   return g.pruneLinks() || inner.includes(true);
 }
 
-/** De inhoud van een subpatch zonder wat per box eigen is: gelijk = dezelfde definitie. */
+/** De inhoud van een module zonder wat per box eigen is: gelijk = dezelfde definitie. */
 export function defKey(sub: Graph): string {
   const strip = (d: GraphDict): unknown => ({ ...d, nodes: d.nodes.map((n) => {
     const { val: _v, learn: _l, cells: _c, ...rest } = n;
@@ -708,7 +713,7 @@ export function defKey(sub: Graph): string {
   return sortedJson(strip(sub.toDict()));
 }
 
-/** Geeft subpatch-box `node` de inhoud van `src`; standen en MIDI-learn van boxes die er al in zaten blijven. */
+/** Geeft module-box `node` de inhoud van `src`; standen en MIDI-learn van boxes die er al in zaten blijven. */
 export function copyDef(src: Graph, node: GNode) {
   const now = Graph.fromDict(src.toDict());
   const keep = (old: Graph, g: Graph) => {
@@ -727,10 +732,10 @@ export function copyDef(src: Graph, node: GNode) {
   node.sub = now;
 }
 
-/** Houdt subpatches met dezelfde naam gelijk. edited: paden van subpatches waarin net iets veranderd is: hun inhoud gaat naar alle andere met
- *  die naam. renamed: paden van subpatches met een nieuwe naam: bestaat die al, dan nemen ze die inhoud over. Daarna krijgen subpatches met
+/** Houdt modules met dezelfde naam gelijk. edited: paden van modules waarin net iets veranderd is: hun inhoud gaat naar alle andere met
+ *  die naam. renamed: paden van modules met een nieuwe naam: bestaat die al, dan nemen ze die inhoud over. Daarna krijgen modules met
  *  dezelfde naam maar een andere inhoud een eigen naam (naam_2). Geeft meldingen. */
-export function shareSubpatches(root: Graph, edited: Uid[][] = [], renamed: Uid[][] = []): string[] {
+export function shareModules(root: Graph, edited: Uid[][] = [], renamed: Uid[][] = []): string[] {
   const msgs: string[] = [];
   const at = (path: Uid[]) => path.slice(0, -1).reduce((g, u) => g.node(u).sub!, root).nodes.get(path[path.length - 1]);
   for (const path of edited) {
@@ -746,7 +751,7 @@ export function shareSubpatches(root: Graph, edited: Uid[][] = [], renamed: Uid[
     const name = n ? subName(n) : null, src = n && walkPatchers(root).map((x) => x[2]).find((m) => m !== n && !fresh.includes(m) && subName(m) === name);
     if (!n || !src || defKey(src.sub!) === defKey(n.sub!)) continue;
     copyDef(src.sub!, n);
-    msgs.push(`'${name ?? "None"}' bestond al: dit subpatch heeft nu die inhoud (Ctrl+Z zet het terug)`);
+    msgs.push(`'${name ?? "None"}' bestond al: deze module heeft nu die inhoud (Ctrl+Z zet alles terug)`);
   }
   const first = new Map<string, string>(), all = walkPatchers(root), used = new Set(all.map((x) => subName(x[2])));
   for (const [, , m] of all) {
@@ -761,7 +766,7 @@ export function shareSubpatches(root: Graph, edited: Uid[][] = [], renamed: Uid[
       used.add(now);
       m.args = m.args.map((a) => (a === name ? now : a));
       first.set(now, defKey(m.sub!));
-      msgs.push(`twee subpatches heetten '${name}' met een andere inhoud: de tweede heet nu '${now}'`);
+      msgs.push(`twee modules heetten '${name}' met een andere inhoud: de tweede heet nu '${now}'`);
     }
   }
   return msgs;

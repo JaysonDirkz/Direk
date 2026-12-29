@@ -117,12 +117,12 @@ def _comment_text(words):
 # de Pd- en cyclone-namen die boxes in versie 3 en 4 hadden -> Direk-naam
 PD_NAMES = {
     "+~": "+", "-~": "-", "*~": "*", "/~": "/", "%~": "%", "abs~": "abs", "==~": "==", "!=~": "!=", "<~": "<", ">~": ">",
-    "<=~": "<=", ">=~": ">=", "min~": "min", "max~": "max", "clip~": "clip", "scale~": "map", "slide~": "slide",
-    "delta~": "delta", "change~": "change", "phasor~": "phasor", "adc~": "adc", "dac~": "dac", "mtof~": "mtof",
+    "<=~": "<=", ">=~": ">=", "min~": "min", "max~": "max", "clip~": "clip", "scale~": "scale", "slide~": "slide",
+    "delta~": "delta", "change~": "change", "phasor~": "phasor", "adc~": "audio.in", "dac~": "audio.out", "mtof~": "mtof",
     "noise~": "noise", "sampstoms~": "s2ms", "mstosamps~": "ms2s", "table": "buffer", "tabread~": "read", "inlet~": "inlet",
     "outlet~": "outlet",
 }
-PD_FROM_1 = {"adc", "dac"}                             # deze telden met hun Pd-naam vanaf 1: [adc~ 1] = adc 0
+PD_FROM_1 = {"audio.in", "audio.out"}                             # deze telden met hun Pd-naam vanaf 1: [adc~ 1] = audio.in 0
 
 
 def _from_pd_form(node, spec):
@@ -278,7 +278,7 @@ def _box_node(words, x, y, restore=False):
             node["w"] = _px(width)
         return node
     if t == "pd" and restore:
-        t = "patcher"
+        t = "module"
     spec = LOOKUP.get(PD_NAMES.get(t.lower(), t.lower()))
     sub_kind = spec is not None and spec["kind"] == "sub"
     args, params = [], {}

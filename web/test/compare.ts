@@ -6,6 +6,8 @@ import * as D from "../src/core";
 import { Layout } from "../src/core/common";
 import type { Compiled } from "../src/core/compile";
 
+for (const k of ["ac.in", "ac.out", "dc.in", "dc.out"]) D.LOOKUP.delete(k);       // (die kent alleen de webpagina)
+
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 // ---- lezen en opschrijven zoals record.py --------------------------------------------------------------------------------
@@ -92,7 +94,7 @@ const compiledOut = (c: Compiled, g: D.Graph): Any => ({
   views: byKey(c.views), chan: byKey(c.chan), ctrl_len: c.ctrlLen, ctrl: setOut(c.ctrl), owner: byKey(c.owner), delay_wires: subs(g).map((x) => setOut(c.delayWires.get(x) ?? [])),
   mcu_sets: setOut(c.mcuSets), wires: subs(g).map((x) => x.links.map((l) => c.wire(x, l))), used: [c.boxesUsed, c.cellsUsed],
 });
-const pong = (p: Any) => ({ ...p, ...(p.supported ? { supported: [...p.supported], dsp_size: Object.fromEntries(p.dsp_size) } : {}) });
+const pong = (p: Any) => ({ ...p, ...(p.supported ? { supported: [...p.supported], dsp_size: Object.fromEntries(p.dsp_size), gpio: [p.gpio.digital, p.gpio.ain, p.gpio.aout] } : {}) });
 
 // ---- de aanroepen -----------------------------------------------------------------------------------------------------------
 const PROTO: Record<string, (...a: Any[]) => Any> = {
@@ -124,13 +126,13 @@ const OPS: Record<string, (r: Any) => Any> = {
   mc_table: (r) => D.buildMcTable(graphIn(r.g), { chan: new Map(r.chan) } as Any, r.cap),
   pack: (r) => D.packText(graphIn(r.g), { chan: new Map(r.chan) } as Any, new Map(r.bufs), r.extra),
   unpack: (r) => D.unpackPatch(bytes(r.meta)),
-  share(r) { const g = graphIn(r.g); return { msgs: D.shareSubpatches(g, r.edited, r.renamed), g: graphOut(g) }; },
+  share(r) { const g = graphIn(r.g); return { msgs: D.shareModules(g, r.edited, r.renamed), g: graphOut(g) }; },
   rename(r) { const g = graphIn(r.g); return { n: D.renameName(g, r.old, r.new, new Set(r.keep)), g: graphOut(g) }; },
   def_key(r) { D.defKey(graphIn(r.g)); return null; },
   box_from(r) { const [spec, args] = D.boxFromText(r.t, r.lv); return [spec.id, args]; },
   box_to: (r) => D.boxToText(D.TYPES.get(r.id)!, r.args),
   expr_graph: (r) => graphOut(D.exprGraph(r.t, r.lv)),
-  code: (r) => graphOut(D.codeSubpatch(r.t, r.lv)),
+  code: (r) => graphOut(D.codeModule(r.t, r.lv)),
   hash: (r) => D.contentHash(graphIn(r.g)),
   dumps: (r) => D.dumps(r.d),
   loads: (r) => D.loads(r.t),
@@ -178,6 +180,7 @@ function sameError(want: Any, e: Any, t: string): string | null {
   if (!type) return `python crasht: ${want.type} "${want.msg}"`;
   if (!(e instanceof type)) return `python ${want.type} "${want.msg}", typescript ${e.stack ?? e}`;
   if (/NaN|Infinity/.test(t) && e.message.startsWith(VAGUE[1])) return null;           // JSON van JavaScript kent die getallen niet
+  want.msg = want.msg.replace(/\bsubpatches\b/g, "modules").replace(/\bsubpatch\b/g, "module");      // (zo heten ze in de webversie)
   const vague = VAGUE.some((v) => want.msg.startsWith(v) && e.message.startsWith(v));
   return diff({ msg: vague ? null : want.msg, uid: want.uid, inner: want.inner, line: want.line, unknown: want.unknown },
     { msg: vague ? null : e.message, uid: e.uid, inner: e.innerUid, line: want.type === "TextError" ? e.line : null, unknown: e.unknown }, "fout");

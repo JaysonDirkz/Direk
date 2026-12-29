@@ -1,5 +1,5 @@
 /** De tekst in een box als hij meer dan een node of haakjes heeft (editor/boxtext.py): [wrap(adc(0) + 5, change(), )], [clip(, 0, 1)], en de
- *  code achter de naam van een nieuwe subpatch: [echo wrap(in(0), , 100) * 0.5].
+ *  code achter de naam van een nieuwe module: [echo wrap(in(0), , 100) * 0.5].
  *
  *      clip(, 0, 1)                een lege plek is een open ingang (pin), net als alles wat aan het einde ontbreekt
  *      change                      een naam zonder haakjes is de node met al zijn ingangen open
@@ -8,7 +8,7 @@
  *      v = wrap(, , 100)           een naam die alleen in de box bestaat; lezen voor hij een waarde heeft: de vorige sample
  *      svf(, 440).band             een andere uitgang van een node dan de eerste
  *
- *  boxFromText leest een box, boxToText schrijft hem; exprGraph maakt de nodes van een expressiebox en codeSubpatch die van een subpatch.
+ *  boxFromText leest een box, boxToText schrijft hem; exprGraph maakt de nodes van een expressiebox en codeModule die van een module.
  *  Zelfde tekst -> zelfde graph (zelfde nummers), zodat de MCU zijn toestand houdt. */
 import { Graph } from "./graph";
 import {
@@ -26,8 +26,8 @@ const BINARY = new Map(Object.entries({ "||": 2, "&&": 3, "|": 4, "^": 5, "&": 6
   "+": 10, "-": 10, "*": 11, "/": 11, "%": 11 }));
 const UNARY = new Map([["-", "neg"], ["!", "!"], ["~", "~"]]);                  // tekst -> node
 const P_TERNARY = 1, P_UNARY = 12, P_POSTFIX = 13;
-/** De eerste ingang staat niet tussen de haakjes: dac(3). */
-const SINKS = new Set(["dac", "bus.dac", "usb.out", "midi.ccout", "midi.noteout", "midi.nrpnout", "write", "outlet"]);
+/** De eerste ingang staat niet tussen de haakjes: audio.out(3). */
+const SINKS = new Set(["audio.out", "bus.audio.out", "digital.out", "analog.out", "usb.out", "midi.ccout", "midi.noteout", "midi.nrpnout", "write", "outlet"]);
 const SYMOPS = new Set(["+", "-", "*", "/", "%"]);     // rekenen met een parameter of loopvariabele geeft een argument (i + 2)
 
 /** Fout in de tekst; `line` is het regelnummer (vanaf 1) of null, `unknown` de naam die hier niet bestaat (of null). */
@@ -240,7 +240,7 @@ function fold(op: string, a: number, b: number, line: number): number {
   return op === "+" ? a + b : op === "-" ? a - b : op === "*" ? a * b : op === "/" ? a / b : a % b;
 }
 
-/** Bouwt een graph uit expressies. ports: in(n) mag (een expressiebox of de code van een subpatch). */
+/** Bouwt een graph uit expressies. ports: in(n) mag (een expressiebox of de code van een module). */
 class Builder {
   g = new Graph();
   env = new Map<string, Val>();                        // naam in de box -> waarde
@@ -287,7 +287,7 @@ class Builder {
     }
     if (e.t === "call") {
       if (!isCall(e, "in")) return { t: "node", u: this.call(e) };
-      if (!this.ports) throw new TextError("in(n) kan alleen in een box met meerdere nodes of de code van een subpatch", e.line);
+      if (!this.ports) throw new TextError("in(n) kan alleen in een box met meerdere nodes of de code van een module", e.line);
       return { t: "node", u: this.inlet(portOf(e)!, e.line) };
     }
     const vals = e.operands.map((o) => this.value(o)), [a, b] = vals;
@@ -527,7 +527,7 @@ export function boxFromText(text: string, loopvars: readonly string[] = []): [Sp
     return [EXPR, [programText(prog)]];
   }
   const fn = e.t === "call" ? FUNCS.get(e.fn.toLowerCase()) : undefined;
-  const one = e.t === "call" && fn && boxSink(fn) ? { ...e, args: [null, ...e.args] } : e;             // dac(3): de eerste ingang is de pin
+  const one = e.t === "call" && fn && boxSink(fn) ? { ...e, args: [null, ...e.args] } : e;             // audio.out(3): de eerste ingang is de pin
   const nested = e.t === "member" || children(e).some((c) => ["call", "op", "member"].includes(c.t)), b = new Builder(loopvars);
   let v: Val | null = null;
   try { v = b.value(one); } catch (err) {
@@ -611,9 +611,9 @@ export function exprGraph(text: string, loopvars: readonly string[] = []): Graph
   return g;
 }
 
-/** De inhoud van een subpatch uit [naam code]: dezelfde regels als een expressiebox, maar als losse boxen met [in n] en [out n], netjes
+/** De inhoud van een module uit [naam code]: dezelfde regels als een expressiebox, maar als losse boxen met [in n] en [out n], netjes
  *  neergezet. Gooit TextError. */
-export function codeSubpatch(code: string, loopvars: readonly string[] = []): Graph {
+export function codeModule(code: string, loopvars: readonly string[] = []): Graph {
   const g = exprGraph(code, loopvars), level = new Map<Uid, number>(), xAt = new Map<number, number>();
   for (const [u, n] of g.nodes) if (typeOf(n).kind !== "port") level.set(u, 0);
   const { broken } = g.analyze(), wires = g.links.filter((l) => level.has(l[0]) && level.has(l[1]) && !broken.has(l) && !g.fixedDelays.has(l));

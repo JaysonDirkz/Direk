@@ -1,4 +1,4 @@
-/** MIDI leesbaar: berichten, en waar een box aan gekoppeld is (editor/ui_style.py en canvas.py). Kanalen tellen vanaf 1, zoals op apparaten. */
+/** MIDI leesbaar: berichten, en waar een box aan gekoppeld is. Kanalen tellen vanaf 1, zoals op apparaten. */
 import { argSlots, isExpr, LEARN_WIDGETS, midiBind, NOTE_WIDGETS, typeOf, type GNode, type Graph, type Spec, type Uid } from "./core";
 
 const KINDS: Record<number, string> = { 0x80: "noot uit", 0x90: "noot aan", 0xc0: "program", 0xd0: "kanaaldruk" }, SYS: Record<number, string> = { 0xf2: "song position", 0xfa: "start", 0xfb: "continue", 0xfc: "stop" };

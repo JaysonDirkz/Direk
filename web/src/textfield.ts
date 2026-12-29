@@ -1,6 +1,7 @@
 /** Het tekstveld over een box, met de keuzelijst eronder. Tab maakt de box af (of neemt een keuze over), Enter geeft een nieuwe regel, Esc
  *  laat alles zoals het was; ergens anders klikken neemt de tekst over. */
 import { suggestions, type Suggestion } from "./edit/boxes";
+import type { Gpio } from "./core";
 import type { Canvas } from "./edit/mouse";
 import { BOX_H, CHAR_W, FONT_PX, LINE_H, TEXT_PAD } from "./view/text";
 import type { Renderer } from "./view/draw";
@@ -10,7 +11,7 @@ export class TextField {
   private list: Suggestion[] = [];
   private pick = -1;                                   // de keuze met de pijltjes; -1: nog geen
 
-  constructor(private area: HTMLTextAreaElement, private box: HTMLElement, private cv: Canvas, private r: Renderer, private done: (f: () => void) => void) {
+  constructor(private area: HTMLTextAreaElement, private box: HTMLElement, private cv: Canvas, private r: Renderer, private done: (f: () => void) => void, private free: () => Gpio | null) {
     area.addEventListener("input", () => this.typed());
     area.addEventListener("keydown", (e) => this.key(e));
   }
@@ -41,7 +42,8 @@ export class TextField {
 
   private typed() {
     const t = this.area.value;
-    this.suggest(t.includes("\n") ? [] : suggestions(t, [...new Set([...this.cv.patcherNames(), ...(this.cv.files?.names() ?? [])])].sort()));
+    const pins = this.cv.pinChoices(t, this.free()).map(([text, doc]): Suggestion => [text, "", doc]);
+    this.suggest(t.includes("\n") || this.open?.port ? [] : pins.length ? pins : suggestions(t, [...new Set([...this.cv.patcherNames(), ...(this.cv.files?.names() ?? [])])].sort()));
     this.place();
   }
   private suggest(list: Suggestion[]) {
@@ -60,8 +62,8 @@ export class TextField {
   private accept(k: number) {
     const [name, args] = this.list[k];
     this.area.value = args ? `${name} ` : name;
-    this.suggest([]);
     this.area.focus();
+    if (args) this.typed(); else this.suggest([]);     // na de naam van een GPIO-node: zijn pinnen
     this.place();
   }
   private move(by: number) {
@@ -74,7 +76,7 @@ export class TextField {
     const { list } = this, exact = list.length > 0 && this.pick < 0 && list[0][0] === this.area.value.trim();       // de naam staat er al
     if (e.key === "Escape") this.done(() => this.cv.cancelEdit());
     else if (e.key === "Tab" && list.length && !exact) this.accept(Math.max(0, this.pick));
-    else if (e.key === "Tab" || (e.key === "Enter" && e.ctrlKey)) this.done(() => this.cv.commitEdit(this.area.value));
+    else if (e.key === "Tab" || (e.key === "Enter" && (e.ctrlKey || this.open?.port))) this.done(() => this.cv.commitEdit(this.area.value));
     else if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) this.move(e.key === "ArrowDown" ? 1 : -1);
     else if (e.key === "Enter" && list.length && this.pick >= 0) this.accept(this.pick);
     else return;

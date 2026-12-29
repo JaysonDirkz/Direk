@@ -47,7 +47,7 @@ async function main(page: string, script: string, shots?: string) {
     check("intussen geen knop", !(await js(seen("firmware"))));
     check("klaar en opnieuw begonnen", (await until("fake.version === 2 && direk.session.live", 15000)) && (await until(said("firmware 2 staat op de Daisy"))), await js("gezegd.slice(-8)"));
     check("het beeld kwam goed aan, ook met verloren berichten", (await same()) && (await js("fake.loseData === 0")));
-    check("de proefpatch heeft een subpatch", before.includes('"mix"') && before.includes("slider"));
+    check("de proefpatch heeft een module", before.includes('"mix"') && before.includes("slider"));
     check("de patch was eerst bewaard", (await js<number>("fake.saves")) === 1);
     check("en loopt weer", (await js("direk.patchText()")) === before && (await js("direk.cv.root.node(1).val")) === 0.25, await js("direk.patchText()"));
     check("geen knop meer", !(await js(seen("firmware"))));
@@ -83,10 +83,10 @@ async function main(page: string, script: string, shots?: string) {
 
     // ---- wat er mis kan gaan ----
     const back = async (more: string) => { await js("fake.unplug()"); await until("!direk.link.connected"); await js(`${more}; gezegd.length = 0; fake.plug()`); await until("direk.session.ready"); };
-    await back("fake.version = 1; fake.badFlash = 1; fake.updated = null");
+    await back("fake.version = 1; fake.badFlash = 1; fake.updated = null; fake.boots = 0");
     await until(seen("firmware"));
     await click("firmware");
-    check("een keer een flash-fout: hij probeert het zelf nog eens", (await until("fake.version === 2 && direk.session.ready", 15000)) && (await same()), await js("gezegd.slice(-4)"));
+    check("een keer een flash-fout: hij probeert het zelf nog eens", (await until("fake.boots && fake.version === 2 && direk.session.ready", 15000)) && (await same()), await js("gezegd.slice(-4)"));
     await back("fake.version = 1; fake.badFlash = 9");
     await until(seen("firmware"));
     await click("firmware");

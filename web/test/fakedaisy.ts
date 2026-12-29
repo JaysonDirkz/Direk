@@ -55,6 +55,7 @@ export class FakeDaisy extends EventTarget {
     const k = this.kept;
     if (k) Object.assign(this, structuredClone(k)); else { this.prog.fill(0); this.cells.fill(0); this.meta.fill(0); this.plen = this.watch = this.ctrl = 0; }
     await new Promise((r) => setTimeout(r, 50));
+    this.boots++;
     this.plug();
   }
   // ---- firmware-update (core/Update.h) ----
@@ -63,6 +64,7 @@ export class FakeDaisy extends EventTarget {
   flash = new Uint8Array(256 * 1024).fill(255);        // de vakken met bewaarde patches
   loseData = 0; badFlash = 0; stuckAt = -1;            // zoveel DATA-berichten kwijtraken; zo vaak een flash-fout; hier trekt iemand de kabel eruit
   updated: Uint8Array | null = null;
+  boots = 0;                                           // zo vaak herstart: 50 ms na een geslaagde update pas
   private image = new Uint8Array(0); private have = 0; private crc = 0; private seq = 0;
   /** Het opslagbeeld in de flash zetten, zoals FlashStore: twee vakken om en om. */
   private store() {
@@ -144,7 +146,7 @@ export class FakeDaisy extends EventTarget {
   private pong(): number[] {
     const n = Math.max(...SPEC.nodes.map((x) => x.id)) + 1, bits = Array.from({ length: (n + 7) >> 3 }, () => 255);
     return [this.proto, ...u16(this.cells.length), ...u16(LIM.out_cells), n, ...u16(this.prog.length), ...u16(this.meta.length), ...bits, ...u16(this.plen), ...u16(SPEC.report_hz), ...u16(this.div),
-      ...u32(this.rate), this.flags, ...u32(LIM.pool_fast_bytes), ...u32(LIM.pool_big_bytes), 0, 0, ...u16(this.block), ...u16(8), ...u16(128), 3, ...u32(32000), ...u32(48000), ...u32(96000)];
+      ...u32(this.rate), this.flags, ...u32(LIM.pool_fast_bytes), ...u32(LIM.pool_big_bytes), 0, 0, ...u16(this.block), ...u16(8), ...u16(128), 3, ...u32(32000), ...u32(48000), ...u32(96000), ...u32(0x7FFFFFFF), ...u16(0xFFF), 3];
   }
   private dump(kind: number, first: number, count: number) {
     const say = (p: number[]) => { if (this.lose > 0) this.lose--; else this.send(EVT.DUMP, p); };
@@ -218,7 +220,7 @@ const CONTROLS: Row[] = [
   ["triggers", [2, 2]], ["momentaries", [3]], ["nums", [2, 2, 0, 9]], ["knobs", [2], { cells: [{ learn: cc(20) }, {}] }],
 ];
 
-/** Elke soort bediening: los, in een subpatch, in een subpatch daarin, in een if en in een loop; met meters en getalboxen aan een draad. */
+/** Elke soort bediening: los, in een module, in een module daarin, in een if en in een loop; met meters en getalboxen aan een draad. */
 export function controlPatch(): Graph {
   const fill = (g: Graph, rows: Row[]) => rows.forEach(([name, args, more], k) => Object.assign(g.node(g.addNode(name, args, [20 + (k % 6) * 170, 20 + Math.floor(k / 6) * 170])), structuredClone(more ?? {})));
   const g = new Graph();

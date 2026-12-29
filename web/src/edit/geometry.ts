@@ -1,4 +1,4 @@
-/** Meetkunde van het canvas: lijnstukken, overlap en de dichtstbijzijnde vrije plek (editor/canvas_base.py). */
+/** Meetkunde van het canvas: lijnstukken, overlap en de dichtstbijzijnde vrije plek. */
 import type { Rect } from "../view/layout";
 
 export type Point = readonly [x: number, y: number];

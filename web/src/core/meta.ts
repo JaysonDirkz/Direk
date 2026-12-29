@@ -1,5 +1,5 @@
-/** Wat er naast het programma op de Daisy bewaard wordt (editor/ed_device.py, meta_bytes): de plek van elke box, de mc-tabel, en als er ruimte
- *  is de complete patch met subpatches, namen en MIDI-learn. */
+/** Wat er naast het programma op de Daisy bewaard wordt: de plek van elke box, de mc-tabel, en als er ruimte
+ *  is de complete patch met modules, namen en MIDI-learn. */
 import type { Compiled } from "./compile";
 import { buildMcTable, type Device } from "./device";
 import { flatten, type Graph } from "./graph";
@@ -24,7 +24,7 @@ export async function metaBytes(root: Graph, c: Compiled, dev: Device, file: str
   if (off !== null) {
     const p = await packed;
     if (p.length <= meta.length - off) meta.set(p, off);
-    else lost = `de patch is te groot om compleet op de Daisy te bewaren (${p.length} van ${meta.length - off} bytes): hij speelt wel, maar teruglezen geeft losse boxen zonder subpatches`;
+    else lost = `de patch is te groot om compleet op de Daisy te bewaren (${p.length} van ${meta.length - off} bytes): hij speelt wel, maar teruglezen geeft losse boxen zonder modules`;
   }
   return { meta, lost };
 }

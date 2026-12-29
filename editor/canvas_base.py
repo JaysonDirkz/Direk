@@ -204,7 +204,7 @@ NAMES = LOOKUP    # getypte naam (kleine letters, incl. aliassen) -> node-spec
 
 
 # In- en uitgangen van de MCU: deze boxes krijgen een eigen kleur in de editor
-AUDIO_IO = {"adc", "dac", "bus.adc", "bus.dac", "usb.in", "usb.out"}
+AUDIO_IO = {"audio.in", "audio.out", "bus.audio.in", "bus.audio.out", "usb.in", "usb.out", "digital.in", "digital.out", "analog.in", "analog.out"}
 
 
 # MIDI-boxes: wat er geleerd/gekoppeld kan worden. 'cc' = kanaal + controllernummer, 'note'/'bend' = alleen het kanaal
@@ -309,7 +309,7 @@ def parse_box_text(text, loopvars=()):
     st = text.strip()
     words = st.replace(",", ".").split()
     if len(words) == 2 and words[0].lower() == "sub" and words[1].isidentifier():   # [sub naam]: een nieuwe lege subpatch
-        return LOOKUP["patcher"], [words[1]]                           # (sub of sub 3 blijft aftrekken)
+        return LOOKUP["module"], [words[1]]                           # (sub of sub 3 blijft aftrekken)
     if words and words[0].lower() in PORT_WORDS and "(" not in st:      # [in 0], [in 0 naam], [out 1]
         nrs = [w for w in words[1:] if _is_number(w)]
         names = [w for w in words[1:] if not _is_number(w)]

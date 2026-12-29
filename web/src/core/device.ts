@@ -6,7 +6,7 @@ import { Compilation, controlCells, type Compiled } from "./compile";
 import { flatten, type Graph, type Part } from "./graph";
 import { GraphError, LIM, mcRole, NBUF, numArg, splitArgs, typeOf, ZB_WORDS, type GNode, type Spec } from "./nodespec";
 import { VREF } from "./patchpack";
-import { MEM_WRITE_MAX, msgMemWrite, msgProgCommit, msgProgWrite, msgReset, PROG_CHUNK, SPEC, type Pong } from "./protocol";
+import { MEM_WRITE_MAX, msgMemWrite, msgProgCommit, msgProgWrite, msgReset, PROG_CHUNK, SPEC, type Gpio, type Pong } from "./protocol";
 import { linkKey, LinkMap, LinkSet, pyRound, sorted, sortBy, type Link, type Uid } from "./py";
 
 export type { Compiled } from "./compile";
@@ -24,6 +24,8 @@ export class Device extends DeviceAdopt {
   poolBig = LIM.pool_big_bytes;
   dspSize = new Map(SPEC.nodes.filter((n) => n.dsp).map((n) => [n.id, n.dsp!.size]));   // bytes per DaisySP-object
 
+  gpio: Gpio | null = null;                            // de vrije pinnen uit PONG; null = onbekend
+
   constructor() {
     super();
     this.layout = new Layout(this.cells);
@@ -36,6 +38,7 @@ export class Device extends DeviceAdopt {
     this.progBytes = pong.prog_bytes;
     this.metaBytes = pong.meta_bytes ?? LIM.meta_bytes;
     this.supported = new Set(pong.supported);
+    this.gpio = pong.gpio ?? null;
     this.poolFast = pong.pool_fast ?? this.poolFast;
     this.poolBig = pong.pool_big ?? this.poolBig;
     if (pong.dsp_size) this.dspSize = new Map(pong.dsp_size);
@@ -54,13 +57,20 @@ export class Device extends DeviceAdopt {
     const s = this.layout.clone(), prov = new LinkMap<Part[]>(), [flat, owner] = flatten(graph, prov);
     let c: Compiled;
     try { c = new Compilation(this, flat, s).run(); } catch (e) {
-      if (e instanceof GraphError && e.uid !== null && owner.has(e.uid)) {   // een fout binnen een subpatch: meld hem op de subpatch-box
+      if (e instanceof GraphError && e.uid !== null && owner.has(e.uid)) {   // een fout binnen een module: meld hem op de module-box
         e.innerUid = e.uid;
         e.uid = owner.get(e.uid)!;
       }
       throw e;
     }
     c.owner = owner;
+    for (const [fl, parts] of prov) {                  // draden uit het blokdeel (of een vaste waarde): die staan binnen een blok stil
+      if (!c.ctrl.has(fl[0]) && typeOf(flat.node(fl[0])).kind !== "const") continue;
+      for (const [g, l] of parts) {
+        if (!c.blockWires.has(g)) c.blockWires.set(g, new LinkSet());
+        c.blockWires.get(g)!.add(l);
+      }
+    }
     for (const fl of c.delays) {                       // de vertraagde draden terug naar de (sub)graphs
       for (const [g, l] of prov.get(fl) ?? []) {
         if (!c.delayWires.has(g)) c.delayWires.set(g, new LinkSet());

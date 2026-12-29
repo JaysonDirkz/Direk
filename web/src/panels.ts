@@ -12,6 +12,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 }
 export const usbText = (i: number, o: number): string => (i + o ? `${i} in, ${o} uit` : "uit");
 
+/** Er staat een venster of menu tegelijk open. */
+export function closePanels() { for (const p of document.querySelectorAll<HTMLElement>(".venster")) p.hidden = true; }
+
 /** Een venster dat dichtgaat met Esc, zijn kruisje of nog een klik op de knop. */
 export class Panel {
   constructor(protected box: HTMLElement, private onOpen: () => void) {
@@ -25,7 +28,7 @@ export class Panel {
   close() { this.box.hidden = true; }
   toggle() {
     if (this.open) return this.close();
-    for (const p of document.querySelectorAll<HTMLElement>(".venster")) p.hidden = true;
+    closePanels();
     this.box.hidden = false;
     this.onOpen();
   }
@@ -127,7 +130,12 @@ const KEYS: [string, string][] = [
   ["Ctrl+C, X, V", "kopiëren, knippen en plakken, ook naar een andere editor"],
   ["Ctrl+Z, Ctrl+Y", "ongedaan maken en opnieuw"],
   ["Ctrl+A, Delete", "alles selecteren; de selectie verwijderen"],
-  ["Ctrl+E", "de selectie in een subpatch zetten. Ctrl+klik opent hem; Esc zonder selectie, Backspace of het pad bovenin gaat terug"],
+  ["Ctrl+E", "de selectie in een nieuwe module zetten. Ctrl+klik opent hem; de knop Terug, Esc zonder selectie of Backspace gaat terug"],
+  ["box op een module slepen", "zet hem erin; alle draden blijven verbonden. Ook bij een if of loop"],
+  ["U", "haalt de selectie uit de module waar je in bent, ook met alle draden"],
+  ["dubbelklik op een aansluiting van een module", "geeft die in- of uitgang een naam"],
+  ["naam achteraan", "slider 0 1 volume, audio.in 2 gitaar, midi.cc 1 74 filter: bediening en in- en uitgangen kunnen een eigen naam hebben"],
+  ["slider en knob", "na het bereik een kromme en een stapgrootte: knob 20 20000 3 is onderin fijner, slider 0 10 1 0.5 gaat in stappen van 0.5"],
   ["Ctrl+Shift+E", "de selectie in een if zetten: die rekent alleen als zijn eerste ingang niet 0 is"],
   ["pijltjes", "de selectie schuiven; met Shift 10 stappen"],
   ["Alt+pijltjes, Alt+H, Alt+V", "uitlijnen; met Shift+Alt+H of V gelijk verdelen"],
@@ -136,8 +144,8 @@ const KEYS: [string, string][] = [
   ["B", "blokvertraging op een draad: een lus erdoor rekent per blok, veel sneller dan per sample"],
   ["knob, num", "omhoog slepen is meer, Shift is fijner. Bij een getal bepaalt het cijfer onder de muis de stap; je kunt het ook typen, Enter zet het"],
   ["slider, toggle, trigger, momentary", "klikken of slepen bedient; aan de linkerrand (of met Ctrl) versleep je de box"],
-  ["bediening in een subpatch", "staat ook in de box van de subpatch en werkt daar"],
-  ["rand van een box slepen", "breder, smaller of hoger"],
+  ["bediening in een module", "staat ook in de box van de module en werkt daar. Met Ctrl slepen verzet hem in die box"],
+  ["rand van een box slepen", "breder, smaller of hoger; lijnt uit op andere boxen"],
   ["L", "MIDI-learn voor wat geselecteerd is, een voor een: wat knippert wacht op een bericht. Nog eens L of Esc stopt; Shift+L koppelt los"],
   ["wiel, middelste of rechter knop", "zoomen; de patch schuiven"],
   ["F", "alles in beeld"],
