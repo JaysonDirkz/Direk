@@ -41,12 +41,14 @@ export class Hands {
     c.addEventListener("wheel", (e) => this.wheel(e), { passive: false });
     addEventListener("blur", () => this.release());
     addEventListener("pagehide", () => this.release());
+    for (const kind of ["pointerdown", "pointermove", "pointerup"] as const) addEventListener(kind, (e) => { if (e.button >= 0) this.middle = e.button === 1; }, true);
+    addEventListener("keydown", () => { this.middle = false; }, true);
     addEventListener("keydown", (e) => this.key(e));
     addEventListener("keyup", (e) => this.shift(e));
   }
 
-  /** De middelste of rechter knop is ingedrukt. */
-  get panning(): boolean { return !!this.pan; }
+  /** De laatst gebruikte knop is de middelste. Op Linux plakt Chrome daarmee, nadat de pagina het loslaten verwerkt heeft; die plak telt niet. */
+  middle = false;
 
   private at(e: MouseEvent): [number, number] { return this.r.world(e.offsetX, e.offsetY); }
   private keys(e: MouseEvent | KeyboardEvent): Keys { return (this.hand.keys = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey }); }
