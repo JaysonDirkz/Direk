@@ -13,10 +13,10 @@ export class Setup extends Panel {
   private which: HTMLSelectElement;
 
   constructor(box: HTMLElement, private usb: UsbLike, private bundle: Bundle, private status: (text: string, bad?: boolean) => void) {
-    super(box, () => { const k = bundle.apps.findIndex((a) => a.board === BOARD.id); if (k >= 0) this.which.value = String(k); });      // het bord van de patch
+    super(box, "Nieuwe Daisy inrichten", null, () => { const k = bundle.apps.findIndex((a) => a.board === BOARD.id); if (k >= 0) this.which.value = String(k); });      // het bord van de patch
     this.which = el("select", {}, ...bundle.apps.map((a, k) => el("option", { value: String(k), textContent: `${Object.hasOwn(BOARDS, a.board) ? BOARDS[a.board].name : a.board}, firmware ${a.version}` })));
     const steps = (title: string, ...lines: string[]) => [el("h3", { textContent: title }), el("ol", {}, ...lines.map((t) => el("li", { textContent: t })))];
-    box.append(...steps("Nieuwe Daisy inrichten", "Sluit de Daisy aan met USB.", "Houd BOOT ingedrukt, druk kort op RESET en laat BOOT los.", "Klik op Zoek de Daisy en kies \"DFU in FS Mode\". De bootloader gaat erop.",
+    box.append(...steps("Een lege Daisy", "Sluit de Daisy aan met USB.", "Houd BOOT ingedrukt, druk kort op RESET en laat BOOT los.", "Klik op Zoek de Daisy en kies \"DFU in FS Mode\". De bootloader gaat erop.",
       "Klik daarna nog een keer op Zoek de Daisy en kies \"Daisy Bootloader\". De firmware gaat erop."),
     ...steps("Heeft hij de bootloader al, maar doet de firmware het niet?", "Druk op RESET en meteen daarna kort op BOOT: de bootloader blijft dan wachten.", "Klik op Zoek de Daisy."),
     el("div", { textContent: "Staat de Daisy op Windows niet in de lijst, zet dan met Zadig de driver WinUSB op het apparaat. Patches die al op de Daisy bewaard zijn blijven staan." }),

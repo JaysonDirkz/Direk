@@ -21,13 +21,21 @@ export interface About {
   sync(name: string): SubState | undefined;
 }
 
+/** Het eerste stuk van een uitleg; de rest staat in de Hulp. Iets als (0 = traploos) hoort erbij. */
+export const short = (doc: string): string => /^.*?(?=; |\. |: met | \((?![^)<]*=))|^.*/.exec(doc)![0];
+/** `ramp 0 tot 1`: een naam met zijn bereik of uitleg. */
+const named = (name: string, doc: string): string => (doc ? `${name}${/^-?\d/.test(doc) ? " " : ": "}${short(doc)}` : name);
+
+/** Het bereik van een stuk bediening: `volume 0 t/m 1`. */
+function rangeText(p: Part): string {
+  const lims = ["meter", "trigger", "toggle", "momentary"].includes(p.widget ?? "") && !p.stepped ? null : limitsOf(p), name = p.n.label ?? "";
+  return lims ? `${name || (p.stepped ? "stand" : "waarde")} ${p.stepped ? 0 : fmtG(lims[0], 6)} t/m ${fmtG(lims[1], 6)}` : name;
+}
 /** Bereik en stand van een stuk bediening. */
 function valueText(p: Part, about: About): string[] {
-  const v = p.level || p.widget === "meter" ? about.shown(p.fid) : p.widget === "trigger" ? null : shownValue(p), lims = p.widget === "meter" || p.widget === "trigger" ? null : limitsOf(p);
-  if (p.stepped) return [`stand ${valueOf(p)} van 0 .. ${lims![1]}${v === null ? "" : `; nu ${fmtG(v, 6)}`}`];
-  const [curve, step] = shapeOf(p, p.spec);
-  const parts = [...(lims && p.widget !== "toggle" ? [`bereik ${fmtG(lims[0], 6)} .. ${fmtG(lims[1], 6)}`] : []), ...(curve !== 1 ? [`kromme ${fmtG(curve, 6)}`] : []), ...(step ? [`stappen van ${fmtG(step, 6)}`] : []), ...(v === null ? [] : [`nu ${fmtG(v, 6)}`])];
-  return parts.length ? [parts.join("; ")] : [];
+  const v = p.level || p.widget === "meter" ? about.shown(p.fid) : p.widget === "trigger" ? null : shownValue(p), [curve, step] = shapeOf(p, p.spec);
+  const more = p.stepped ? [] : [...(curve !== 1 ? [`kromme ${fmtG(curve, 6)}`] : []), ...(step ? [`stappen van ${fmtG(step, 6)}`] : [])];
+  return [[rangeText(p), ...more].filter(Boolean).join("; "), v === null ? "" : `nu ${fmtG(v, 6)}`].filter(Boolean);
 }
 
 export function tip(cv: Canvas, h: Hit, about: About): string[] {
@@ -38,35 +46,35 @@ export function tip(cv: Canvas, h: Hit, about: About): string[] {
   }
   const b = cv.box(h.uid), { spec, n } = b;
   /** De naam van een aansluiting van een module, en hoe je hem verandert. */
-  const port = (kind: "inlet" | "outlet"): [string, string[]] => (opens(n) ? [portName(n.sub!, portsOf(n.sub!, kind)[h.k === "inlet" || h.k === "outlet" ? h.slot : 0]) ?? "", ["dubbelklik geeft hem een naam"]] : ["", []]);
+  const port = (kind: "inlet" | "outlet", slot: number): string[] => (opens(n) ? [portName(n.sub!, portsOf(n.sub!, kind)[slot]) || `${kind === "inlet" ? "in" : "uit"} ${slot + 1}`, "dubbelklik: naam geven"] : []);
   if (h.k === "inlet") {
-    const i = spec.hidden_inputs ? undefined : spec.inputs[h.slot], src = cv.graph.links.find((l) => l[1] === h.uid && l[2] === h.slot), [named, how] = port("inlet"), head = `ingang ${h.slot + 1}${i ? `: ${i.name}${i.doc ? ` - ${i.doc}` : ""}` : named && `: ${named}`}`;
-    return [head, src ? `komt van ${text(src[0])}` : i ? (spec.grid ? "niet verbonden: verandert niets" : `niet verbonden: ${i.arg ? "waarde uit de box, of " : ""}${fmtG(i.default, 6)}`) : "niet verbonden",
-      ...(i?.arg ? ["ook in te vullen in de box; een draad gaat voor"] : []), ...how];
+    const i = spec.hidden_inputs ? undefined : spec.inputs[h.slot], src = cv.graph.links.find((l) => l[1] === h.uid && l[2] === h.slot), [head = i ? named(i.name, i.doc ?? "") : `in ${h.slot + 1}`, ...how] = port("inlet", h.slot);
+    return [head, src ? `van ${text(src[0])}` : i && !spec.grid ? `zonder draad ${i.arg ? "wat in de box staat, anders " : ""}${fmtG(i.default, 6)}` : "zonder draad", ...how];
   }
   if (h.k === "outlet") {
-    const [named, how] = port("outlet"), o = spec.outs?.[h.slot], l = cv.graph.links.find((x) => x[0] === h.uid && cv.graph.outletOf(x) === h.slot), v = l ? about.wire(l)?.[0] ?? null : h.slot ? null : about.output(b.fid), doc = o ? `: ${o.name} - ${o.doc}` : spec.out ? `: ${spec.out}` : named && `: ${named}`;
-    return [`uitgang${b.outs.length > 1 ? ` ${h.slot + 1}` : ""}${doc}`, ...(v !== null ? [`nu ${fmtG(v, 6)}`] : []), ...how];
+    const o = spec.outs?.[h.slot], l = cv.graph.links.find((x) => x[0] === h.uid && cv.graph.outletOf(x) === h.slot), v = l ? about.wire(l)?.[0] ?? null : h.slot ? null : about.output(b.fid);
+    const [head = o ? named(o.name, o.doc ?? "") : (b.widget && !spec.grid && !b.level && rangeText(b)) || short(spec.out ?? "") || `uit ${h.slot + 1}`, ...how] = port("outlet", h.slot);
+    return [head, ...(v !== null ? [`nu ${fmtG(v, 6)}`] : []), ...how];
   }
-  const p = cv.focusAt(h) ?? b, inside = p !== b, s = p.spec, ins = s.inputs.filter((i) => !i.hidden).map((i) => i.name + (i.arg ? `=${fmtG(i.default, 6)}` : "")), name = s.grid ? gridWords(p.n)[0] : "", more: string[] = [];
-  if (p.n.label) more.push(`naam: ${p.n.label}`);
+  const p = cv.focusAt(h) ?? b, inside = p !== b, s = p.spec, args = argNames(s), ins = s.inputs.filter((i) => !i.hidden && !args.includes(i.name)).map((i) => i.name), name = s.grid ? gridWords(p.n)[0] : "", more: string[] = [];
+  if (p.n.label && !p.widget) more.push(p.n.label);
   if (name) more.push(`naam: ${name} (voor read en write)`);
-  if (!inside && ins.length && !s.hidden_inputs) more.push(`ingangen: ${ins.join(", ")}`);
-  if (!inside && s.outs?.length) more.push(`uitgangen: ${s.outs.map((o) => o.name).join(", ")}`);
+  if (!inside && ins.length && !s.hidden_inputs) more.push(`in: ${ins.join(", ")}`);
+  if (!inside && s.outs?.length) more.push(`uit: ${s.outs.map((o) => o.name).join(", ")}`);
   if (p.widget) more.push(...valueText(p, about));
   const [nr] = n.args, pin = inside ? null : pinName(n), couple = inside || typeof nr !== "number" ? null : coupling(s, nr);
-  if (pin) more.push(`pin ${pin} van ${BOARD.module ?? BOARD.name}; de waarde gaat een keer per blok`);
-  if (couple) more.push(couple === "ac" ? "AC-gekoppeld: alleen geluid, een gelijkspanning komt er niet door" : "DC-gekoppeld: laat ook gelijkspanning (CV) door");
+  if (pin) more.push(`pin ${pin} van ${BOARD.module ?? BOARD.name}, een waarde per blok`);
+  if (couple) more.push(couple === "ac" ? "AC-gekoppeld: alleen geluid" : "DC-gekoppeld: ook CV");
   const silent = silentChannels(p.n);
   if (silent.length) more.push(`${BOARD.name} heeft kanaal ${silent.join(", ")} niet: ${s.name.endsWith("in") ? "dat is stil" : "daar komt niets uit"}`);
   if (s.name === "usb.in" || s.name === "usb.out") {
     const [a] = n.args, k = about.usb[s.name === "usb.out" ? 1 : 0];
-    more.push(`USB-audio staat op ${usbText(...about.usb)}${typeof a === "number" && !isExpr(a) && a >= 0 && a < k ? "" : ": dit kanaal doet dan niets"}`);
+    more.push(`USB-audio: ${usbText(...about.usb)}${typeof a === "number" && !isExpr(a) && a >= 0 && a < k ? "" : ", dit kanaal doet dan niets"}`);
   }
   const midi = inside || p.widget ? partMidiText(p.n, s) : boxMidiText(cv.graph, h.uid), learned = !!midi && (p.widget ? true : boxLearned(cv.graph, h.uid)), can = learnMode(p) !== null;
   if (midi || can) more.push([...(midi ? [`MIDI: ${midi}${learned && !p.widget ? " (geleerd)" : ""}`] : []), ...(can ? ["L is MIDI-learn"] : []), ...(midi && p.widget ? ["Shift+L koppelt los"] : [])].join("; "));
   if (about.missing(s)) more.push("deze node kan de Daisy niet");
   const sub = spec.kind === "sub" && !inside ? subName(n) : null, state = sub ? about.sync(sub) : undefined;
   if (state && SUB_TEXT[state]) more.push(`niet gelijk aan ${cv.files?.dir}/${sub}.direk: ${SUB_TEXT[state]} (rechtsklikken: opnieuw laden, of opslaan naar bestand)`);
-  return [[s.name, ...argNames(s)].join(" "), s.doc ?? "", ...more].filter(Boolean);
+  return [[s.name, ...args].join(" "), short(s.doc ?? ""), ...more].filter(Boolean);
 }

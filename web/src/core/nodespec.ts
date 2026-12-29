@@ -727,6 +727,12 @@ export function maxArgs(s: Spec): number {
   return argSlots(s).length + (s.imm ? 1 : 0) + s.strs.length + s.nums.length + (s.states ? STATES_MAX : 0);
 }
 
+/** Bij elk argument (zoals argNames) de standaardwaarde en de uitleg, voor zover die er is. */
+export function argDocs(s: Spec): { name: string; value?: Arg; doc: string }[] {
+  const some = [...s.strs, ...argSlots(s).map((i) => s.inputs[i]), ...(s.imm ? [s.imm] : []), ...s.nums, ...(s.args ?? [])] as { name: string; default?: Arg; doc?: string }[];
+  const out = argNames(s).map((name) => { const a = some.find((x) => x.name === name); return { name, value: a?.default, doc: a?.doc ?? "" }; });
+  return canLabel(s) ? [...out, { name: "naam", value: undefined, doc: "eigen naam, mag weg" }] : out;
+}
 export function argNames(s: Spec): string[] {
   if (s === LOOKUP_NODE) return ["w0", "w1", "..."];
   if (s === SYSEX_TEXT) return ["\"tekst\"", "byte", "(leeg: ingang)", "..."];

@@ -1,4 +1,5 @@
 /** De keuzes van het menu Bewerken en van het menu bij rechtsklikken. */
+import { canLabel, typeOf } from "./core";
 import type { Canvas } from "./edit/mouse";
 import { canUnlearn, learnMode } from "./edit/learnable";
 import { closePanels } from "./panels";
@@ -9,7 +10,7 @@ export type Choice = [what: string, label: string, key: string] | null;
 const ALL: Record<string, [string, string]> = {
   new: ["Nieuwe box", "N"], undo: ["Ongedaan maken", "Ctrl+Z"], redo: ["Opnieuw", "Ctrl+Y"], copy: ["Kopiëren", "Ctrl+C"], cut: ["Knippen", "Ctrl+X"], paste: ["Plakken", "Ctrl+V"], delete: ["Verwijderen", "Delete"],
   all: ["Alles selecteren", "Ctrl+A"], rename: ["Tekst wijzigen", "Enter"], encapsulate: ["In een nieuwe module zetten", "Ctrl+E"], encapsulate_if: ["In een if zetten", "Ctrl+Shift+E"], explode: ["Uitklappen", ""], move_out: ["Uit de module halen", "U"],
-  port_name: ["Naam geven", "dubbelklik"], panel_auto: ["Bediening weer vanzelf plaatsen", ""],
+  port_name: ["Naam geven", "dubbelklik"], name: ["Naam geven", ""], part_edit: ["Deze bediening aanpassen", "dubbelklik"], panel_auto: ["Bediening weer vanzelf plaatsen", ""],
   enter: ["Openen", "Ctrl+klik"], turn: ["Schuif liggend / staand", ""], flip: ["In- en uitgangen draaien", "T"], block: ["Blokvertraging aan / uit", "B"],
   "rate:auto": ["Rate: automatisch", ""], "rate:block": ["Rate: per blok", ""], "rate:sample": ["Rate: per sample", "R wisselt"], "align:links": ["Links uitlijnen", "Alt+←"], "align:rechts": ["Rechts uitlijnen", "Alt+→"],
   "align:boven": ["Boven uitlijnen", "Alt+↑"], "align:onder": ["Onder uitlijnen", "Alt+↓"], "align:midden horizontaal": ["Midden onder elkaar", "Alt+H"], "align:midden verticaal": ["Midden naast elkaar", "Alt+V"],
@@ -37,10 +38,11 @@ export function editMenu(cv: Canvas): { items: Choice[]; off: Set<string> } {
   no(!cv.selLinks.size, "block");
   no(!cv.path.length || !sel.size, "move_out");
   no(!n, "rename");
+  no(!n || !canLabel(typeOf(n)), "name");
   no(!n || !opens(n), "enter");
   no(!cv.reading(sel, (p) => learnMode(p) !== null).length, "learn");
   no(!cv.reading(sel, canUnlearn).length, "unlearn");
-  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "enter", "encapsulate", "encapsulate_if", "move_out"], ["flip", "block"], ["learn", "unlearn"], ["fit", "fix"]];
+  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "name", "enter", "encapsulate", "encapsulate_if", "move_out"], ["flip", "block"], ["learn", "unlearn"], ["fit", "fix"]];
   return { items: groups.flatMap((g, k) => [...(k ? [bar] : []), ...g.map(choice)]), off };
 }
 

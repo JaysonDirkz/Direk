@@ -76,7 +76,7 @@
    },
    "inputs": [],
    "doc": "vaste waarde; typ gewoon een getal in een box (bijv. 0.5)",
-   "out": "de waarde van de constante"
+   "out": "waarde"
   },
   {
    "id": 1,
@@ -112,7 +112,7 @@
    "doc": "schuif met eigen grenzen: een constante die je met de muis instelt (de stand staat in zijn eigen cel). Derde argument: de kromme (slider 20 20000 3 is fijner in het laag), vierde: de stapgrootte (slider 0 10 1 0.5); allebei gelden met de muis en met MIDI",
    "hidden_inputs": true,
    "level_in": "met een draad is de slider een statusbalk: hij toont de waarde van het signaal in zijn bereik en is niet te bedienen; de uitgang geeft die waarde door",
-   "out": "de stand van de schuif"
+   "out": "waarde"
   },
   {
    "id": 2,
@@ -146,7 +146,7 @@
    ],
    "doc": "getalbox: sleep verticaal over een cijfer om de waarde in te stellen: het cijfer bepaalt de stap (Shift = tien keer zo fijn), of kies hem en typ een getal + Enter. Met een draad op de ingang toont hij die waarde en is er niets in te vullen",
    "level_in": "met een draad toont de getalbox die waarde en is hij niet te bedienen; de uitgang geeft hem door",
-   "out": "de ingestelde waarde, of met een draad de waarde van de ingang"
+   "out": "waarde, met een draad die van de ingang"
   },
   {
    "id": 3,
@@ -279,7 +279,7 @@
     }
    ],
    "doc": "absolute waarde",
-   "out": "absolute waarde van a"
+   "out": "|a|"
   },
   {
    "id": 10,
@@ -564,7 +564,7 @@
      "arg": true
     }
    ],
-   "doc": "gehele deel van a << b (b begrensd op 0..15)",
+   "doc": "gehele deel van a << b (b begrensd op 0 t/m 15)",
    "out": "a naar links geschoven met b bits"
   },
   {
@@ -585,7 +585,7 @@
      "arg": true
     }
    ],
-   "doc": "gehele deel van a >> b (b begrensd op 0..15)",
+   "doc": "gehele deel van a >> b (b begrensd op 0 t/m 15)",
    "out": "a naar rechts geschoven met b bits"
   },
   {
@@ -677,7 +677,7 @@
     }
    ],
    "doc": "begrenst in tot lo..hi",
-   "out": "in, vastgezet tussen lo en hi"
+   "out": "waarde lo t/m hi"
   },
   {
    "id": 29,
@@ -699,11 +699,11 @@
      "name": "hi",
      "default": 1,
      "arg": true,
-     "doc": "bovenkant (exclusief)"
+     "doc": "bovenkant, telt niet mee"
     }
    ],
    "doc": "vouwt in modulo-gewijs naar lo..hi",
-   "out": "in, omgelopen in het bereik lo..hi (hi exclusief)"
+   "out": "waarde lo tot hi"
   },
   {
    "id": 30,
@@ -729,7 +729,7 @@
     }
    ],
    "doc": "spiegelt in heen en weer tussen lo en hi",
-   "out": "in, heen en weer gevouwen in het bereik lo..hi"
+   "out": "waarde lo t/m hi"
   },
   {
    "id": 31,
@@ -770,7 +770,7 @@
     }
    ],
    "doc": "schaalt in van inlo..inhi naar outlo..outhi (zonder begrenzing)",
-   "out": "in omgerekend van het bereik inlo..inhi naar outlo..outhi"
+   "out": "waarde outlo t/m outhi"
   },
   {
    "id": 32,
@@ -797,7 +797,7 @@
    ],
    "state": 1,
    "doc": "loopt naar in toe: omhoog met vertraging up, omlaag met vertraging down (1 = direct)",
-   "out": "in, met glijdende overgang (hoger: up, lager: down; in samples)"
+   "out": "in, afgevlakt"
   },
   {
    "id": 33,
@@ -812,7 +812,7 @@
     }
    ],
    "doc": "een sample vertraging (op block-rate: een tick); maakt feedback expliciet",
-   "out": "de waarde van in van een sample eerder"
+   "out": "in, een sample later"
   },
   {
    "id": 34,
@@ -827,7 +827,7 @@
    ],
    "state": 1,
    "doc": "in minus de vorige waarde van in",
-   "out": "in minus de vorige in"
+   "out": "verschil met de vorige in"
   },
   {
    "id": 35,
@@ -864,7 +864,7 @@
      "name": "max",
      "default": 16,
      "arg": true,
-     "doc": "bovengrens (exclusief): hier begint hij weer bij min"
+     "doc": "bovengrens, telt niet mee; hier begint hij weer bij min"
     },
     {
      "name": "reset",
@@ -874,7 +874,7 @@
    ],
    "state": 1,
    "doc": "telt per sample inc op (op block-rate: per tick) en geeft meteen de nieuwe stand; begint op min, blijft binnen min..max (max exclusief) en begint dan opnieuw bij min; reset > 0 zet hem op min",
-   "out": "de stand van de teller, binnen min..max (max exclusief)"
+   "out": "teller min tot max"
   },
   {
    "id": 37,
@@ -901,7 +901,7 @@
    ],
    "state": 1,
    "doc": "telt in op bij de som (per sample, op block-rate per tick), begrensd op lo..hi",
-   "out": "de som van alle in, begrensd tot lo..hi"
+   "out": "som lo t/m hi"
   },
   {
    "id": 38,
@@ -921,7 +921,7 @@
    ],
    "state": 2,
    "doc": "neemt in over bij een stijgende flank van trig, en houdt die vast",
-   "out": "de vastgehouden waarde van in"
+   "out": "vastgehouden in"
   },
   {
    "id": 39,
@@ -947,8 +947,8 @@
     }
    ],
    "state": 2,
-   "doc": "ramp 0..1 met freq Hz, verschoven met phase; reset > 0 zet hem op 0",
-   "out": "zaagtand van 0 tot 1 (1 zelf komt niet voor) met frequentie freq"
+   "doc": "ramp 0 tot 1 met freq Hz, verschoven met phase; reset > 0 zet hem op 0",
+   "out": "ramp 0 tot 1"
   },
   {
    "id": 40,
@@ -963,8 +963,8 @@
     }
    ],
    "state": 2,
-   "doc": "driehoek 0..1 met freq Hz",
-   "out": "driehoek 0..1 met frequentie freq"
+   "doc": "driehoek 0 t/m 1 met freq Hz",
+   "out": "driehoek 0 t/m 1"
   },
   {
    "id": 41,
@@ -975,11 +975,11 @@
      "name": "phase",
      "default": 0,
      "arg": true,
-     "doc": "fase: 0..1 is een periode"
+     "doc": "0 tot 1 is een periode"
     }
    ],
-   "doc": "sinus van fase 0..1 (een periode), geeft -1..1",
-   "out": "sinus van fase (1 = een hele periode)"
+   "doc": "sinus van fase 0 tot 1 (een periode), geeft -1 t/m 1",
+   "out": "sinus -1 t/m 1"
   },
   {
    "cname": "MC_EQ",
@@ -1001,7 +1001,7 @@
    ],
    "doc": "meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7",
    "id": 42,
-   "out": "meerkanaals: 1 of 0 per kanaal"
+   "out": "1 of 0 per kanaal"
   },
   {
    "cname": "MC_COMBINE",
@@ -1020,7 +1020,7 @@
    },
    "doc": "voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3",
    "id": 43,
-   "out": "alle ingangen als een meerkanaals draad"
+   "out": "alle ingangen in een draad"
   },
   {
    "cname": "MC_SPLIT",
@@ -1040,7 +1040,7 @@
    ],
    "doc": "knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2",
    "id": 44,
-   "out": "een deel van de kanalen (de laatste uitgang: de rest)"
+   "out": "een deel van de kanalen"
   },
   {
    "cname": "ADC",
@@ -1054,9 +1054,9 @@
     "io": "adc",
     "default": 0
    },
-   "doc": "audio-ingang n (vanaf 0): het huidige sample, -1..1. Welke er zijn hangt van het bord af; een kanaal dat er niet is, is stil. Ook te schrijven naar hun koppeling: ac.in (geen gelijkspanning, dus geen CV) en dc.in, vanaf 1",
+   "doc": "audio-ingang n (vanaf 0): het huidige sample, -1 t/m 1. Welke er zijn hangt van het bord af; een kanaal dat er niet is, is stil. Ook te schrijven naar hun koppeling: ac.in (geen gelijkspanning, dus geen CV) en dc.in, vanaf 1",
    "id": 45,
-   "out": "het huidige sample van deze audio-ingang"
+   "out": "geluid -1 t/m 1"
   },
   {
    "cname": "DAC",
@@ -1078,7 +1078,7 @@
    },
    "doc": "v naar audio-uitgang n (vanaf 0); geeft v door; bij twee op dezelfde uitgang wint de laatste. Welke er zijn hangt van het bord af; een kanaal dat er niet is doet niets. Ook te schrijven naar hun koppeling: ac.out (geen gelijkspanning, dus geen CV) en dc.out, vanaf 1",
    "id": 46,
-   "out": "v (gaat ook naar de audio-uitgang)"
+   "out": "v"
   },
   {
    "cname": "MC_ADC",
@@ -1096,7 +1096,7 @@
    "inputs": [],
    "doc": "meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. bus.audio.in 0 1",
    "id": 47,
-   "out": "meerkanaals: audio-ingangen"
+   "out": "geluid -1 t/m 1 per kanaal"
   },
   {
    "cname": "MC_DAC",
@@ -1129,18 +1129,18 @@
      "name": "ch",
      "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 1..16"
+     "doc": "MIDI-kanaal 1 t/m 16"
     },
     {
      "name": "cc",
      "default": 1,
      "arg": true,
-     "doc": "controllernummer 0..127"
+     "doc": "controllernummer 0 t/m 127"
     }
    ],
-   "doc": "MIDI controller cc op kanaal ch (1..16): laatste waarde, 0..1 (0 voor de eerste ontvangst)",
+   "doc": "MIDI controller cc op kanaal ch (1 t/m 16): laatste waarde, 0 t/m 1 (0 voor de eerste ontvangst)",
    "id": 49,
-   "out": "controllerwaarde 0..1"
+   "out": "waarde 0 t/m 1"
   },
   {
    "cname": "MIDI_NOTE",
@@ -1153,26 +1153,26 @@
      "name": "ch",
      "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 1..16"
+     "doc": "MIDI-kanaal 1 t/m 16"
     }
    ],
    "outs": [
     {
      "name": "gate",
-     "doc": "1 na een note-on (ook met vel 0), 0 na een note-off"
+     "doc": "1 na een note-on, 0 na een note-off"
     },
     {
      "name": "pitch",
-     "doc": "nootnummer 0..127 van het laatste bericht"
+     "doc": "0 t/m 127"
     },
     {
      "name": "vel",
-     "doc": "vel 0..1 van het laatste bericht (ook van een note-off)"
+     "doc": "0 t/m 1"
     }
    ],
    "doc": "note-on en note-off op kanaal ch, letterlijk: het laatste bericht, elk bericht in een eigen tick. Onthoudt geen ingedrukte noten; zet er midi.keys achter om op te spelen",
    "id": 50,
-   "out": "1 na note-on, 0 na note-off"
+   "out": "1 of 0"
   },
   {
    "cname": "MIDI_KEYS",
@@ -1201,17 +1201,17 @@
     },
     {
      "name": "pitch",
-     "doc": "de laatst ingedrukte toets die nog vast is; blijft staan als alles los is"
+     "doc": "0 t/m 127, van de laatste toets die nog vast is"
     },
     {
      "name": "vel",
-     "doc": "vel van die toets"
+     "doc": "0 t/m 1, van die toets"
     }
    ],
    "doc": "keyboard: onthoudt welke toetsen ingedrukt zijn (hooguit 32) en geeft de laatste; laat je die los, dan de vorige met zijn eigen vel. Hoort achter midi.note",
    "id": 51,
    "state": 34,
-   "out": "1 zolang er een toets ingedrukt is"
+   "out": "1 of 0"
   },
   {
    "cname": "MIDI_BEND",
@@ -1223,9 +1223,9 @@
      "arg": true
     }
    ],
-   "doc": "pitch bend op kanaal ch, -1..1",
+   "doc": "pitch bend op kanaal ch, -1 t/m 1",
    "id": 52,
-   "out": "pitch bend -1..1"
+   "out": "pitch bend -1 t/m 1"
   },
   {
    "cname": "MIDI_CCOUT",
@@ -1234,25 +1234,25 @@
     {
      "name": "v",
      "default": 0,
-     "doc": "waarde 0..1"
+     "doc": "waarde 0 t/m 1"
     },
     {
      "name": "ch",
      "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 1..16"
+     "doc": "MIDI-kanaal 1 t/m 16"
     },
     {
      "name": "cc",
      "default": 1,
      "arg": true,
-     "doc": "controllernummer 0..127"
+     "doc": "controllernummer 0 t/m 127"
     }
    ],
-   "doc": "stuurt controller cc (waarde v*127, 0..1) op kanaal ch als de waarde, het kanaal of het nummer verandert; geeft v door",
+   "doc": "stuurt controller cc (waarde v*127, 0 t/m 1) op kanaal ch als de waarde, het kanaal of het nummer verandert; geeft v door",
    "id": 53,
    "state": 1,
-   "out": "v (en stuurt MIDI)"
+   "out": "v"
   },
   {
    "cname": "MIDI_NOTEOUT",
@@ -1261,7 +1261,7 @@
     {
      "name": "note",
      "default": 60,
-     "doc": "nootnummer 0..127"
+     "doc": "nootnummer 0 t/m 127"
     },
     {
      "name": "gate",
@@ -1272,19 +1272,19 @@
      "name": "ch",
      "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 1..16"
+     "doc": "MIDI-kanaal 1 t/m 16"
     },
     {
      "name": "vel",
      "default": 1,
      "arg": true,
-     "doc": "vel 0..1, van de note-on en van de note-off"
+     "doc": "vel 0 t/m 1, van de note-on en van de note-off"
     }
    ],
    "doc": "stuurt een noot, letterlijk: gate > 0 geeft een note-on, anders een note-off, met noot, vel en kanaal zoals ze binnenkomen. Verstuurt bij het laden en als een van de ingangen verandert. Geeft gate door",
    "id": 54,
    "state": 1,
-   "out": "gate (en stuurt MIDI)"
+   "out": "gate"
   },
   {
    "cname": "MTOF",
@@ -1305,10 +1305,10 @@
    "cname": "NOISE",
    "name": "noise",
    "inputs": [],
-   "doc": "ruisgenerator: een nieuwe willekeurige waarde -1..1 per sample",
+   "doc": "ruisgenerator: een nieuwe willekeurige waarde -1 t/m 1 per sample",
    "id": 56,
    "state": 1,
-   "out": "willekeurige waarde -1..1, nieuw bij elk sample"
+   "out": "ruis -1 t/m 1"
   },
   {
    "cname": "SAH",
@@ -1328,7 +1328,7 @@
    "doc": "sample and hold: zolang ctrl niet 0 is volgt de uitgang sig, bij ctrl 0 blijft de laatste waarde staan",
    "id": 57,
    "state": 1,
-   "out": "de vastgehouden waarde van sig"
+   "out": "vastgehouden sig"
   },
   {
    "cname": "POSDELTA",
@@ -1349,13 +1349,13 @@
      "name": "max",
      "default": 1,
      "arg": true,
-     "doc": "bovenkant (exclusief)"
+     "doc": "bovenkant, telt niet mee"
     }
    ],
    "doc": "verschil met de vorige waarde van in; een negatief verschil telt als positief verschil dat om min..max (max exclusief) heen loopt",
    "id": 58,
    "state": 1,
-   "out": "positief verschil met de vorige in (negatief verschil telt om min..max heen)"
+   "out": "stijging sinds de vorige in"
   },
   {
    "cname": "NEGDELTA",
@@ -1376,13 +1376,13 @@
      "name": "max",
      "default": 1,
      "arg": true,
-     "doc": "bovenkant (exclusief)"
+     "doc": "bovenkant, telt niet mee"
     }
    ],
    "doc": "verschil met de vorige waarde van in; een positief verschil telt als negatief verschil dat om min..max (max exclusief) heen loopt",
    "id": 59,
    "state": 1,
-   "out": "negatief verschil met de vorige in (positief verschil telt om min..max heen)"
+   "out": "daling sinds de vorige in"
   },
   {
    "cname": "SAMPLERATE",
@@ -1390,7 +1390,7 @@
    "inputs": [],
    "doc": "systeemconstante: de samplerate in Hz",
    "id": 60,
-   "out": "de samplerate in Hz"
+   "out": "samplerate in Hz"
   },
   {
    "cname": "BLOCKSIZE",
@@ -1516,7 +1516,7 @@
    ],
    "immlen": 7,
    "doc": "declareert een buffer: buffer naam grootte (in samples). De inhoud blijft staan zolang naam en grootte gelijk blijven; de uitgang is de grootte",
-   "out": "de grootte van de buffer in samples"
+   "out": "grootte in samples"
   },
   {
    "cname": "WRITE",
@@ -1551,7 +1551,7 @@
    ],
    "immlen": 2,
    "doc": "schrijft waarde op plek index van de buffer; modus voor index buiten de buffer: clip (vastzetten), wrap (omlopen), fold (heen en weer) of zero (niet schrijven). Uitgang = grootte van de buffer. De naam mag ook die van een matrix zijn (knobs steps 4 2): dan is index het nummer van de cel, en schrijft hij alleen als index of waarde verandert (binnen min en max, bij toggles de dichtstbijzijnde stand); dat kan niet als er aan de matrix een draad op waarde of stand zit",
-   "out": "de grootte van de buffer"
+   "out": "grootte van de buffer"
   },
   {
    "cname": "READ",
@@ -1581,7 +1581,7 @@
    ],
    "immlen": 2,
    "doc": "leest de buffer op plek index (afgerond naar beneden); modus voor index buiten de buffer: clip, wrap, fold of zero (geeft 0). De naam mag ook die van een matrix zijn (knobs steps 4 2): dan is index het nummer van de cel",
-   "out": "de waarde uit de buffer"
+   "out": "gelezen waarde"
   },
   {
    "cname": "MC_READ",
@@ -1625,7 +1625,7 @@
     }
    ],
    "doc": "meerkanaals read: leest n indexen (kanalen van de ingang) uit de buffer, bijv. bus.read loop wrap 4",
-   "out": "meerkanaals: de gelezen waarden"
+   "out": "gelezen waarde per kanaal"
   },
   {
    "cname": "PATCHER",
@@ -1662,7 +1662,7 @@
    ],
    "inputs": [],
    "doc": "ingang van de module: [in 0], [in 1 naam]. Het nummer bepaalt de ingang van de modulebox (een gat of twee keer hetzelfde nummer is een fout; zonder nummer: het eerste vrije). Een naam is optioneel; in een loop-box geeft een ingang met dezelfde naam als een uitgang de waarde door aan de volgende kopie",
-   "out": "wat aan deze ingang van de module hangt",
+   "out": "wat er op deze ingang van de module binnenkomt",
    "id": 74,
    "targets": [
     "pc"
@@ -1702,23 +1702,23 @@
    "outs": [
     {
      "name": "status",
-     "doc": "statusbyte van het laatste bericht (128..239: soort + kanaal, bijv. 176 = CC op kanaal 1)"
+     "doc": "statusbyte 128 t/m 239, bijv. 176 = CC op kanaal 1"
     },
     {
      "name": "d1",
-     "doc": "eerste databyte (0..127: nootnummer, cc-nummer, ...)"
+     "doc": "0 t/m 127, nootnummer of cc-nummer"
     },
     {
      "name": "d2",
-     "doc": "tweede databyte (0..127: aanslag, cc-waarde, ...; 0 bij berichten met een databyte)"
+     "doc": "0 t/m 127, aanslag of cc-waarde"
     },
     {
      "name": "nieuw",
-     "doc": "1 in het sample waarin een bericht binnenkomt, anders 0"
+     "doc": "1 als er een bericht binnenkomt, anders 0"
     }
    ],
    "doc": "ruwe MIDI-ingang (block-rate): elk ontvangen kanaalbericht (alle soorten, alle kanalen) komt in een eigen tick binnen; meer berichten in een tick wachten op de volgende ticks (hooguit 64). MIDI-clock, start, stop en continue komen uit midi.clock",
-   "out": "statusbyte van het laatste bericht",
+   "out": "statusbyte",
    "id": 76
   },
   {
@@ -1729,24 +1729,24 @@
      "name": "ch",
      "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 1..16"
+     "doc": "MIDI-kanaal 1 t/m 16"
     },
     {
      "name": "num",
      "default": 0,
      "arg": true,
-     "doc": "NRPN-parameternummer 0..16383 (CC 99 * 128 + CC 98)"
+     "doc": "NRPN-parameternummer 0 t/m 16383 (CC 99 * 128 + CC 98)"
     },
     {
      "name": "bits",
      "default": 14,
      "arg": true,
-     "doc": "14: waarde uit CC 6 (MSB) + CC 38 (LSB); 7: alleen CC 6, voor zenders die geen CC 38 sturen"
+     "doc": "14 = CC 6 en CC 38, 7 = alleen CC 6; 7 is voor zenders die geen CC 38 sturen"
     }
    ],
-   "doc": "NRPN-parameter num op kanaal ch: laatste waarde, 0..1 (0 voor de eerste ontvangst). CC 99 en 98 kiezen de parameter, die blijft gekozen; daarna is CC 6 het grove en CC 38 het fijne deel, en CC 96/97 een stap omhoog/omlaag. Met 14 bits verandert de waarde pas bij CC 38 (nooit half bijgewerkt); gebruik bits 7 voor een zender zonder CC 38: dan bij CC 6. Onthoudt tot 256 verschillende parameters.",
+   "doc": "NRPN-parameter num op kanaal ch: laatste waarde, 0 t/m 1 (0 voor de eerste ontvangst). CC 99 en 98 kiezen de parameter, die blijft gekozen; daarna is CC 6 het grove en CC 38 het fijne deel, en CC 96/97 een stap omhoog/omlaag. Met 14 bits verandert de waarde pas bij CC 38 (nooit half bijgewerkt); gebruik bits 7 voor een zender zonder CC 38: dan bij CC 6. Onthoudt tot 256 verschillende parameters.",
    "id": 77,
-   "out": "parameterwaarde 0..1"
+   "out": "waarde 0 t/m 1"
   },
   {
    "cname": "MIDI_NRPNOUT",
@@ -1755,31 +1755,31 @@
     {
      "name": "v",
      "default": 0,
-     "doc": "waarde 0..1"
+     "doc": "waarde 0 t/m 1"
     },
     {
      "name": "ch",
      "default": 1,
      "arg": true,
-     "doc": "MIDI-kanaal 1..16"
+     "doc": "MIDI-kanaal 1 t/m 16"
     },
     {
      "name": "num",
      "default": 0,
      "arg": true,
-     "doc": "NRPN-parameternummer 0..16383"
+     "doc": "NRPN-parameternummer 0 t/m 16383"
     },
     {
      "name": "bits",
      "default": 14,
      "arg": true,
-     "doc": "14: stuurt CC 99, 98, 6, 38 (waarde v*16383); 7: stuurt CC 99, 98, 6 (waarde v*127)"
+     "doc": "14 = met CC 38, 7 = zonder; 14 stuurt CC 99, 98, 6, 38 (waarde v*16383), 7 stuurt CC 99, 98, 6 (waarde v*127)"
     }
    ],
    "doc": "stuurt NRPN num op kanaal ch als een van de ingangen verandert (CC 99/98 parameter, CC 6/38 waarde); geeft v door. Bij een volle MIDI-uitgang wacht hij tot er ruimte is (de groep wordt nooit half verstuurd).",
    "id": 78,
    "state": 2,
-   "out": "v (en stuurt MIDI)"
+   "out": "v"
   },
   {
    "id": 79,
@@ -1818,7 +1818,7 @@
    ],
    "doc": "draaiknop (potmeter) met eigen grenzen: een constante die je instelt door verticaal over de knop te slepen (Shift = fijn); de kop verplaatst de box. Derde argument: de kromme (knob 20 20000 3 is fijner in het laag), vierde: de stapgrootte (knob 0 10 1 0.5); allebei gelden met de muis en met MIDI",
    "hidden_inputs": true,
-   "out": "de stand van de knop",
+   "out": "waarde",
    "level_in": "met een draad toont de knop de waarde van het signaal in zijn bereik en is hij niet te bedienen; de uitgang geeft die waarde door"
   },
   {
@@ -1840,7 +1840,7 @@
    ],
    "states": true,
    "doc": "schakelaar: een klik of een flank op de ingang zet hem aan (1) of uit (0); slepen verplaatst de box. toggle 5 10 wisselt tussen 5 en 10. Met drie of meer waarden (toggle 0 5 7) is het een schuifregelaar met die standen, en komt er een ingang index bij",
-   "out": "1 als hij aan staat, anders 0; met argumenten: de waarde van de gekozen stand",
+   "out": "1 of 0, met standen de waarde van de stand",
    "immlen": 1,
    "state": 2
   },
@@ -1862,7 +1862,7 @@
    ],
    "state": 3,
    "doc": "knop: een klik of een flank op de ingang geeft een puls van een tick (block-rate, ~1 ms; met een sample-rate ingang een sample); slepen verplaatst de box",
-   "out": "1 gedurende een tick na een klik of flank, anders 0"
+   "out": "1 gedurende een tick, anders 0"
   },
   {
    "id": 82,
@@ -2056,7 +2056,7 @@
     {
      "name": "gate",
      "default": 0,
-     "doc": "flank: versturen als gate boven 0 komt; steeds: bij elke sample dat gate boven 0 is; verandering: zolang gate boven 0 is, als een byte verandert"
+     "doc": "boven 0: versturen; flank: versturen als gate boven 0 komt; steeds: bij elke sample dat gate boven 0 is; verandering: zolang gate boven 0 is, als een byte verandert"
     }
    ],
    "strs": [
@@ -2074,10 +2074,10 @@
     }
    ],
    "immlen": 2,
-   "doc": "stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0..127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door.",
+   "doc": "stuurt de buffer naam als sysex (F0 ... F7): elk element is een byte (afgerond, begrensd op 0 t/m 127), tot de eerste negatieve waarde of het eind van de buffer (hooguit 254 bytes). modus flank (standaard): als gate boven 0 komt; steeds: zolang gate boven 0 is; verandering: de eerste helft van de buffer is het bericht (negatief = 0), de tweede helft houdt hij als kopie van het laatst verstuurde bij, en hij verstuurt (zolang gate boven 0 is) als een byte verandert. Bij een volle MIDI-uitgang wacht hij tot het hele bericht past; geeft gate door.",
    "id": 91,
    "state": 2,
-   "out": "gate (en stuurt MIDI)"
+   "out": "gate"
   },
   {
    "cname": "TICKS2SAMPS",
@@ -2200,7 +2200,7 @@
    ],
    "count": "in",
    "doc": "laat de ingang door die de linker ingang (kies) aanwijst: 0 = ingang 1, 1 = ingang 2, ...; naar beneden afgerond, buiten het bereik is het stil. n is het aantal ingangen, 1 t/m 8, bijv. selector 4",
-   "out": "de gekozen ingang"
+   "out": "gekozen ingang"
   },
   {
    "cname": "GATE",
@@ -2228,35 +2228,35 @@
    "outs": [
     {
      "name": "uit1",
-     "doc": "het signaal als kies = 0, anders 0"
+     "doc": "in als kies = 0, anders 0"
     },
     {
      "name": "uit2",
-     "doc": "het signaal als kies = 1, anders 0"
+     "doc": "in als kies = 1, anders 0"
     },
     {
      "name": "uit3",
-     "doc": "het signaal als kies = 2, anders 0"
+     "doc": "in als kies = 2, anders 0"
     },
     {
      "name": "uit4",
-     "doc": "het signaal als kies = 3, anders 0"
+     "doc": "in als kies = 3, anders 0"
     },
     {
      "name": "uit5",
-     "doc": "het signaal als kies = 4, anders 0"
+     "doc": "in als kies = 4, anders 0"
     },
     {
      "name": "uit6",
-     "doc": "het signaal als kies = 5, anders 0"
+     "doc": "in als kies = 5, anders 0"
     },
     {
      "name": "uit7",
-     "doc": "het signaal als kies = 6, anders 0"
+     "doc": "in als kies = 6, anders 0"
     },
     {
      "name": "uit8",
-     "doc": "het signaal als kies = 7, anders 0"
+     "doc": "in als kies = 7, anders 0"
     }
    ],
    "doc": "stuurt het signaal naar de uitgang die de linker ingang (kies) aanwijst: 0 = uitgang 1, 1 = uitgang 2, ...; naar beneden afgerond; de andere uitgangen zijn 0. n is het aantal uitgangen, 1 t/m 8, bijv. gate 4"
@@ -2407,19 +2407,19 @@
    "outs": [
     {
      "name": "row",
-     "doc": "de gekozen rij"
+     "doc": "gekozen rij"
     },
     {
      "name": "col",
-     "doc": "de gekozen kolom"
+     "doc": "gekozen kolom"
     },
     {
      "name": "waarde",
-     "doc": "de stand van de gekozen schuif"
+     "doc": "stand van de gekozen schuif"
     },
     {
      "name": "index",
-     "doc": "het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col)"
+     "doc": "nummer van de gekozen cel, vanaf 0"
     }
    ],
    "doc": "schuiven in rijen en kolommen: sliders 3 4 0 10 geeft 3 rijen en 4 kolommen met bereik 0 tot 10 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. Een woord vooraan is een naam (sliders steps 4 2): dan leest en schrijft [read steps] en [write steps] de cellen op index. row of col (sliders steps col 4 2) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag. Achter min en max mogen een kromme en een stapgrootte, zoals bij slider",
@@ -2506,19 +2506,19 @@
    "outs": [
     {
      "name": "row",
-     "doc": "de gekozen rij"
+     "doc": "gekozen rij"
     },
     {
      "name": "col",
-     "doc": "de gekozen kolom"
+     "doc": "gekozen kolom"
     },
     {
      "name": "waarde",
-     "doc": "de stand van de gekozen knop"
+     "doc": "stand van de gekozen knop"
     },
     {
      "name": "index",
-     "doc": "het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col)"
+     "doc": "nummer van de gekozen cel, vanaf 0"
     }
    ],
    "doc": "draaiknoppen in rijen en kolommen: knobs 2 4 0 10 geeft 2 rijen en 4 kolommen met bereik 0 tot 10 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. Een woord vooraan is een naam (knobs steps 4 2): dan leest en schrijft [read steps] en [write steps] de cellen op index. row of col (knobs steps col 4 2) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag. Achter min en max mogen een kromme en een stapgrootte, zoals bij knob",
@@ -2597,11 +2597,11 @@
    "outs": [
     {
      "name": "row",
-     "doc": "de gekozen rij"
+     "doc": "gekozen rij"
     },
     {
      "name": "col",
-     "doc": "de gekozen kolom"
+     "doc": "gekozen kolom"
     },
     {
      "name": "waarde",
@@ -2609,7 +2609,7 @@
     },
     {
      "name": "index",
-     "doc": "het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col)"
+     "doc": "nummer van de gekozen cel, vanaf 0"
     }
    ],
    "doc": "getalboxen in rijen en kolommen: nums 2 4 geeft 2 rijen en 4 kolommen, nums 2 4 0 127 met bereik 0 tot 127 (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. Een woord vooraan is een naam (nums steps 4 2): dan leest en schrijft [read steps] en [write steps] de cellen op index. row of col (nums steps col 4 2) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag",
@@ -2672,19 +2672,19 @@
    "outs": [
     {
      "name": "row",
-     "doc": "de gekozen rij"
+     "doc": "gekozen rij"
     },
     {
      "name": "col",
-     "doc": "de gekozen kolom"
+     "doc": "gekozen kolom"
     },
     {
      "name": "waarde",
-     "doc": "1 als de gekozen schakelaar aan staat, anders 0; met standen: de waarde van zijn stand"
+     "doc": "1 of 0, met standen de waarde van de stand"
     },
     {
      "name": "index",
-     "doc": "het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col)"
+     "doc": "nummer van de gekozen cel, vanaf 0"
     }
    ],
    "doc": "schakelaars in rijen en kolommen: toggles 4 16 geeft 4 rijen en 16 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Getallen daarachter zijn de standen, voor elke cel dezelfde: toggles 4 2 10 20 30 (drie of meer: schuifregelaars, met een ingang stand). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. Een woord vooraan is een naam (toggles steps 4 2): dan leest en schrijft [read steps] en [write steps] de cellen op index. row of col (toggles steps col 4 2) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag",
@@ -2741,19 +2741,19 @@
    "outs": [
     {
      "name": "row",
-     "doc": "de gekozen rij"
+     "doc": "gekozen rij"
     },
     {
      "name": "col",
-     "doc": "de gekozen kolom"
+     "doc": "gekozen kolom"
     },
     {
      "name": "waarde",
-     "doc": "een puls van een tick (1) als de gekozen knop ingedrukt wordt, anders 0"
+     "doc": "1 gedurende een tick als de gekozen knop ingedrukt wordt"
     },
     {
      "name": "index",
-     "doc": "het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col)"
+     "doc": "nummer van de gekozen cel, vanaf 0"
     }
    ],
    "doc": "drukknoppen in rijen en kolommen: triggers 4 4 geeft 4 rijen en 4 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem aan te raken (muis of MIDI). Block-rate. row of col vooraan (triggers col 4 4) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag",
@@ -2813,11 +2813,11 @@
    "outs": [
     {
      "name": "row",
-     "doc": "de gekozen rij"
+     "doc": "gekozen rij"
     },
     {
      "name": "col",
-     "doc": "de gekozen kolom"
+     "doc": "gekozen kolom"
     },
     {
      "name": "waarde",
@@ -2825,7 +2825,7 @@
     },
     {
      "name": "index",
-     "doc": "het nummer van de gekozen cel, vanaf 0, geteld zoals de box zegt (row of col)"
+     "doc": "nummer van de gekozen cel, vanaf 0"
     }
    ],
    "doc": "drukknoppen in rijen en kolommen die aan zijn zolang je ze ingedrukt houdt (zoals momentary): momentaries 4 4 geeft 4 rijen en 4 kolommen (een getal: een rij van zoveel; hoogstens 64 cellen). Kies met row en col, of met index, een cel: de uitgang waarde geeft zijn stand. Een ingang zonder draad verandert niets: dan kies je de cel door hem in te drukken (muis of MIDI). Block-rate. Een woord vooraan is een naam (momentaries pads 4 4): dan leest [read pads] de cellen op index, ook als je er meer tegelijk indrukt. row of col (momentaries col 4 4) kiest hoe de cellen geteld worden: rij voor rij (standaard) of kolom voor kolom omlaag",
@@ -2846,7 +2846,7 @@
    "outs": [
     {
      "name": "clock",
-     "doc": "een tick 1 bij elke div-de clock, geteld vanaf start (de eerste clock na start geeft een puls); loopt ook door als er na stop nog clock binnenkomt"
+     "doc": "1 bij elke div-de clock, geteld vanaf start; loopt ook door als er na stop nog clock binnenkomt"
     },
     {
      "name": "run",
@@ -2854,11 +2854,11 @@
     },
     {
      "name": "start",
-     "doc": "een tick 1 bij start (het tellen begint opnieuw)"
+     "doc": "1 bij start; het tellen begint opnieuw"
     },
     {
      "name": "continue",
-     "doc": "een tick 1 bij continue (het tellen gaat verder waar stop het liet, of op de plek van song position)"
+     "doc": "1 bij continue; het tellen gaat verder waar stop het liet, of op de plek van song position"
     }
    ],
    "doc": "MIDI-clock in (block-rate): clock met deler, start, stop en continue; song position zet de plek waar continue verdergaat",
@@ -2932,8 +2932,8 @@
     "io": "usb",
     "default": 0
    },
-   "doc": "geluid van de computer, kanaal n (0..7), -1..1; kies eerst een indeling in het venster Daisy (USB-audio), anders 0",
-   "out": "het huidige sample van dit kanaal"
+   "doc": "geluid van de computer, kanaal n (0 t/m 7), -1 t/m 1; kies eerst een indeling in het venster Daisy (USB-audio), anders 0",
+   "out": "geluid -1 t/m 1"
   },
   {
    "id": 110,
@@ -2951,8 +2951,8 @@
     "io": "usb",
     "default": 0
    },
-   "doc": "v naar de computer, kanaal n (0..7); geeft v door; bij twee op hetzelfde kanaal wint de laatste; kies eerst een indeling in het venster Daisy (USB-audio)",
-   "out": "v (gaat ook naar de computer)"
+   "doc": "v naar de computer, kanaal n (0 t/m 7); geeft v door; bij twee op hetzelfde kanaal wint de laatste; kies eerst een indeling in het venster Daisy (USB-audio)",
+   "out": "v"
   },
   {
    "cname": "DIGITAL_IN",
@@ -2997,7 +2997,7 @@
     "default": 0
    },
    "doc": "digitale pin P1..P15 (D0..D14) of P22..P37 (D15..D30) van de Daisy Seed zetten: hoog (3,3 V) als v groter dan 0 is, anders laag; geeft v door. Altijd block-rate",
-   "out": "v (gaat ook naar de pin)",
+   "out": "v",
    "id": 112
   },
   {
@@ -3010,7 +3010,7 @@
     "default": 0
    },
    "doc": "analoge ingang P22..P32 (A0..A10) of P35 (A11) van de Daisy Seed (de ADC van de chip, voor potmeters en CV): 0 V = 0, 3,3 V = 1. Altijd block-rate. Dezelfde pinnen als D15..D25 en D28",
-   "out": "0..1",
+   "out": "waarde 0 t/m 1",
    "id": 113
   },
   {
@@ -3020,7 +3020,7 @@
     {
      "name": "v",
      "default": 0,
-     "doc": "0..1 (begrensd)"
+     "doc": "0 t/m 1 (begrensd)"
     }
    ],
    "imm": {
@@ -3028,8 +3028,8 @@
     "io": "aout",
     "default": 0
    },
-   "doc": "analoge uitgang van de Daisy Seed (de DAC van de chip, 12 bit): 0..1 wordt 0..3,3 V; geeft v door. Alleen op P29 (D22, DAC OUT 2) en P30 (D23, DAC OUT 1). Altijd block-rate",
-   "out": "v (gaat ook naar de pin)",
+   "doc": "analoge uitgang van de Daisy Seed (de DAC van de chip, 12 bit): 0 t/m 1 wordt 0 t/m 3,3 V; geeft v door. Alleen op P29 (D22, DAC OUT 2) en P30 (D23, DAC OUT 1). Altijd block-rate",
+   "out": "v",
    "id": 114
   },
   {
@@ -3066,7 +3066,7 @@
      "name": "pw",
      "default": 0.5,
      "arg": true,
-     "doc": "pulsbreedte 0..1 (blok)"
+     "doc": "pulsbreedte 0 t/m 1 (blok)"
     },
     {
      "name": "sync",
@@ -3081,7 +3081,7 @@
    },
    "immlen": 3,
    "doc": "oscillator met acht golfvormen (de polyblep-vormen zijn bandbegrensd) (DaisySP Oscillator)",
-   "out": "het signaal (-amp..amp)"
+   "out": "geluid -amp t/m amp"
   },
   {
    "id": 116,
@@ -3107,7 +3107,7 @@
      "name": "index",
      "default": 1,
      "arg": true,
-     "doc": "modulatie-index (0..)"
+     "doc": "modulatie-index vanaf 0"
     }
    ],
    "dsp": {
@@ -3117,7 +3117,7 @@
    },
    "immlen": 3,
    "doc": "FM met twee operators (een sinus moduleert een sinus) (DaisySP Fm2)",
-   "out": "het signaal -1..1"
+   "out": "geluid -1 t/m 1"
   },
   {
    "id": 117,
@@ -3153,7 +3153,7 @@
    },
    "immlen": 3,
    "doc": "formant-oscillator (plaits) (DaisySP FormantOscillator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 118,
@@ -3231,7 +3231,7 @@
    },
    "immlen": 3,
    "doc": "additieve oscillator: acht sinussen op veelvouden van freq (DaisySP HarmonicOscillator<8>)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 119,
@@ -3251,7 +3251,7 @@
      "name": "gain",
      "default": 1,
      "arg": true,
-     "doc": "totaalvolume 0..1"
+     "doc": "totaalvolume 0 t/m 1"
     },
     {
      "name": "a0",
@@ -3303,7 +3303,7 @@
    },
    "immlen": 3,
    "doc": "string-machine-achtige bank van zeven zaag- en blokgolven in octaven (DaisySP OscillatorBank)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 120,
@@ -3323,7 +3323,7 @@
      "name": "pw",
      "default": 0,
      "arg": true,
-     "doc": "pulsbreedte -1..1"
+     "doc": "pulsbreedte -1 t/m 1"
     },
     {
      "name": "shape",
@@ -3339,7 +3339,7 @@
    },
    "immlen": 3,
    "doc": "zaagtand met variabele vorm (plaits) (DaisySP VariableSawOscillator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 121,
@@ -3359,7 +3359,7 @@
      "name": "pw",
      "default": 0.5,
      "arg": true,
-     "doc": "pulsbreedte 0..1"
+     "doc": "pulsbreedte 0 t/m 1"
     },
     {
      "name": "shape",
@@ -3387,7 +3387,7 @@
    },
    "immlen": 3,
    "doc": "oscillator die continu van zaag via driehoek naar blok gaat, met hard sync (plaits) (DaisySP VariableShapeOscillator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 122,
@@ -3419,7 +3419,7 @@
      "name": "shape",
      "default": 0,
      "arg": true,
-     "doc": "vorm -1..1"
+     "doc": "vorm -1 t/m 1"
     }
    ],
    "dsp": {
@@ -3429,7 +3429,7 @@
    },
    "immlen": 3,
    "doc": "VOSIM-formantoscillator (plaits) (DaisySP VosimOscillator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 123,
@@ -3455,13 +3455,13 @@
      "name": "shape",
      "default": 0.5,
      "arg": true,
-     "doc": "vorm 0..1"
+     "doc": "vorm 0 t/m 1"
     },
     {
      "name": "mode",
      "default": 0,
      "arg": true,
-     "doc": "modus -1..1"
+     "doc": "modus -1 t/m 1"
     }
    ],
    "dsp": {
@@ -3471,7 +3471,7 @@
    },
    "immlen": 3,
    "doc": "Z-oscillator: formant met een sync-achtige klank (plaits) (DaisySP ZOscillator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 124,
@@ -3497,13 +3497,13 @@
      "name": "shape",
      "default": 0.5,
      "arg": true,
-     "doc": "vorm 0..1"
+     "doc": "vorm 0 t/m 1"
     },
     {
      "name": "bleed",
      "default": 0.5,
      "arg": true,
-     "doc": "hoeveel van de draaggolf doorkomt 0..1"
+     "doc": "hoeveel van de draaggolf doorkomt 0 t/m 1"
     }
    ],
    "dsp": {
@@ -3513,7 +3513,7 @@
    },
    "immlen": 3,
    "doc": "grainlet-oscillator (plaits) (DaisySP GrainletOscillator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 125,
@@ -3544,7 +3544,7 @@
      "name": "sustain",
      "default": 0.7,
      "arg": true,
-     "doc": "sustainniveau 0..1"
+     "doc": "sustainniveau 0 t/m 1"
     },
     {
      "name": "release",
@@ -3560,7 +3560,7 @@
    },
    "immlen": 3,
    "doc": "ADSR-envelope (DaisySP Adsr)",
-   "out": "de envelope 0..1"
+   "out": "envelope 0 t/m 1"
   },
   {
    "id": 126,
@@ -3591,7 +3591,7 @@
      "name": "curve",
      "default": 0,
      "arg": true,
-     "doc": "kromming (-100..100; 0 = lineair)"
+     "doc": "kromming -100 t/m 100, 0 = lineair"
     },
     {
      "name": "min",
@@ -3613,7 +3613,7 @@
    },
    "immlen": 3,
    "doc": "attack/decay-envelope (DaisySP AdEnv)",
-   "out": "de envelope min..max"
+   "out": "envelope min t/m max"
   },
   {
    "id": 127,
@@ -3637,7 +3637,7 @@
    },
    "immlen": 3,
    "doc": "metronoom: geeft regelmatig een tik (DaisySP Metro)",
-   "out": "1 in het sample van een tik, anders 0"
+   "out": "1 bij een tik, anders 0"
   },
   {
    "id": 128,
@@ -3656,7 +3656,7 @@
      "name": "prob",
      "default": 0.5,
      "arg": true,
-     "doc": "kans 0..1 dat hij doorkomt"
+     "doc": "kans 0 t/m 1 dat hij doorkomt"
     }
    ],
    "dsp": {
@@ -3666,7 +3666,7 @@
    },
    "immlen": 3,
    "doc": "kanstrigger: bij elke stijgende flank wordt (met kans prob) besloten of deze gate/trigger doorkomt (DaisySP Maytrig)",
-   "out": "de gate als hij doorgelaten wordt, anders 0"
+   "out": "gate als hij doorgelaten wordt, anders 0"
   },
   {
    "id": 129,
@@ -3700,7 +3700,7 @@
    },
    "immlen": 3,
    "doc": "sample and hold / track and hold (DaisySP SampleHold)",
-   "out": "de vastgehouden waarde"
+   "out": "vastgehouden waarde"
   },
   {
    "id": 130,
@@ -3724,7 +3724,7 @@
    },
    "immlen": 3,
    "doc": "vloeiend willekeurig signaal (DaisySP SmoothRandomGenerator)",
-   "out": "willekeurige waarde -1..1"
+   "out": "willekeurig -1 t/m 1"
   },
   {
    "id": 131,
@@ -3749,31 +3749,31 @@
      "name": "tone",
      "default": 0.5,
      "arg": true,
-     "doc": "klankkleur 0..1"
+     "doc": "klankkleur 0 t/m 1"
     },
     {
      "name": "decay",
      "default": 0.5,
      "arg": true,
-     "doc": "uitklinktijd 0..1"
+     "doc": "uitklinktijd 0 t/m 1"
     },
     {
      "name": "accent",
      "default": 0.8,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "attackfm",
      "default": 0.5,
      "arg": true,
-     "doc": "FM bij de aanslag 0..1"
+     "doc": "FM bij de aanslag 0 t/m 1"
     },
     {
      "name": "selffm",
      "default": 0.5,
      "arg": true,
-     "doc": "zelf-FM 0..1"
+     "doc": "zelf-FM 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -3788,7 +3788,7 @@
    },
    "immlen": 3,
    "doc": "analoge (808-achtige) basdrum (DaisySP AnalogBassDrum)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 132,
@@ -3813,25 +3813,25 @@
      "name": "tone",
      "default": 0.5,
      "arg": true,
-     "doc": "klankkleur 0..1"
+     "doc": "klankkleur 0 t/m 1"
     },
     {
      "name": "decay",
      "default": 0.5,
      "arg": true,
-     "doc": "uitklinktijd 0..1"
+     "doc": "uitklinktijd 0 t/m 1"
     },
     {
      "name": "accent",
      "default": 0.8,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "snappy",
      "default": 0.5,
      "arg": true,
-     "doc": "hoeveelheid snaarruis 0..1"
+     "doc": "hoeveelheid snaarruis 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -3846,7 +3846,7 @@
    },
    "immlen": 3,
    "doc": "analoge (808-achtige) snaredrum (DaisySP AnalogSnareDrum)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 133,
@@ -3871,37 +3871,37 @@
      "name": "tone",
      "default": 0.5,
      "arg": true,
-     "doc": "klankkleur 0..1"
+     "doc": "klankkleur 0 t/m 1"
     },
     {
      "name": "decay",
      "default": 0.5,
      "arg": true,
-     "doc": "uitklinktijd 0..1"
+     "doc": "uitklinktijd 0 t/m 1"
     },
     {
      "name": "accent",
      "default": 0.8,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "dirt",
      "default": 0,
      "arg": true,
-     "doc": "vervorming 0..1"
+     "doc": "vervorming 0 t/m 1"
     },
     {
      "name": "fmamount",
      "default": 0.5,
      "arg": true,
-     "doc": "FM-envelope 0..1"
+     "doc": "FM-envelope 0 t/m 1"
     },
     {
      "name": "fmdecay",
      "default": 0.5,
      "arg": true,
-     "doc": "duur van de FM-envelope 0..1"
+     "doc": "duur van de FM-envelope 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -3916,7 +3916,7 @@
    },
    "immlen": 3,
    "doc": "synthetische basdrum (DaisySP SyntheticBassDrum)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 134,
@@ -3941,25 +3941,25 @@
      "name": "fmamount",
      "default": 0.5,
      "arg": true,
-     "doc": "FM 0..1"
+     "doc": "FM 0 t/m 1"
     },
     {
      "name": "decay",
      "default": 0.5,
      "arg": true,
-     "doc": "uitklinktijd 0..1"
+     "doc": "uitklinktijd 0 t/m 1"
     },
     {
      "name": "accent",
      "default": 0.8,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "snappy",
      "default": 0.5,
      "arg": true,
-     "doc": "hoeveelheid snaarruis 0..1"
+     "doc": "hoeveelheid snaarruis 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -3974,7 +3974,7 @@
    },
    "immlen": 3,
    "doc": "synthetische snaredrum (DaisySP SyntheticSnareDrum)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 135,
@@ -3999,25 +3999,25 @@
      "name": "tone",
      "default": 0.5,
      "arg": true,
-     "doc": "klankkleur 0..1"
+     "doc": "klankkleur 0 t/m 1"
     },
     {
      "name": "decay",
      "default": 0.2,
      "arg": true,
-     "doc": "uitklinktijd 0..1"
+     "doc": "uitklinktijd 0 t/m 1"
     },
     {
      "name": "accent",
      "default": 0.8,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "noise",
      "default": 0.8,
      "arg": true,
-     "doc": "ruis 0..1"
+     "doc": "ruis 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -4032,7 +4032,7 @@
    },
    "immlen": 3,
    "doc": "hihat (blokgolf-ruis, 808-achtig) (DaisySP HiHat<SquareNoise, LinearVCA>)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 136,
@@ -4057,25 +4057,25 @@
      "name": "tone",
      "default": 0.5,
      "arg": true,
-     "doc": "klankkleur 0..1"
+     "doc": "klankkleur 0 t/m 1"
     },
     {
      "name": "decay",
      "default": 0.2,
      "arg": true,
-     "doc": "uitklinktijd 0..1"
+     "doc": "uitklinktijd 0 t/m 1"
     },
     {
      "name": "accent",
      "default": 0.8,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "noise",
      "default": 0.8,
      "arg": true,
-     "doc": "ruis 0..1"
+     "doc": "ruis 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -4090,7 +4090,7 @@
    },
    "immlen": 3,
    "doc": "hihat met ringmodulatie-ruis (metaliger) (DaisySP HiHat<RingModNoise, SwingVCA>)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 137,
@@ -4109,19 +4109,19 @@
      "name": "wah",
      "default": 0.5,
      "arg": true,
-     "doc": "hoeveelheid wah 0..1"
+     "doc": "hoeveelheid wah 0 t/m 1"
     },
     {
      "name": "level",
      "default": 0.5,
      "arg": true,
-     "doc": "niveau 0..1"
+     "doc": "niveau 0 t/m 1"
     },
     {
      "name": "drywet",
      "default": 100,
      "arg": true,
-     "doc": "droog/nat 0..100"
+     "doc": "droog/nat 0 t/m 100"
     }
    ],
    "dsp": {
@@ -4131,7 +4131,7 @@
    },
    "immlen": 3,
    "doc": "auto-wah (envelope-gestuurd filter) (DaisySP Autowah)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 138,
@@ -4156,25 +4156,25 @@
      "name": "depth",
      "default": 0.9,
      "arg": true,
-     "doc": "lfo-diepte 0..1"
+     "doc": "lfo-diepte 0 t/m 1"
     },
     {
      "name": "delay",
      "default": 0.75,
      "arg": true,
-     "doc": "vertraging 0..1 (0,1..50 ms)"
+     "doc": "vertraging 0 t/m 1 (0,1 t/m 50 ms)"
     },
     {
      "name": "feedback",
      "default": 0.2,
      "arg": true,
-     "doc": "terugkoppeling 0..1"
+     "doc": "terugkoppeling 0 t/m 1"
     },
     {
      "name": "spread",
      "default": 0.5,
      "arg": true,
-     "doc": "stereobreedte 0..1 (0 = mono, 1 = helemaal links en rechts)"
+     "doc": "stereobreedte 0 t/m 1 (0 = mono, 1 = helemaal links en rechts)"
     }
    ],
    "dsp": {
@@ -4213,13 +4213,13 @@
      "name": "down",
      "default": 0.5,
      "arg": true,
-     "doc": "samplerate verlagen 0..1"
+     "doc": "samplerate verlagen 0 t/m 1"
     },
     {
      "name": "crush",
      "default": 0.5,
      "arg": true,
-     "doc": "bits weghalen 0..1"
+     "doc": "bits weghalen 0 t/m 1"
     },
     {
      "name": "smooth",
@@ -4235,7 +4235,7 @@
    },
    "immlen": 3,
    "doc": "lo-fi: lagere samplerate en minder bits (DaisySP Decimator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 140,
@@ -4260,19 +4260,19 @@
      "name": "depth",
      "default": 0.5,
      "arg": true,
-     "doc": "lfo-diepte 0..1"
+     "doc": "lfo-diepte 0 t/m 1"
     },
     {
      "name": "delay",
      "default": 0.75,
      "arg": true,
-     "doc": "vertraging 0..1"
+     "doc": "vertraging 0 t/m 1"
     },
     {
      "name": "feedback",
      "default": 0.2,
      "arg": true,
-     "doc": "terugkoppeling 0..1"
+     "doc": "terugkoppeling 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4282,7 +4282,7 @@
    },
    "immlen": 3,
    "doc": "flanger (DaisySP Flanger)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 141,
@@ -4301,7 +4301,7 @@
      "name": "drive",
      "default": 0.5,
      "arg": true,
-     "doc": "vervorming 0..1"
+     "doc": "vervorming 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4311,7 +4311,7 @@
    },
    "immlen": 3,
    "doc": "overdrive / zachte vervorming (DaisySP Overdrive)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 142,
@@ -4336,7 +4336,7 @@
      "name": "depth",
      "default": 0.9,
      "arg": true,
-     "doc": "lfo-diepte 0..1"
+     "doc": "lfo-diepte 0 t/m 1"
     },
     {
      "name": "freq",
@@ -4348,13 +4348,13 @@
      "name": "feedback",
      "default": 0.2,
      "arg": true,
-     "doc": "terugkoppeling 0..1"
+     "doc": "terugkoppeling 0 t/m 1"
     },
     {
      "name": "poles",
      "default": 4,
      "arg": true,
-     "doc": "aantal polen 1..8"
+     "doc": "aantal polen 1 t/m 8"
     }
    ],
    "dsp": {
@@ -4364,7 +4364,7 @@
    },
    "immlen": 3,
    "doc": "phaser (DaisySP Phaser)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 143,
@@ -4389,13 +4389,13 @@
      "name": "size",
      "default": 16384,
      "arg": true,
-     "doc": "venster in samples (64..16384)"
+     "doc": "venster in samples (64 t/m 16384)"
     },
     {
      "name": "fun",
      "default": 0,
      "arg": true,
-     "doc": "willekeurige modulatie 0..1 (tape-achtig)"
+     "doc": "willekeurige modulatie 0 t/m 1 (tape-achtig)"
     }
    ],
    "dsp": {
@@ -4405,7 +4405,7 @@
    },
    "immlen": 3,
    "doc": "toonhoogte verschuiven (delay-based) (DaisySP PitchShifter)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 144,
@@ -4428,7 +4428,7 @@
      "name": "freq",
      "default": 0.5,
      "arg": true,
-     "doc": "nieuwe samplerate als deel van de samplerate 0..1"
+     "doc": "nieuwe samplerate als deel van de samplerate 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4438,7 +4438,7 @@
    },
    "immlen": 3,
    "doc": "samplerate verlagen (zonder interpolatie) (DaisySP SampleRateReducer)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 145,
@@ -4463,7 +4463,7 @@
      "name": "depth",
      "default": 1,
      "arg": true,
-     "doc": "diepte 0..1"
+     "doc": "diepte 0 t/m 1"
     },
     {
      "name": "wave",
@@ -4479,7 +4479,7 @@
    },
    "immlen": 3,
    "doc": "tremolo (DaisySP Tremolo)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 146,
@@ -4514,7 +4514,7 @@
    },
    "immlen": 3,
    "doc": "wavefolder (DaisySP Wavefolder)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 147,
@@ -4539,13 +4539,13 @@
      "name": "res",
      "default": 0.5,
      "arg": true,
-     "doc": "resonantie 0..1"
+     "doc": "resonantie 0 t/m 1"
     },
     {
      "name": "drive",
      "default": 0.5,
      "arg": true,
-     "doc": "drive 0..1"
+     "doc": "drive 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4602,7 +4602,7 @@
      "name": "res",
      "default": 0.4,
      "arg": true,
-     "doc": "resonantie 0..1"
+     "doc": "resonantie 0 t/m 1"
     },
     {
      "name": "mode",
@@ -4620,7 +4620,7 @@
      "name": "pbg",
      "default": 0.5,
      "arg": true,
-     "doc": "doorlaatversterking 0..1"
+     "doc": "doorlaatversterking 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4630,7 +4630,7 @@
    },
    "immlen": 3,
    "doc": "ladderfilter (moog-achtig, 4 polen) (DaisySP LadderFilter)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 149,
@@ -4665,7 +4665,7 @@
    },
    "immlen": 3,
    "doc": "eenpolig filter (6 dB/oct) (DaisySP OnePole)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 150,
@@ -4733,7 +4733,7 @@
    },
    "immlen": 3,
    "doc": "haalt gelijkspanning (dc) uit een signaal (DaisySP DcBlock)",
-   "out": "het signaal zonder dc"
+   "out": "geluid zonder dc"
   },
   {
    "id": 152,
@@ -4762,7 +4762,7 @@
    },
    "immlen": 3,
    "doc": "ruis die met een klok van waarde wisselt (sample and hold op ruis) (DaisySP ClockedNoise)",
-   "out": "willekeurige waarde -1..1"
+   "out": "willekeurig -1 t/m 1"
   },
   {
    "id": 153,
@@ -4776,7 +4776,7 @@
      "name": "density",
      "default": 0.5,
      "arg": true,
-     "doc": "dichtheid 0..1"
+     "doc": "dichtheid 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4806,7 +4806,7 @@
      "name": "color",
      "default": 0.5,
      "arg": true,
-     "doc": "kleur 0..1 (hoe sterk de hogere octaven)"
+     "doc": "kleur 0 t/m 1 (hoe sterk de hogere octaven)"
     }
    ],
    "dsp": {
@@ -4836,7 +4836,7 @@
      "name": "res",
      "default": 0.9,
      "arg": true,
-     "doc": "resonantie 0..1"
+     "doc": "resonantie 0 t/m 1"
     },
     {
      "name": "randfreq",
@@ -4848,19 +4848,19 @@
      "name": "density",
      "default": 0.5,
      "arg": true,
-     "doc": "dichtheid 0..1"
+     "doc": "dichtheid 0 t/m 1"
     },
     {
      "name": "gain",
      "default": 1,
      "arg": true,
-     "doc": "volume 0..1"
+     "doc": "volume 0 t/m 1"
     },
     {
      "name": "spread",
      "default": 1,
      "arg": true,
-     "doc": "spreiding 0..1"
+     "doc": "spreiding 0 t/m 1"
     },
     {
      "name": "sync",
@@ -4877,15 +4877,15 @@
    "outs": [
     {
      "name": "out",
-     "doc": "het gefilterde signaal"
+     "doc": "gefilterd geluid"
     },
     {
      "name": "noise",
-     "doc": "de ruwe ruis"
+     "doc": "ruwe ruis"
     }
    ],
    "doc": "gefilterde stof-deeltjes (plaits) (DaisySP Particle)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 156,
@@ -4910,19 +4910,19 @@
      "name": "nonlin",
      "default": 0,
      "arg": true,
-     "doc": "-1..0 kromming, 0..1 dispersie"
+     "doc": "-1 t/m 0 kromming, 0 t/m 1 dispersie"
     },
     {
      "name": "brightness",
      "default": 0.5,
      "arg": true,
-     "doc": "helderheid 0..1"
+     "doc": "helderheid 0 t/m 1"
     },
     {
      "name": "damping",
      "default": 0.5,
      "arg": true,
-     "doc": "demping 0..1"
+     "doc": "demping 0 t/m 1"
     }
    ],
    "dsp": {
@@ -4932,7 +4932,7 @@
    },
    "immlen": 3,
    "doc": "Karplus-Strong-snaar (heeft een excitatie aan de ingang nodig) (DaisySP String)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 157,
@@ -4961,7 +4961,7 @@
    },
    "immlen": 3,
    "doc": "druppelgeluid (DaisySP Drip)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 158,
@@ -4986,25 +4986,25 @@
      "name": "accent",
      "default": 0.5,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "structure",
      "default": 0.5,
      "arg": true,
-     "doc": "structuur 0..1"
+     "doc": "structuur 0 t/m 1"
     },
     {
      "name": "brightness",
      "default": 0.5,
      "arg": true,
-     "doc": "helderheid 0..1"
+     "doc": "helderheid 0 t/m 1"
     },
     {
      "name": "damping",
      "default": 0.5,
      "arg": true,
-     "doc": "demping 0..1"
+     "doc": "demping 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -5021,15 +5021,15 @@
    "outs": [
     {
      "name": "out",
-     "doc": "het signaal"
+     "doc": "geluid"
     },
     {
      "name": "aux",
-     "doc": "de excitatie"
+     "doc": "excitatie"
     }
    ],
    "doc": "modale stem (plaits): metaal, hout, glas (DaisySP ModalVoice)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 159,
@@ -5054,25 +5054,25 @@
      "name": "structure",
      "default": 0.5,
      "arg": true,
-     "doc": "structuur 0..1"
+     "doc": "structuur 0 t/m 1"
     },
     {
      "name": "brightness",
      "default": 0.5,
      "arg": true,
-     "doc": "helderheid 0..1"
+     "doc": "helderheid 0 t/m 1"
     },
     {
      "name": "damping",
      "default": 0.5,
      "arg": true,
-     "doc": "demping 0..1"
+     "doc": "demping 0 t/m 1"
     },
     {
      "name": "position",
      "default": 0.5,
      "arg": true,
-     "doc": "positie 0..1 (verandert: de resonator begint opnieuw)"
+     "doc": "positie 0 t/m 1 (verandert: de resonator begint opnieuw)"
     }
    ],
    "dsp": {
@@ -5082,7 +5082,7 @@
    },
    "immlen": 3,
    "doc": "resonator met 24 modi (rings) (DaisySP Resonator)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 160,
@@ -5107,25 +5107,25 @@
      "name": "accent",
      "default": 0.5,
      "arg": true,
-     "doc": "aanslag 0..1"
+     "doc": "aanslag 0 t/m 1"
     },
     {
      "name": "structure",
      "default": 0.5,
      "arg": true,
-     "doc": "structuur 0..1"
+     "doc": "structuur 0 t/m 1"
     },
     {
      "name": "brightness",
      "default": 0.5,
      "arg": true,
-     "doc": "helderheid 0..1"
+     "doc": "helderheid 0 t/m 1"
     },
     {
      "name": "damping",
      "default": 0.5,
      "arg": true,
-     "doc": "demping 0..1"
+     "doc": "demping 0 t/m 1"
     },
     {
      "name": "sustain",
@@ -5142,15 +5142,15 @@
    "outs": [
     {
      "name": "out",
-     "doc": "het signaal"
+     "doc": "geluid"
     },
     {
      "name": "aux",
-     "doc": "de excitatie"
+     "doc": "excitatie"
     }
    ],
    "doc": "snaarstem met eigen excitatie (plaits) (DaisySP StringVoice)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 161,
@@ -5173,13 +5173,13 @@
      "name": "time",
      "default": 4800,
      "arg": true,
-     "doc": "vertraging in samples (1..95999; ms2s rekent ms om)"
+     "doc": "vertraging in samples (1 t/m 95999; ms2s rekent ms om)"
     },
     {
      "name": "feedback",
      "default": 0,
      "arg": true,
-     "doc": "terugkoppeling 0..1"
+     "doc": "terugkoppeling 0 t/m 1"
     }
    ],
    "dsp": {
@@ -5189,7 +5189,7 @@
    },
    "immlen": 3,
    "doc": "delay tot 2 s bij 48 kHz (lineaire interpolatie; zelfde rekenregels als DaisySP DelayLine<float, 96000>). In een lus breekt hij die zelf: de echo komt precies time samples later, zonder extra sample, en de lus kan per blok rekenen",
-   "out": "het vertraagde signaal"
+   "out": "vertraagd geluid"
   },
   {
    "id": 162,
@@ -5245,7 +5245,7 @@
     }
    ],
    "doc": "looper op een buffer: dsy.looper naam (maak de buffer met buffer naam grootte) (DaisySP Looper)",
-   "out": "het signaal (lus + ingang)"
+   "out": "lus + ingang"
   },
   {
    "id": 163,
@@ -5286,7 +5286,7 @@
     }
    ],
    "doc": "granulaire speler van een buffer: dsy.granular naam (vul de buffer met write of dsy.looper) (DaisySP GranularPlayer)",
-   "out": "het signaal"
+   "out": "geluid"
   },
   {
    "id": 164,
@@ -5330,7 +5330,7 @@
    },
    "immlen": 3,
    "doc": "crossfade tussen twee signalen (DaisySP CrossFade)",
-   "out": "de mix"
+   "out": "mix"
   },
   {
    "id": 165,
@@ -5358,8 +5358,8 @@
     "size": 8
    },
    "immlen": 3,
-   "doc": "limiter (piekvolger, houdt het signaal binnen -1..1) (DaisySP Limiter)",
-   "out": "het signaal"
+   "doc": "limiter (piekvolger, houdt het signaal binnen -1 t/m 1) (DaisySP Limiter)",
+   "out": "geluid"
   },
   {
    "id": 166,

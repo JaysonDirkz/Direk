@@ -13,6 +13,9 @@ html, body { margin: 0; height: 100%; background: #1b1d22; color: #d8dbe2; font:
 #bar { display: flex; gap: 6px; align-items: center; box-sizing: border-box; height: 34px; padding: 0 8px; background: #272a31; white-space: nowrap; }
 button { font: inherit; color: inherit; background: #3a3f4a; border: 0; border-radius: 4px; padding: 4px 9px; cursor: pointer; }
 button:hover { background: #4a5160; } button:disabled { opacity: .4; cursor: default; }
+button.open { background: #1b1d22; box-shadow: inset 0 0 0 1px #9fd08a; } .uitklap::after { content: ""; display: inline-block; margin-left: 7px; vertical-align: 2px; border: 4px solid transparent; border-top-color: #8f97a8; border-bottom: 0; }
+#connect.klaar { background: #9fd08a; color: #14161a; } #connect.klaar:hover { background: #b4dfa1; } #aan { padding: 0 2px; color: #9fd08a; cursor: default; } #aan::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: #9fd08a; margin-right: 6px; }
+#leave { background: none; color: #8f97a8; font-size: 11px; margin-left: 8px; } #leave:hover { background: #7d3b34; color: #e4e7ee; } #usbuit { background: #6b5526; }
 #path { display: flex; gap: 2px; align-items: center; margin-left: 8px; color: #8f97a8; } #path button { background: none; padding: 4px 5px; } #path button:hover { background: #3a3f4a; } #path #terug { background: #3a3f4a; color: #e4e7ee; margin-right: 6px; padding: 4px 9px; } #path #terug:hover { background: #4a5160; }
 #path button:last-child { color: #e4e7ee; cursor: default; }
 #status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: #9fd08a; } #status.fout, .fout { color: #ff8a7a; }
@@ -21,34 +24,35 @@ button:hover { background: #4a5160; } button:disabled { opacity: .4; cursor: def
 #onder canvas { position: static; display: inline-block; width: auto; height: 16px; vertical-align: middle; } #onder i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: #3d434f; margin: 0 6px 0 2px; } #onder i.aan { background: #9fd08a; } #onder b { font-weight: normal; }
 #onder .ruimte { flex: 1; } #onder .let { color: #ffc850; }
 .venster { position: absolute; z-index: 4; top: 40px; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; padding: 10px 14px; box-sizing: border-box; max-height: calc(100% - 74px); display: flex; flex-direction: column; gap: 6px; }
+.titel { display: flex; justify-content: space-between; align-items: center; margin: -10px -14px 2px; padding: 5px 6px 5px 14px; background: #272a31; color: #e4e7ee; } .venster .titel button { align-self: center; background: none; padding: 1px 8px; } .venster .titel button:hover { background: #7d3b34; }
 .venster h3 { font: inherit; color: #9fd08a; margin: 4px 0; } .venster label { display: flex; justify-content: space-between; align-items: center; gap: 24px; } .venster button { align-self: flex-start; } .versie { display: flex; align-items: center; gap: 10px; }
 select, input { font: inherit; color: inherit; background: #272a31; border: 1px solid #474e5d; border-radius: 4px; padding: 3px 6px; } input[type=number] { width: 60px; }
 #meldingen, #hulp { width: min(760px, 90%); right: 8px; } #hulp { left: 8px; right: auto; }
 .lijst { overflow: auto; color: #8f97a8; line-height: 1.5; user-select: text; } .lijst b { color: #e4e7ee; font-weight: normal; } .lijst .uit, .lijst .uit b { color: #5b6478; } .lijst .fout { color: #ff8a7a; }
 canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; height: calc(100% - 58px); touch-action: none; }
 #tekst { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; border: 1px solid #e6cf9c; border-radius: 0; background: #14161a; color: #e4e7ee; font-family: DirekMono, monospace; resize: none; overflow: hidden; outline: none; white-space: pre; }
-#keuze, #menu, #uitleg { position: absolute; z-index: 3; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; }
-#keuze { max-width: 700px; max-height: 260px; overflow-y: auto; } #keuze div { padding: 3px 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #8f97a8; } #keuze b { color: #e4e7ee; font-weight: normal; } #keuze i { font-style: normal; font-size: 11px; }
+#keuze, #menu, #uitleg, #argumenten { position: absolute; z-index: 3; background: #14161a; border: 1px solid #474e5d; border-radius: 4px; }
+#keuze { max-width: 520px; max-height: 260px; overflow-y: auto; } #keuze div { padding: 3px 8px; cursor: pointer; color: #8f97a8; } #keuze b { color: #e4e7ee; font-weight: normal; } #keuze i { font-style: normal; font-size: 11px; }
 #keuze div:hover, #keuze .nu { background: #3a3f4a; }
 #menu { padding: 4px 0; } #menu button { display: flex; justify-content: space-between; gap: 28px; width: 100%; background: none; border-radius: 0; padding: 4px 12px; } #menu button:hover:enabled { background: #3a3f4a; }
 #menu kbd { font: inherit; color: #8f97a8; } #menu hr { border: 0; border-top: 1px solid #3a3f4a; margin: 4px 0; }
-#uitleg { pointer-events: none; padding: 5px 9px; max-width: 520px; white-space: pre-wrap; color: #d8dbe2; }
+#uitleg, #argumenten { pointer-events: none; padding: 5px 9px; max-width: 520px; white-space: pre-wrap; color: #d8dbe2; } #argumenten { color: #8f97a8; } #argumenten b { color: #e4e7ee; font-weight: normal; } #argumenten u { color: #9fd08a; }
 [hidden] { display: none !important; }
 #update, #firmware { background: #3f6b3a; }
 </style>
 </head>
 <body>
 <div id="bar">
-  <button id="connect">Verbinden</button><button id="file">Bestand</button><button id="edit">Bewerken</button><button id="settings" title="bord, samplerate, blokgrootte, USB-audio, bewaren">Daisy</button>
+  <button id="connect">Verbinden</button><span id="aan" hidden>Verbonden</span><button id="file" class="uitklap">Bestand</button><button id="edit" class="uitklap">Bewerken</button><button id="settings" title="bord, samplerate, blokgrootte, USB-audio, bewaren">Daisy</button>
   <button id="fit" title="alles in beeld (F)">Passend</button><button id="send" title="zet deze patch op de Daisy; daarna gaat elke wijziging er meteen heen" hidden>Naar de Daisy</button>
   <button id="daisy" title="laat weer zien wat er op de Daisy draait" hidden>Terug naar de Daisy</button>
-  <button id="help" title="F1">Hulp</button><button id="install" title="Direk als app op deze computer: eigen venster, opent ook zonder internet" hidden>Installeren</button><button id="firmware" title="in deze versie van Direk zit nieuwere firmware dan op je Daisy staat" hidden>Installeer nieuwe firmware</button><button id="update" title="er is een nieuwe versie van Direk opgehaald: klik om de pagina te verversen" hidden>Installeer nieuwe app-versie</button><span id="path"></span><span id="status"></span><span id="nieuw" title="nieuwe fouten: klik op de melding" hidden></span>
+  <button id="help" title="F1">Hulp</button><button id="install" title="Direk als app op deze computer: eigen venster, opent ook zonder internet" hidden>Installeren</button><button id="firmware" title="in deze versie van Direk zit nieuwere firmware dan op je Daisy staat" hidden>Installeer nieuwe firmware</button><button id="update" title="er is een nieuwe versie van Direk opgehaald: klik om de pagina te verversen" hidden>Installeer nieuwe app-versie</button><button id="usbuit" title="er zit USB-audio in deze patch, maar de Daisy is nog geen geluidskaart: klik om dat aan te zetten" hidden>USB-audio aanzetten</button><span id="path"></span><span id="status"></span><span id="nieuw" title="nieuwe fouten: klik op de melding" hidden></span><button id="leave" title="de verbinding met de Daisy verbreken" hidden>Verbreken</button>
 </div>
 <canvas id="c"></canvas>
 <textarea id="tekst" spellcheck="false" autocomplete="off" hidden></textarea>
 <div id="onder"></div>
 <div id="instellingen" class="venster" style="left: 8px" hidden></div><div id="meldingen" class="venster" hidden></div><div id="hulp" class="venster" hidden></div><div id="inrichten" class="venster" style="left: 8px; max-width: 620px" hidden></div>
-<div id="keuze" hidden></div><div id="menu" hidden></div><div id="uitleg" hidden></div>
+<div id="keuze" hidden></div><div id="argumenten" hidden></div><div id="menu" hidden></div><div id="uitleg" hidden></div>
 <script id="font" type="text/plain">/*FONT*/</script>
 <script id="tiles" type="text/plain">/*TILES*/</script>
 <script id="bundle" type="text/plain">/*BUNDLE*/</script>

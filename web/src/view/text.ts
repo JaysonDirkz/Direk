@@ -27,7 +27,7 @@ export function fmtG(v: number, p = 6): string {
   return trim(v.toFixed(p - 1 - x));
 }
 
-const fmtArg = (a: Arg | undefined): string => (isExpr(a) ? a.expr.replaceAll(" ", "") : typeof a === "string" ? a : fmtG(Number(argValue(a ?? 0))));
+export const fmtArg = (a: Arg | undefined): string => (isExpr(a) ? a.expr.replaceAll(" ", "") : typeof a === "string" ? a : fmtG(Number(argValue(a ?? 0))));
 
 function boxText(spec: Spec, args: Arg[]): string {
   if (spec.kind === "expr") return numbersToPins(String(args[0] ?? ""));

@@ -76,7 +76,7 @@ controleert het beeld voordat hij iets wist, en je patch blijft staan.
 Firmware met `targets/daisy/platform/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies in het venster Daisy hoe die verdeeld zijn:
 8, 6, 4, 2 of 0 kanalen van de computer naar de patch, en de rest terug; gewoon staat het uit. De keuze hoort bij de patch.
 - `usb.in 0` t/m `usb.in 7`: van de computer; `usb.out 0` t/m `usb.out 7`: naar de computer. Een kanaal dat er in de gekozen verdeling niet is, geeft
-  stilte of doet niets.
+  stilte of doet niets. Staat er zo'n box in de patch terwijl USB-audio uit staat, dan verschijnt er bovenin een knop om het aan te zetten.
 - Na een andere keuze meldt de Daisy zich opnieuw aan bij de computer. De seriele poort is dan even weg en krijgt een ander COM-nummer; de editor
   vindt hem zelf terug en stuurt de patch opnieuw.
 - Het werkt op 16, 32 en 48 kHz, niet op 96 kHz: dan is de geluidskaart er niet.
@@ -86,7 +86,7 @@ Firmware met `targets/daisy/platform/DaisyUsb.h` is ook een geluidskaart van 16 
 
 ## Bediening
 **F1** opent in de editor een lijst met alle toetsen en alle nodes, doorzoekbaar. Kort: **Ctrl+Z / Ctrl+Y** (ongedaan maken, 100 stappen; een schuifstand telt niet mee), **Ctrl+A**,
-pijltjestoetsen (Shift = 10), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden. Een selectiekader kiest boxes en, als er geen box in zit, de draden erdoor (met **Alt**
+pijltjestoetsen (Shift = 10), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden (kort; de hele tekst staat in Hulp). Tijdens het typen in een box staan zijn argumenten eronder, met uitleg bij dat waar de cursor staat. Een selectiekader kiest boxes en, als er geen box in zit, de draden erdoor (met **Alt**
 ingedrukt altijd de draden).
 - **N**: nieuwe box op de muispositie (is een draad geselecteerd, dan komt de box midden op die draad en wordt erin geplaatst). Typ de naam en eventueel
   argumenten, bijvoorbeeld `0.8` (een los getal is een constante), `clip 0 0.5`, `+ 3`, `scale 0 1 -1 1`, `audio.in 1`, `slider 0 10`, `num`. Tab bevestigt, Esc
@@ -175,7 +175,10 @@ ingedrukt altijd de draden).
   plek in de module zelf verandert; alle boxen met dezelfde module krijgen die indeling. Rechtsklik > Bediening weer vanzelf plaatsen haalt dat weer weg. Ctrl+klik
   opent de module. Bij een loop bedien je de box die voor alle kopieen geldt.
 - **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Passend zet alles in beeld.
-- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan), **Bewerken**, **Daisy** (bord, samplerate, blokgrootte, USB-audio, overbelasting, bewaren), Hulp. Daarnaast waar je
+- **Verbinden** wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
+  "Verbonden"; **Verbreken** is een kleine knop helemaal rechts.
+- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan) en **Bewerken** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Daisy** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
+  bewaren) en **Hulp** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
   bent: in een module staat er een knop **Terug**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
 - **Het bord:** in het venster Daisy staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Zonder Daisy kies je het zelf; de lijsten met kanalen, pinnen en samplerates laten dan
   alleen zien wat dat bord heeft, en een pin die er niet is of bezet is geeft een fout bij de box. De patch onthoudt zijn bord: openen zonder Daisy kiest het weer.
@@ -226,6 +229,8 @@ ingedrukt altijd de draden).
   blokvertraging kan niet over de rand van een module: die vervalt, met een melding. Komt de module vaker voor, dan verandert hij overal en blijven lege aansluitingen staan.
 - **Aansluitingen een naam geven:** dubbelklik op een in- of uitgang van een module-box (of rechtsklik > Naam geven), of typ de naam in de module: `[in 0 geluid]`. De namen
   staan klein in de box naast de aansluitingen, en in de uitleg bij de muis.
+- **Bediening in een module aanpassen:** dubbelklik erop in de box van de module (bij een schuif of knop: op zijn naam mag ook), of rechtsklik > Deze bediening aanpassen. Je wijzigt zijn tekst
+  (bereik, naam) zonder de module te openen; het geldt voor elke module met die naam. **Naam geven** in hetzelfde menu wijzigt alleen de naam, ook bij een losse box.
 - **If-box (`[if]` of `[if naam]`):** een module die alleen rekent als zijn eerste ingang niet 0 is. Typ `if`, of zet een selectie erin
   met Ctrl+Shift+E (of sleep er boxen op); Ctrl+klik opent hem, rechtsklik > Uitklappen haalt de if weer weg.
   - Uit kost de inhoud geen cpu (een test per stuk programma). De uitgangen houden hun laatste waarde, ook audio, en de toestand

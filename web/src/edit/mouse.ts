@@ -83,6 +83,10 @@ export class Canvas extends Changes {
   private boxDown(h: Exclude<Hit, { k: "link" }>, px: number, py: number, shift: boolean, alt: boolean, ctrl: boolean, double: boolean) {
     const { uid } = h, b = this.box(uid);
     let grab = h.k === "box";                          // de box zelf pakken
+    if (double && !ctrl && !shift && opens(this.graph.node(uid))) {      // bediening in een module aanpassen
+      const p = "p" in h ? (h.k === "value" && !h.p.grid ? h.p : null) : h.k === "box" ? this.partAt(uid, px, py) : null;
+      if (p && p !== b) return void this.editPart(uid, p);
+    }
     if ("p" in h && h.p !== b) {                       // een cel van een matrix of bediening in een module; met Ctrl of Shift toch de box
       if (!ctrl && !(shift && h.k !== "value")) return this.partDown(h.k, uid, h.p, px, py, shift);
       grab = true;
@@ -452,6 +456,7 @@ export class Canvas extends Changes {
     const uids = this.exists(this.sel), kind = typeOf(this.graph.node(h.uid)).kind, cur = new Set(uids.map((u) => this.graph.node(u).rate ?? null)), more: string[] = [];
     if (uids.length === 1 && this.box(h.uid).widget === "slider") more.push("turn");
     const one = this.focus && uids.length === 1 && this.focus.uid === h.uid ? this.part(this.focus) : null, cell = one && one !== this.box(h.uid) && learnMode(one) ? one : null;
+    const text = ["rename", ...(one && one !== this.box(h.uid) && opens(this.graph.node(h.uid)) ? ["part_edit"] : []), ...(this.nameable() ? ["name"] : [])];
     if (this.reading(uids, (p) => learnMode(p) !== null).length) more.push("learn");
     if (this.reading(uids, canUnlearn).length) more.push("unlearn");
     if (cell) more.push("learn_one", ...(cell.n.learn ? ["unlearn_one"] : []));
@@ -461,10 +466,10 @@ export class Canvas extends Changes {
     for (const r of ["block", "sample"] as const) if (uids.some((u) => this.rateOk(u, r))) more.push(`rate:${r}`);
     const out = this.path.length && uids.some((u) => typeOf(this.graph.node(u)).kind !== "port") ? ["move_out"] : [];
     if (uids.length > 1) return ["encapsulate", "encapsulate_if", ...out, "delete", ...ALIGN_MENU(uids.length), ...more];
-    if (kind === "sub") return ["explode", "enter", "encapsulate_if", ...out, "rename", ...(["lokaal", "nieuwer", "beide"].includes(this.fileState() ?? "") ? ["sub_reload", "sub_tofile"] : []), "delete", ...more];
-    if (kind === "loop") return ["enter", ...out, "rename", "delete", ...more];
-    if (kind === "if") return ["enter", "explode", ...out, "rename", "delete", ...more];
-    return ["encapsulate", "encapsulate_if", ...out, "rename", "delete", ...more];
+    if (kind === "sub") return ["explode", "enter", "encapsulate_if", ...out, ...text, ...(["lokaal", "nieuwer", "beide"].includes(this.fileState() ?? "") ? ["sub_reload", "sub_tofile"] : []), "delete", ...more];
+    if (kind === "loop") return ["enter", ...out, ...text, "delete", ...more];
+    if (kind === "if") return ["enter", "explode", ...out, ...text, "delete", ...more];
+    return ["encapsulate", "encapsulate_if", ...out, ...text, "delete", ...more];
   }
   do(what: string) {
     const [head, arg] = what.split(":");
@@ -472,6 +477,7 @@ export class Canvas extends Changes {
       encapsulate: () => this.encapsulate(), encapsulate_if: () => this.encapsulate(true), delete: () => this.deleteSelection(), explode: () => this.explode(), move_out: () => this.moveOut(), panel_auto: () => this.autoPanel([...this.sel][0]),
       port_name: () => this.port && this.editPort(this.port.uid, this.port.kind, this.port.nr), flip: () => this.flip(),
       turn: () => this.turnSlider(), align: () => this.align(arg as Parameters<Changes["align"]>[0]), rate: () => this.setRate(arg === "auto" ? null : (arg as "block" | "sample")),
+      name: () => this.editName(), part_edit: () => { const [u] = this.sel, p = this.focus && this.part(this.focus); return p && this.editPart(u, p); },
       enter: () => this.enter([...this.sel][0]), rename: () => this.editSelected(), block: () => this.toggleBlockDelay(), undo: () => this.undo(), redo: () => this.redo(), all: () => this.selectAll(),
       cycle: () => this.cycleRate(), sub_reload: () => this.reloadFile(),
     };

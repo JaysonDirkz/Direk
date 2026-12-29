@@ -153,10 +153,13 @@ async function main(page: string, script: string, shots?: string) {
 
     // ---- verbreken, bezet, een ander programma op de MCU ----
     const click = (id: string) => b.js(`document.getElementById("${id}").click()`);
-    await click("connect");
+    const look = () => b.js<string>("['connect', 'aan', 'leave'].filter((i) => !document.getElementById(i).hidden).join() + (document.getElementById('connect').classList.contains('klaar') ? ' klaar' : '')");
+    check("verbonden: Verbreken is een eigen knop", (await look()).startsWith("aan,leave"), await look());
+    await click("leave");
     check("verbreken", await b.until("!direk.link.connected"));
     await new Promise((r) => setTimeout(r, 2300));
     check("blijft na Verbreken los", (await b.js<number>("fake.opens")) === 2);
+    check("de Daisy zit er nog: Verbinden licht op", (await look()) === "connect klaar", await look());
     await b.js("fake.busy = true");
     await click("connect");
     check("zegt dat de poort bezet is", await b.until("document.getElementById('status').textContent.includes('in gebruik')"), await status());
@@ -166,8 +169,8 @@ async function main(page: string, script: string, shots?: string) {
     check("leest opnieuw als het programma op de MCU anders is", await b.until("direk.session.dump !== null || fake.commands.length > 5"), await status());
 
     for (let k = 0; k < 3; k++) {
-      await click("connect");
-      check("nog eens verbreken", await b.until("!direk.link.connected && document.getElementById('connect').textContent === 'Verbinden'"), await status());
+      await click("leave");
+      check("nog eens verbreken", await b.until("!direk.link.connected && !document.getElementById('connect').hidden"), await status());
       await click("connect");
       check("en weer verbinden", await loaded(4 + k), await status());
     }

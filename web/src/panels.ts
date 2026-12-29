@@ -2,7 +2,7 @@
 import { argNames, BANK, BOARD, BOARDS, IF, LOOKUP_NODE, SPEC, SYSEX_TEXT, type Spec } from "./core";
 import { DEFAULTS, type Session, type Settings } from "./session";
 
-const BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
+const BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB: [number, number][] = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
 const OVERLOAD = ["rafelig doorrekenen", "stilte"], LOG_MAX = 300;
 type Item = Node | string;
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: Item[]): HTMLElementTagNameMap[K] {
@@ -12,12 +12,18 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 }
 export const usbText = (i: number, o: number): string => (i + o ? `${i} in, ${o} uit` : "uit");
 
+/** De USB-indeling met plaats voor deze aantallen kanalen, zo gelijk mogelijk verdeeld; past het niet samen, dan 4 en 4. */
+export const usbFor = (i: number, o: number): [number, number] => USB.slice(1).filter(([a, b]) => a >= i && b >= o).sort((x, y) => Math.abs(x[0] - x[1]) - Math.abs(y[0] - y[1]))[0] ?? [4, 4];
+
 /** Er staat een venster of menu tegelijk open. */
 export function closePanels() { for (const p of document.querySelectorAll<HTMLElement>(".venster")) p.hidden = true; }
 
-/** Een venster dat dichtgaat met Esc, zijn kruisje of nog een klik op de knop. */
+/** Een venster blijft open terwijl je verder werkt (een menu niet): het gaat dicht met Esc, zijn kruisje of nog een klik op de knop `from`, die
+ *  zolang ingedrukt blijft. */
 export class Panel {
-  constructor(protected box: HTMLElement, private onOpen: () => void) {
+  constructor(protected box: HTMLElement, title: string, from: HTMLElement | null, private onOpen: () => void) {
+    box.append(el("div", { className: "titel" }, title, el("button", { className: "dicht", title: "sluiten (Esc)", textContent: "\u00d7", onclick: () => this.close() })));
+    if (from) new MutationObserver(() => from.classList.toggle("open", this.open)).observe(box, { attributeFilter: ["hidden"] });
     addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || box.hidden) return;
       e.stopImmediatePropagation();
@@ -38,8 +44,8 @@ export class Panel {
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement][], more: Node[] = []) {
-    super(box, () => this.update());
+  constructor(box: HTMLElement, from: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement][], more: Node[] = []) {
+    super(box, "Daisy", from, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);
     head("Bij deze patch");
@@ -107,8 +113,8 @@ export class Log extends Panel {
   private list = el("div", { className: "lijst" });
   private unseen = 0;
   constructor(box: HTMLElement, private count: HTMLElement) {
-    super(box, () => { this.unseen = 0; this.show(); });
-    box.append(el("h3", { textContent: "Meldingen" }), el("button", { textContent: "Wissen", onclick: () => { this.all = []; this.unseen = 0; this.show(); } }), this.list);
+    super(box, "Meldingen", null, () => { this.unseen = 0; this.show(); });
+    box.append(el("button", { textContent: "Wissen", onclick: () => { this.all = []; this.unseen = 0; this.show(); } }), this.list);
   }
   add(text: string, bad: boolean) {
     if (text === this.all.at(-1)?.text) return;
@@ -139,7 +145,7 @@ const KEYS: [string, string][] = [
   ["box op een module slepen", "zet hem erin; alle draden blijven verbonden. Ook bij een if of loop"],
   ["U", "haalt de selectie uit de module waar je in bent, ook met alle draden"],
   ["dubbelklik op een aansluiting van een module", "geeft die in- of uitgang een naam"],
-  ["naam achteraan", "slider 0 1 volume, audio.in 2 gitaar, midi.cc 1 74 filter: bediening en in- en uitgangen kunnen een eigen naam hebben"],
+  ["naam achteraan", "slider 0 1 volume, audio.in 2 gitaar, midi.cc 1 74 filter: bediening en in- en uitgangen kunnen een eigen naam hebben. Of rechtsklik: Naam geven"],
   ["slider en knob", "na het bereik een kromme en een stapgrootte: knob 20 20000 3 is onderin fijner, slider 0 10 1 0.5 gaat in stappen van 0.5"],
   ["Ctrl+Shift+E", "de selectie in een if zetten: die rekent alleen als zijn eerste ingang niet 0 is"],
   ["pijltjes", "de selectie schuiven; met Shift 10 stappen"],
@@ -149,7 +155,7 @@ const KEYS: [string, string][] = [
   ["B", "blokvertraging op een draad: een lus erdoor rekent per blok, veel sneller dan per sample"],
   ["knob, num", "omhoog slepen is meer, Shift is fijner. Bij een getal bepaalt het cijfer onder de muis de stap; je kunt het ook typen, Enter zet het"],
   ["slider, toggle, trigger, momentary", "klikken of slepen bedient; aan de linkerrand (of met Ctrl) versleep je de box"],
-  ["bediening in een module", "staat ook in de box van de module en werkt daar. Met Ctrl slepen verzet hem in die box"],
+  ["bediening in een module", "staat ook in de box van de module en werkt daar. Met Ctrl slepen verzet hem in die box; dubbelklik verandert zijn tekst (naam, bereik), en dat geldt voor elke module met die naam"],
   ["rand van een box slepen", "breder, smaller of hoger; lijnt uit op andere boxen"],
   ["L", "MIDI-learn voor wat geselecteerd is, een voor een: wat knippert wacht op een bericht. Nog eens L of Esc stopt; Shift+L koppelt los"],
   ["wiel, middelste of rechter knop", "zoomen; de patch schuiven"],
@@ -161,8 +167,8 @@ const KEYS: [string, string][] = [
 export class Help extends Panel {
   private find = el("input", { placeholder: "zoek een node of woord", oninput: () => this.fill() });
   private list = el("div");
-  constructor(box: HTMLElement, private off: (s: Spec) => boolean) {
-    super(box, () => { this.fill(); this.find.focus(); });
+  constructor(box: HTMLElement, from: HTMLElement, private off: (s: Spec) => boolean) {
+    super(box, "Hulp", from, () => { this.fill(); this.find.focus(); });
     box.append(el("h3", { textContent: "Nodes" }), this.find, el("div", { className: "lijst" }, this.list, el("h3", { textContent: "Bediening" }), ...KEYS.map(([k, v]) => el("div", {}, el("b", { textContent: k }), ` ${v}`))));
   }
   private fill() {
