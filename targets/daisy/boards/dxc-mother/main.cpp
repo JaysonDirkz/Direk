@@ -14,11 +14,12 @@
 #include "DaisyUsb.h"
 
 using namespace daisy;
+namespace board = direk::board;
 
+// Kanalen, samplerates, blokken en bezette pinnen staan in board.json (tools/gen_board.py maakt er board.h van).
 // Samplerate en blokgrootte kiest de editor (bewaard met de patch); hiermee begint een lege Daisy. 192 kHz kan niet: de DAC van
 // het DXC Mother-board neemt dan maar 4 kanalen per datalijn aan, en alle 8 zitten op een lijn.
-static constexpr uint32_t kRates[] = {16000, 32000, 48000, 96000};
-static constexpr uint16_t kBlockMin = 8, kBlockMax = 128, kBlock = 48;
+static constexpr uint16_t kBlock = 48;
 static constexpr uint32_t kSampleRate = 48000;
 
 static DaisyDxcMother hw;
@@ -30,9 +31,6 @@ static direk::DaisyMidiUart midiPort;
 
 // ---- GPIO: digital.in/out en analog.in/out op de pinnen die het DXC Mother-board vrij laat --------------------------------
 static direk::DaisyGpio gpio;
-static constexpr uint8_t kOwnPins[] = {5, 6,                  // MIDI (UART5)
-                                       11, 12,                // I2C naar de codecs
-                                       24, 25, 26, 27, 28};   // SAI2 naar de codecs
 
 // ---- QSPI-flash voor de patch ----------------------------------------------------------------------------------------
 // De code draait uit het SRAM (BOOT_SRAM), dus wissen/schrijven legt niets stil: audio en MIDI lopen door.
@@ -56,7 +54,7 @@ static_assert(2 * direk::FlashStore<4096>::kSlot <= 256 * 1024, "de vakken passe
 
 // ---- firmware-update uit de editor (Direk core/Update.h) ---------------------------------------------------------------
 // Verhoog de versie bij elke firmware die je uitgeeft: de editor biedt alleen een hogere aan. Het bord moet gelijk blijven.
-static const direk::FirmwareId kFirmware = {DIREK_FIRMWARE_MAGIC, 4, "dxc-mother"};
+static const direk::FirmwareId kFirmware = {DIREK_FIRMWARE_MAGIC, 5, DIREK_BOARD_ID};
 static uint8_t DSY_SDRAM_BSS firmwareRam[480 * 1024];       // de app draait uit het SRAM en kan niet groter zijn
 static direk::Updater<4096> updater(qspi, kFirmware, firmwareRam, sizeof firmwareRam, 256 * 1024, 256 * 1024, [] { NVIC_SystemReset(); });
 
@@ -164,10 +162,11 @@ int main(void) {
   host.setClock(Ticks, System::GetTickFreq() / 1000000);
   host.setMidi(&midiPort);
   ProfInit();
-  host.setAudioModes(StartAudio, kRates, sizeof kRates / sizeof kRates[0], kBlockMin, kBlockMax, kSampleRate, kBlock);
+  host.setAudioModes(StartAudio, board::kRates, sizeof board::kRates / sizeof board::kRates[0], board::kBlockMin, board::kBlockMax, kSampleRate, kBlock);
   host.setUsbAudio(direk::DaisyUsb::kAudio);
-  for (uint8_t p : kOwnPins) gpio.reserve(p);
+  for (uint8_t p : board::kReserved) gpio.reserve(p);
   graph.setGpio(&gpio);                          // voor store.begin: de bewaarde patch stelt zijn pinnen meteen in
+  graph.setBoard(board::kJson, sizeof board::kJson - 1);
   store.begin(graph);                            // de bewaarde patch, voor de audio start
   updater.begin(graph);
   uint32_t rate = kSampleRate;

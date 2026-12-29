@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 #include <new>
 #include "Engine.h"
@@ -156,12 +157,12 @@ int main() {
       const float* ip[IN]; float* op[OUT];
       for (int c = 0; c < IN; c++) {
         for (int i = 0; i < n; i++) in[c][i] = adcLen[c] ? adc[c][i % adcLen[c]] : 0.f;
-        ip[c] = in[c].data(); op[c] = out[c].data();
-        if (c >= 10 + g->usbIn()) ip[c] = nullptr;
-        if (c >= 10 + g->usbOut()) op[c] = nullptr;
+        ip[c] = in[c].data();
+        if (c >= direk::kAudioIn + g->usbIn()) ip[c] = nullptr;
       }
+      for (int c = 0; c < OUT; c++) op[c] = c < direk::kAudioOut + g->usbOut() ? out[c].data() : nullptr;
       g->process(ip, op, n, span);
-      for (int c = 0; c < (g->usbAudio() ? OUT : 10); c++) {
+      for (int c = 0; c < (g->usbAudio() ? OUT : direk::kAudioOut); c++) {
         if (!op[c]) { printf("OUT %d\n", c); continue; }
         printf("OUT %d", c);
         for (int i = 0; i < n; i++) printf(" %.9g", out[c][i]);
@@ -174,6 +175,7 @@ int main() {
     }
     else if (!strcmp(cmd, "USBDECL")) { int v; if (sscanf(rest, "%d", &v) == 1) { usb = v != 0; host->setUsbAudio(usb); } }
     else if (!strcmp(cmd, "GPIODECL")) { if (sscanf(rest, "%u %u %u", &gpio.d, &gpio.ai, &gpio.ao) == 3) g->setGpio(&gpio); }
+    else if (!strcmp(cmd, "BOARD")) { static std::string text; text.assign(rest + 1, strcspn(rest + 1, "\r\n")); g->setBoard(text.data(), text.size()); }
     else if (!strcmp(cmd, "PIN")) { int p, v; if (sscanf(rest, "%d %d", &p, &v) == 2) gpio.in[p] = v != 0; }
     else if (!strcmp(cmd, "AIN")) { int c; float v; if (sscanf(rest, "%d %f", &c, &v) == 2) gpio.ain[c] = v; }
     else if (!strcmp(cmd, "PINS")) {
@@ -212,13 +214,13 @@ int main() {
       const float* ip[IN]; float* op[OUT];
       for (int c = 0; c < IN; c++) {
         for (int i = 0; i < n; i++) in[c][i] = adcLen[c] ? adc[c][i % adcLen[c]] : 0.f;
-        ip[c] = in[c].data(); op[c] = out[c].data();
-        if (c >= 10 + g->usbIn()) ip[c] = nullptr;
-        if (c >= 10 + g->usbOut()) op[c] = nullptr;
+        ip[c] = in[c].data();
+        if (c >= direk::kAudioIn + g->usbIn()) ip[c] = nullptr;
       }
+      for (int c = 0; c < OUT; c++) op[c] = c < direk::kAudioOut + g->usbOut() ? out[c].data() : nullptr;
       port.sent.clear();
       host->audio(ip, op, n);
-      for (int c = 0; c < (g->usbAudio() ? OUT : 10); c++) {
+      for (int c = 0; c < (g->usbAudio() ? OUT : direk::kAudioOut); c++) {
         if (!op[c]) { printf("OUT %d\n", c); continue; }
         printf("OUT %d", c);
         for (int i = 0; i < n; i++) printf(" %.9g", out[c][i]);

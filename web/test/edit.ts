@@ -1,6 +1,6 @@
 /** Bewerken zonder venster: de handelingen op het canvas (web/src/edit), elk met wat eruit moet komen, en daarna lange reeksen willekeurige
  *  handelingen waarbij de patch heel moet blijven. Gebruik: node edit.mjs [aantal reeksen] */
-import { flatten, Graph, GraphError, linkKey, LinkSet, portName, portsOf, typeOf, type Gpio, type GraphDict, type Uid } from "../src/core";
+import { BOARD, BOARDS, channelChoices, flatten, Graph, GraphError, linkKey, LinkSet, portName, portsOf, parseBoard, setBoard, silentChannels, typeOf, unalias, type Board, type Gpio, type GraphDict, type Uid } from "../src/core";
 import { splitLabel, suggestions } from "../src/edit/boxes";
 import { Canvas, type Keys } from "../src/edit/mouse";
 import type { Point } from "../src/edit/geometry";
@@ -104,6 +104,32 @@ section("namen", () => {
   same("een kopie houdt de naam", [...cv.graph.nodes.values()].at(-1)!.label, "gitaar");
   same("en een bestand ook", [...Graph.fromDict(JSON.parse(text(cv.root.toDict())) as GraphDict).nodes.values()].map((m) => m.label), ["440 Hz", "gitaar", "pedaal", "knop", "gitaar"]);
   check("oude naam in de lijst", suggestions("modu", []).length >= 0);
+});
+
+// ---- borden ---------------------------------------------------------------------------------------------------------------------------------
+section("borden", () => {
+  const cv = new Desk(), was = BOARD, list = (t: string) => channelChoices(t).map((x) => x.join(": ")), at = (t: string) => { const n = cv.graph.node(cv.put_(t, 40, 40)), x = typeOf(n).kind === "alias" ? unalias(n) : n; return [x.args.at(-1), silentChannels(n)]; };
+  same("DXC Mother: kanalen", [list("audio.in 2"), list("dc.out ").length, list("ac.out 2"), list("slider "), list("audio.in 1 bas")], [["audio.in 2: Mother 1, DC-gekoppeld"], 8, ["ac.out 2: Seed 2, AC-gekoppeld"], [], []]);
+  same("DXC Mother: wat er is", ["audio.in 9", "dc.in 8", "ac.out 2"].map(at), [[9, []], [9, []], [1, []]]);
+  same("DXC Mother: wat er niet is", ["audio.in 10", "dc.in 9", "ac.out 3", "bus.audio.out 0 9 10 11"].map((t) => at(t)[1]), [[10], [9], [3], [10, 11]]);
+  same("in een expressie", silentChannels(cv.graph.node(cv.put_("audio.in(1) + audio.in(12)", 40, 40))), [12]);
+  setBoard(BOARDS.seed);
+  same("Seed: kanalen", [list("audio.out "), list("dc.in ")], [["audio.out 0: Seed 1, AC-gekoppeld", "audio.out 1: Seed 2, AC-gekoppeld"], []]);
+  same("Seed: wat er niet is, is stil", ["audio.in 1", "audio.in", "audio.out 2", "dc.in 1", "dc.in", "ac.in 2"].map(at), [[1, []], [undefined, []], [2, [2]], [31, [1]], [31, [1]], [1, []]]);
+  check("Seed: dc staat niet in de lijst, ac wel", !suggestions("dc.").some((s) => s[0].startsWith("dc.")) && suggestions("ac.").some((s) => s[0] === "ac.in"), suggestions("dc."));
+  const own: Board = { id: "eigen", name: "Eigen bord", audio: { in: [{ count: 12, coupling: "dc", label: "CV" }], out: [{ count: 1, coupling: "ac", label: "Uit" }], rates: [48000], blocks: [48, 48] }, reserved: {}, features: [],
+    pins: { legs: [3, 4, 9], analog_in: [1], analog_out: [] } };
+  setBoard(parseBoard(JSON.stringify(own)));
+  same("onbekend bord", ["dc.in 12", "audio.in 11", "audio.out 1"].map(at), [[11, []], [11, []], [1, [1]]]);
+  same("onbekend bord: pinnen", [cv.pinChoices("digital.out ", null).map((x) => x[0]), cv.pinChoices("analog.in ", null).map((x) => x.join(": ")), cv.pinChoices("analog.out ", null)],
+    [["digital.out P3", "digital.out P4", "digital.out P9"], ["analog.in P4: D1, A0"], []]);
+  const wrong = (t: string) => { const c = new Desk(); c.newBox(40, 40); return [c.commitEdit(t), c.msg]; };
+  same("onbekend bord: een pin die er niet is", wrong("digital.in P8"), [false, "digital.in kan niet op P8; wel op P3 t/m P4 en P9"]);
+  for (const [name, part] of [["zonder audio", { audio: undefined }], ["een pin buiten de rij", { pins: { legs: [1], analog_in: [4], analog_out: [] } }], ["vreemde koppeling", { audio: { ...own.audio, in: [{ count: 1, coupling: "x", label: "a" }] } }]] as const) {
+    let e = ""; try { parseBoard(JSON.stringify({ ...own, ...part })); } catch (x) { e = (x as Error).message; }
+    check(`beschrijving ${name} wordt geweigerd`, e !== "");
+  }
+  setBoard(was);
 });
 
 // ---- kromme en stap -----------------------------------------------------------------------------------------------------------------------

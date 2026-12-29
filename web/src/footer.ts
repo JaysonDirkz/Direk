@@ -1,27 +1,32 @@
 /** De balk onderin: peilmeters van in- en uitgangen, MIDI, hoe zwaar en hoe vol de Daisy is, en of de patch daar bewaard is. */
-import type { decodeActivity } from "./core";
+import { channels, onBoard, type decodeActivity, type Way } from "./core";
 import { midiText } from "./midi";
 import type { Load, Session } from "./session";
 import { C } from "./view/colors";
 
 const FALL_S = 0.25, LAMP_MS = 120, LOAD_WARN = 85, ROOM_WARN = 0.9, SOME = 20;     // een meter zakt per zoveel seconden tot de helft; een lampje brandt zo lang
-const BAR_W = 5, GAP = 2, CHANNELS = 10, AMBER = "#ffc850";
+const BAR_W = 5, GAP = 2, AMBER = "#ffc850";
 type Activity = ReturnType<typeof decodeActivity>;
 const span = (title: string, parent: HTMLElement) => { const e = document.createElement("span"); e.title = title; parent.append(e); return e; };
 const kb = (n: number) => (n < 10240 ? `${Math.round(n / 102.4) / 10} kB` : n < 1048576 ? `${Math.round(n / 1024)} kB` : `${Math.round(n / 104857.6) / 10} MB`);
 
-/** Tien staafjes die langzaam zakken. */
+/** Een staafje per audiokanaal van het bord; ze zakken langzaam. */
 class Meters {
-  private level = new Float64Array(CHANNELS);
+  private level = new Float64Array(0);
   private canvas = document.createElement("canvas");
-  constructor(parent: HTMLElement) {
+  constructor(way: Way, parent: HTMLElement) {
     const { canvas } = this;
-    canvas.width = CHANNELS * (BAR_W + GAP);
     canvas.height = 16;
     parent.append(canvas);
-    this.draw(0);
+    onBoard(() => {
+      const n = channels(way).length;
+      this.level = new Float64Array(n);
+      canvas.width = n * (BAR_W + GAP);
+      parent.title = `pieken op de ${n} audio-${way === "in" ? "ingangen" : "uitgangen"}`;
+      this.draw(0);
+    });
   }
-  peaks(p: number[]) { p.forEach((v, i) => { this.level[i] = Math.max(this.level[i], v / 255); }); }
+  peaks(p: number[]) { p.slice(0, this.level.length).forEach((v, i) => { this.level[i] = Math.max(this.level[i], v / 255); }); }
   /** seconds: sinds de vorige keer. True: er beweegt nog iets. */
   draw(seconds: number): boolean {
     const g = this.canvas.getContext("2d")!, h = this.canvas.height, k = 0.5 ** (seconds / FALL_S);
@@ -52,8 +57,8 @@ export class Footer {
 
   constructor(box: HTMLElement, private session: Session) {
     const label = (text: string, title: string) => { const e = span(title, box); e.textContent = text; return e; };
-    this.ins = new Meters(label("in ", "pieken op de 10 ingangen"));
-    this.outs = new Meters(label("uit ", "pieken op de 10 uitgangen"));
+    this.ins = new Meters("in", label("in ", ""));
+    this.outs = new Meters("out", label("uit ", ""));
     this.midi = ["in", "uit"].map((way) => {
       const part = label(`midi ${way} `, `het laatste bericht dat de Daisy ${way === "in" ? "ontving" : "verstuurde"}`), lamp = document.createElement("i"), text = document.createElement("b");
       part.append(lamp, text);
@@ -74,7 +79,7 @@ export class Footer {
     for (const [k, n, msg, seq] of [[0, a.midi_in, a.last, a.last_seq], [1, a.midi_out, a.last_out, a.last_out_seq]] as const) {
       const m = this.midi[k];
       if (n) { m.until = now + LAMP_MS; m.lamp.className = "aan"; }
-      if (msg && seq !== undefined && seq !== m.seq) {
+      if (seq !== m.seq) {
         if (m.seq !== null) m.text.textContent = midiText(msg);              // (het eerste is nog van voor het verbinden)
         m.seq = seq;
       }

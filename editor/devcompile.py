@@ -7,7 +7,7 @@ from graph import cell_fid, Compiled, Graph, MIDI_OUTS, _tarjan, group_order, pl
 from nodespec import (BINDC, GRID_IN, GRID_READ, GRID_WRITE, grid_words, GRID_OUT, STATE_OUT, states_of, IDLE_OK, IDLE_SKIP, box_cells, grid_cells, grid_shape, BIND, DELAY_ID, DELAY_LATE, DELAY_RD, DELAY_WR, FAST_OBJ, GraphError, IF_FREE, IF_HOLD, IF_SKIP, LOOKUP, TMP_GET, TMP_PUT, TYPES,
     VALUE_WIDGETS, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, buf_mode, const_value, control_rate, holds_value, is_dsp, mc_args_error,
     mc_channels, mc_role, midi_bind, n_inputs_of, n_outs, split_args, to_raw)
-from protocol import SPEC
+from protocol import BOARD
 
 
 def _outs(x):
@@ -73,7 +73,7 @@ def through_dacs(g):
 
 
 def check_pins(g, boxes):
-    """Een pin van de Daisy Seed kan maar een ding tegelijk (zie web/src/core/pins.ts; die kijkt ook welke pinnen vrij zijn)."""
+    """Een pin van het bord kan maar een ding tegelijk (zie web/src/core/pins.ts; die kijkt ook welke pinnen vrij zijn)."""
     used = {}
     for uid, imm in boxes:
         node = g.nodes[uid]
@@ -81,10 +81,10 @@ def check_pins(g, boxes):
         name = spec["name"]
         if name not in ("digital.in", "digital.out", "analog.in", "analog.out"):
             continue
-        analog = SPEC["analog_pins"]
-        pin = imm if name.startswith("digital") else (analog if name == "analog.in" else SPEC["dac_pins"])[imm]
+        analog = BOARD["pins"]["analog_in"]
+        pin = imm if name.startswith("digital") else (analog if name == "analog.in" else BOARD["pins"]["analog_out"])[imm]
         pull = (node["args"][1:2] or [spec["nums"][0]["default"]])[0] if name == "digital.in" else None
-        leg = pin + (1 if pin < 15 else 7)         # het pootje op het bordje
+        leg = BOARD["pins"]["legs"][pin]           # het pootje op het bordje
         was = used.setdefault(pin, (name, pull, f"{name} P{leg}"))
         if was[:2] != (name, pull):
             label = f"P{leg} (D{pin}" + (f", A{analog.index(pin)})" if pin in analog else ")")

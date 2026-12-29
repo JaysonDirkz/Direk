@@ -1,6 +1,6 @@
 /** Wat je in een box typt lezen, en de keuzelijst daarbij. */
 import {
-  argNames, argSlots, boxFromText, canLabel, closeMatches, COMMENT, countError, evalExpr, GraphError, IO, isExpr, LOOKUP, macroError, maxArgs, mcArgsError, mcRole, named, pyParse, splitArgs, strsError,
+  notHere, argNames, argSlots, boxFromText, canLabel, closeMatches, COMMENT, countError, evalExpr, GraphError, IO, isExpr, LOOKUP, macroError, maxArgs, mcArgsError, mcRole, named, pyParse, splitArgs, strsError,
   SYSEX_TEXT, TextError, type Arg, type Env, type Spec,
 } from "../core";
 
@@ -133,7 +133,7 @@ export function suggestions(text: string, subs: string[] = [], limit = 8): Sugge
   if (!t || text.trimStart().includes(" ") || number(t.replaceAll(",", ".")) !== null) return [];
   const mine = subs.filter((s) => s.toLowerCase().startsWith(t) && (!LOOKUP.has(s.toLowerCase()) || legacyOnly(s))).map((s): Suggestion => [s, "", "module"]);
   if (mine.length) return [...mine, ...suggestions(text, [], limit).filter((x) => !mine.some((o) => o[0] === x[0]))].slice(0, limit);
-  const shown = [...LOOKUP].filter(([k, s]) => !lower(s.legacy).includes(k) && s.kind !== "expr").map(([k]) => k), some = (f: (k: string) => boolean) => { const l = shown.filter(f); return l.length ? l : null; };
+  const shown = [...LOOKUP].filter(([k, s]) => !lower(s.legacy).includes(k) && s.kind !== "expr" && !notHere(s)).map(([k]) => k), some = (f: (k: string) => boolean) => { const l = shown.filter(f); return l.length ? l : null; };
   const best = new Map<number, string>();
   for (const k of some((x) => x.startsWith(t)) ?? some((x) => x.includes(t)) ?? closeMatches(t, shown, limit, 0.6)) {
     const spec = LOOKUP.get(k)!, name = spec.name.toLowerCase(), cur = best.get(spec.id);

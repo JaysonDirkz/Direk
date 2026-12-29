@@ -1,13 +1,15 @@
-/** De pinnen van de Daisy Seed achter digital.in/out en analog.in/out: hoe ze heten, en of een patch er niet twee dingen tegelijk mee doet.
+/** De pinnen van het bord (board.ts) achter digital.in/out en analog.in/out: hoe ze heten, en of een patch er niet twee dingen tegelijk mee doet.
  *  In een box staat het pootje zoals je het op het bordje aftelt (analog.out P29, digital.in P8 up); het bestand en de Daisy kennen de nummers van
  *  de chip (1; 7 1). */
+import { BOARD, reservedFor } from "./board";
 import { TextError } from "./boxtext";
 import { GraphError, isExpr, LOOKUP, typeOf, type Arg, type GNode, type Spec } from "./nodespec";
-import { SPEC, type Gpio } from "./protocol";
+import type { Gpio } from "./protocol";
 import type { Uid } from "./py";
 
+const NONE = { legs: [], analog_in: [], analog_out: [] }, pins = () => BOARD.pins ?? NONE;
 const pinOf: Record<string, (n: number) => number | undefined> = {
-  "digital.in": (n) => n, "digital.out": (n) => n, "analog.in": (n) => SPEC.analog_pins[n], "analog.out": (n) => SPEC.dac_pins[n],
+  "digital.in": (n) => n, "digital.out": (n) => n, "analog.in": (n) => pins().analog_in[n], "analog.out": (n) => pins().analog_out[n],
 };
 const mask: Record<string, keyof Gpio> = { "digital.in": "digital", "digital.out": "digital", "analog.in": "ain", "analog.out": "aout" };
 
@@ -21,13 +23,19 @@ export function pinName(n: GNode, nr = immOf(n)): string | null {
 const NODES = String.raw`(?:digital|analog|gpio)\.(?:in|out)`, PIN = String.raw`(?:[DA]|P(?:in\s*)?)?\d+`, WORD = String.raw`[+-]?[\p{L}\d]+`;
 const PLAIN = new RegExp(String.raw`^(${NODES})(\s+)(${PIN})(?:(\s+)(${WORD}))?(?=\s|$)`, "iu"), CALL = new RegExp(String.raw`(?<![\p{L}\p{N}_.])(${NODES})(\s*\(\s*)(${PIN})(?:(\s*,\s*)(${WORD}))?(?=\s*[,)])`, "giu");
 export const PULLS: Record<string, number> = { up: 1, down: -1, none: 0 };
-const isPin = (spec: Spec | undefined): spec is Spec => !!spec && Object.hasOwn(pinOf, spec.name), alias = (pin: number) => { const a = SPEC.analog_pins.indexOf(pin); return a < 0 ? [] : [`A${a}`]; };
-/** Het nummer van het pootje op het bordje: 1..15 links, 22..37 rechts (16..21 zijn audio, massa en voeding). */
-const leg = (pin: number) => pin + (pin < 15 ? 1 : 7), label = (pin: number) => `P${leg(pin)} (${[`D${pin}`, ...alias(pin)].join(", ")})`;
+const isPin = (spec: Spec | undefined): spec is Spec => !!spec && Object.hasOwn(pinOf, spec.name), alias = (pin: number) => { const a = pins().analog_in.indexOf(pin); return a < 0 ? [] : [`A${a}`]; };
+/** Het nummer van het pootje op het bordje. */
+const leg = (pin: number) => pins().legs[pin] ?? pin, label = (pin: number) => `P${leg(pin)} (${[`D${pin}`, ...alias(pin)].join(", ")})`;
 /** Alle nummers van zo'n node met hun pin. */
 function pinsOf({ name }: Spec): [nr: number, pin: number][] {
-  const digital = name.startsWith("digital"), all = name === "analog.in" ? SPEC.analog_pins : SPEC.dac_pins;
-  return digital ? Array.from({ length: SPEC.io.gpio }, (_, k) => [k, k]) : all.map((p, k) => [k, p]);
+  const digital = name.startsWith("digital"), all = name === "analog.in" ? pins().analog_in : pins().analog_out;
+  return digital ? pins().legs.map((_, k) => [k, k]) : all.map((p, k) => [k, p]);
+}
+/** 'P1 t/m P15 en P22 t/m P37': alle pootjes met een digitale pin. */
+function legRanges(): string {
+  const runs: [number, number][] = [];
+  for (const l of [...pins().legs].sort((a, b) => a - b)) { const r = runs.at(-1); if (r && l === r[1] + 1) r[1] = l; else runs.push([l, l]); }
+  return runs.map(([a, b]) => (a === b ? `P${a}` : `P${a} t/m P${b}`)).join(" en ");
 }
 /** Past f toe op elke pin (en pull) in de tekst van een box of expressie. */
 const eachPin = (text: string, f: (spec: Spec, pin: string, pull: string | undefined) => [string, string | undefined]): string => {
@@ -44,11 +52,11 @@ const eachPin = (text: string, f: (spec: Spec, pin: string, pull: string | undef
 /** De pinnen in getypte tekst (P29, 29, pin 29, D22, A7) worden nummers van de chip: 'analog.out P29' -> 'analog.out 1', 'digital.in p8 down' -> 'digital.in 7 -1'. known: namen die hier
  *  al iets anders zijn. Een pin die dat niet kan geeft een TextError. */
 export const pinsToNumbers = (text: string, known: readonly string[] = []): string => eachPin(text, (spec, pin, pull) => {
-  const kind = known.includes(pin) ? "" : pin[0].toUpperCase(), k = Number(/\d+$/.exec(pin)![0]), at = kind === "D" ? k : kind === "A" ? SPEC.analog_pins[k] : kind ? pinsOf(LOOKUP.get("digital.in")!).find(([, p]) => leg(p) === k)?.[1] : null;
+  const kind = known.includes(pin) ? "" : pin[0].toUpperCase(), k = Number(/\d+$/.exec(pin)![0]), at = kind === "D" ? k : kind === "A" ? pins().analog_in[k] : kind ? pinsOf(LOOKUP.get("digital.in")!).find(([, p]) => leg(p) === k)?.[1] : null;
   let nr = pin;
   if (at !== null) {
     const found = pinsOf(spec).find(([, p]) => p === at), all = pinsOf(spec).map(([, p]) => label(p));
-    if (!found) throw new TextError(`${spec.name} kan niet op ${kind === "D" || kind === "A" ? pin.toUpperCase() : `P${k}`}; wel op ${spec.name.startsWith("digital") ? "P1 t/m P15 en P22 t/m P37" : all.join(", ")}`);
+    if (!found) throw new TextError(`${spec.name} kan niet op ${kind === "D" || kind === "A" ? pin.toUpperCase() : `P${k}`}; wel op ${spec.name.startsWith("digital") ? legRanges() || "geen enkele pin van dit bord" : all.join(", ") || "geen enkele pin van dit bord"}`);
     nr = String(found[0]);
   }
   const p = pull?.toLowerCase();
@@ -95,7 +103,7 @@ export function checkPins(nodes: Iterable<[Uid, GNode, number]>, free: Gpio | nu
     const spec = typeOf(n), pin = pinOf[spec.name]?.(imm);
     if (pin === undefined) continue;
     const text = `${spec.name} P${leg(pin)}`, pull = spec.name === "digital.in" ? n.args[1] ?? spec.nums[0].default : "", role = `${spec.name} ${pull}`, was = used.get(pin);
-    if (free && !((free[mask[spec.name]] >> imm) & 1)) throw new GraphError(`${text}: ${pinName(n, imm)} is niet vrij op deze Daisy (de firmware gebruikt hem zelf)`, u);
+    if (free && !((free[mask[spec.name]] >> imm) & 1)) throw new GraphError(`${text}: ${pinName(n, imm)} is niet vrij op ${BOARD.name}: ${reservedFor(pin) ? `gebruikt voor ${reservedFor(pin)}` : "de firmware gebruikt hem zelf"}`, u);
     if (was && was.role !== role) throw new GraphError(`${text}: ${pinName(n, imm)} is al in gebruik door ${was.name}${was.name === text ? " met een andere pull" : ""}`, u);
     used.set(pin, { role, name: text });
   }

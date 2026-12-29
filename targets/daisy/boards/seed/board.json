@@ -1,0 +1,13 @@
+{
+  "id": "seed",
+  "name": "Daisy Seed",
+  "module": "daisy-seed",
+  "audio": {
+    "in": [{ "count": 2, "coupling": "ac", "label": "Seed" }],
+    "out": [{ "count": 2, "coupling": "ac", "label": "Seed" }],
+    "rates": [48000],
+    "blocks": [48, 48]
+  },
+  "reserved": { "MIDI": [13, 14] },
+  "features": ["midi", "save"]
+}

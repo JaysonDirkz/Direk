@@ -17,7 +17,7 @@ def instr_layout(n):
     imm = n["imm"]
     return 4 + (2 if n["state"] else 0) + 2 * nin + (1 if imm else 0) + n["immlen"], n["state"], nin, (0 if not imm else 1)
 
-IO_LIMIT = {"adc": "DIREK_NADC", "dac": "DIREK_NDAC", "usb": "DIREK_NUSB", "gpio": "DIREK_NGPIO", "ain": "DIREK_NAIN", "aout": "DIREK_NAOUT"}
+IO_LIMIT = {"adc": "DIREK_IO_ADC", "dac": "DIREK_IO_DAC", "usb": "DIREK_NUSB", "gpio": "DIREK_NGPIO", "ain": "DIREK_NAIN", "aout": "DIREK_NAOUT"}
 
 def main():
     """Genereert core/direk_types.h: alle nodetypes (id's als in nodes.json); wat alleen in de editor bestaat krijgt lengte 0."""
@@ -53,8 +53,19 @@ def main():
         "#define DIREK_TMP_ADDR 0xFF00u",
         "#define DIREK_OB_NONE 0x7Fu",
         "#define DIREK_OB_ISLAND 0x80u",
-        f"#define DIREK_NADC {spec['io']['adc']}",
-        f"#define DIREK_NDAC {spec['io']['dac']}",
+        "// audiokanalen: een patch mag deze nummers noemen (0..31); hoeveel het bord er echt heeft staat in zijn board.h (tools/gen_board.py).",
+        "// Een kanaal dat er niet is, is stil. Zonder -DDIREK_BOARD: 10 in en 10 uit, of kies ze zelf met -DDIREK_NADC=... en -DDIREK_NDAC=...",
+        f"#define DIREK_IO_ADC {spec['io']['adc']}",
+        f"#define DIREK_IO_DAC {spec['io']['dac']}",
+        "#ifdef DIREK_BOARD",
+        '#include "board.h"',
+        "#endif",
+        "#ifndef DIREK_NADC",
+        "#define DIREK_NADC 10",
+        "#endif",
+        "#ifndef DIREK_NDAC",
+        "#define DIREK_NDAC 10",
+        "#endif",
         f"#define DIREK_NUSB {spec['io']['usb']}",
         "// pinnen van de Daisy Seed: digitaal D0.., analoge ingangen A0.. en de twee uitgangen van de DAC in de chip",
         f"#define DIREK_NGPIO {spec['io']['gpio']}",

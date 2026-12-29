@@ -42,6 +42,7 @@ def load_spec(path=SPEC_PATH):
 
 
 SPEC = load_spec()
+BOARD = json.loads(SPEC_PATH.with_name("boards.json").read_text(encoding="utf-8"))["dxc-mother"]   # deze compiler rekent altijd met dit bord
 CMD = SPEC["commands"]
 EVT = SPEC["events"]
 ERR = SPEC["errors"]
@@ -225,17 +226,25 @@ def decode_stats(payload: bytes):
 
 
 def decode_activity(payload: bytes):
-    """ACTIVITY: piek (0..255) van 10 ingangen en 10 uitgangen, het aantal MIDI-berichten in/uit sinds het vorige bericht,
-    en (nieuwere firmware) het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer dat
+    """ACTIVITY: aantal in- en uitgangen, hun piek (0..255), het aantal MIDI-berichten in/uit sinds het vorige bericht, en het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer dat
     bij elk bericht ophoogt."""
-    if len(payload) < 22:
+    nin, at = payload[0], 2 + payload[0] + payload[1]
+    m = payload[at:]
+    if len(m) < 10:
         raise ValueError("ACTIVITY te kort")
-    a = {"in": list(payload[:10]), "out": list(payload[10:20]), "midi_in": payload[20], "midi_out": payload[21]}
-    if len(payload) >= 26:
-        a["last"], a["last_seq"] = tuple(payload[22:25]), payload[25]
-    if len(payload) >= 30:                                 # versie 22: ook het laatst verzonden bericht
-        a["last_out"], a["last_out_seq"] = tuple(payload[26:29]), payload[29]
-    return a
+    return {"in": list(payload[2:2 + nin]), "out": list(payload[2 + nin:at]), "midi_in": m[0], "midi_out": m[1],
+            "last": tuple(m[2:5]), "last_seq": m[5], "last_out": tuple(m[6:9]), "last_out_seq": m[9]}
+
+
+def msg_board(at: int) -> bytes:
+    """De beschrijving van het bord vanaf deze byte (PONG-vlag bit 5)."""
+    return encode_frame(CMD["BOARD"], struct.pack("<H", at))
+
+
+def decode_board(payload: bytes):
+    """(vanaf welke byte, hoe lang alles is, een stuk van de beschrijving)"""
+    at, total = struct.unpack_from("<HH", payload)
+    return at, total, payload[4:]
 
 
 def decode_pong(payload: bytes):

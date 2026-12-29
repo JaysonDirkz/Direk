@@ -17,6 +17,10 @@ C_DEFS += -DDIREK_POOL_SDRAM
 # voorbereid programma in het DTCM: anders past het SRAM niet
 C_DEFS += -DDIREK_DTCM
 
+# kanalen en pinnen van dit bord: board.h (uit board.json)
+C_DEFS += -DDIREK_BOARD
+C_INCLUDES += -I.
+
 # Add header search path
 C_INCLUDES += -I$(DIREK_DIR)/core
 C_INCLUDES += -I$(DIREK_DIR)/platform/daisy

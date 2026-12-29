@@ -19,6 +19,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `targets/daisy/boards/dxc-mother/`: de firmware voor de DXC Mother (10 in, 10 uit, UART-MIDI, USB-audio), met een eigen libDaisy; zie [CLAUDE.md](targets/daisy/boards/dxc-mother/CLAUDE.md)
 - `examples/seed_basic/`: volledig libDaisy-voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
+- `tools/gen_board.py`: maakt van elke `targets/*/boards/<bord>/board.json` een `board.h` voor de firmware, en `shared/boards.json` voor de app (zie [BORDEN.md](BORDEN.md))
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
 - `web/`: de editor. `src/core/` leest patches en maakt er bytecode van, `src/edit/` is alles wat je met de muis en toetsen doet (zonder scherm te
   testen; boxen in en uit een module: `modules.ts`), `src/view/` tekent, en daaromheen de verbinding, bestanden en vensters
@@ -48,7 +49,7 @@ Brave verschijnt een knop Installeren: dan is het een app met een eigen venster 
 
 **Vanzelf bijwerken:** na elke wijziging op `main` draait GitHub de tests (`.github/workflows/ci.yml`). Slagen ze allemaal, dan bouwt hij de website met de
 firmware voor de DXC Mother; het resultaat staat als `website` bij die run. Online zetten staat uit tot je dit een keer instelt:
-1. Maak een sleutel met `ssh-keygen -t ed25519 -N "" -C direk-website -f website_key`.
+1. Maak een sleutel met `ssh-keygen -t ed25519 -N "" -C direk-website -f website_key` (in Git Bash; in PowerShell is het `-N '""'`).
 2. Zet de inhoud van `website_key.pub` in de repository `jaysondirkz.github.io` bij Settings > Deploy keys, met schrijfrechten.
 3. Zet de inhoud van `website_key` in de repository Direk bij Settings > Secrets and variables > Actions als secret `WEBSITE_KEY`, en gooi beide bestanden weg.
 4. Maak daar bij Variables een variabele `WEBSITE` met de waarde `aan`.
@@ -121,9 +122,10 @@ ingedrukt altijd de draden).
 - **Delete** verwijdert de selectie en verbindt de draden door zoals hierboven (een geselecteerde draad wordt gewoon verwijderd). Slepen op leeg vlak maakt een selectiekader, Shift voegt toe.
 - **Alt+slepen** sleept een kopie weg (bij een groepsselectie de hele groep). De kopie ontstaat pas als je echt sleept (Alt+klik zonder slepen kopieert niets); Alt mag ook pas tijdens het slepen: de originelen springen dan terug en de kopie hangt aan de muis. **Ctrl+C / Ctrl+V** kopieert en plakt op
   de muispositie. Bij een groep gaan de draden tussen de gekopieerde boxes mee.
-- **Audio in en uit:** `audio.in 0` t/m `9` en `audio.out 0` t/m `9`. Kanaal 0 en 1 zijn die van de Daisy Seed zelf en zijn **AC-gekoppeld**: ze laten alleen geluid door, geen
-  gelijkspanning. Kanaal 2 t/m 9 (de andere codec) zijn **DC-gekoppeld** en dus ook bruikbaar voor CV. Daarom zijn er ook namen die dat zeggen: `ac.in 1`, `ac.in 2`, `ac.out 1`, `ac.out 2` zijn
-  audiokanaal 0 en 1, en `dc.in 1` t/m `8` en `dc.out 1` t/m `8` zijn kanaal 2 t/m 9 (deze tellen vanaf 1). De uitleg bij de muis zegt bij `audio.in` ook wat het is.
+- **Audio in en uit:** `audio.in 0`, `audio.in 1`, ... en `audio.out 0`, ... Hoeveel er zijn hangt van het bord af: een Daisy Seed heeft er 2 in en 2 uit, de DXC Mother 10 en 10.
+  Achter de naam verschijnt een lijst met de kanalen van je bord. Een **AC-gekoppeld** kanaal (zoals die van de Daisy Seed zelf) laat alleen geluid door, geen gelijkspanning; een
+  **DC-gekoppeld** kanaal is ook bruikbaar voor CV. Er zijn ook namen die dat zeggen en vanaf 1 tellen: op de DXC Mother zijn `ac.in 1` en `ac.in 2` audiokanaal 0 en 1, en `dc.in 1` t/m `8`
+  kanaal 2 t/m 9. Een kanaal dat je bord niet heeft is stil, en de box krijgt een oranje streepjesrand.
 - **GPIO, de pinnen van de Daisy Seed:** altijd een keer per blok, dus niet voor audio.
   - De pin heet naar het pootje op het bordje, zoals je het aftelt: `P1` t/m `P15` en `P22` t/m `P37` (de andere zijn audio, massa en voeding). Achter de naam van de
     node verschijnt een lijst met de pinnen die kunnen, met de namen van de pinout erbij en welke je al gebruikt. `analog.out 29`, `D22` of `A7` typen mag ook: dat wordt `analog.out P29`.
@@ -336,19 +338,24 @@ Een draad kan ook een **blokvertraging** krijgen: selecteer hem en druk B, of re
 sample (een lus van 20 boxen: cpu 9,0 -> 5,5 %). Zo'n draad telt als een box voor het maximum aantal nodes; hij gaat tussen twee gewone boxen
 (geen module-in/uitgang, bus-box of box met meer uitgangen) en wordt met de patch bewaard (`block_delays`).
 
-## Protocol (versie 44)
+## Protocol (versie 45)
 Frame: `COBS(cmd | payload | crc8) 0x00`, little-endian, CRC-8 poly 0x07. Celwaarden zijn `float32`; celadressen, offsets en lengtes `u16`.
 PC -> MCU: `PING`, `RESET`, `MEM_WRITE(adres, n, n x float32)` (bit 7 van n: toestand, niet bewaren), `PROG_WRITE(offset, bytes)`, `PROG_COMMIT(lengte, watch_n, blokdeel)`,
-`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`, `UPDATE(soort, ...)`.
+`SAVE`, `META_WRITE(offset, bytes)` (ondoorzichtig voor de MCU: posities en de complete patch), `DUMP(soort, eerste, aantal)`, `SETTINGS(report_hz, cells_div)` (`report_hz` wordt genegeerd, `cells_div` telt in ms), `LEARN(aan)`, `PROFILE(aan)`, `OVERLOAD(modus)`, `AUDIO(samplerate u32, blok u16)`, `USB_AUDIO(in u8, uit u8)`, `UPDATE(soort, ...)`, `BOARD(plek u16)`.
 MCU -> PC: `PONG` (versie, limieten, bitmap van ondersteunde nodetypes, lengte van het draaiende programma, samplerate, MIDI-vlag, grootte van de geheugenpool en van elk DaisySP-object), `SAVED`, `DUMP(soort, ...)` (kop, of een gevraagd stuk van programma, cellen of meta met een eindbericht), `ERROR(code, detail)`, `STATS` (1 Hz),
-`CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`.
+`CELLS(eerste, n, waarden)` (de eerste `watch_n` uitgangscellen), `COMMITTED`, `LEARNED(soort, kanaal, nummer)`, `ACTIVITY`, `PROFILE`, `BOARD`.
 `LEARN(2)` wacht alleen op een NRPN (CC 6, 38, 96 of 97 terwijl er een NRPN gekozen is); dat komt terug als `LEARNED(3, kanaal, MSB, LSB)` (4 bytes, nummer = MSB * 128 + LSB).
 `LEARN(3)` wacht op alles: CC (0), noot (1, pas bij het loslaten), bend (2), NRPN (3), kanaal-aftertouch (4), polyfone aftertouch (5, nummer = noot) en
 program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los.
-`ACTIVITY` (20 keer per seconde): piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
+`ACTIVITY` (20 keer per seconde): aantal in- en uitgangen, piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
 De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
+
+Versie 45: **bordbeschrijvingen.** `BOARD(plek u16)` vraagt de beschrijving van het bord op (JSON, zie [BORDEN.md](BORDEN.md)); het antwoord is `BOARD(plek u16, lengte van alles u16, hooguit
+128 bytes)`. De editor doet dat na `PONG`, stuk voor stuk, als bit 5 van de PONG-vlaggen aan staat (`setBoard`); zonder antwoordt de MCU `ERROR(BAD_CMD, BOARD)`. `ACTIVITY` begint met het aantal
+in- en uitgangen (`u8`, `u8`), want dat verschilt per bord. `audio.in` en `audio.out` mogen elk nummer t/m 31 noemen: een kanaal dat het bord niet heeft is stil (was `ERROR(BAD_IMM)` vanaf 10).
+Een opgeslagen beeld van versie 44 wordt bij het opstarten geweigerd; de webpagina haalt de patch er dan uit en zet hem terug.
 
 Versie 44: **GPIO, kromme en stap.** Vier nieuwe nodes: `digital.in` (111), `digital.out` (112), `analog.in` (113) en `analog.out` (114), alleen in het blokdeel; de DaisySP-nodes schuiven
 vier nummers op (vanaf 115). Achteraan `PONG` staat welke pinnen vrij zijn: `digitaal u32` (bit n = pin Dn), `ain u16`, `aout u8`; alles 0 = de firmware kan geen GPIO, en dan ontbreken de nodes ook in

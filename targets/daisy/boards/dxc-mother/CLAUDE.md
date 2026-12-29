@@ -73,7 +73,7 @@ Paths are relative to the root of this repository. libDaisy and DaisySP next to 
   in the libDaisy fork; the other projects keep the default 400 MHz).
 - MIDI: UART5, TX = D6, RX = D5. On a successful init it sends SysEx `F0 'DXCinit' F7`.
 - GPIO: `direk::DaisyGpio` (`platform/daisy/DaisyGpio.h`) gives patches `digital.in/out` and `analog.in/out` on the pins the board leaves
-  free: D0–D4, D7–D10, D13–D23, D29, D30 (analog in A0–A8, analog out on D22/D23). `kOwnPins` in `main.cpp` reserves the rest: D5/D6 MIDI,
+  free: D0–D4, D7–D10, D13–D23, D29, D30 (analog in A0–A8, analog out on D22/D23). `reserved` in `board.json` (run `tools/gen_board.py` after a change) lists the rest: D5/D6 MIDI,
   D11/D12 I2C, D24–D28 SAI2. Use a pin in new firmware code? Add it there.
 - The LED blinks at 1 Hz as a heartbeat (`led_process`).
 

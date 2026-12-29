@@ -1,5 +1,5 @@
 /** Uitleg bij wat er onder de muis ligt. */
-import { argNames, coupling, gridWords, isExpr, pinName, portName, portsOf, shapeOf, SUB_TEXT, subName, type Link, type Spec, type SubState, type Uid } from "./core";
+import { argNames, BOARD, coupling, gridWords, isExpr, pinName, portName, portsOf, shapeOf, silentChannels, SUB_TEXT, subName, type Link, type Spec, type SubState, type Uid } from "./core";
 import { learnMode } from "./edit/learnable";
 import type { Canvas } from "./edit/mouse";
 import type { Hit } from "./edit/state";
@@ -55,8 +55,10 @@ export function tip(cv: Canvas, h: Hit, about: About): string[] {
   if (!inside && s.outs?.length) more.push(`uitgangen: ${s.outs.map((o) => o.name).join(", ")}`);
   if (p.widget) more.push(...valueText(p, about));
   const [nr] = n.args, pin = inside ? null : pinName(n), couple = inside || typeof nr !== "number" ? null : coupling(s, nr);
-  if (pin) more.push(`pin ${pin} van de Daisy Seed; de waarde gaat een keer per blok`);
-  if (couple) more.push(couple === "AC" ? "AC-gekoppeld (codec van de Daisy Seed): alleen geluid, een gelijkspanning komt er niet door" : "DC-gekoppeld: laat ook gelijkspanning (CV) door");
+  if (pin) more.push(`pin ${pin} van ${BOARD.module ?? BOARD.name}; de waarde gaat een keer per blok`);
+  if (couple) more.push(couple === "ac" ? "AC-gekoppeld: alleen geluid, een gelijkspanning komt er niet door" : "DC-gekoppeld: laat ook gelijkspanning (CV) door");
+  const silent = silentChannels(p.n);
+  if (silent.length) more.push(`${BOARD.name} heeft kanaal ${silent.join(", ")} niet: ${s.name.endsWith("in") ? "dat is stil" : "daar komt niets uit"}`);
   if (s.name === "usb.in" || s.name === "usb.out") {
     const [a] = n.args, k = about.usb[s.name === "usb.out" ? 1 : 0];
     more.push(`USB-audio staat op ${usbText(...about.usb)}${typeof a === "number" && !isExpr(a) && a >= 0 && a < k ? "" : ": dit kanaal doet dan niets"}`);

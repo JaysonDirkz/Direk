@@ -1,6 +1,6 @@
 /** De patch op de Daisy: ophalen, de waarden volgen, elke wijziging meteen sturen, en hem daar bewaren als het even stil is. */
 import {
-  CMD, DUMP_CELLS, DUMP_END, decodeActivity, decodeCells, decodeDump, decodeError, decodeLearned, decodePong, decodeProfile, decodeStats, Device, DumpReader, EVT, Graph, GraphError, gridCells, isValueWidget,
+  decodeBoard, msgBoard, parseBoard, setBoard, CMD, DUMP_CELLS, DUMP_END, decodeActivity, decodeCells, decodeDump, decodeError, decodeLearned, decodePong, decodeProfile, decodeStats, Device, DumpReader, EVT, Graph, GraphError, gridCells, isValueWidget,
   META_CHUNK, metaBytes, msgAudio, msgDump, msgLearn, msgMetaWrite, msgOverload, msgPing, msgProfile, msgSave, msgSettings, msgUsbAudio, push, setAudio, sortBy, sortedJson, SPEC, stateIndex, statesOf, toRaw, typeOf,
   unpackPatch, walkFids, type Compiled, type GNode, type GraphDict, type Link as Wire, type Pong, type Uid,
 } from "./core";
@@ -88,7 +88,7 @@ export class Session {
   private usb = "0,0";                                 // de indeling waar hij nu op staat
   opened() {
     this.renamed = false;
-    this.pong = this.metaSent = null;
+    this.pong = this.metaSent = this.greet = null;
     this.dump = null;
     this.lastPing = 0;
     this.on.status("verbonden, wacht op antwoord");
@@ -274,17 +274,37 @@ export class Session {
     this.on.status(`${file || "patch"} van de Daisy gelezen: ${countBoxes(root)} boxen${how}`);
   }
 
+  /** De beschrijving van het bord komt in stukken, na PONG en voor al het andere. Blijft er een weg, dan vraagt de volgende ping alles opnieuw. */
+  private greet: { pong: Pong; got: number[] } | null = null;
+  private board(p: Uint8Array) {
+    const w = this.greet;
+    if (!w) return;
+    const { at, total, bytes } = decodeBoard(p);
+    if (at !== w.got.length) return;
+    w.got.push(...bytes);
+    if (w.got.length < total) return this.send(msgBoard(w.got.length));
+    this.greet = null;
+    try { setBoard(parseBoard(new TextDecoder().decode(Uint8Array.from(w.got)))); } catch (e) { this.on.status(`het bord is niet te herkennen: ${(e as Error).message}`, true); }
+    this.hello(w.pong);
+  }
+  private hello(m: Pong) {
+    this.pong = m;
+    this.on.settings();
+    if (m.flags & 2) this.send(msgProfile(false));     // van een vorige keer
+    if (m.prog_len) return this.read();
+    void this.empty(m);
+  }
+
   frame(cmd: number, p: Uint8Array) {
     if (cmd === EVT.PONG) {
       if (this.pong) return;                           // van een herhaalde ping
       const m = decodePong(p);
       if (!("cells" in m)) return this.on.status(`de firmware spreekt protocol ${m.version}, deze pagina ${SPEC.protocol_version}: ${m.version > SPEC.protocol_version ? "ververs de pagina of haal een nieuwere Direk" : "zet nieuwe firmware op de Daisy"}`, true);
-      this.pong = m;
-      this.on.settings();
-      if (m.flags & 2) this.send(msgProfile(false));   // van een vorige keer
-      if (m.prog_len) return this.read();
-      void this.empty(m);
-    } else if (cmd === EVT.CELLS) {
+      if (!(m.flags & 32)) return this.hello(m);       // firmware zonder beschrijving: het bord blijft wat het was
+      this.greet = { pong: m, got: [] };
+      this.send(msgBoard(0));
+    } else if (cmd === EVT.BOARD) this.board(p);
+    else if (cmd === EVT.CELLS) {
       if (this.dump || !this.isLive) return;           // (hij begint al te melden voor de patch gelezen is)
       const [first, vals] = decodeCells(p);
       this.log.cells++;

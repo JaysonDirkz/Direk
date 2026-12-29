@@ -1,7 +1,7 @@
 /** Het tekstveld over een box, met de keuzelijst eronder. Tab maakt de box af (of neemt een keuze over), Enter geeft een nieuwe regel, Esc
  *  laat alles zoals het was; ergens anders klikken neemt de tekst over. */
 import { suggestions, type Suggestion } from "./edit/boxes";
-import type { Gpio } from "./core";
+import { channelChoices, type Gpio } from "./core";
 import type { Canvas } from "./edit/mouse";
 import { BOX_H, CHAR_W, FONT_PX, LINE_H, TEXT_PAD } from "./view/text";
 import type { Renderer } from "./view/draw";
@@ -42,7 +42,7 @@ export class TextField {
 
   private typed() {
     const t = this.area.value;
-    const pins = this.cv.pinChoices(t, this.free()).map(([text, doc]): Suggestion => [text, "", doc]);
+    const pins = [...this.cv.pinChoices(t, this.free()), ...channelChoices(t)].map(([text, doc]): Suggestion => [text, "", doc]);
     this.suggest(t.includes("\n") || this.open?.port ? [] : pins.length ? pins : suggestions(t, [...new Set([...this.cv.patcherNames(), ...(this.cv.files?.names() ?? [])])].sort()));
     this.place();
   }

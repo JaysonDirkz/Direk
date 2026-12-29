@@ -1,7 +1,7 @@
 # Direk core: integratie
 
 De graph uit de node-editor draait hier als **float-graph per sample** (graph-snelheid = samplerate): `z` is een sample vertraging,
-`phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **10 audio-ingangen en 10 audio-uitgangen** (`audio.in 0..9`, `audio.out 0..9`),
+`phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **audio-ingangen en -uitgangen** (`audio.in`, `audio.out`; standaard 10 en 10, hooguit 31 en 31),
 **MIDI in/uit met learn**, de pinnen van je bord als je die aansluit, en de editor uit `web/`.
 
 De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk_types.h`, geen heap, geen exceptions, C++11.
@@ -96,7 +96,9 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
 Threads: `process()` mag in de audio-interrupt, `feed`, `poll` en `serialize` in je hoofdlus. `midiIn`, `midiOut` en `sysexOut` horen bij elkaar:
 allemaal in de hoofdlus, of allemaal in de audio-callback (`midiIn` voor `process()`, de andere erna; zo doet `direk::Host` het). Een nieuw programma wordt in de ongebruikte
 buffer opgebouwd en tussen twee audioblokken omgezet; cellen schrijven (sliders, constanten) gebeurt direct. Een patch kost dus geen stilte en de toestand (fases, filters) blijft behouden.
-Meer dan 10 kanalen of een andere audio-indeling? Wijzig `io.adc`/`io.dac` in `shared/nodes.json` en draai `python3 tools/gen_header.py`.
+Een ander aantal kanalen? Beschrijf je bord in een `board.json` (zie [BORDEN.md](../BORDEN.md)), draai `python3 tools/gen_board.py pad/naar/board.json`, en bouw met `-DDIREK_BOARD` en de map van
+`board.h` in je include-pad. Met `graph.setBoard(direk::board::kJson, sizeof direk::board::kJson - 1)` ziet de app welk bord het is, met de namen van je kanalen en pinnen. Alleen het aantal
+kiezen kan ook: `-DDIREK_NADC=4 -DDIREK_NDAC=2` (voor alle bestanden gelijk).
 
 ## GPIO
 `digital.in`, `digital.out`, `analog.in` en `analog.out` werken als je een `direk::GpioPort` meegeeft met `graph.setGpio()`; zonder meldt de firmware die nodes niet en weigert de editor ze.

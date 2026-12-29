@@ -37,8 +37,8 @@ inline uint32_t crc32Add(uint32_t c, const uint8_t* d, size_t n) {
 constexpr size_t kDecWords = DIREK_MAX_PROG / 16 * 11;
 constexpr size_t kBlobHead = 24;                    // kop van het opslagbeeld
 constexpr size_t kBlobMax = kBlobHead + DIREK_MAX_PROG + DIREK_MAX_CELLS / 8 + DIREK_MAX_CELLS * 4 + DIREK_META_BYTES + 1;
-constexpr int kAudioIn = DIREK_NADC;     // 10
-constexpr int kAudioOut = DIREK_NDAC;    // 10
+constexpr int kAudioIn = DIREK_NADC;     // audiokanalen van dit bord (board.h)
+constexpr int kAudioOut = DIREK_NDAC;
 constexpr int kUsbCh = DIREK_NUSB;       // 8 kanalen USB-audio, in en uit samen
 // Pinnen van de chip (digital.in/out, analog.in/out). Wat een programma gebruikt:
 struct GpioUse {
@@ -123,14 +123,17 @@ class Engine {
   // Optioneel: pinnen van de chip voor digital.in/out en analog.in/out (GpioPort). Zonder setGpio kent de kern die nodes niet. Roep dit aan voor
   // deserialize().
   void setGpio(GpioPort* p) { gpio_ = p; }
+  // Optioneel: de beschrijving van het bord (board::kJson uit board.h, zie tools/gen_board.py): namen van kanalen en pinnen. De editor vraagt
+  // hem op met BOARD en kent zo ook een bord dat hij nooit gezien heeft. De tekst moet blijven bestaan. Zonder setBoard weigert de kern BOARD.
+  void setBoard(const char* json, size_t len) { board_ = json; boardLen_ = (uint16_t)len; }
   uint8_t usbIn() const { return usbIn_; }
   uint8_t usbOut() const { return usbOut_; }
   // Een tick (blokdeel, bediening, MIDI) om de zoveel process()-aanroepen: voor blokken die veel korter zijn dan 1 ms. Gewoon 1.
   void setBlocksPerTick(uint32_t k) { tickEvery_ = k ? k : 1; tickIn_ = 0; }
 
   // ---- audio ----------------------------------------------------------------
-  // in[0..9] en out[0..9]: pointers naar `n` samples; `in` zelf of een nullptr-ingang is stilte, een nullptr-uitgang wordt overgeslagen.
-  // Uitgangen die geen audio.out schrijft krijgen 0. Met setUsbAudio(true) volgen op 10..17 de kanalen van usb.in en usb.out.
+  // in[0..kAudioIn-1] en out[0..kAudioOut-1]: pointers naar `n` samples; `in` zelf of een nullptr-ingang is stilte, een nullptr-uitgang wordt overgeslagen.
+  // Uitgangen die geen audio.out schrijft krijgen 0. Met setUsbAudio(true) volgen daarna de 8 kanalen van usb.in en usb.out.
   // span: voor de tijd van zoveel samples (0 = n). Met n < span rekent de graph op een lagere samplerate, maar toonhoogte en tempo
   // blijven gelijk: phasor/lfo, slide, delay en de DaisySP-boxen rekenen om; de patch zelf blijft de gewone samplerate en blokgrootte
   // zien. De n samples liggen gelijk verdeeld over de span; het uitrekken naar span samples doet de aanroeper. direk::Host gebruikt dit niet.
@@ -184,6 +187,7 @@ class Engine {
   bool send(uint8_t cmd, const uint8_t* payload, size_t len);
   void sendError(uint8_t code, uint16_t detail);
   void cmdPing();
+  void cmdBoard(const uint8_t* p, size_t len);
   void cmdMemWrite(const uint8_t* p, size_t len);
   void cmdProgWrite(const uint8_t* p, size_t len);
   void cmdProgCommit(const uint8_t* p, size_t len);
@@ -389,6 +393,9 @@ class Engine {
   void* write_user_ = nullptr;
   SaveFn save_ = nullptr;
   void* save_user_ = nullptr;
+
+  const char* board_ = nullptr;
+  uint16_t boardLen_ = 0;
 
   uint8_t rx_[640];
   size_t rxLen_ = 0;
