@@ -43,7 +43,7 @@ jobs:
         include:
           - { deel: daisy, suites: daisy }
           - { deel: daisysp, suites: daisysp }
-          - { deel: overig, suites: if patchstore link subfiles patchfile boxtext usb_audio }
+          - { deel: overig, suites: if patchstore link subfiles patchfile boxtext usb_audio firmware_version }
     steps:
       - uses: actions/checkout@v7
       - run: git submodule update --init --depth 1 third_party/DaisySP
@@ -98,6 +98,11 @@ jobs:
           make -s -j4 -C third_party/DaisySP
           make -s -j4 -C ${{ matrix.libdaisy }}
       - run: make -j4 -C ${{ matrix.map }}
+      - name: Is de firmwareversie verhoogd als de firmware veranderd is?
+        if: matrix.bord == 'dxc-mother'
+        run: |
+          git clone -q --depth 1 https://github.com/JaysonDirkz/jaysondirkz.github.io "$RUNNER_TEMP/website"
+          python3 tools/check_firmware.py "$RUNNER_TEMP/website/direk/index.html" ${{ matrix.map }}/build/main.bin
       - name: Firmware en bootloader voor de website
         if: matrix.bord == 'dxc-mother'
         run: |

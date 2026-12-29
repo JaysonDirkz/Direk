@@ -55,6 +55,7 @@ firmware voor de DXC Mother; het resultaat staat als `website` bij die run. Onli
 4. Maak daar bij Variables een variabele `WEBSITE` met de waarde `aan`.
 
 Verandert de firmware, verhoog dan in dezelfde wijziging de versie in `FirmwareId`: de app biedt alleen een hogere versie aan.
+CI wordt rood als je dat vergeet (`tools/check_firmware.py`): hij vergelijkt de gebouwde firmware met die op de website. Alleen commentaar wijzigen telt niet mee.
 
 ### Firmware bijwerken
 De webpagina kan firmware meenemen en die op de Daisy zetten:
