@@ -65,9 +65,10 @@ export class Chrome {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
     return r.result.value;
   }
-  /** Wacht tot de uitdrukking waar is; false na `ms`. */
+  /** Wacht tot de uitdrukking waar is; false na `ms`. Laadt de pagina net opnieuw, dan breekt de browser de vraag af: nog eens vragen. */
   async until(expression: string, ms = 5000): Promise<boolean> {
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) if (await this.js(`!!(${expression})`)) return true;
+    const ask = () => this.js(`!!(${expression})`).catch((e: Error) => { if (e.message.includes("navigated or closed")) return false; throw e; });
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 15))) if (await ask()) return true;
     return false;
   }
   async mouse(type: "Pressed" | "Moved" | "Released", x: number, y: number, more: object = {}) {

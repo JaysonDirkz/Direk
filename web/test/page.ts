@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Chrome } from "./chrome";
 
+const SLOW = process.env.CI ? 4 : 1;                   // de computers van GitHub zijn traag, en hebben geen videokaart
 let bad = 0, checks = 0;
 function check(what: string, ok: boolean, more: unknown = "") {
   checks++;
@@ -190,14 +191,14 @@ async function main(page: string, script: string, shots?: string) {
     check("3000 draden", (await b.js<number>("direk.scene.wires.length")) === 3000);
     for (const [name, step] of [["schuiven", "v.x += Math.sin(n / 9) * 4"], ["zoomen", "v.zoom(Math.exp(Math.sin(n / 40) / 30), 600, 400)"], ["dichtbij schuiven", "n || (v.z = 1); v.x -= 30; v.y -= 12"]]) {
       const ms = await b.js<number>(`new Promise((ok) => { const v = direk.view, js = []; let n = 0; const f = () => { ${step}; const a = performance.now(); v.draw(); js.push(performance.now() - a); ++n < 60 ? requestAnimationFrame(f) : ok(js.sort((a, b) => a - b)[54]); }; requestAnimationFrame(f); })`);
-      check(`groot ${name}: ${ms.toFixed(1)} ms per beeld`, ms < 8);  // (een beeld is 16,7 ms; beelden per seconde tellen kan niet betrouwbaar als alle tests tegelijk draaien)
+      check(`groot ${name}: ${ms.toFixed(1)} ms per beeld`, ms < 8 * SLOW);  // (een beeld is 16,7 ms; beelden per seconde tellen kan niet betrouwbaar als alle tests tegelijk draaien)
     }
     // alle draden veranderen de hele tijd: zoveel gloed als er mogen
     const ms = await b.js<number>(`new Promise((ok) => { const v = direk.view, s = v.values, old = Object.getOwnPropertyDescriptors(s), js = []; let n = 0; v.fit();
       Object.defineProperties(s, { live: { value: true, configurable: true }, compiled: { value: { outCell: new Map() }, configurable: true }, cells: { value: () => [0], configurable: true }, moved: { value: () => performance.now(), configurable: true } });
       const flow = v.drawFlow; v.drawFlow = (...a) => { const t = performance.now(); flow.apply(v, a); js.push(performance.now() - t); };      // (alleen de gloed: in de rest wacht de browser soms op het scherm)
       const f = () => { v.draw(); if (++n < 120) return requestAnimationFrame(f); delete v.drawFlow; window.gloed = v.flowing().reduce((t, x) => t + x.run.glows.length, 0); Object.defineProperties(s, old); v.flows = null; ok(js.slice(60).sort((a, b) => a - b)[54]); }; requestAnimationFrame(f); })`);
-    check(`3000 draden met gloed: ${ms.toFixed(1)} ms per beeld`, ms < 8 && (await b.js<number>("gloed")) >= 3000, await b.js("gloed"));
+    check(`3000 draden met gloed: ${ms.toFixed(1)} ms per beeld`, ms < 8 * SLOW && (await b.js<number>("gloed")) >= 3000, await b.js("gloed"));
     console.log(`3000 draden met ${await b.js("gloed")} gloed: ${ms.toFixed(1)} ms per beeld`);
     await b.until("[...direk.view.front.tiles].length > 5");
     await shot("groot");
