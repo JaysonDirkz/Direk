@@ -1,4 +1,4 @@
-// Proef voor platform/daisy/UsbAudioParts.h zonder hardware (test_usb_audio.py bouwt en leest hem):
+// Proef voor targets/daisy/platform/UsbAudioParts.h zonder hardware (test_usb_audio.py bouwt en leest hem):
 //   desc <in> <uit> <rate>         de descriptors in hex
 //   sim <in> <uit> <rate> <blok> <ppm> <last%> <s>   de audioklok loopt <ppm> anders dan die van de computer; het blok rekent <last>% van zijn duur.
 //                                  Print: gaten na 5 s, gaten totaal, samples die niet op hun voorganger volgen (heen, terug), kleinste en
@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
-#include "../platform/daisy/UsbAudioParts.h"
+#include "../targets/daisy/platform/UsbAudioParts.h"
 using namespace direk;
 
 static int sim(uint32_t in, uint32_t out, uint32_t rate, uint32_t block, double ppm, double load, double secs) {

@@ -1,4 +1,5 @@
 /** Het venster "Nieuwe Daisy inrichten": bootloader en firmware op een lege of vastgelopen Daisy zetten. */
+import { BOARD, BOARDS } from "./core/board";
 import { DFU, Dfu, type UsbDeviceLike, type UsbLike } from "./dfu";
 import { inflate, type Bundle } from "./firmware";
 import { el, Panel } from "./panels";
@@ -12,8 +13,8 @@ export class Setup extends Panel {
   private which: HTMLSelectElement;
 
   constructor(box: HTMLElement, private usb: UsbLike, private bundle: Bundle, private status: (text: string, bad?: boolean) => void) {
-    super(box, () => {});
-    this.which = el("select", {}, ...bundle.apps.map((a, k) => el("option", { value: String(k), textContent: `${a.board}, firmware ${a.version}` })));
+    super(box, () => { const k = bundle.apps.findIndex((a) => a.board === BOARD.id); if (k >= 0) this.which.value = String(k); });      // het bord van de patch
+    this.which = el("select", {}, ...bundle.apps.map((a, k) => el("option", { value: String(k), textContent: `${Object.hasOwn(BOARDS, a.board) ? BOARDS[a.board].name : a.board}, firmware ${a.version}` })));
     const steps = (title: string, ...lines: string[]) => [el("h3", { textContent: title }), el("ol", {}, ...lines.map((t) => el("li", { textContent: t })))];
     box.append(...steps("Nieuwe Daisy inrichten", "Sluit de Daisy aan met USB.", "Houd BOOT ingedrukt, druk kort op RESET en laat BOOT los.", "Klik op Zoek de Daisy en kies \"DFU in FS Mode\". De bootloader gaat erop.",
       "Klik daarna nog een keer op Zoek de Daisy en kies \"Daisy Bootloader\". De firmware gaat erop."),

@@ -114,6 +114,8 @@ def main():
     pages = {}
     fw, boot, rnd = ROOT / "build" / "proef.bin", ROOT / "build" / "proefboot.bin", random.Random(5)      # nagemaakte firmware: versie 2 voor bord "proefbord"
     fw.write_bytes(rnd.randbytes(1024) + b"DIREK-FWID1\0" + struct.pack("<I16s", 2, b"proefbord") + rnd.randbytes(70001))
+    fw2 = ROOT / "build" / "proefdxc.bin"                    # en een voor een bord dat de pagina kent
+    fw2.write_bytes(rnd.randbytes(64) + b"DIREK-FWID1\0" + struct.pack("<I16s", 3, b"dxc-mother") + rnd.randbytes(500))
     boot.write_bytes(rnd.randbytes(5003))
     fake, *made = bundle("fakedaisy", "--format=iife")
     todo = [made]
@@ -123,7 +125,7 @@ def main():
         todo.append(built)
     site_js, *built = bundle("pagesite")
     todo.append(built)
-    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--bootloader", boot])
+    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--firmware", fw2, "--bootloader", boot])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as pool:
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("bewerken zonder venster", pool.submit(script, "edit")),
                   ("alleen een stand sturen", pool.submit(script, "turn")), ("bedienen in een browser", pool.submit(page, "page")),

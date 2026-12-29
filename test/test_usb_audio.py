@@ -1,4 +1,4 @@
-"""Test platform/daisy/UsbAudioParts.h: de descriptors van de geluidskaart, en de ringen met de klokregeling in een nagebootste tijd."""
+"""Test targets/daisy/platform/UsbAudioParts.h: de descriptors van de geluidskaart, en de ringen met de klokregeling in een nagebootste tijd."""
 import os
 import subprocess
 import sys

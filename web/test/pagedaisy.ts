@@ -31,7 +31,7 @@ async function main(page: string, script: string, shots?: string) {
     const field = (label: string) => `[...document.querySelectorAll("#instellingen label")].find((l) => l.textContent.startsWith("${label}")).lastChild`, options = (label: string) => js<string>(`[...${field(label)}.options].map((o) => o.value).join()`);
     await click("settings");
     check("de eerste keer: een Daisy Seed", (await get("Bord")) === "seed" && (await options("Bord")) === "dxc-mother,seed" && (await bars()) === "2,2", [await get("Bord"), await bars()]);
-    check("Seed: alleen wat hij kan", (await options("Samplerate")) === "48000" && (await options("Blokgrootte")) === "48" && (await options("USB-audio")) === "0 0", [await options("Samplerate"), await options("Blokgrootte"), await options("USB-audio")]);
+    check("Seed: wat hij kan, uit zijn beschrijving", (await options("Samplerate")) === "16000,32000,48000,96000" && (await options("Blokgrootte")).startsWith("8,") && (await options("Blokgrootte")).endsWith(",128") && (await options("USB-audio")).includes("4 4"), [await options("Samplerate"), await options("Blokgrootte"), await options("USB-audio")]);
     await shot("bord-seed");
     await set("Bord", "dxc-mother");
     check("een ander bord kiezen", (await bars()) === "10,10" && (await options("Samplerate")) === "16000,32000,48000,96000" && (await js<string>("direk.patchText()")).startsWith('{"format": "direk", "version": 7, "board": "dxc-mother", '), await js("direk.patchText()"));

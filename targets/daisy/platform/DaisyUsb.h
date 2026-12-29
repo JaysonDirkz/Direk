@@ -13,7 +13,8 @@
 // dan even weg.
 //
 // USB-audio heeft interfaces met een nummer tot 4; de gewone libDaisy laat er niet zoveel toe (USBD_MAX_NUM_INTERFACES in
-// src/usbd/usbd_conf.h, moet minstens 4 zijn). kAudio zegt of het kan; zo niet, dan werkt de rest gewoon.
+// src/usbd/usbd_conf.h, moet minstens 4 zijn). UsbInterfaces.c in deze map lost dat op zonder libDaisy te wijzigen. kAudio zegt of het kan;
+// zo niet, dan werkt de rest gewoon.
 //
 // In de Makefile: C_INCLUDES += -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc (libDaisy v9)
 #pragma once
@@ -28,7 +29,11 @@ namespace direk {
 
 class DaisyUsb {
  public:
+#ifdef DIREK_USB_INTERFACES
+  static constexpr bool kAudio = true;           // met UsbInterfaces.c
+#else
   static constexpr bool kAudio = USBD_MAX_NUM_INTERFACES >= 4;
+#endif
 
   static bool begin() {
     S& s = st();

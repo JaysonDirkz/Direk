@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { bord: seed, map: examples/seed_basic, libdaisy: third_party/libDaisy }                        # de gewone libDaisy
+          - { bord: seed, map: targets/daisy/boards/seed, libdaisy: third_party/libDaisy }                        # de gewone libDaisy
           - { bord: dxc-mother, map: targets/daisy/boards/dxc-mother, libdaisy: third_party/libDaisy-dxc }  # de fork met dit bord
     steps:
       - uses: actions/checkout@v7
@@ -99,19 +99,16 @@ jobs:
           make -s -j4 -C ${{ matrix.libdaisy }}
       - run: make -j4 -C ${{ matrix.map }}
       - name: Is de firmwareversie verhoogd als de firmware veranderd is?
-        if: matrix.bord == 'dxc-mother'
         run: |
           git clone -q --depth 1 https://github.com/JaysonDirkz/jaysondirkz.github.io "$RUNNER_TEMP/website"
           python3 tools/check_firmware.py "$RUNNER_TEMP/website/direk/index.html" ${{ matrix.map }}/build/main.bin
       - name: Firmware en bootloader voor de website
-        if: matrix.bord == 'dxc-mother'
         run: |
           mkdir uit
-          cp ${{ matrix.map }}/build/main.bin uit/dxc-mother.bin
-          cp ${{ matrix.libdaisy }}/core/dsy_bootloader_v6_4-intdfu-2000ms.bin uit/bootloader.bin
+          cp ${{ matrix.map }}/build/main.bin uit/${{ matrix.bord }}.bin
+          [ ${{ matrix.bord }} != seed ] || cp ${{ matrix.libdaisy }}/core/dsy_bootloader_v6_4-intdfu-2000ms.bin uit/bootloader.bin   # voor elk bord dezelfde
       - uses: actions/upload-artifact@v7
-        if: matrix.bord == 'dxc-mother'
-        with: { name: firmware, path: uit, if-no-files-found: error }
+        with: { name: "firmware-${{ matrix.bord }}", path: uit, if-no-files-found: error }
 
   website:
     needs: [gegenereerd, kern, web, firmware]
@@ -122,14 +119,14 @@ jobs:
       - uses: actions/checkout@v7
         with: { path: Direk }
       - uses: actions/download-artifact@v8
-        with: { name: firmware, path: firmware }
+        with: { pattern: "firmware-*", merge-multiple: true, path: firmware }
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - name: De pagina
         working-directory: Direk
         run: |
           (cd web && npm ci --ignore-scripts)
-          python3 tools/build_web.py --site ../uit --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
+          python3 tools/build_web.py --site ../uit --firmware ../firmware/seed.bin --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
       - uses: actions/upload-artifact@v7
         with: { name: website, path: uit }
       - uses: actions/checkout@v7

@@ -10,7 +10,7 @@ gestart voor USB, en USB pas daarna boven de audio, mislukte ~1 op 3 keer opstar
 import subprocess, sys, time, queue
 import os
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "editor"))
+sys.path[:0] = [os.path.join(HERE, "..", "..", "platform"), os.path.join(HERE, "..", "..", "..", "..", "editor")]
 from serial.tools import list_ports
 from link import SerialLink
 from bootloader import send, DAISY
