@@ -27,6 +27,14 @@ def bundle(entry):
     return r.stdout
 
 
+def firmware_id(body, path):
+    """(versie, bord) uit een firmwarebeeld (FirmwareId in core/Update.h)."""
+    if body.count(b"DIREK-FWID1\0") != 1:
+        raise SystemExit(f"{path}: hier zit geen (of meer dan een) FirmwareId in, zie core/Update.h")
+    version, board = struct.unpack_from("<I16s", body, body.index(b"DIREK-FWID1\0") + 12)
+    return version, board.split(b"\0")[0].decode()
+
+
 def firmware(images, bootloader):
     """De firmware die in de pagina komt, als JSON. Bord en versie staan in het beeld zelf (FirmwareId in core/Update.h)."""
     def pack(body):
@@ -36,11 +44,8 @@ def firmware(images, bootloader):
     for path in images:
         with open(path, "rb") as f:
             body = f.read()
-        if body.count(b"DIREK-FWID1\0") != 1:
-            raise SystemExit(f"{path}: hier zit geen (of meer dan een) FirmwareId in, zie core/Update.h")
-        at = body.index(b"DIREK-FWID1\0")
-        version, board = struct.unpack_from("<I16s", body, at + 12)
-        apps.append({"board": board.split(b"\0")[0].decode(), "version": version, "size": len(body), "data": pack(body)})
+        version, board = firmware_id(body, path)
+        apps.append({"board": board, "version": version, "size": len(body), "data": pack(body)})
     out = {"apps": apps}
     if bootloader:
         with open(bootloader, "rb") as f:

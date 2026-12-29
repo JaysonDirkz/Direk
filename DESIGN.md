@@ -496,6 +496,8 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   het grote geheugen en gaat pas na CRC32 en bord naar de flash. Sector 0 wordt als eerste gewist en als laatste geschreven, zodat een afgebroken
   update geen half programma achterlaat dat de bootloader toch start. De firmware zit in de pagina, niet los op internet: zo werkt het
   offline en passen pagina en firmware altijd bij elkaar (GitHub laat een pagina een release-bestand ook niet ophalen).
+  De app biedt alleen een hogere versie aan, dus CI eist een hoger nummer als het beeld anders is dan dat op de website (`tools/check_firmware.py`). Dat kan omdat dezelfde bron
+  byte voor byte hetzelfde beeld geeft; zet daarom geen datum of tijd (`__DATE__`) in de firmware.
 - **Limieten** (`limits` in `nodes.json`): 4096 cellen waarvan 2048 boxcellen, programma 16384 bytes, meta 24576 bytes (posities en mc-tabel
   tot byte 8192, daarna de complete patch), 16 buffers.
 
@@ -511,6 +513,7 @@ python3 test/test_subfiles.py     # projectmappen en modules als bestand
 python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug, fouten, en het omzetten van .pd en .json
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
+python3 test/test_firmware_version.py   # de controle op een vergeten firmwareversie
 python3 test/test_web.py          # de webpagina: compiler gelijk aan die in Python, bewerken, en bedienen in een browser
 ```
 
