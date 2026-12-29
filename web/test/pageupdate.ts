@@ -22,7 +22,7 @@ async function main(page: string, script: string, shots?: string) {
   const same = () => js<boolean>("(async () => { const a = fake.updated, d = Uint8Array.from(atob(direk.firmware.bundle.apps[0].data), (c) => c.charCodeAt(0)), w = new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); return !!a && a.length === w.length && a.every((x, i) => x === w[i]); })()");
   try {
     await js(START);
-    check("de pagina kent zijn firmware", (await js("direk.firmware.bundle.apps.map((a) => a.board + a.version + ' ' + a.size).join()")) === "proefbord2 71057");
+    check("de pagina kent zijn firmware", (await js("direk.firmware.bundle.apps.map((a) => a.board + a.version + ' ' + a.size).join()")) === "proefbord2 71057,dxc-mother3 596");
 
     // ---- bijwerken met een patch die net veranderd is ----
     await js(`ready.then(() => { fake.prog.fill(0); fake.meta.fill(0); fake.plen = 0; direk.openText(${JSON.stringify(JSON.stringify(PATCH))}, "proef.direk"); fake.plug(); })`);
@@ -108,6 +108,9 @@ async function main(page: string, script: string, shots?: string) {
     await click("settings");
     await click("nieuwedaisy");
     check("het venster voor een nieuwe Daisy", await js(seen("inrichten")));
+    const which = "document.querySelector('#inrichten select')";
+    check("met het bord van de patch gekozen", (await js(`${which}.selectedOptions[0].textContent`)) === "DXC Mother, firmware 3", await js(`${which}.selectedOptions[0].textContent`));
+    await js(`${which}.value = "0"`);
     await shot("inrichten");
     const text = "document.getElementById('inrichten').textContent", inside = async (what: string, at: string, src: string) => js<boolean>(`(async () => { const w = new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(direk.firmware.bundle.${src}), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); return w.length > 1000 && dfu.started === ${at} && !dfu.opened && dfu.bytes(${at}, w.length).every((x, i) => x === w[i]); })()`);
     await click("zoekdfu");

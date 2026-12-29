@@ -7,7 +7,7 @@
 //               sectoren die anders zijn, in stappen (de editor blijft zijn meters krijgen)
 //
 // De firmware levert alleen de aansluitingen op de hardware: een klok (Host::setClock), een MIDI-poort (MidiPort) en de
-// flash (Flash). Gebruik (zie targets/daisy/boards/dxc-mother/main.cpp of examples/seed_basic/main.cpp):
+// flash (Flash). Gebruik (zie targets/daisy/boards/dxc-mother/main.cpp of targets/daisy/boards/seed/main.cpp):
 //
 //   static direk::Engine graph;   static direk::Host host(graph);   static MijnFlash flash;   static direk::FlashStore<> store(flash, 0);
 //   main:        graph.init(sr); host.setWriter(...); host.setClock(...); host.setMidi(&poort); store.begin(graph);
@@ -46,7 +46,7 @@ class Host {
   // meet zelf alleen process(); wat daar omheen gebeurt (samples omzetten in de driver, MIDI) hoort ook in het blok te passen.
   // Dat deel telt mee in het volgende blok, voor de cpu-meting en de overbelasting. Interrupts zonder audio() (een tweede
   // DMA-stream) tellen mee bij de eerstvolgende met. Zonder deze aanroep telt alleen process().
-  // Op een Daisy: platform/daisy/DaisyAudioTime.h.
+  // Op een Daisy: targets/daisy/platform/DaisyAudioTime.h.
   void audioIrq(uint32_t ticks) {
     irq_ += ticks;
     if (!calls_) return;
@@ -58,7 +58,7 @@ class Host {
   // `fn` geeft true als hij de bytes overneemt; ze blijven dan geldig tot de volgende aanroep die true geeft (async mag dus).
   void setWriter(WriteFn fn, void* user = nullptr) { write_ = fn; writeUser_ = user; g_.setWriter(txFn, this); }
   // Optioneel: de afzender laten wachten (true) of weer doorlaten (false), bijv. met NAK op USB. Zonder deze functie valt weg wat
-  // niet in de ring past. Wordt aangeroepen vanuit rx(), audio() en loop(). Op een Daisy: platform/daisy/DaisyUsbFlow.h.
+  // niet in de ring past. Wordt aangeroepen vanuit rx(), audio() en loop(). Op een Daisy: targets/daisy/platform/DaisyUsbFlow.h.
   void setRxHold(void (*fn)(bool hold)) { rxHold_ = fn; }
   // MIDI per blok in de audio-callback. Zonder poort (nullptr) doe je MIDI zelf, dan alles in de hoofdlus (zie Engine.h).
   void setMidi(MidiPort* p) { midi_ = p; }
@@ -71,7 +71,7 @@ class Host {
     g_.setAudioModes(rates, n, lo, hi, rate, block);
   }
   // Optioneel, na setAudioModes: ook USB-audio kiezen (Engine::setUsbAudio). `fn` hierboven komt dan ook bij een andere indeling: zet die om
-  // met g.usbIn() en g.usbOut(), en geef audio() daarna altijd kAllIn en kAllOut pointers. Op een Daisy: platform/daisy/DaisyUsb.h.
+  // met g.usbIn() en g.usbOut(), en geef audio() daarna altijd kAllIn en kAllOut pointers. Op een Daisy: targets/daisy/platform/DaisyUsb.h.
   void setUsbAudio(bool on) { g_.setUsbAudio(on); }
   // Met de audio stil: de graph op deze samplerate, en bij blokken die veel korter zijn dan 1 ms de bediening en MIDI niet vaker dan
   // ongeveer een keer per ms (per blok zou dat vooral cpu kosten).

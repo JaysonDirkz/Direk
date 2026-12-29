@@ -1,6 +1,6 @@
-"""Zet een draaiende Direk-app op de DXC Mother in de Daisy-bootloader (zonder tijdslimiet), zodat `make flash` zonder RESET kan.
+"""Zet een draaiende Direk-app op een Daisy in de Daisy-bootloader (zonder tijdslimiet), zodat `make flash` zonder RESET kan.
 
-Stuurt 0x00 "DXC-BOOTLOADER" 0x00 naar de USB-poort van de Daisy (zie BootCheck in main.cpp). Staat de app er nog niet op,
+Stuurt 0x00 "DXC-BOOTLOADER" 0x00 naar de USB-poort van de Daisy (zie daisyUsbCommands in DaisyFirmware.h). Staat de app er nog niet op,
 is de poort bezet (bijv. door de editor) of is er geen Daisy, dan meldt het script dat en moet je zelf op RESET drukken;
 `make flash` wacht daar toch op. Los van Direk; nodig: pyserial.
 """

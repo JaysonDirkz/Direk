@@ -48,7 +48,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    while ((n = graph.sysexOut(sx, sizeof sx)) > 0) { /* stuur sx[0..n) (F0 ... F7) */ }
    graph.poll(System::GetNow());         // waarden, dump, opslaan en statistieken naar de editor
    ```
-   `examples/seed_basic/` is een volledig voorbeeld (USB-CDC, UART-MIDI, QSPI-opslag, codec op kanaal 0/1).
+   `targets/daisy/boards/seed/` is een volledig voorbeeld (USB-CDC, UART-MIDI, USB-audio, bewaren, bijwerken, codec op kanaal 0/1);
+   de aansluitingen staan in `targets/daisy/platform/DaisyApp.h`.
 
 4. Of laat het werk rond de graph over aan `core/Host.h` (alleen een header, zonder libDaisy of HAL, dus ook voor andere MCU's).
    Je levert alleen de aansluitingen: een klok, en kleine klassen voor je MIDI-poort (`direk::MidiPort`: ruwe bytes lezen, ruimte, schrijven,
@@ -67,7 +68,7 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    host.setAudioModes(ZetAudio, rates, n, 8, 128, 48000, 48);   // optioneel: samplerate en blokgrootte uit de editor; ZetAudio(rate, blok) stopt
                                                       // de audio, zet de codec om, roept host.setAudio(rate, blok) aan en start weer
    host.setUsbAudio(true);                            // optioneel: 8 kanalen USB-audio, 18 in- en uitgangen voor host.audio (zie graph.setUsbAudio);
-                                                      // op een Daisy doet platform/daisy/DaisyUsb.h de geluidskaart (direk::DaisyUsb::kAudio)
+                                                      // op een Daisy doet targets/daisy/platform/DaisyUsb.h de geluidskaart (direk::DaisyUsb::kAudio)
    store.begin(graph);                                // SAVE aansluiten en de bewaarde patch laden, voor de audio start
 
    audio-callback:      host.audio(in10, out10, n);
@@ -75,16 +76,16 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    hoofdlus:            host.loop(nuInMs);            // feed + poll
    ```
    Met MIDI per blok loopt MIDI in de maat door, ook als de hoofdlus stilstaat (flash schrijven, overbelasting). Je MIDI-poort mag dan
-   niet blokkerend versturen (bijv. de bytes in de UART-FIFO zetten in `flush()`). Op een Daisy: `platform/daisy/DaisyMidiUart.h`
+   niet blokkerend versturen (bijv. de bytes in de UART-FIFO zetten in `flush()`). Op een Daisy: `targets/daisy/platform/DaisyMidiUart.h`
    (gewone libDaisy; start de ontvangst zelf opnieuw na een ontvangstfout, bijv. een kabel in- of uitpluggen).
 
    Host meet zelf alleen `process()`. Het werk eromheen (samples omzetten in de audiodriver, MIDI) moet ook in het blok passen: meld aan
    het eind van elke audio-interrupt de volledige duur met `host.audioIrq(tikken)`, dan telt het mee in het cpu-percentage en de
    overbelasting. Anders kan een patch net te zwaar zijn zonder dat Host ingrijpt, en dan krijgt de editor geen antwoord meer. Op een
-   Daisy: `direk::DaisyAudioTime::begin(host, Ticks)` uit `platform/daisy/DaisyAudioTime.h` (alleen bij `BOOT_SRAM`).
+   Daisy: `direk::DaisyAudioTime::begin(host, Ticks)` uit `targets/daisy/platform/DaisyAudioTime.h` (alleen bij `BOOT_SRAM`).
    De hoofdlus houdt altijd 2% van de tijd: vlak onder de 100% slaat Host daarvoor af en toe een blok over. `host.setWriter()` verstuurt
    de berichten per ronde in een keer, zodat de editor ook dan vlot antwoord krijgt. Zonder `setRxHold()` vallen bytes weg als de
-   ontvangstring (4 kB) volloopt; op een Daisy: `direk::daisyUsbHold` uit `platform/daisy/DaisyUsbFlow.h`.
+   ontvangstring (4 kB) volloopt; op een Daisy: `direk::daisyUsbHold` uit `targets/daisy/platform/DaisyUsbFlow.h`.
 
    `FlashStore` bewaart in twee vakken, elk met een kop (volgnummer, lengte, CRC32): opslaan gaat in het andere vak en de kop komt als
    laatste, dus valt de stroom weg tijdens een SAVE, dan laadt de vorige patch. Alleen sectoren die anders zijn worden gewist en
@@ -102,7 +103,7 @@ kiezen kan ook: `-DDIREK_NADC=4 -DDIREK_NDAC=2` (voor alle bestanden gelijk).
 
 ## GPIO
 `digital.in`, `digital.out`, `analog.in` en `analog.out` werken als je een `direk::GpioPort` meegeeft met `graph.setGpio()`; zonder meldt de firmware die nodes niet en weigert de editor ze.
-Op een Daisy Seed staat hij klaar in `platform/daisy/DaisyGpio.h` (gewone libDaisy; zie `examples/seed_basic/main.cpp`):
+Op een Daisy Seed staat hij klaar in `targets/daisy/platform/DaisyGpio.h` (gewone libDaisy; `DaisyApp.h` sluit hem aan):
 ```cpp
 static direk::DaisyGpio gpio;
 gpio.reserve(13); gpio.reserve(14);      // pinnen die je firmware zelf gebruikt: de editor biedt ze dan niet aan
@@ -152,9 +153,9 @@ C_INCLUDES  += -I$(DAISYSP_DIR)/Source
 LIBDIR      += -L$(DAISYSP_DIR)/build
 LIBS        += -ldaisysp
 APP_TYPE     = BOOT_SRAM                 # de code past niet meer in de interne flash, zie hieronder
-LDSCRIPT     = Direk/core/STM32H750IB_sram_bss.lds
+LDSCRIPT     = Direk/targets/daisy/platform/STM32H750IB_sram_bss.lds
 ```
-Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
+`targets/daisy/platform/firmware.mk` doet dit allemaal al (`USE_DAISYSP = 0` zet het uit).
 
 - **DaisySP-versie:** gebruik DaisySP **master** van Electro-Smith. De laatste tag (v1.0.0) is te oud: daar ontbreekt `LadderFilter`
   en neemt `PitchShifter::Process` een `float&`. Bouw DaisySP na het bijwerken opnieuw (`make` in `DAISYSP_DIR`).
@@ -163,7 +164,7 @@ Zie `examples/seed_basic/Makefile` (`USE_DAISYSP = 0` zet het uit).
   (`APP_TYPE = BOOT_SRAM`, uit de originele libDaisy): flash eenmalig de bootloader met `make program-boot`, daarna je firmware met
   `make program-dfu` (de bootloader staat bij het opstarten even open voor DFU). `make program` (ST-Link naar de interne flash) werkt dan niet.
 - **Linkerscript:** libDaisy's eigen `STM32H750IB_sram.lds` zet `.bss` in het DTCM (128 kB), maar de statische data van een firmware met
-  Direk is groter (`sizeof(direk::Engine)` ca. 51 kB, het snelle deel van de pool 56 kB, ...). `core/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
+  Direk is groter (`sizeof(direk::Engine)` ca. 51 kB, het snelle deel van de pool 56 kB, ...). `targets/daisy/platform/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
   Het voorbeeld komt met `-DDIREK_DTCM` (voorbereid programma in het DTCM) uit op ca. 409 kB SRAM (85%); zonder past het niet.
 - **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `direk::FlashStore` op offset 0
   (twee vakken van 60 kB) past daar.
@@ -218,6 +219,8 @@ Getest op de PC (`python3 test/test_daisy.py`): de bibliotheek zelf, tegen de ec
 DaisySP (`python3 test/test_daisysp.py`, met DaisySP in `$DAISYSP_DIR` of in `third_party/`): elke DaisySP-node draait met echte DaisySP-code (eindig, maakt geluid),
 `osc`/`delay`/`adsr`/`svf`/`metro` tegen een referentie, toestand behouden bij patchen, nieuwe objecten starten opnieuw, een volle pool (de editor weigert, oud programma blijft) en geen lek bij vervangen, de controle van de indeling op de MCU, looper/granular op buffers,
 bewaren + herstarten, terughalen uit de MCU (ook met de complete patch), en of het geheugen op een Daisy Seed past (compileren met `arm-none-eabi-g++`).
-Gelinkt met libDaisy en arm-none-eabi-gcc: `examples/seed_basic` met DaisySP (`BOOT_SRAM`, zie boven) en zonder (`USE_DAISYSP = 0`, interne flash).
-**Niet getest:** draaien op een Daisy, de USB-CDC- en QSPI-aanroepen in het voorbeeld (die volgen mijn kennis van de libDaisy-API en kunnen per versie afwijken),
-de werkelijke rekentijd per blok (meet `process()` zelf en zet `graph.stats.max_load_us`; de editor toont het) en de GPIO (`DaisyGpio.h` is alleen gecompileerd en gelinkt).
+Gelinkt met libDaisy en arm-none-eabi-gcc: `targets/daisy/boards/seed` en `dxc-mother`.
+Op de Daisy (2026-12-29, beide borden op dezelfde Seed): geluid op beide kanalen van de Seed-codec bij 16, 32, 48 en 96 kHz en blokken van 8 t/m 128 (uitgang met een kabel naar de ingang: ruis en vervorming
+-75 dB of beter), USB-audio 4x4 beide kanten op, en patches bewaren met een herstart erna. Op de Seed-firmware ook MIDI in en uit (2058 berichten heen en terug, niets kwijt) en bijwerken over USB (nieuwere versie, terug, en een
+beeld voor een ander bord wordt geweigerd).
+**Niet getest:** de GPIO (`DaisyGpio.h`) met iets op de pinnen, en de Seed 1.1 en Seed3 (getest is de Seed met de AK4556).

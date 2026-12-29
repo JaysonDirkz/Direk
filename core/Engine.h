@@ -47,7 +47,7 @@ struct GpioUse {
   uint16_t ain;                                          // bit k: analoge ingang k
   uint8_t aout;                                          // bit k: analoge uitgang k
 };
-// De aansluiting op de hardware. Op een Daisy: platform/daisy/DaisyGpio.h.
+// De aansluiting op de hardware. Op een Daisy: targets/daisy/platform/DaisyGpio.h.
 class GpioPort {
  public:
   // Welke pinnen een patch mag gebruiken (bit k = pin of kanaal k); laat weg wat de firmware zelf nodig heeft. De editor weigert de rest.

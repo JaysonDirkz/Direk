@@ -6,6 +6,7 @@
 #include "daisy_seed.h"
 #include "daisysp.h"
 #include "Engine.h"
+#include "DaisyFirmware.h"
 #include "patches.h"
 #include <stdio.h>
 
@@ -25,23 +26,7 @@ static DaisySeed hw;
 static direk::Engine graph;
 static bool Discard(const uint8_t*, size_t, void*) { return true; }
 
-// zoals BootCheck in ../main.cpp: 0x00 "DXC-BOOTLOADER" 0x00 (bootloader.py, make flash) -> naar de bootloader
-static char cmd[16];
-static int cmdLen = -1;
-static void UsbRx(uint8_t* buf, uint32_t* len) {
-  for (uint32_t i = 0; i < *len; i++) {
-    uint8_t b = buf[i];
-    if (b == 0) {
-      if (cmdLen == 14 && !memcmp(cmd, "DXC-BOOTLOADER", 14))
-        System::ResetToBootloader(System::BootloaderMode::DAISY_INFINITE_TIMEOUT);
-      cmdLen = 0;
-    } else if (cmdLen >= 0 && cmdLen < (int)sizeof cmd) {
-      cmd[cmdLen++] = (char)b;
-    } else {
-      cmdLen = -1;
-    }
-  }
-}
+static void UsbRx(uint8_t* buf, uint32_t* len) { direk::daisyUsbCommands(buf, *len); }   // `make flash`
 
 static constexpr int BS = 48, NCH = 10, RUNS = 200;
 static float inBuf[NCH][BS], outBuf[NCH][BS];

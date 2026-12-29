@@ -1,6 +1,6 @@
 # Bordbeschrijvingen en voorbeeldpatches
 
-Status: stap 1 (protocol 45) en stap 2 zijn gebouwd, stap 3 en 4 nog niet.
+Status: stap 1 (protocol 45), 2 en 3 zijn gebouwd, stap 4 nog niet.
 
 ## Doel
 - Elk bord vertelt zelf wat het is: naam, audiokanalen, pinnen en mogelijkheden. De app weet niets meer van een bepaald bord.
@@ -75,9 +75,9 @@ Er verdwijnt nooit iets uit de patch.
 ```
 targets/daisy/
   daisy-seed.json          de pinnen van de module
-  platform/                nu platform/daisy
+  platform/                wat elke Daisy hetzelfde doet: DaisyApp.h (de hele firmware) en firmware.mk (de Makefile)
   boards/
-    seed/                  nu examples/seed_basic
+    seed/
       board.json  main.cpp  Makefile  examples/
     dxc-mother/
       board.json  main.cpp  Makefile  examples/  bench/
@@ -85,8 +85,8 @@ examples/                  patches die op elk bord werken
 ```
 
 ## Seed-firmware
-De Seed-firmware bouwt in CI, maar is nog nooit op hardware getest en mist de update vanuit de app (`Updater`) en USB-audio. Voor een volwaardig bord komen die erbij.
-Daarna gaat hij als tweede firmware mee op de website.
+De Seed-firmware kan hetzelfde als die van de DXC Mother: bewaren, bijwerken vanuit de app en USB-audio, met de gewone libDaisy. Wat elk bord hetzelfde doet staat in `targets/daisy/platform/DaisyApp.h`;
+een `main.cpp` bevat alleen wat bij het bord hoort. Op hardware getest op 2026-12-29 (zie `core/README.md`), en hij gaat als tweede firmware mee op de website.
 
 ## Voorbeeldpatches
 De meeste voorbeelden gebruiken alleen `audio.in/out 0` en `1` en werken dus op elk bord. Per bord komen er een paar bij voor wat alleen daar kan.
@@ -126,4 +126,5 @@ Elke stap is een eigen pull request. `main` gaat meteen live, dus elke stap moet
 ## Besloten
 - De patch en het apparaat hebben nooit een verschillend bord: het apparaat wint (2026-12-29).
 - Een audiokanaal dat het bord niet heeft is stil, met een markering (2026-12-29).
-- De Seed-firmware wordt in stap 3 getest op een losse Daisy Seed; pas daarna komt hij op de website (2026-12-29).
+- De Seed-firmware wordt eerst op hardware getest; pas daarna komt hij op de website (2026-12-29). Getest op de Seed in de DXC Mother, met patchkabels.
+- 192 kHz kan alleen op een Seed3 en komt erbij als er een is om op te testen (2026-12-29).

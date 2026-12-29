@@ -13,10 +13,11 @@ oriëntatie en verwijst naar de bron.
 | Audio | standaard 48 kHz, blokgrootte 48 (1 ms per blok); per patch te kiezen uit wat de firmware kan (`AUDIO`); 10 ingangen en 10 uitgangen in de kern (`DIREK_NADC`/`DIREK_NDAC`) |
 | Verbinding | USB-CDC of UART naar de PC (115200 baud voor UART) |
 | Bibliotheken | de originele libDaisy (v9) en DaisySP van Electro-Smith; DaisySP (optioneel, `-DDIREK_DAISYSP`) vanaf master, niet de tag v1.0.0 (`LadderFilter`, `PitchShifter::Process(const float&)`) |
-| Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `core/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
+| Programma | zonder DaisySP in de interne flash (128 kB, `APP_TYPE = BOOT_NONE`). Met DaisySP is de code ca. 160 kB: via de Daisy-bootloader uit het SRAM (`APP_TYPE = BOOT_SRAM`) met `targets/daisy/platform/STM32H750IB_sram_bss.lds` (libDaisy's `STM32H750IB_sram.lds` met `.bss` in het SRAM, want de statische data is groter dan het DTCM) |
 | Editor | een webpagina in TypeScript (`web/`), voor browsers op basis van Chromium (Web Serial). `editor/` is de compiler in Python: geen programma, maar de referentie voor de tests (zie 6) |
 
-Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder DaisySP); draaien op een echte Daisy is **nog niet getest** (zie `core/README.md`).
+Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed` (de gewone libDaisy) en `dxc-mother` (de fork). Allebei op de Daisy getest (2026-12-29, zie `core/README.md`).
+192 kHz bieden we niet aan: libDaisy geeft de codec dan een klok van 49,152 MHz en de AK4556 van de Seed mag hooguit 27,648 MHz. Met een Seed3 (andere codec) kan het later wel.
 
 ## 2. Taakverdeling editor en MCU
 
@@ -39,10 +40,10 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
 - **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
   staat met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
   de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
-  zat bijna vol. Gelinkt (`examples/seed_basic` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
+  zat bijna vol. Gelinkt (`targets/daisy/boards/seed` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
   (`add500` 130456 -> 136418 cycli per blok; oorzaak niet uitgezocht). `add1000` kost 53 % cpu: het programma raakt eerder vol dan de cpu.
   Protocol 37 (programma 16 kB): `dec_` heeft `kDecWords` = 11/16 woord per byte bytecode in plaats van 1 (patches gebruiken er 0,59 a 0,64), en de
-  profilertellers zijn `u16` in het gewone SRAM. `validate()` telt de woorden na (`TOO_BIG`), de compiler ook (`prep_cap`). Gelinkt (`examples/seed_basic`):
+  profilertellers zijn `u16` in het gewone SRAM. `validate()` telt de woorden na (`TOO_BIG`), de compiler ook (`prep_cap`). Gelinkt (`targets/daisy/boards/seed`):
   SRAM 419132, DTCM 91672 bytes, dus 39 kB voor de stack; zonder `-DDIREK_DTCM` past het niet meer in het SRAM. Gemeten: even snel als met 8 kB
   (`add1000` 253902 -> 253006, sequencer 66526 -> 66488 cycli per blok, zelfde uitvoer); `add2000` kost 101 % cpu, dus nu is de cpu de grens.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
@@ -161,7 +162,7 @@ Een complete firmware linkt met libDaisy (`examples/seed_basic`, met en zonder D
   Of een blok te laat is, hoort over de hele audio-interrupt te gaan, niet alleen over `process()`: de driver zet er de samples omheen om
   (libDaisy met 10 in en 10 uit: ~38 us per blok van 1 ms). Anders is er een gebied net onder 100% waarin Host niets overslaat en de
   hoofdlus nul rondes krijgt: de editor krijgt dan geen antwoord meer (gemeten op de Daisy). De firmware meldt de volledige duur met
-  `Host::audioIrq()`; op een Daisy doet `platform/daisy/DaisyAudioTime.h` dat.
+  `Host::audioIrq()`; op een Daisy doet `targets/daisy/platform/DaisyAudioTime.h` dat.
   Dat alleen is niet genoeg: precies op de grens zijn blokken om en om wel en niet te laat en blijft er gemiddeld toch niets over. De
   hoofdlus heeft daarom recht op 2% van de tijd (`kMainShare`); Host telt op wat hij tekortkomt en slaat dan een blok over (ongeveer
   een per 50 ms, alleen boven ~98%). Omdat die tijd kort is, gaan berichten verzameld naar USB (`Host::setWriter`, stukken tot 1 kB):
@@ -477,7 +478,14 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   velocity en polyfone aftertouch per noot, kanaal-aftertouch en program change bij (≈ 4 kB).
 - **Instructie:** `[op][dst u16][toestand u16?][ingangen u16...][imm u8?][ruwe bytes]`; DaisySP: ruwe bytes `[adres u24][buffer-id?]`;
   `buffer`: `[id][adres u24][grootte u24]`. Lengte per type in `DIREK_ILEN` (≤ 255).
-- **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `platform/daisy/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
+- **Waar code voor de firmware hoort:** zo hoog mogelijk in deze lijst, zodat een nieuw bord alleen een `board.json` en een kleine `main.cpp` is.
+  1. `core/`: alles zonder hardware, voor elke MCU (`Host`, `FlashStore`, `Updater`).
+  2. `targets/daisy/platform/`: alles wat op elke Daisy hetzelfde is, en werkt met de **gewone** libDaisy. `DaisyApp.h` is de hele firmware (opstarten, audio, USB, hoofdlus) en
+     `firmware.mk` de hele Makefile; de losse headers zijn ook zonder te gebruiken.
+  3. `targets/daisy/boards/<bord>/`: wat alleen dit bord heeft (codecs, MIDI-pinnen, versienummer).
+  4. De libDaisy-fork: alleen wat in libDaisy zelf moet veranderen (TDM op de SAI, de omzetting van samples) en de codecs van de DXC Mother. Iets wat de losse Seed ook nodig heeft hoort
+     daar niet, want die bouwt met de gewone libDaisy.
+- **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `targets/daisy/platform/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
   (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
   bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.
 - **Het bord** (`board.json`, zie `BORDEN.md`): kanalen, pinnen en namen staan op een plek. De firmware kent ze bij het compileren (`board.h`), dus dat kost niets, en stuurt de tekst op verzoek
@@ -529,8 +537,8 @@ of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukk
 stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
 pagina zelf meteen bij in die tegels.
 
-GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware `examples/seed_basic` op de gewone libDaisy, die
-voor de DXC Mother, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware van elk bord (`seed` op de gewone
+libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
 
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.
