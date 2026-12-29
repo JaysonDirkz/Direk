@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Chrome } from "./chrome";
 
+const SLOW = process.env.CI ? 4 : 1;                   // de computers van GitHub zijn traag, en hebben geen videokaart
 let bad = 0, checks = 0;
 function check(what: string, ok: boolean, more: unknown = "") {
   checks++;
@@ -247,19 +248,20 @@ async function main(page: string, script: string, shots?: string) {
     await b.mouse("Moved", 5, 700);
     check("weg zonder muis", await b.until("document.getElementById('uitleg').hidden"));
     // ---- schuiven en zoomen ----
-    const view = () => js<XY & number[]>("[direk.view.x, direk.view.y, direk.view.z]"), v0 = await view(), steps = await js<number>("direk.cv.steps[0]");
+    const view = () => js<XY & number[]>("[direk.view.x, direk.view.y, direk.view.z]"), v0 = await view(); await js("window.pasted = []; addEventListener('paste', (e) => pasted.push(e.isTrusted ? 'browser' : 'test'), true); 0");
+    const steps = await js<number>("direk.cv.steps[0]");
     for (const button of ["middle", "right"]) {
       const buttons = button === "right" ? 2 : 4;
       await b.mouse("Pressed", 700, 500, { button, buttons });
       await b.mouse("Moved", 760, 530, { button, buttons });
-      await clip("paste");                             // (zoals Chrome op Linux bij het loslaten van de middelste knop)
       await b.mouse("Released", 760, 530, { button, buttons: 0 });
+      if (button === "middle") await clip("paste");    // (op Linux doet Chrome dat zelf)
     }
     const v1 = await view();
     check("schuiven met de middelste en rechter knop", Math.abs(v1[0] - v0[0] - 120) < 1 && Math.abs(v1[1] - v0[1] - 60) < 1 && !(await seen("menu")), [v0, v1]);
     await b.cmd("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 500, deltaX: 0, deltaY: -300 });
     check("wiel zoomt", await b.until(`direk.view.z > ${v1[2] * 1.2}`));
-    check("dat is geen bewerking", (await js<number>("direk.cv.steps[0]")) === steps, [steps, await js("direk.cv.steps[0]"), await status()]);
+    check("dat is geen bewerking", (await js<number>("direk.cv.steps[0]")) === steps, [steps, await js("direk.cv.steps[0]"), await status(), await js("pasted.join()")]);
     check("bijgewerkte tegels zijn gelijk aan opnieuw tekenen", (diff = await js<number[]>(REDRAWN))[0] < 40, diff);
 
     if (shots && diff[0] >= 40) for (const k of [0, 1]) writeFileSync(`${shots}/bew-tegel${k}.png`, Buffer.from((await js<string>(`two[${k}]`)).split(",")[1], "base64"));
@@ -312,7 +314,7 @@ async function main(page: string, script: string, shots?: string) {
     for (const [name, sel, most] of [["een box", "[1000]", 100], ["100 boxen", "Array.from({ length: 100 }, (_, k) => 901 + k)", 150]] as const) {
       const ms = await js<number>(`new Promise((ok) => { const { cv, view } = direk, r = cv.rect(1000), js = []; let n = 0; const [ax, ay] = Array.from({ length: 400 }, (_, k) => [r[0] + (k % 20) * r[2] / 20, r[1] + Math.floor(k / 20) * r[3] / 20]).find(([x, y]) => cv.hit(x, y)?.k === "box"); cv.sel = new Set(${sel}); view.z = 1; view.x = 300 - r[0]; view.y = 300 - r[1]; view.draw();
         cv.mouseDown(ax, ay); const f = () => { const a = performance.now(); direk.run(() => cv.mouseMove(ax + n, ay + n)); view.draw(); js.push(performance.now() - a); ++n < 60 ? requestAnimationFrame(f) : (direk.run(() => cv.mouseUp(ax + 60, ay + 60)), ok(js.sort((a, b) => a - b)[50])); }; setTimeout(f, 400); })`);
-      check(`${name} slepen tussen 2048: ${ms.toFixed(1)} ms per beeld`, ms < most);
+      check(`${name} slepen tussen 2048: ${ms.toFixed(1)} ms per beeld`, ms < most * SLOW);
       check(`${name}: verplaatst`, (await js<number>("direk.cv.steps[0] && direk.cv.sel.size")) === (sel === "[1000]" ? 1 : 100), await js("[direk.cv.steps, direk.cv.sel.size, direk.cv.msg]"));
       if (shots) console.log(`${name} slepen: ${ms.toFixed(1)} ms`);
     }

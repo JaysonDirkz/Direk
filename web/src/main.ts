@@ -336,7 +336,7 @@ for (const kind of ["copy", "cut"] as const) {
 addEventListener("paste", (e) => {
   if (typing(e)) return;
   e.preventDefault();
-  if (hands.panning) return;                           // op Linux plakt Chrome bij het loslaten van de middelste knop, net voor de pagina dat ziet
+  if (hands.middle) return;
   run(() => cv.paste(e.clipboardData?.getData("text/plain") ?? null, hand.mouse));
 });
 
