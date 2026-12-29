@@ -13,9 +13,10 @@ import type { Answer, Ask } from "./tileworker";
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
 const REPAINT_MAX = 400;                               // hoogstens zoveel plekken meteen bijwerken; is het meer, dan maakt de thread de tegels opnieuw
 // Een verandering op een draad is een zachte witte gloed die erdoorheen gaat (tijden in ms, maten in eenheden van de patch: hij schaalt mee met de draad).
-// GLOW: lagen over elkaar, elk [deel van de lengte, dikte, dekking]; samen lopen ze naar de randen weg.
-const COST_WARN = 10, TRAVEL = 600, EVERY = 200, PIECE = 8, GLOW_MAX = 1500;
-const GLOW = [[1, 5, 0.035], ...[1, 0.85, 0.7, 0.55, 0.4, 0.25].map((size) => [size, 1.8, 0.075])];
+// GLOW: twee lagen, elk [dikte, dekking in het midden]; naar de randen loopt de dekking weg. Elk stukje is een eigen rechte lijn (van minstens
+// PIECE_MIN beeldpunten): een lang pad met alles erin kost de videokaart soms honderden ms, en zolang staat het beeld stil.
+const COST_WARN = 10, TRAVEL = 600, EVERY = 200, PIECE = 8, PIECE_MIN = 6, GLOW_MAX = 1000;
+const GLOW = [[5, 0.035], [1.8, 0.37]];
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
 
 /** Waar het tekenen de waarden vandaan haalt. */
@@ -230,7 +231,7 @@ export class Renderer {
     g.font = FONT;
     g.textBaseline = "middle";
     this.drawWires(g);
-    this.drawFlow(g, x0, y0, x1, y1);
+    this.drawFlow(g, s, x0, y0, x1, y1);
     for (const b of seen) {
       if (b.widget) this.drawWidget(g, b, letters);
       for (const p of b.items) if (p.widget && hits(p.at, x0, y0, x1, y1)) this.drawWidget(g, p, letters);
@@ -358,7 +359,7 @@ export class Renderer {
   }
   /** Elke verandering van de waarde op een draad is een gloed, die een keer van uitgang naar ingang loopt, in TRAVEL ms, hoe lang de draad ook is.
    *  Er vertrekt er hoogstens elke EVERY ms een: wat er intussen nog verandert, wordt samen de volgende. */
-  private drawFlow(g: Ctx, x0: number, y0: number, x1: number, y1: number) {
+  private drawFlow(g: Ctx, s: number, x0: number, y0: number, x1: number, y1: number) {
     const now = performance.now(), step = (now - this.flowed) / TRAVEL, busy: Flow[] = [];
     let count = 0;
     this.flowed = now;
@@ -380,7 +381,10 @@ export class Renderer {
     if (!count) return;
     let some = 1;
     while (count / some > GLOW_MAX) some *= 2;         // alleen elke tweede, vierde, ...
-    const near = (this.boxes ??= new Nearby(this.scene!.boxes.map((b) => b.at))), layers = GLOW.map(() => new Path2D());
+    const near = (this.boxes ??= new Nearby(this.scene!.boxes.map((b) => b.at))), stride = Math.max(1, Math.round(PIECE_MIN / (PIECE * s)));
+    g.save();
+    g.strokeStyle = C.glow;
+    g.lineCap = "butt";
     for (const f of busy) {
       const { glows, sent } = f.run;
       glows.forEach((part, i) => {
@@ -390,17 +394,9 @@ export class Renderer {
           path.near = near;
           path.open = path.pts.map(([x, y], j) => j > 0 && !near.covers((x + path.pts[j - 1][0]) / 2, (y + path.pts[j - 1][1]) / 2, 0));
         }
-        GLOW.forEach(([size], n) => stretch(layers[n], path, mid - half * size, mid + half * size));
+        shine(g, path, mid, half, stride);
       });
     }
-    g.save();
-    g.strokeStyle = C.glow;
-    g.lineCap = "butt";
-    GLOW.forEach(([, width, alpha], n) => {
-      g.lineWidth = width;
-      g.globalAlpha = alpha;
-      g.stroke(layers[n]);
-    });
     g.restore();
     this.redraw();
   }
@@ -515,16 +511,22 @@ function measure(c: Bend): NonNullable<Flow["path"]> {
   for (let i = 1; i <= n; i++) to.push(to[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   return { length: to[n], to, pts, near: null, open: [] };
 }
-/** Het stuk van een draad van a tot b (langs de draad gemeten) bij een pad zetten; waar een box eroverheen ligt niet. */
-function stretch(p: Path2D, { to, pts, open, length }: NonNullable<Flow["path"]>, a: number, b: number) {
-  if (b <= 0 || a >= length) return;
-  let lo = 1, hi = to.length - 1, pen = false;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (to[m] <= a) lo = m + 1; else hi = m; }                 // het eerste stukje dat voorbij a eindigt
-  for (let j = lo; j < to.length && to[j - 1] < b; j++) {
-    if (!open[j]) { pen = false; continue; }
-    const [px, py] = pts[j - 1], [qx, qy] = pts[j], d = to[j] - to[j - 1] || 1, s = Math.max(0, (a - to[j - 1]) / d), e = Math.min(1, (b - to[j - 1]) / d);
-    if (!pen) p.moveTo(px + (qx - px) * s, py + (qy - py) * s);
-    p.lineTo(px + (qx - px) * e, py + (qy - py) * e);
-    pen = true;
+/** De gloed van een draad: om `mid` heen, `half` naar beide kanten (langs de draad gemeten), in stappen van `stride` stukjes; waar een box over de
+ *  draad ligt niet. */
+function shine(g: Ctx, { to, pts, open, length }: NonNullable<Flow["path"]>, mid: number, half: number, stride: number) {
+  if (mid + half <= 0 || mid - half >= length) return;
+  let lo = 1, hi = to.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (to[m] <= mid - half) lo = m + 1; else hi = m; }        // het eerste stukje dat in de gloed ligt
+  for (const [width, alpha] of GLOW) {
+    g.lineWidth = width;
+    for (let i = lo - 1 - ((lo - 1) % stride); i < to.length - 1 && to[i] < mid + half; i += stride) {
+      const j = Math.min(i + stride, to.length - 1), part = 1 - Math.abs((to[i] + to[j]) / 2 - mid) / half;
+      if (part <= 0 || !open[i + 1] || !open[j]) continue;
+      g.globalAlpha = alpha * Math.min(1, part / 0.75);
+      g.beginPath();
+      g.moveTo(...pts[i]);
+      g.lineTo(...pts[j]);
+      g.stroke();
+    }
   }
 }
