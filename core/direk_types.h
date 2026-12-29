@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define DIREK_PROTOCOL_VERSION 44
+#define DIREK_PROTOCOL_VERSION 45
 #define DIREK_DEFAULT_SAMPLE_RATE 48000
 #define DIREK_REPORT_HZ 1000
 #define DIREK_MAX_CELLS 4096
@@ -20,8 +20,19 @@
 #define DIREK_TMP_ADDR 0xFF00u
 #define DIREK_OB_NONE 0x7Fu
 #define DIREK_OB_ISLAND 0x80u
+// audiokanalen: een patch mag deze nummers noemen (0..31); hoeveel het bord er echt heeft staat in zijn board.h (tools/gen_board.py).
+// Een kanaal dat er niet is, is stil. Zonder -DDIREK_BOARD: 10 in en 10 uit, of kies ze zelf met -DDIREK_NADC=... en -DDIREK_NDAC=...
+#define DIREK_IO_ADC 32
+#define DIREK_IO_DAC 32
+#ifdef DIREK_BOARD
+#include "board.h"
+#endif
+#ifndef DIREK_NADC
 #define DIREK_NADC 10
+#endif
+#ifndef DIREK_NDAC
 #define DIREK_NDAC 10
+#endif
 #define DIREK_NUSB 8
 // pinnen van de Daisy Seed: digitaal D0.., analoge ingangen A0.. en de twee uitgangen van de DAC in de chip
 #define DIREK_NGPIO 31
@@ -42,6 +53,7 @@
 #define DIREK_CMD_AUDIO 13
 #define DIREK_CMD_USB_AUDIO 14
 #define DIREK_CMD_UPDATE 15
+#define DIREK_CMD_BOARD 16
 #define DIREK_EVT_PONG 129
 #define DIREK_EVT_ERROR 130
 #define DIREK_EVT_STATS 131
@@ -53,6 +65,7 @@
 #define DIREK_EVT_ACTIVITY 137
 #define DIREK_EVT_PROFILE 138
 #define DIREK_EVT_UPDATE 139
+#define DIREK_EVT_BOARD 140
 #define DIREK_ERR_BAD_LEN 1
 #define DIREK_ERR_BAD_CRC 2
 #define DIREK_ERR_BAD_CMD 3
@@ -236,7 +249,7 @@ enum NgNodeType {
 static const uint8_t DIREK_ILEN[DIREK_NTYPES] = {0, 8, 6, 8, 8, 8, 8, 8, 6, 6, 8, 8, 8, 8, 8, 8, 8, 8, 6, 8, 8, 8, 6, 8, 8, 10, 8, 8, 10, 10, 10, 14, 12, 6, 8, 8, 14, 12, 10, 12, 8, 6, 0, 0, 0, 5, 7, 0, 0, 8, 6, 12, 6, 12, 14, 6, 6, 10, 12, 12, 4, 4, 4, 6, 6, 6, 6, 6, 6, 11, 10, 8, 0, 0, 0, 0, 4, 10, 14, 8, 11, 8, 8, 6, 20, 6, 6, 8, 13, 7, 9, 10, 6, 6, 8, 6, 22, 8, 6, 22, 21, 21, 21, 20, 17, 17, 6, 11, 19, 5, 7, 6, 7, 5, 7, 17, 13, 13, 27, 25, 13, 17, 15, 15, 15, 17, 19, 9, 11, 13, 9, 23, 21, 25, 21, 21, 21, 15, 19, 15, 17, 11, 19, 15, 11, 15, 13, 15, 19, 13, 13, 9, 11, 9, 11, 21, 17, 11, 21, 19, 21, 13, 20, 14, 15, 11, 9};
 static const uint8_t DIREK_NSTATE[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 3, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 4, 5, 4, 4, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 static const uint8_t DIREK_NIN[DIREK_NTYPES] = {0, 2, 1, 2, 2, 2, 2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 3, 2, 2, 3, 3, 3, 5, 3, 1, 1, 1, 4, 3, 2, 3, 1, 1, 0, 0, 0, 0, 1, 0, 0, 2, 1, 3, 1, 3, 4, 1, 0, 2, 3, 3, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 0, 0, 3, 4, 2, 2, 1, 1, 1, 8, 1, 1, 1, 3, 0, 1, 1, 1, 1, 1, 1, 9, 2, 0, 9, 6, 6, 6, 5, 4, 4, 1, 2, 5, 0, 1, 0, 1, 0, 1, 5, 3, 3, 10, 9, 3, 5, 4, 4, 4, 5, 6, 1, 2, 3, 1, 8, 7, 9, 7, 7, 7, 4, 6, 4, 5, 2, 6, 4, 2, 4, 3, 4, 6, 3, 3, 1, 2, 1, 2, 7, 5, 2, 7, 6, 7, 3, 6, 3, 4, 2, 1};
-static const uint8_t DIREK_IMMLIM[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NADC, DIREK_NDAC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NUSB, DIREK_NUSB, DIREK_NGPIO, DIREK_NGPIO, DIREK_NAIN, DIREK_NAOUT, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+static const uint8_t DIREK_IMMLIM[DIREK_NTYPES] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_IO_ADC, DIREK_IO_DAC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, DIREK_NUSB, DIREK_NUSB, DIREK_NGPIO, DIREK_NGPIO, DIREK_NAIN, DIREK_NAOUT, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 // aantal uitgangscellen (dst, dst+1, ...): 1, of meer bij een node met meerdere uitgangen (midi.in)
 static const uint8_t DIREK_NOUT[DIREK_NTYPES] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 1, 1, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 5, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1};
 // DaisySP-nodes (alleen met -DDIREK_DAISYSP en core/EngineDaisySP.cpp): [op][dst][ob][ingangen...][adres u24][buffer-id?]

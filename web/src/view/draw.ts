@@ -1,6 +1,6 @@
 /** Tekent een graph. Alles wat stilstaat (draden, boxen, tekst) komt uit tegels die een eigen thread tekent (paint.ts); elk beeld komen daar
  *  alleen de standen en waarden overheen. Zo blijven schuiven en zoomen vloeiend, ook met duizenden boxen. */
-import { gridIndex, gridShape, lampFid, placeOf, shapeOf, type Compiled, type GNode, type Graph, type Link, type Uid } from "../core";
+import { gridIndex, gridShape, lampFid, placeOf, shapeOf, silentChannels, type Compiled, type GNode, type Graph, type Link, type Uid } from "../core";
 import { around } from "../edit/geometry";
 import type { Canvas, Keys } from "../edit/mouse";
 import type { Hit, Point } from "../edit/state";
@@ -301,6 +301,9 @@ export class Renderer {
     const dot = ([x, y]: Point, color: string, r = 4) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill(); };
     g.lineWidth = 1.5;
     for (const b of seen) if (cv.sel.has(b.uid)) frame(b.at, C.select);
+    g.setLineDash([4, 3]);
+    for (const b of seen) if (silentChannels(b.n).length) frame(b.at, C.wireDelay, 3);                 // een audiokanaal dat dit bord niet heeft
+    g.setLineDash([]);
     for (const b of seen) if (hand.bad.has(b.uid)) frame(b.at, C.error, 3);
     const focus = cv.focus && cv.sel.has(cv.focus.uid) ? cv.part(cv.focus) : null;
     if (focus?.widget === "num") frame(focus.at, C.select, 0);

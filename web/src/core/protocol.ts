@@ -14,7 +14,7 @@ export interface Spec {
 }
 interface SpecFile {
   protocol_version: number; sample_rate: number; report_hz: number; baud: number; commands: Record<string, number>; events: Record<string, number>;
-  errors: Record<string, number>; limits: Record<string, number>; io: Record<string, number>; analog_pins: number[]; dac_pins: number[]; nodes: Spec[];
+  errors: Record<string, number>; limits: Record<string, number>; io: Record<string, number>; nodes: Spec[];
 }
 
 /** nodes.json met de standaardwaarden ingevuld. */
@@ -152,6 +152,8 @@ export const msgSettings = (cellsDiv: number) => encodeFrame(CMD.SETTINGS, pack(
 export const msgDump = (kind: number, first = 0, count = 0) => encodeFrame(CMD.DUMP, pack("BH", kind, first, count));
 export const msgReset = () => encodeFrame(CMD.RESET);
 export const msgPing = () => encodeFrame(CMD.PING);
+/** De beschrijving van het bord vanaf deze byte (PONG-vlag bit 5); het antwoord is een stuk ervan, zie decodeBoard. */
+export const msgBoard = (at: number) => encodeFrame(CMD.BOARD, [at & 255, at >> 8]);
 /** Wat de audio doet als de patch te zwaar is: 0 rafelig, 1 stilte. */
 export const msgOverload = (mode: number) => encodeFrame(CMD.OVERLOAD, [mode & 255]);
 export const msgAudio = (rate: number, block: number) => encodeFrame(CMD.AUDIO, pack("IH", rate, block));
@@ -176,14 +178,11 @@ export function decodeStats(p: Uint8Array) {
   return { version: p[0], overruns, max_load_us, prog_len, blocksize, sample_rate: v.getUint32(9, true) };
 }
 
-/** Pieken (0..255) van 10 in- en uitgangen, het aantal MIDI-berichten, en het laatst ontvangen en verzonden bericht met een volgnummer. */
+/** Pieken (0..255) van de in- en uitgangen (hun aantal staat vooraan), het aantal MIDI-berichten, en het laatst ontvangen en verzonden bericht met een volgnummer. */
 export function decodeActivity(p: Uint8Array) {
-  if (p.length < 22) throw new Error("ACTIVITY te kort");
-  return {
-    in: [...p.slice(0, 10)], out: [...p.slice(10, 20)], midi_in: p[20], midi_out: p[21],
-    ...(p.length >= 26 ? { last: [...p.slice(22, 25)], last_seq: p[25] } : {}),
-    ...(p.length >= 30 ? { last_out: [...p.slice(26, 29)], last_out_seq: p[29] } : {}),
-  };
+  const nin = p[0], at = 2 + nin + p[1], [midi_in, midi_out, a, b, c, last_seq, d, e, f, last_out_seq] = p.subarray(at);
+  if (p.length < at + 10) throw new Error("ACTIVITY te kort");
+  return { in: [...p.slice(2, 2 + nin)], out: [...p.slice(2 + nin, at)], midi_in, midi_out, last: [a, b, c], last_seq, last_out: [d, e, f], last_out_seq };
 }
 
 /** De vrije pinnen: per nummer van digital.in/out, analog.in en analog.out een bit. */
@@ -222,6 +221,9 @@ export function decodeProfile(p: Uint8Array) {
 
 /** [soort, kanaal, nummer]: 0 controller, 1 noot, 2 pitch bend, 3 NRPN, 4 kanaal-aftertouch, 5 polyfone aftertouch, 6 program change. */
 export const decodeLearned = (p: Uint8Array): [number, number, number] => [p[0], p[1], p[0] === 3 && p.length >= 4 ? (p[2] << 7) | p[3] : p[2]];
+
+/** Een stuk van de beschrijving van het bord: vanaf welke byte, en hoe lang alles is. */
+export const decodeBoard = (p: Uint8Array) => { const [at, total] = u16s(viewOf(p), 0, 2); return { at, total, bytes: p.slice(4) }; };
 
 /** Lengte van het programma dat nu draait. */
 export const decodeCommitted = (p: Uint8Array): number => (p.length ? viewOf(p).getUint16(0, true) : 0);

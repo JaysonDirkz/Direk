@@ -1,5 +1,5 @@
 {
- "protocol_version": 44,
+ "protocol_version": 45,
  "baud": 115200,
  "sample_rate": 48000,
  "report_hz": 1000,
@@ -15,8 +15,8 @@
   "pool_big_bytes": 62832104
  },
  "io": {
-  "adc": 10,
-  "dac": 10,
+  "adc": 32,
+  "dac": 32,
   "usb": 8,
   "gpio": 31,
   "ain": 12,
@@ -37,7 +37,8 @@
   "OVERLOAD": 12,
   "AUDIO": 13,
   "USB_AUDIO": 14,
-  "UPDATE": 15
+  "UPDATE": 15,
+  "BOARD": 16
  },
  "events": {
   "PONG": 129,
@@ -50,7 +51,8 @@
   "LEARNED": 136,
   "ACTIVITY": 137,
   "PROFILE": 138,
-  "UPDATE": 139
+  "UPDATE": 139,
+  "BOARD": 140
  },
  "errors": {
   "BAD_LEN": 1,
@@ -1052,7 +1054,7 @@
     "io": "adc",
     "default": 0
    },
-   "doc": "audio-ingang n (0..9): het huidige sample, -1..1. 0 en 1 zijn van de codec op de Daisy Seed zelf en zijn AC-gekoppeld (geen gelijkspanning, dus geen CV): ook te schrijven als ac.in 1 en 2. 2..9 zijn DC-gekoppeld: ook dc.in 1..8",
+   "doc": "audio-ingang n (vanaf 0): het huidige sample, -1..1. Welke er zijn hangt van het bord af; een kanaal dat er niet is, is stil. Ook te schrijven naar hun koppeling: ac.in (geen gelijkspanning, dus geen CV) en dc.in, vanaf 1",
    "id": 45,
    "out": "het huidige sample van deze audio-ingang"
   },
@@ -1074,7 +1076,7 @@
     "io": "dac",
     "default": 0
    },
-   "doc": "v naar audio-uitgang n (0..9); geeft v door; bij twee op dezelfde uitgang wint de laatste. 0 en 1 zijn van de codec op de Daisy Seed zelf en zijn AC-gekoppeld (geen gelijkspanning, dus geen CV): ook te schrijven als ac.out 1 en 2. 2..9 zijn DC-gekoppeld: ook dc.out 1..8",
+   "doc": "v naar audio-uitgang n (vanaf 0); geeft v door; bij twee op dezelfde uitgang wint de laatste. Welke er zijn hangt van het bord af; een kanaal dat er niet is doet niets. Ook te schrijven naar hun koppeling: ac.out (geen gelijkspanning, dus geen CV) en dc.out, vanaf 1",
    "id": 46,
    "out": "v (gaat ook naar de audio-uitgang)"
   },
@@ -5383,23 +5385,5 @@
    "doc": "intern (delay in een lus): het leesdeel van delay, zelfde object; delay.wr schrijft later in de sample (of het blok). Zo breekt de delay zelf de lus, zonder extra sample",
    "out": "het vertraagde signaal"
   }
- ],
- "analog_pins": [
-  15,
-  16,
-  17,
-  18,
-  19,
-  20,
-  21,
-  22,
-  23,
-  24,
-  25,
-  28
- ],
- "dac_pins": [
-  23,
-  22
  ]
 }

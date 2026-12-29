@@ -1,4 +1,5 @@
 /** De kern van Direk zonder scherm: compiler, protocol, boxtekst en bestandsformaat. */
+export * from "./board";
 export * from "./boxtext";
 export * from "./device";
 export * from "./dump";

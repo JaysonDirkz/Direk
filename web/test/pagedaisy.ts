@@ -135,9 +135,19 @@ async function main(page: string, script: string, shots?: string) {
     await js("fake.prog.fill(0); fake.plen = 0; fake.plug()");
     check("een lege Daisy krijgt de patch weer", (await until("fake.plen > 0 && direk.session.live")) && (await status()).startsWith("weer verbonden"), await status());
 
+    // ---- een ander bord, ook een dat de app niet kent ----
+    const bars = () => js<string>("[...document.querySelectorAll('#onder canvas')].map((c) => c.width / 7).join()"), opens = await js<number>("fake.opens");
+    check("DXC Mother: tien meters", (await bars()) === "10,10", await bars());
+    await js("window.dxc = fake.describes; fake.describes = { ...dxc, id: 'eigen', name: 'Eigen \u00e9\u00e9n', audio: { ...dxc.audio, in: [{ count: 3, coupling: 'dc', label: 'CV' }], out: [{ count: 1, coupling: 'ac', label: 'Uit' }] } }; fake.loseBoard = 1; fake.unplug(); fake.plug()");
+    check("een onbekend bord vertelt zelf wat het is, ook als er een stuk wegraakt", (await live(opens + 1)) && (await bars()) === "3,1", [await bars(), await status()]);
+    await js("fake.flags &= ~32; fake.describes = dxc; fake.unplug(); fake.plug()");
+    check("firmware zonder beschrijving werkt ook", await live(opens + 2), await status());
+    await js("fake.flags |= 32; fake.unplug(); fake.plug()");
+    check("weer de DXC Mother", (await live(opens + 3)) && (await bars()) === "10,10", [await bars(), await status()]);
+
     // ---- de balk onderin ----
     await idle();
-    await js("fake.stats(3); const a = Array(30).fill(0); a[0] = 255; a[11] = 128; a[20] = 1; a.splice(22, 4, 0x90, 60, 100, 1); a.splice(26, 4, 0xb0, 7, 1, 1); fake.send(fake.EVT.ACTIVITY, a); fake.send(fake.EVT.ACTIVITY, a.with(25, 2))");
+    await js("fake.stats(3); const a = Array(32).fill(0); a[0] = a[1] = 10; a[2] = 255; a[13] = 128; a[22] = 1; a.splice(24, 4, 0x90, 60, 100, 1); a.splice(28, 4, 0xb0, 7, 1, 1); fake.send(fake.EVT.ACTIVITY, a); fake.send(fake.EVT.ACTIVITY, a.with(27, 2))");
     check("lampje en laatste bericht", (await until("document.getElementById('onder').textContent.includes('noot aan 60 aanslag 100, kanaal 1')")) && !(await foot()).includes("CC 7"), await foot());
     check("cpu en te laat", /32 kHz, blok 48, cpu \d+%, 3 te laat/.test(await foot()), await foot());
     check("ruimte", /geheugen \S+ kB van \S+ MB/.test(await foot()) && /nog ca. \d{3,} boxen/.test(await foot()), await foot());

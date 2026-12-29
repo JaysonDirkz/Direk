@@ -1,6 +1,7 @@
 /** Nodetypes en hun argumenten, zonder Graph (editor/nodespec.py): TYPES en LOOKUP (uit nodes.json, plus de types die alleen in de editor
  *  bestaan, zoals comment, for, lookup en bank), uitdrukkingen in argumenten, in-/uitgangen per box en MIDI-learn. */
 import { evalText, ExprName, ExprUnsupported } from "./expr";
+import { BOARD, channels, onBoard, type Way } from "./board";
 import { SPEC, toRaw, type Spec, type StrDef } from "./protocol";
 import { cmpSeq, pyFloat, type Link, type Uid } from "./py";
 import type { Analysis, Graph } from "./graph";
@@ -38,7 +39,6 @@ export const typeOf = (n: { type: number }): Spec => {
   if (!t) throw new Error(`onbekend type ${n.type}`);
   return t;
 };
-const IO_COUNT = SPEC.io.adc;                          // audio-ingangen (en evenveel uitgangen)
 /** Een type op naam dat er zeker is. */
 export const named = (name: string): Spec => {
   const t = LOOKUP.get(name) ?? SPEC.nodes.find((n) => n.name === name);
@@ -92,24 +92,48 @@ export const IF = own(-9, "IF", "if", "if", ["if"],
   + "toestand erin bevroren; een dac erin zwijgt dan",
   { strs: [{ name: "naam", optional: true }], out: "de uitgangen van de inhoud ([out 0], [out 1], ...)" });
 
-/** De audiokanalen naar hun koppeling: kanaal 0 en 1 zijn van de codec van de Daisy Seed (AC, zonder gelijkspanning), de rest is DC-gekoppeld. */
-const COUPLED: [number, string, "audio.in" | "audio.out", number, number, string][] = [
-  [-10, "ac.in", "audio.in", 0, 2, "AC-gekoppeld (geen gelijkspanning, dus geen CV)"], [-11, "ac.out", "audio.out", 0, 2, "AC-gekoppeld (geen gelijkspanning, dus geen CV)"],
-  [-12, "dc.in", "audio.in", 2, IO_COUNT - 2, "DC-gekoppeld (ook voor CV)"], [-13, "dc.out", "audio.out", 2, IO_COUNT - 2, "DC-gekoppeld (ook voor CV)"]];
-const ALIAS = new Map(COUPLED.map(([id, name, base, first, count, how]) => {
-  const b = LOOKUP.get(base)!, k = b.inputs.length, dir = k ? "audio-uitgang" : "audio-ingang";
-  const s = own(id, name.toUpperCase().replace(".", "_"), name, "alias", [name],
-    `${dir} ${how.split(" ")[0]} 1..${count}: hetzelfde als ${base} ${first}..${first + count - 1}. ${how}${k ? "; geeft v door" : ""}`,
-    { inputs: b.inputs, outs: b.outs, out: b.out, nums: [{ name: "n", default: 1 }] });
-  return [id, { spec: s, base: b, first, count }] as const;
+/** De audiokanalen naar hun koppeling, geteld vanaf 1: ac.in 1 is het eerste AC-gekoppelde kanaal van dit bord. */
+const COUPLED: [number, string, "audio.in" | "audio.out"][] = [[-10, "ac.in", "audio.in"], [-11, "ac.out", "audio.out"], [-12, "dc.in", "audio.in"], [-13, "dc.out", "audio.out"]];
+const HOW = { ac: "AC-gekoppeld (geen gelijkspanning, dus geen CV)", dc: "DC-gekoppeld (ook voor CV)" };
+const wayOf = (name: string): Way => (name.endsWith("in") ? "in" : "out");
+const ALIAS = new Map(COUPLED.map(([id, name, base]) => {
+  const b = LOOKUP.get(base)!;
+  const spec = own(id, name.toUpperCase().replace(".", "_"), name, "alias", [name], "", { inputs: b.inputs, outs: b.outs, out: b.out, nums: [{ name: "n", default: 1 }] });
+  return [id, { spec, base: b, kind: name.slice(0, 2) as "ac" | "dc", nrs: [] as number[] }];
 }));
-/** ac.in 2 -> audio.in 1, dc.out 1 -> audio.out 2: zo kennen de compiler en de Daisy hem. */
+onBoard(() => {
+  for (const a of ALIAS.values()) {
+    const way = wayOf(a.base.name), dir = way === "in" ? "audio-ingang" : "audio-uitgang", n = (a.nrs = channels(way).filter((c) => c.coupling === a.kind).map((c) => c.nr)).length, short = a.kind.toUpperCase();
+    a.spec.doc = !n ? `${BOARD.name} heeft geen ${short}-gekoppelde ${dir}en`
+      : `${dir} ${short}-gekoppeld ${n > 1 ? `1..${n}` : "1"}: hetzelfde als ${a.base.name} ${a.nrs.join(", ")}. ${HOW[a.kind]}${way === "out" ? "; geeft v door" : ""}`;
+  }
+});
+/** Het nummer van een audiokanaal dat er niet is: geen bord heeft er zoveel, en de firmware maakt het stil. */
+const NO_CHANNEL = SPEC.io.adc - 1;
+/** ac.in 2 -> audio.in 1, dc.out 1 -> audio.out 2 (op een DXC Mother): zo kennen de compiler en de Daisy hem. */
 export function unalias({ type, args }: Pick<GNode, "type" | "args">): Pick<GNode, "type" | "args"> {
   const a = ALIAS.get(type)!, slots = argSlots(a.spec).length, nr = args[slots] ?? a.spec.nums[0].default;
-  return { type: a.base.id, args: [...Array.from({ length: slots }, (_, k) => args[k] ?? null), isNum(nr) ? nr - 1 + a.first : nr] };
+  return { type: a.base.id, args: [...Array.from({ length: slots }, (_, k) => args[k] ?? null), isNum(nr) ? a.nrs[nr - 1] ?? NO_CHANNEL : nr] };
 }
-/** De koppeling van een audiokanaal: "AC" of "DC"; null bij een andere box. */
-export const coupling = (spec: Spec, nr: number): string | null => (/^(bus\.)?audio\./.test(spec.name) ? (nr < 2 ? "AC" : "DC") : null);
+/** Een node als ac.in die er op dit bord niet is. */
+export const notHere = (spec: Spec): boolean => ALIAS.get(spec.id)?.nrs.length === 0;
+/** De koppeling van een audiokanaal: "ac" of "dc"; null bij een andere box of een kanaal dat er niet is. */
+export const coupling = (spec: Spec, nr: number): "ac" | "dc" | null => (/^(bus\.)?audio\./.test(spec.name) ? channels(wayOf(spec.name))[nr]?.coupling ?? null : null);
+/** De audiokanalen die deze box noemt en die dit bord niet heeft: die zijn stil. Kanalen uit een uitdrukking zijn hier nog niet bekend. */
+export function silentChannels(n: Pick<GNode, "type" | "args" | "sub">): number[] {
+  if (n.sub && typeOf(n).kind === "expr") return [...n.sub.nodes.values()].flatMap(silentChannels);
+  const spec = typeOf(n), al = ALIAS.get(spec.id), bus = spec.name.startsWith("bus.audio.");
+  if (!al && !bus && spec.name !== "audio.in" && spec.name !== "audio.out") return [];
+  const slots = bus ? 0 : argSlots(spec).length, count = al ? al.nrs.length : channels(wayOf(spec.name)).length;
+  return n.args.slice(slots, bus ? undefined : slots + 1).concat(!bus && n.args.length <= slots ? al ? 1 : 0 : []).filter((v): v is number => isNum(v) && (al ? v > count : v >= count));
+}
+/** De keuzelijst achter audio.in, audio.out, ac.in, ... : de kanalen van dit bord. */
+export function channelChoices(text: string): [text: string, doc: string][] {
+  const m = /^\s*([^\s(]+)\s+(\d*)$/.exec(text), spec = m ? LOOKUP.get(m[1].toLowerCase()) : undefined, al = spec && ALIAS.get(spec.id);
+  if (!m || !spec || (!al && spec.name !== "audio.in" && spec.name !== "audio.out")) return [];
+  return channels(wayOf(spec.name)).filter((c) => !al || c.coupling === al.kind)
+    .map((c, k): [string, string] => [String(al ? k + 1 : c.nr), `${c.label}, ${c.coupling.toUpperCase()}-gekoppeld`]).filter(([nr]) => nr.startsWith(m[2])).map(([nr, doc]) => [`${m[1]} ${nr}`, doc]);
+}
 
 // ---- types van de compiler ----------------------------------------------------------------------------------------------------
 export const IF_SKIP = named("if.skip"), IF_HOLD = named("if.hold");       // slaat de inhoud over; houdt dan de laatste waarde vast
@@ -599,7 +623,7 @@ export function countError(spec: Spec, args: Arg[]): string | null {
   if (spec.states) return statesError(spec, args);
   if (spec.widget === "slider" || spec.widget === "knob") return shapeError(spec.name, args[2], args[3]);
   const al = ALIAS.get(spec.id), nr = al && args[argSlots(spec).length];
-  if (al && isNum(nr) && (notInt(nr) || nr < 1 || nr > al.count)) return `${spec.name}: kies 1 t/m ${al.count}`;
+  if (al && isNum(nr) && (notInt(nr) || nr < 1 || nr > NO_CHANNEL)) return `${spec.name}: kies ${al.nrs.length ? `1 t/m ${al.nrs.length}` : "een kanaal vanaf 1"}`;
   if (spec.name === "digital.in" && args.length > 1 && ![-1, 0, 1].includes(args[1] as number) && !isExpr(args[1])) return "digital.in: pull is 1 (pull-up), -1 (pull-down) of 0 (geen)";
   if (spec.count && args.length && (notInt(args[0]) || (args[0] as number) < 1 || (args[0] as number) > countMax(spec)))
     return `${spec.name}: kies 1 t/m ${countMax(spec)} ${spec.count === "in" ? "ingangen" : "uitgangen"}`;

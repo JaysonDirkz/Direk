@@ -478,6 +478,10 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
 - **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `platform/daisy/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
   (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
   bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.
+- **Het bord** (`board.json`, zie `BORDEN.md`): kanalen, pinnen en namen staan op een plek. De firmware kent ze bij het compileren (`board.h`), dus dat kost niets, en stuurt de tekst op verzoek
+  (`BOARD`); de app gebruikt altijd wat het apparaat stuurt (`web/src/core/board.ts`). Een audiokanaal dat er niet is wijst `decode()` naar een lege plek achter de andere, zodat het
+  draaiende programma er niet naar hoeft te kijken. Zo'n kanaal is stil en geen fout, want de rest van een patch voor een ander bord blijft dan bruikbaar; een pin die niet kan
+  blijft een fout, want die kan hardware beschadigen.
 - **Frames:** `COBS(cmd | payload | crc8) 0x00`, CRC-8 poly 0x07, little-endian, payload ≤ 200 bytes.
 - **Opnieuw sturen:** noemt STATS (1x per seconde) een andere programmalengte dan de editor stuurde, dan is de MCU herstart of ging er een
   frame verloren, en stuurt de editor RESET en alles opnieuw. Pas bij twee keer op rij sinds de laatste wijziging: een enkele STATS kan van
@@ -520,7 +524,7 @@ stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schu
 pagina zelf meteen bij in die tegels.
 
 GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware `examples/seed_basic` op de gewone libDaisy, die
-voor de DXC Mother, en een controle of `direk_types.h` en `NODES.md` bij `nodes.json` horen. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+voor de DXC Mother, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
 
 DaisySP staat in `$DAISYSP_DIR`, naast deze repository of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

@@ -376,6 +376,7 @@ void Engine::handleFrame(uint8_t* data, size_t len) {
       if (plen != 1) { sendError(DIREK_ERR_BAD_LEN, 0); break; }
       learnReq_ = (uint8_t)(p[0] + 1);
       break;
+    case DIREK_CMD_BOARD:       cmdBoard(p, plen); break;
     case DIREK_CMD_UPDATE:                      // nieuwe firmware, zie Update.h
       if (update_) update_(updateUser_, p, plen); else sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_UPDATE);
       break;
@@ -399,7 +400,7 @@ void Engine::cmdPing() {
   uint8_t* q = b + 10 + DIREK_BITMAP_BYTES;
   wr16(q, plen_[active_]); wr16(q + 2, DIREK_REPORT_HZ); wr16(q + 4, cellsDivMs);
   wr32(q + 6, (uint32_t)(sr_ + 0.5f));
-  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0) | (audN_ ? 8 : 0) | (usbCan_ ? 16 : 0));   // bit 0: MIDI (+ learn), 1: profiler, 2: OVERLOAD, 3: AUDIO, 4: USB_AUDIO
+  q[10] = (uint8_t)(1 | (profiler_ ? 2 : 0) | (ovlOn_ ? 4 : 0) | (audN_ ? 8 : 0) | (usbCan_ ? 16 : 0) | (board_ ? 32 : 0));   // bit 0: MIDI (+ learn), 1: profiler, 2: OVERLOAD, 3: AUDIO, 4: USB_AUDIO, 5: BOARD
   // de pool (bytes, snel en groot) en de grootte van elk DaisySP-object op deze firmware (in eenheden van 8 bytes; 0 = niet ingebouwd)
   q += 11;
   const uint32_t fb = memW_[0] * 4, bb = memW_[1] * 4;
@@ -420,6 +421,19 @@ void Engine::cmdPing() {
   q += 7 + 4 * audN_;
   wr32(q, gpio_ ? gpio_->digitalPins() : 0); wr16(q + 4, gpio_ ? gpio_->analogIns() : 0); q[6] = gpio_ ? gpio_->analogOuts() : 0;
   if (!send(DIREK_EVT_PONG, b, (size_t)(q - b) + 7)) pongReq_ = true;
+}
+
+// Een stuk van de beschrijving van het bord vanaf een plek: [plek u16][lengte van alles u16][hooguit 128 bytes]
+void Engine::cmdBoard(const uint8_t* p, size_t len) {
+  if (len != 2) { sendError(DIREK_ERR_BAD_LEN, 0); return; }
+  if (!board_) { sendError(DIREK_ERR_BAD_CMD, DIREK_CMD_BOARD); return; }
+  const uint16_t at = rd16(p);
+  if (at >= boardLen_) { sendError(DIREK_ERR_BAD_VALUE, at); return; }
+  const size_t n = boardLen_ - at < 128 ? boardLen_ - at : 128;
+  uint8_t b[4 + 128];
+  wr16(b, at); wr16(b + 2, boardLen_);
+  memcpy(b + 4, board_ + at, n);
+  send(DIREK_EVT_BOARD, b, 4 + n);                       // USB bezig: de editor vraagt het opnieuw
 }
 
 void Engine::cmdMemWrite(const uint8_t* p, size_t len) {
@@ -786,7 +800,9 @@ void Engine::poll(uint32_t now) {
   // pas als hij echt weg is de klok verzetten: met CELLS elke ms is USB vaak net bezig, en dan bleef STATS anders steeds weg
   if ((uint32_t)(now - lastStats_) >= 1000 && sendStats()) lastStats_ = now;
   if ((uint32_t)(now - lastAct_) >= 50) {                // audio- en MIDI-activiteit voor de meters in de editor (20 keer per seconde)
-    uint8_t b[kAudioIn + kAudioOut + 10];
+    // [aantal in][aantal uit][pieken in][pieken uit][MIDI: 10 bytes]
+    uint8_t msg[2 + kAudioIn + kAudioOut + 10], *const b = msg + 2;
+    msg[0] = kAudioIn; msg[1] = kAudioOut;
     for (int i = 0; i < kAudioIn; i++) b[i] = peakByte(inPk_[i]);
     for (int i = 0; i < kAudioOut; i++) b[kAudioIn + i] = peakByte(outPk_[i]);
     const uint32_t ti = midiInTot_, to = midiOutTot_;     // een keer lezen: de MIDI-/audio-kant telt intussen misschien door
@@ -799,7 +815,7 @@ void Engine::poll(uint32_t now) {
     // bericht, dan ziet de editor bij het volgende ACTIVITY-bericht een ander volgnummer en neemt hij dat over
     b[kAudioIn + kAudioOut + 9] = lastOutSeq_;
     b[kAudioIn + kAudioOut + 6] = lastOut_[0]; b[kAudioIn + kAudioOut + 7] = lastOut_[1]; b[kAudioIn + kAudioOut + 8] = lastOut_[2];
-    if (send(DIREK_EVT_ACTIVITY, b, sizeof b)) {
+    if (send(DIREK_EVT_ACTIVITY, msg, sizeof msg)) {
       lastAct_ = now;
       for (int i = 0; i < kAudioIn; i++) inPk_[i] = 0.0f;
       for (int i = 0; i < kAudioOut; i++) outPk_[i] = 0.0f;
@@ -1187,6 +1203,12 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
   const bool prof = profState_ != kProfOff;
   if (prof) curW_ = &restW_;                             // profiler: in process(), (nog) niet in een instructie
   curBuf_ = bufs_[a];
+  // de kanalen, met achteraan een lege plek: daar wijst decode() een kanaal naar toe dat dit bord niet heeft
+  const float* inC[kAllIn + 1];
+  float* outC[kAllOut + 1];
+  for (int ch = 0; ch < nin; ch++) inC[ch] = in ? in[ch] : nullptr;
+  for (int ch = 0; ch < nout; ch++) outC[ch] = out ? out[ch] : nullptr;
+  inC[kAllIn] = nullptr; outC[kAllOut] = nullptr;
   // een tick: het blokdeel, en wat er sinds de vorige tick aan bediening en MIDI binnenkwam (gewoon elk blok, zie setBlocksPerTick)
   const bool tick = tickIn_ == 0;
   if (tick) { tickIn_ = tickEvery_; tickSamps_ = (uint32_t)span * tickEvery_; startTick(); }
@@ -1198,7 +1220,7 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
   if (tick) {
     oscInv_ = invSr_ * (float)tickSamps_;
     setRate(1.0f, 1.0f);
-    runProg(dec + dfirst, dec + dctl, in, out, 1);
+    runProg(dec + dfirst, dec + dctl, inC, outC, 1);
   }
   if (n == span) oscInv_ = invSr_;
   else {                                                 // lagere samplerate: elke stap duurt langer
@@ -1216,12 +1238,12 @@ void Engine::process(const float* const* in, float* const* out, size_t n, size_t
       if (d < lim) lim = d;
     }
 #endif
-  const float* inC[kAllIn];
-  float* outC[kAllOut];
   for (size_t base = 0, cn = 0; base < n; base += cn) {
     cn = n - base < lim ? n - base : lim;
-    for (int ch = 0; ch < nin; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
-    for (int ch = 0; ch < nout; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
+    if (base) {
+      for (int ch = 0; ch < nin; ch++) inC[ch] = (in && in[ch]) ? in[ch] + base : nullptr;
+      for (int ch = 0; ch < nout; ch++) outC[ch] = (out && out[ch]) ? out[ch] + base : nullptr;
+    }
     up0_ = uptime_ + (uint32_t)(base * span / n);
     runProg(dec + dctl, dec + dlen, inC, outC, (uint32_t)cn);
   }
@@ -1663,10 +1685,10 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       }
       case DIREK_SIN: { float x = IN(0); x -= floorf(x); v = sinf(6.28318530718f * x); break; }
       case DIREK_MTOF: v = 440.0f * exp2f((IN(0) - 69.0f) * (1.0f / 12.0f)); break;
-      case DIREK_ADC: { const float* src = in ? in[IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
-      case DIREK_DAC: { v = IN(0); float* o = out ? out[IMM[0]] : nullptr; if (o) o[s] = v; break; }
-      case DIREK_USB_IN: { const float* src = in ? in[kAudioIn + IMM[0]] : nullptr; v = src ? src[s] : 0.0f; break; }
-      case DIREK_USB_OUT: { v = IN(0); float* o = out ? out[kAudioOut + IMM[0]] : nullptr; if (o) o[s] = v; break; }
+      case DIREK_ADC: { const float* src = in[EXTRA.u]; v = src ? src[s] : 0.0f; break; }
+      case DIREK_DAC: { v = IN(0); float* o = out[EXTRA.u]; if (o) o[s] = v; break; }
+      case DIREK_USB_IN: { const float* src = in[EXTRA.u]; v = src ? src[s] : 0.0f; break; }
+      case DIREK_USB_OUT: { v = IN(0); float* o = out[EXTRA.u]; if (o) o[s] = v; break; }
       case DIREK_DIGITAL_IN: v = b2f(gpio_ && gpio_->digitalIn(IMM[0])); break;
       case DIREK_DIGITAL_OUT: v = IN(0); if (gpio_) gpio_->digitalOut(IMM[0], v > 0.0f); break;
       case DIREK_ANALOG_IN: v = gpio_ ? gpio_->analogIn(IMM[0]) : 0.0f; break;
@@ -2010,7 +2032,7 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
     }
     case DIREK_ADC: case DIREK_USB_IN: {
       float* const o = w[2].p;
-      const float* src = in ? in[w[-2].b[0] + (op == DIREK_ADC ? 0 : kAudioIn)] : nullptr;
+      const float* src = in[w[-2].u];
       if (!o) { *w[1].p = src ? src[n - 1] : 0.0f; return true; }
       for (uint32_t s = 0; s < n; s++) o[s] = src ? src[s] : 0.0f;
       *w[1].p = o[n - 1];
@@ -2018,7 +2040,7 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
     }
     case DIREK_DAC: case DIREK_USB_OUT: {
       const Src a(w[3].u);
-      float* const d = out ? out[w[-2].b[0] + (op == DIREK_DAC ? 0 : kAudioOut)] : nullptr;
+      float* const d = out[w[-2].u];
       float* const o = w[2].p;
       if (d) a.copyTo(d, n);
       if (o) a.copyTo(o, n);
@@ -2144,6 +2166,11 @@ void Engine::decode(uint8_t slot) {
       if (isDsp(op) || op == DIREK_DELAY_WR) d[-2].v = word(rd24(q + immAt(op)));
 #endif
     }
+    // audio: de plek in in[] en out[] van process(); een kanaal dat dit bord niet heeft: de lege plek achteraan
+    if (op == DIREK_ADC) d[-2].u = q[immAt(op)] < kAudioIn ? q[immAt(op)] : kAllIn;
+    if (op == DIREK_DAC) d[-2].u = q[immAt(op)] < kAudioOut ? q[immAt(op)] : kAllOut;
+    if (op == DIREK_USB_IN) d[-2].u = kAudioIn + q[immAt(op)];
+    if (op == DIREK_USB_OUT) d[-2].u = kAudioOut + q[immAt(op)];
     if (op == DIREK_ZB_RD || op == DIREK_ZB_WR) d[-2].v = word(rd24(q + immAt(op)));
     if (op == DIREK_NOISE) d[-2].u = 0xC39EC3u + 2u * pc;
     if (skip && pc == skipTo) { skip[-2].v = d; skip = nullptr; }

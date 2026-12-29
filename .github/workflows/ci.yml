@@ -26,8 +26,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: direk_types.h en NODES.md horen bij nodes.json
+      - name: direk_types.h, NODES.md, boards.json en board.h zijn bijgewerkt
         run: |
+          python3 tools/gen_board.py
           python3 tools/gen_header.py
           python3 tools/gen_docs.py
           git diff --exit-code

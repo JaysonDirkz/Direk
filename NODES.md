@@ -55,8 +55,8 @@ Nodes met *(editor)* bestaan alleen in de editor; de MCU ziet hun inhoud als gew
 | `bus.==` |  | v | meerkanaals: kanaal k van de ingang == argument k geeft 0 of 1, bijv. bus.== 4 3 6 7 |
 | `bus.join` |  |  | voegt n ingangen samen tot een draad (kanalen achter elkaar), bijv. bus.join 3 |
 | `bus.split` |  | v | knipt een draad in stukken: argument = aantal kanalen per uitgang, de laatste uitgang krijgt de rest, bijv. bus.split 4 3 1 2 |
-| `audio.in` |  | n = 0 (vast nummer) | audio-ingang n (0..9): het huidige sample, -1..1. 0 en 1 zijn van de codec op de Daisy Seed zelf en zijn AC-gekoppeld (geen gelijkspanning, dus geen CV): ook te schrijven als ac.in 1 en 2. 2..9 zijn DC-gekoppeld: ook dc.in 1..8 |
-| `audio.out` |  | v, n = 0 (vast nummer) | v naar audio-uitgang n (0..9); geeft v door; bij twee op dezelfde uitgang wint de laatste. 0 en 1 zijn van de codec op de Daisy Seed zelf en zijn AC-gekoppeld (geen gelijkspanning, dus geen CV): ook te schrijven als ac.out 1 en 2. 2..9 zijn DC-gekoppeld: ook dc.out 1..8 |
+| `audio.in` |  | n = 0 (vast nummer) | audio-ingang n (vanaf 0): het huidige sample, -1..1. Welke er zijn hangt van het bord af; een kanaal dat er niet is, is stil. Ook te schrijven naar hun koppeling: ac.in (geen gelijkspanning, dus geen CV) en dc.in, vanaf 1 |
+| `audio.out` |  | v, n = 0 (vast nummer) | v naar audio-uitgang n (vanaf 0); geeft v door; bij twee op dezelfde uitgang wint de laatste. Welke er zijn hangt van het bord af; een kanaal dat er niet is doet niets. Ook te schrijven naar hun koppeling: ac.out (geen gelijkspanning, dus geen CV) en dc.out, vanaf 1 |
 | `bus.audio.in` |  |  | meerkanaals: audio-ingangen, argumenten = kanaalnummers, bijv. bus.audio.in 0 1 |
 | `bus.audio.out` |  | v | meerkanaals: kanaal k van de ingang naar audio-uitgang argument k, bijv. bus.audio.out 0 1 |
 | `midi.cc` |  | ch = 1, cc = 1 | MIDI controller cc op kanaal ch (1..16): laatste waarde, 0..1 (0 voor de eerste ontvangst) |

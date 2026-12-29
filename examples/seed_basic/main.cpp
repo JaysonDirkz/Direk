@@ -1,5 +1,5 @@
 // Voorbeeld: Engine in een libDaisy-project (Daisy Seed).
-//   - audio: 2 ingangen/2 uitgangen van de codec naar graph-kanaal 0/1; kanalen 2..9 zijn voor jouw eigen hardware
+//   - audio: 2 ingangen/2 uitgangen van de codec naar graph-kanaal 0/1. Eigen hardware met meer kanalen: maak een eigen board.json
 //   - patchen: de node-editor op de PC praat via de USB-poort (CDC, de gewone Micro-USB van de Seed)
 //   - MIDI: UART-MIDI (rx = D14, tx = D13 op de Seed) gaat door de graph; learn werkt vanuit de editor (toets L)
 //   - pinnen: digital.in/out (D0..D30) en analog.in/out, behalve wat hier in gebruik is (D13 en D14 voor MIDI)
@@ -52,14 +52,11 @@ static direk::FlashStore<4096> store(qspi, 0);     // QSPI-sectoren van 4 kB; de
 
 // ---- audio ---------------------------------------------------------------------------------------------------------------
 static constexpr size_t kBlock = 48;
-static float extraOut[direk::kAudioOut][kBlock];   // uitgangen 2..9: hier eindigen ze (sluit je eigen DAC/codec hier op aan)
+static_assert(direk::kAudioIn == 2 && direk::kAudioOut == 2, "bouw met het bord targets/daisy/boards/seed (zie de Makefile)");
 
 static void AudioCallback(AudioHandle::InputBuffer in, AudioHandle::OutputBuffer out, size_t size) {
-  const float* inp[direk::kAudioIn] = {in[0], in[1]};   // ingangen 2..9: nullptr = stilte (of jouw eigen ADC-buffers)
-  float* outp[direk::kAudioOut];
-  for (int c = 0; c < direk::kAudioOut; c++) outp[c] = extraOut[c];
-  outp[0] = out[0];
-  outp[1] = out[1];
+  const float* inp[direk::kAudioIn] = {in[0], in[1]};
+  float* outp[direk::kAudioOut] = {out[0], out[1]};
   host.audio(inp, outp, size);                  // MIDI in, het blok (cpu-meting, overbelastingsmodi uit de editor), MIDI uit
 }
 
@@ -75,8 +72,9 @@ int main() {
   host.setClock(Ticks, System::GetTickFreq() / 1000000);
   midi.Init(UartHandler::Config::Peripheral::USART_1, seed::D13, seed::D14);   // tx, rx
   host.setMidi(&midi);
-  gpio.reserve(13); gpio.reserve(14);           // de UART van MIDI
+  for (uint8_t p : direk::board::kReserved) gpio.reserve(p);   // de UART van MIDI
   graph.setGpio(&gpio);
+  graph.setBoard(direk::board::kJson, sizeof direk::board::kJson - 1);   // de app ziet zo welk bord dit is
   store.begin(graph);                           // de bewaarde patch terugladen (voor de audio start)
 
   hw.usb_handle.Init(UsbHandle::FS_INTERNAL);

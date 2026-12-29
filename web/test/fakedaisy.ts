@@ -1,7 +1,7 @@
 /** Een nagemaakte Daisy in de browser, als seriele poort: bewaart programma, cellen en meta zoals de firmware en antwoordt op PING en DUMP.
  *  Hij rekent niet: de test zet zelf waarden in de cellen. Met een patch erop om elke soort bediening te proberen. */
 import {
-  CMD, cobsDecode, crc32, crc8, Device, DUMP_CELLS, DUMP_END, DUMP_HEAD, DUMP_META, DUMP_PROG, encodeFrame, EVT, Graph, LIM, packPatch, PATCH_OFF, SPEC, viewOf, type Arg, type GNode, type Pong,
+  BOARDS, CMD, cobsDecode, crc32, crc8, Device, DUMP_CELLS, DUMP_END, DUMP_HEAD, DUMP_META, DUMP_PROG, encodeFrame, EVT, Graph, LIM, packPatch, PATCH_OFF, SPEC, viewOf, type Arg, type GNode, type Pong,
 } from "../src/core";
 
 const u16 = (v: number) => [v & 255, (v >> 8) & 255], u32 = (v: number) => [...u16(v & 0xffff), ...u16(v >>> 16)];
@@ -14,7 +14,7 @@ export class FakeDaisy extends EventTarget {
   plugged = true; busy = false; lose = 0;              // lose: zoveel volgende DUMP-berichten kwijtraken
   opens = 0;
   touched = 0;                                         // SAVE en META_WRITE
-  rate = 48000; block = 48; usb = [0, 0]; ovl = 0; div = 100; flags = 2 | 4 | 8 | 16;      // instellingen
+  rate = 48000; block = 48; usb = [0, 0]; ovl = 0; div = 100; flags = 2 | 4 | 8 | 16 | 32;      // instellingen
   learning = 0; profiling = 0;                         // de laatste LEARN en PROFILE
   saves = 0; failSave = false;                         // hoe vaak er bewaard is; failSave: het lukt niet
   private kept: Pick<FakeDaisy, "prog" | "plen" | "watch" | "ctrl" | "cells" | "meta" | "rate" | "block" | "usb" | "ovl" | "div"> | null = null;
@@ -59,6 +59,7 @@ export class FakeDaisy extends EventTarget {
     this.plug();
   }
   // ---- firmware-update (core/Update.h) ----
+  describes: unknown = BOARDS["dxc-mother"]; loseBoard = 0;      // wat hij over zijn bord vertelt; zoveel stukken daarvan kwijtraken
   version = 1; board = "proefbord"; proto = SPEC.protocol_version;
   canUpdate = true;                                    // false: firmware van voor de updates
   flash = new Uint8Array(256 * 1024).fill(255);        // de vakken met bewaarde patches
@@ -127,7 +128,10 @@ export class FakeDaisy extends EventTarget {
     if ([CMD.SAVE, CMD.META_WRITE].includes(cmd)) this.touched++;
     if (cmd === CMD.RESET) { this.wipes++; this.prog.fill(0); this.cells.fill(0); this.plen = this.watch = this.ctrl = 0; }
     if (cmd === CMD.PING) { this.report(); this.send(EVT.PONG, this.pong()); this.report(); }        // (hij meldt zijn waarden de hele tijd)
-    else if (cmd === CMD.MEM_WRITE) for (let i = 0; i < (p[2] & 127); i++) this.cells[v.getUint16(0, true) + i] = v.getFloat32(3 + 4 * i, true);
+    else if (cmd === CMD.BOARD) {
+      const all = new TextEncoder().encode(JSON.stringify(this.describes)), at = v.getUint16(0, true);
+      if (this.loseBoard > 0) this.loseBoard--; else this.send(EVT.BOARD, [...u16(at), ...u16(all.length), ...all.subarray(at, at + 128)]);
+    } else if (cmd === CMD.MEM_WRITE) for (let i = 0; i < (p[2] & 127); i++) this.cells[v.getUint16(0, true) + i] = v.getFloat32(3 + 4 * i, true);
     else if (cmd === CMD.PROG_WRITE) this.prog.set(p.subarray(2), v.getUint16(0, true));
     else if (cmd === CMD.PROG_COMMIT) [this.plen, this.watch, this.ctrl] = [0, 2, 4].map((i) => v.getUint16(i, true));
     else if (cmd === CMD.META_WRITE) this.meta.set(p.subarray(2), v.getUint16(0, true));

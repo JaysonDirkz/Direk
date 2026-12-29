@@ -1,6 +1,7 @@
 """Systeemtest voor de Daisy-bibliotheek: echte C++-kern (op de PC) gestuurd met de echte Python-compiler en het v7-protocol.
 Draaien:  python3 test/test_daisy.py
 """
+import json
 import math
 import random
 import struct
@@ -1168,6 +1169,41 @@ def test_gpio():
     ok("gpio: een pin die van de firmware is: BAD_IMM", any(e[0] == proto.SPEC["errors"]["BAD_IMM"] for e in h.of("ERROR")), str(h.of("ERROR")))
 
 
+def test_board():
+    """Een kanaal dat het bord niet heeft is stil, per blok en per sample, en zit een ander kanaal niet in de weg; BOARD geeft de beschrijving in stukken."""
+    for defs, nin, nout in (((), 10, 10), (("DIREK_NADC=2", "DIREK_NDAC=2"), 2, 2), (("DIREK_NADC=4", "DIREK_NDAC=1"), 4, 1)):
+        for island in (False, True):
+            g = Graph(); last, gone = g.add_node("audio.in", [nin - 1]), g.add_node("audio.in", [nin])
+            mix = g.add_node("+", []); g.connect(last, mix, 0); g.connect(gone, mix, 1)
+            if island:                                       # feedback: dan rekent alles per sample
+                fb, z = g.add_node("+", []), g.add_node("z", []); g.connect(mix, fb, 0); g.connect(fb, z, 0); g.connect(z, fb, 1)
+                back = g.add_node("-", []); g.connect(fb, back, 0); g.connect(z, back, 1); mix = back
+            for ch in (nout, nout - 1, 31):
+                g.connect(mix, g.add_node("audio.out", [ch]), 0)
+            h, dev, c = setup(g, Harness7(defs=defs)); h.adc(nin - 1, [0.5]); h.usb(0, [0.9])
+            for usb in (0, 1):                               # met USB-audio staan er meer kanalen achter: daar mag het niet terechtkomen
+                h.cmd(f"USBDECL {usb}"); h.out = [[] for _ in range(nout)]; y = h.run(96)
+                want = [[0.0] * 96] * (nout - 1) + [[0.5] * 96]
+                ok(f"bord {nin}/{nout}, per sample {island}, usb {usb}: alleen de laatste uitgang klinkt", not h.errors() and [[round(v, 4) for v in x] for x in y[:nout]] == want and not any(map(any, y[nout:])), str((h.errors(), [x[:3] for x in y])))
+            h.events.clear(); h.cmd("POLL 100000"); a = proto.decode_activity(h.of("ACTIVITY")[-1])
+            ok(f"bord {nin}/{nout}: ACTIVITY heeft zoveel kanalen", (len(a["in"]), len(a["out"])) == (nin, nout) and a["in"][-1] == 127 and a["out"][-1] == 127, str(a))
+            h.close()
+    h = Harness7(); _, p = connect(h)
+    h.send(proto.msg_board(0))
+    ok("zonder setBoard: geen vlag, en BAD_CMD", not p["flags"] & 32 and ("BAD_CMD", proto.CMD["BOARD"]) in h.errors(), str(h.errors()))
+    want = json.dumps(proto.BOARD, ensure_ascii=False); h.cmd("BOARD " + want); _, p = connect(h); got = b""
+    ok("met setBoard: PONG-vlag bit 5", p["flags"] & 32)
+    while True:
+        h.events.clear(); h.send(proto.msg_board(len(got))); at, total, part = proto.decode_board(h.of("BOARD")[-1])
+        if at != len(got) or not part: break
+        got += part
+        if len(got) >= total: break
+    ok("BOARD: de hele beschrijving", got.decode() == want and total == len(want.encode()), got)
+    h.events.clear(); h.send(proto.msg_board(total)); h.send(proto.encode_frame(proto.CMD["BOARD"], b"\0"))
+    ok("BOARD: voorbij het einde, en een halve vraag", h.errors() == [("BAD_VALUE", total), ("BAD_LEN", 0)], str(h.errors()))
+    h.close()
+
+
 def test_curve():
     """Kromme en stapgrootte van slider en knob gelden ook voor MIDI: lo + (hi - lo) * t^kromme, dan hele stappen vanaf lo."""
     for name, args, val, want in (("slider", [0, 10, 2], 127, 10), ("slider", [0, 10, 2], 64, 10 * (64 / 127) ** 2), ("knob", [0, 10, 1, 3], 127, 9), ("knob", [0, 10, 1, 3], 60, 6),
@@ -1269,10 +1305,10 @@ def test_patching():
     o = h.run(4)
     ok("oude programma draait door", o[1][0] != 0 and close(o[1][1], 2 * o[0][1], 1e-5), str(o[0][:2]))
     h.events.clear()
-    # adc 10 bestaat niet
-    h.send(proto.msg_prog_write(0, bytes([proto.SPEC["nodes"][[n["name"] for n in proto.SPEC["nodes"]].index("audio.in")]["id"], 0, 0, 0x7F, 10])))
+    # adc 32 bestaat op geen enkel bord
+    h.send(proto.msg_prog_write(0, bytes([proto.SPEC["nodes"][[n["name"] for n in proto.SPEC["nodes"]].index("audio.in")]["id"], 0, 0, 0x7F, 32])))
     h.send(proto.msg_prog_commit(5, 0))
-    ok("adc 10: BAD_IMM", ("BAD_IMM", 0) in h.errors(), str(h.errors()))
+    ok("adc 32: BAD_IMM", ("BAD_IMM", 0) in h.errors(), str(h.errors()))
     h.events.clear()
     h.send(proto.msg_prog_commit(proto.SPEC["limits"]["prog_bytes"] + 1, 0))
     ok("te groot: TOO_BIG", any(e[0] == "TOO_BIG" for e in h.errors()), str(h.errors()))
@@ -3288,7 +3324,7 @@ def test_update():
 
 
 def main():
-    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

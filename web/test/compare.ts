@@ -100,7 +100,7 @@ const pong = (p: Any) => ({ ...p, ...(p.supported ? { supported: [...p.supported
 const PROTO: Record<string, (...a: Any[]) => Any> = {
   crc8: (b) => D.crc8(bytes(b)), encode_frame: (c, b) => D.encodeFrame(c, bytes(b)), cobs_decode: (b) => D.cobsDecode(bytes(b)), to_raw: D.toRaw, mem_write: D.msgMemWrite,
   prog_write: (o, b) => D.msgProgWrite(o, bytes(b)), prog_commit: D.msgProgCommit, meta_write: (o, b) => D.msgMetaWrite(o, bytes(b)), learn: D.msgLearn, settings: D.msgSettings,
-  dump: D.msgDump, overload: D.msgOverload, audio: D.msgAudio, usb_audio: D.msgUsbAudio, profile: D.msgProfile, save: D.msgSave, reset: D.msgReset, ping: D.msgPing,
+  dump: D.msgDump, overload: D.msgOverload, audio: D.msgAudio, usb_audio: D.msgUsbAudio, profile: D.msgProfile, board: D.msgBoard, save: D.msgSave, reset: D.msgReset, ping: D.msgPing,
   d_cells: (b) => D.decodeCells(bytes(b)), d_error: (b) => D.decodeError(bytes(b)), d_stats: (b) => D.decodeStats(bytes(b)), d_activity: (b) => D.decodeActivity(bytes(b)),
   d_learned: (b) => D.decodeLearned(bytes(b)), d_committed: (b) => D.decodeCommitted(bytes(b)), d_profile: (b) => D.decodeProfile(bytes(b)), d_pong: (b) => pong(D.decodePong(bytes(b))),
 };

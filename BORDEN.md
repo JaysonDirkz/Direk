@@ -1,0 +1,125 @@
+# Bordbeschrijvingen en voorbeeldpatches
+
+Status: stap 1 is gebouwd (protocol 45), stap 2 t/m 4 nog niet.
+
+## Doel
+- Elk bord vertelt zelf wat het is: naam, audiokanalen, pinnen en mogelijkheden. De app weet niets meer van een bepaald bord.
+- Een bord toevoegen = een `board.json` en een kleine `main.cpp`. Geen wijziging in `core/`, `shared/` of `web/`.
+- Je kunt zonder aangesloten apparaat een patch maken voor een gekozen bord.
+- Het kost geen cpu op de Daisy: alles ligt vast bij het compileren.
+
+## Wat er voor stap 1 vastlag
+
+| Wat | Waar | Probleem |
+|---|---|---|
+| 10 audio in, 10 uit | `shared/nodes.json` (`io`) | een Daisy Seed heeft er 2; de andere 8 bestaan in de app wel, maar doen niets |
+| `ac.in`/`ac.out` = kanaal 0 en 1, `dc.in`/`dc.out` = kanaal 2 en verder | `web/src/core/nodespec.ts`, `editor/nodespec.py` | dat is de indeling van de DXC Mother |
+| pinnen: P-nummer, D-naam, analoge pinnen | `web/src/core/pins.ts`, `nodes.json` | dat is de Daisy Seed |
+| pinnen die het bord zelf gebruikt | `kOwnPins` in `main.cpp` | de app weet dat een pin bezet is, maar niet waarvoor |
+
+Limieten, geheugen, ondersteunde nodes, samplerates en vrije pinnen meldt het apparaat al wel (`PONG`).
+
+## De beschrijving
+Een bestand per bord, naast zijn firmware. Een bord op een Daisy Seed neemt de pinnen over met `module`.
+
+```json
+{
+  "id": "dxc-mother",
+  "name": "DXC Mother",
+  "module": "daisy-seed",
+  "audio": {
+    "in":  [{ "count": 2, "coupling": "ac", "label": "Seed" }, { "count": 8, "coupling": "dc", "label": "Mother" }],
+    "out": [{ "count": 2, "coupling": "ac", "label": "Seed" }, { "count": 8, "coupling": "dc", "label": "Mother" }],
+    "rates": [16000, 32000, 48000, 96000],
+    "blocks": [8, 128]
+  },
+  "reserved": { "MIDI": [5, 6], "I2C naar de codecs": [11, 12], "audio naar de codecs": [24, 25, 26, 27, 28] },
+  "features": ["midi", "usb_audio", "save", "update"]
+}
+```
+
+- `id` is dezelfde naam als in `FirmwareId`: zo horen beschrijving, firmware en update bij elkaar.
+- `module` wijst naar `daisy-seed.json`: elk pootje met zijn P-nummer, D-naam en of het analoog in of uit kan.
+- `reserved` geeft de reden, voor een duidelijke melding: "P7 kan niet: gebruikt voor MIDI".
+- `features` beschrijft het bord voor als er niets is aangesloten. Met een apparaat eraan telt wat `PONG` meldt.
+
+## Hoe het bij de firmware en de app komt
+`tools/gen_board.py` maakt van `board.json` een header voor de firmware:
+1. **Constanten:** het aantal kanalen (`DIREK_NADC`, `DIREK_NDAC`), de samplerates en de bezette pinnen. `kOwnPins` en `kRates` in `main.cpp` vervallen.
+2. **De beschrijving zelf**, als compacte tekst van naar schatting 1 kB, al samengevoegd met de module.
+
+Het bericht `BOARD` vraagt die tekst op na de `PONG`. De app gebruikt dus **altijd wat het apparaat stuurt**, ook voor een bord dat hij nooit gezien heeft.
+De beschrijvingen uit deze repository zitten ook in de app (`shared/boards.json`), voor als er niets is aangesloten.
+
+`board.h` en `shared/boards.json` staan in git, zodat bouwen zonder Python kan; CI controleert of ze bijgewerkt zijn.
+Voor een eigen bord buiten deze repository: `py -3 tools/gen_board.py pad/board.json`.
+
+Een doel zonder vaste kanalen, zoals later de browser-host, stuurt zijn beschrijving pas als hij weet welke geluidskaart er is.
+
+## In de app
+- **Niets aangesloten:** in het venster Daisy kies je een bord. Standaard het laatst gebruikte, de eerste keer de Daisy Seed.
+- **Wel aangesloten:** het apparaat bepaalt het bord; de keuze is dan alleen te lezen.
+- **De patch onthoudt zijn bord** (`"board": "dxc-mother"` in het bestand). Openen zonder apparaat kiest dat bord.
+- **De keuzelijst** toont alleen kanalen en pinnen die er zijn, met hun label: `audio.in 2` "Mother 1".
+- `ac.*` en `dc.*` volgen uit `coupling`. Heeft een bord geen DC-kanalen, dan staan `dc.in` en `dc.out` niet in de lijst.
+
+### Een patch van een ander bord
+Er verdwijnt nooit iets uit de patch.
+- **Audiokanaal dat er niet is:** de patch draait; een ingang geeft stilte, een uitgang doet niets, en de box krijgt een oranje streepjesrand.
+- **Pin die er niet is of bezet is:** een fout bij de box, zoals nu. Een verkeerde pin aansturen kan hardware beschadigen.
+
+## Mappen
+```
+targets/daisy/
+  daisy-seed.json          de pinnen van de module
+  platform/                nu platform/daisy
+  boards/
+    seed/                  nu examples/seed_basic
+      board.json  main.cpp  Makefile  examples/
+    dxc-mother/
+      board.json  main.cpp  Makefile  examples/  bench/
+examples/                  patches die op elk bord werken
+```
+
+## Seed-firmware
+De Seed-firmware bouwt in CI, maar is nog nooit op hardware getest en mist de update vanuit de app (`Updater`) en USB-audio. Voor een volwaardig bord komen die erbij.
+Daarna gaat hij als tweede firmware mee op de website.
+
+## Voorbeeldpatches
+De meeste voorbeelden gebruiken alleen `audio.in/out 0` en `1` en werken dus op elk bord. Per bord komen er een paar bij voor wat alleen daar kan.
+In de app staan ze onder Voorbeelden; openen maakt een kopie en stuurt nog niets naar de Daisy. In elke patch staat uitleg als commentaar.
+
+| Voor elk bord | Laat zien |
+|---|---|
+| 1. Eerste geluid | oscillator, knop, slider, meter, commentaar |
+| 2. Bediening | alle knoppen en schuiven, ook als matrix, met kromme, stappen en eigen naam; MIDI-learn |
+| 3. Rekenen | operatoren, expressies, `lookup`, `scale`, `selector` en `gate`, parameters |
+| 4. Synth | MIDI-noten, envelope, filter, pitchbend |
+| 5. Meerstemmig | `for`, `midi.keys`, bussen |
+| 6. Drums en sequencer | block-rate, tellers, matrix als patroon, MIDI-klok, DaisySP-drums |
+| 7. Effecten | audio-ingang, delay, feedback met `z`, DaisySP-effecten |
+| 8. Sampler | `buffer`, `bank`, `read`, `write`, looper, granular |
+| 9. Snaren en ruis | physical modeling, ruisbronnen |
+| 10. Modules | modules met eigen parameters, `if` die cpu spaart |
+| 11. MIDI uit | noten, cc, nrpn, sysex |
+
+| Alleen op | Laat zien |
+|---|---|
+| Daisy Seed | knop, potmeter en led op de pinnen (`digital.*`, `analog.*`) |
+| DXC Mother | mixer met 10 kanalen (`bus.audio.*`) |
+| DXC Mother | CV in en uit (`dc.*`) en de vrije pinnen |
+| DXC Mother | geluidskaart voor de computer (`usb.*`) |
+
+**CI bewaakt ze.** Elk voorbeeld moet compileren voor elk bord waar het bij hoort, en in de kern een paar seconden draaien zonder ongeldige waarden.
+Een tweede controle eist dat **elke node die je kunt plaatsen in minstens een voorbeeld zit**. Een nieuwe node zonder voorbeeld maakt CI dus rood.
+
+## Stappen
+Elke stap is een eigen pull request. `main` gaat meteen live, dus elke stap moet op zichzelf werken.
+1. **Beschrijving en protocol 45:** `board.json`, `gen_board.py`, `BOARD`, en de app en Python-compiler die hem gebruiken. Firmware 5 voor de DXC Mother, eerst op de Daisy testen.
+2. **Bord kiezen zonder apparaat**, en het bord in het patchbestand.
+3. **Mappen en Seed-firmware:** verhuizen, `Updater` en USB-audio erbij, testen op hardware, op de website.
+4. **Voorbeeldpatches** met de twee controles in CI, en het menu Voorbeelden.
+
+## Besloten
+- Een audiokanaal dat het bord niet heeft is stil, met een markering (2026-12-29).
+- De Seed-firmware wordt in stap 3 getest op een losse Daisy Seed; pas daarna komt hij op de website (2026-12-29).
