@@ -18,9 +18,9 @@ def f32(x):
 
 
 def daisysp_dir():
-    """De DaisySP-bron (map met Source/daisysp.h): $DAISYSP_DIR, DaisySP naast deze repository, of de submodule; None als hij er niet is."""
+    """De DaisySP-bron (map met Source/daisysp.h): $DAISYSP_DIR of de submodule; None als hij er niet is."""
     import os
-    for d in (os.environ.get("DAISYSP_DIR"), ROOT.parent / "DaisySP", ROOT / "third_party" / "DaisySP"):
+    for d in (os.environ.get("DAISYSP_DIR"), ROOT / "third_party" / "DaisySP"):
         if d and (Path(d) / "Source" / "daisysp.h").is_file():
             return Path(d)
     return None

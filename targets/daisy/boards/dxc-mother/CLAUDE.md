@@ -37,16 +37,16 @@ DEBUG=1 make                  # debug build
 
 ## Dependencies
 
-Paths are relative to the root of this repository. libDaisy and DaisySP next to the repository go first; otherwise the submodules in `third_party/`:
+Paths are relative to the root of this repository. libDaisy and DaisySP are the pinned submodules in `third_party/` (another copy: `make LIBDAISY_DIR=...`):
 `git submodule update --init third_party/libDaisy-dxc third_party/DaisySP`, and then in `third_party/libDaisy-dxc`:
 `git submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library`.
 
 | What | Where | Notes |
 |---|---|---|
-| libDaisy (**modified**) | `../libDaisy` or `third_party/libDaisy-dxc` | The fork `JaysonDirkz/libDaisy`, branch `TDM_multichannel_audio`, based on libDaisy v9: SAI2 TDM support in `src/per/sai.*`, both SAIs combined in one audio callback (`src/hid/audio.cpp`), and the board headers. Stock libDaisy (`third_party/libDaisy`) **won't compile** this firmware. Rebuild after updating |
+| libDaisy (**modified**) | `third_party/libDaisy-dxc` | The fork `JaysonDirkz/libDaisy`, branch `TDM_multichannel_audio`, based on libDaisy v9: SAI2 TDM support in `src/per/sai.*`, both SAIs combined in one audio callback (`src/hid/audio.cpp`), and the board headers. Stock libDaisy (`third_party/libDaisy`) **won't compile** this firmware. Rebuild after updating |
 | Board support `DaisyDxcMother` | `src/daisy_dxc_mother.h` in that fork | Seed init, I2C codec register tables, SAI2 8-ch TDM config |
 | UART MIDI | `platform/daisy/DaisyMidiUart.h` | `direk::DaisyMidiUart`, a `direk::MidiPort` for `direk::Host` on libDaisy's `UartHandler`: DMA circular RX into a ring, TX ring pushed without waiting into the UART's 16-byte FIFO, and its own restart of the DMA reception after a receive error |
-| DaisySP | `../DaisySP` or `third_party/DaisySP` | Must be on **master**, not the tag `v1.0.0`: `EngineDaisySP.cpp` needs `LadderFilter` and `PitchShifter::Process(const float&)`. Rebuild after updating |
+| DaisySP | `third_party/DaisySP` | Must be on **master**, not the tag `v1.0.0`: `EngineDaisySP.cpp` needs `LadderFilter` and `PitchShifter::Process(const float&)`. Rebuild after updating |
 | Node definitions | `shared/nodes.json` | Single source of truth; see the `CLAUDE.md` in the root |
 
 ## Hardware / audio layout

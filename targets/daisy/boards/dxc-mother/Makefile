@@ -1,10 +1,11 @@
 # Project Name
 TARGET = main
 
-# Library Locations: libDaisy (de fork met het DXC Mother-board) en DaisySP naast de Direk-repository, anders de submodules in third_party/
+# Library Locations: de vaste versies in third_party/ (submodules): libDaisy (de fork met het DXC Mother-board) en DaisySP.
+# Een eigen werkkopie proberen: make LIBDAISY_DIR=C:/dev/libDaisy
 DIREK_DIR = ../../../..
-LIBDAISY_DIR ?= $(DIREK_DIR)/$(if $(wildcard $(DIREK_DIR)/../libDaisy/src/daisy_dxc_mother.h),../libDaisy,third_party/libDaisy-dxc)
-DAISYSP_DIR ?= $(DIREK_DIR)/$(if $(wildcard $(DIREK_DIR)/../DaisySP/Source/daisysp.h),../DaisySP,third_party/DaisySP)
+LIBDAISY_DIR ?= $(DIREK_DIR)/third_party/libDaisy-dxc
+DAISYSP_DIR ?= $(DIREK_DIR)/third_party/DaisySP
 
 # Sources
 CPP_SOURCES = \

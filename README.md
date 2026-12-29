@@ -31,7 +31,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `test/`: de kern op de PC getest tegen een Python-referentie (`test_daisysp.py`: de DaisySP-nodes), en de webpagina (`test_web.py`, `web/test/`)
 
 Gebruik je Direk in een eigen project, dan levert dat project libDaisy (en eventueel DaisySP) en verwijst het naar `core/`. De submodules in `third_party/`
-(gewone libDaisy, de libDaisy voor de DXC Mother, en DaisySP) zijn alleen voor de tests, `examples/` en `targets/`; staan ze naast deze repository, dan heb je de submodules niet nodig.
+(gewone libDaisy, de libDaisy voor de DXC Mother, en DaisySP) zijn alleen voor de tests, `examples/` en `targets/`.
 
 ## Starten
 1. Bouw en flash een firmware die `core/` gebruikt (bijv. `examples/seed_basic/`, of je eigen project)
@@ -59,7 +59,7 @@ Verandert de firmware, verhoog dan in dezelfde wijziging de versie in `FirmwareI
 ### Firmware bijwerken
 De webpagina kan firmware meenemen en die op de Daisy zetten:
 
-    py -3 tools/build_web.py --firmware targets/daisy/boards/dxc-mother/build/main.bin --bootloader ../libDaisy/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
+    py -3 tools/build_web.py --firmware targets/daisy/boards/dxc-mother/build/main.bin --bootloader third_party/libDaisy-dxc/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
 
 (met `--site` erbij voor de website; `--firmware` mag vaker, een per bord). Heeft de Daisy een lagere versie van hetzelfde bord, dan verschijnt de knop
 Installeer nieuwe firmware. In het venster Daisy staat bij Versies of alles bij is. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
@@ -564,7 +564,7 @@ een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patc
 ## Tests
 Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
 
-- `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR`, naast deze repository of in `third_party/`), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
+- `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR` of in `third_party/`), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
 - `python3 test/test_usb_audio.py`: USB-audio zonder hardware: de descriptors, en een minuut geluid met verschillende klokken en blokken zonder gat of sprong
 - `python3 test/test_daisy.py`: de bibliotheek (`test/harness7.cpp`, per sample, `test/sim7.py` met float-referenties): elke node tegen de referentie, audio in/uit, bus.audio.in/out, GPIO, kromme en stap, MIDI in/uit, learn,
   hot-patch, ongeldige programma's, programma > 255 bytes, u16-celadressen, opslaan/herstarten, dump -> adopt, CELLS bij een volle buffer. Vereist een `g++` voor de PC (niet de ARM-g++).

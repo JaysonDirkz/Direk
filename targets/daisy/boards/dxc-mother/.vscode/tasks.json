@@ -101,7 +101,7 @@
       "command": "make",
       "label": "build_libdaisy",
       "options": {
-        "cwd": "${workspaceFolder}/../../../../../libDaisy/"
+        "cwd": "${workspaceFolder}/../../../../third_party/libDaisy-dxc/"
       },
       "problemMatcher": [
         "$gcc"
@@ -112,7 +112,7 @@
       "command": "make",
       "label": "build_daisysp",
       "options": {
-        "cwd": "${workspaceFolder}/../../../../../DaisySP/"
+        "cwd": "${workspaceFolder}/../../../../third_party/DaisySP/"
       },
       "problemMatcher": [
         "$gcc"
