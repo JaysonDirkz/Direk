@@ -1,6 +1,6 @@
 """Het bestandsformaat van Direk (.direk): JSON met een box en een draad per regel. Zonder GUI.
 
-    {"format": "direk", "version": 7, "update_hz": 10,
+    {"format": "direk", "version": 7, "board": "dxc-mother", "update_hz": 10,
      "nodes": [
       {"id": 1, "type": "audio.in", "args": [0], "pos": [40, 20]},
       {"id": 2, "type": "module", "args": ["echo"], "pos": [40, 80], "params": {"fb": 0.5}, "state": {"4": {"val": 0.7}}},
@@ -11,6 +11,8 @@
      "subs": {
       "echo": {"nodes": [...], "wires": [...]}}}
 
+- "board" is het id van het bord waar de patch voor is ("dxc-mother", zie shared/boards.json). De app schrijft het er altijd bij; staat het er
+  niet (een module), of kent de app het niet, dan blijft het gekozen bord staan.
 - Bovenaan kunnen ook "samplerate" en "blocksize" staan (staan ze er niet: 48000 en 48), en "usb_in" en "usb_out"
   (kanalen USB-audio; staan ze er niet: uit).
 - Een box: "id", "type" (de Direk-naam uit nodes.json, dus los van hoe de editor hem toont), "args" (getal, tekst, null = lege
@@ -162,6 +164,8 @@ def encode(data):
     """Graph.to_dict() (eventueel met update_hz) -> de dict van het bestand."""
     enc = _Encoder()
     out = {"format": FORMAT, "version": VERSION}
+    if data.get("board"):
+        out["board"] = data["board"]
     for k in SETTINGS:
         if data.get(k) is not None:
             out[k] = data[k]
@@ -195,7 +199,7 @@ def dumps(data):
 
 def file_text(f):
     """De dict van een bestand -> zijn tekst."""
-    head = ", ".join(f"{_line(k)}: {_line(f[k])}" for k in ("format", "version") + SETTINGS if k in f)
+    head = ", ".join(f"{_line(k)}: {_line(f[k])}" for k in ("format", "version", "board") + SETTINGS if k in f)
     text = "{" + head + ",\n" + _graph_text(f, " ")
     if "subs" in f:
         text += ',\n "subs": {' + ",".join(f'\n  {_line(k)}: {{\n{_graph_text(g, "   ")}}}' for k, g in f["subs"].items()) + "}"
@@ -404,6 +408,8 @@ def decode(f):
         out = _Decoder(subs).graph(f, "de patch")
     except RecursionError:
         raise PatchFileError("de patch is te diep genest")
+    if isinstance(f.get("board"), str) and f["board"]:
+        out["board"] = f["board"]
     for k in SETTINGS:
         if _is_num(f.get(k)):
             out[k] = f[k]

@@ -92,7 +92,7 @@ async function main(page: string, script: string, shots?: string) {
     await b.mouse("Moved", ...to);
     await b.mouse("Released", ...to);
     check("de browser laat de muis los onder het slepen", (await wires()) === 2, await wires());
-    const built = await js<string>("direk.patchText()");
+    const built = (await js<string>("direk.patchText()")).replace('"board": "seed"', '"board": "dxc-mother"');     // (de Daisy is een DXC Mother: straks de patch dus ook)
     check("ook zonder Daisy gecontroleerd", await b.until("direk.session.compiled?.program.length > 0"), await status());
 
     // ---- naar de Daisy ----

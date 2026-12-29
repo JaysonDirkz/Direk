@@ -1,6 +1,6 @@
 # Bordbeschrijvingen en voorbeeldpatches
 
-Status: stap 1 is gebouwd (protocol 45), stap 2 t/m 4 nog niet.
+Status: stap 1 (protocol 45) en stap 2 zijn gebouwd, stap 3 en 4 nog niet.
 
 ## Doel
 - Elk bord vertelt zelf wat het is: naam, audiokanalen, pinnen en mogelijkheden. De app weet niets meer van een bepaald bord.
@@ -57,9 +57,12 @@ Voor een eigen bord buiten deze repository: `py -3 tools/gen_board.py pad/board.
 Een doel zonder vaste kanalen, zoals later de browser-host, stuurt zijn beschrijving pas als hij weet welke geluidskaart er is.
 
 ## In de app
-- **Niets aangesloten:** in het venster Daisy kies je een bord. Standaard het laatst gebruikte, de eerste keer de Daisy Seed.
-- **Wel aangesloten:** het apparaat bepaalt het bord; de keuze is dan alleen te lezen.
-- **De patch onthoudt zijn bord** (`"board": "dxc-mother"` in het bestand). Openen zonder apparaat kiest dat bord.
+- **Er is één bord:** de patch op het scherm heeft altijd het bord waar je voor werkt.
+- **Niets aangesloten:** in het venster Daisy kies je een bord. Standaard het laatst gebruikte, de eerste keer de Daisy Seed. De samplerates, blokgroottes en USB-audio die je daar
+  kunt kiezen zijn dan die van het bord; een andere waarde die al in de patch staat blijft staan.
+- **Wel aangesloten:** het apparaat bepaalt het bord, ook voor de patch op het scherm (met een melding als die voor een ander bord was); de keuze is dan alleen te lezen.
+- **De patch onthoudt zijn bord** (`"board": "dxc-mother"` in het bestand). Openen zonder apparaat kiest dat bord. In het bestand verandert het pas als je opslaat.
+- **Geen bord in het bestand, of een dat de app niet kent:** het gekozen bord blijft, bij een onbekend bord met een melding.
 - **De keuzelijst** toont alleen kanalen en pinnen die er zijn, met hun label: `audio.in 2` "Mother 1".
 - `ac.*` en `dc.*` volgen uit `coupling`. Heeft een bord geen DC-kanalen, dan staan `dc.in` en `dc.out` niet in de lijst.
 
@@ -121,5 +124,6 @@ Elke stap is een eigen pull request. `main` gaat meteen live, dus elke stap moet
 4. **Voorbeeldpatches** met de twee controles in CI, en het menu Voorbeelden.
 
 ## Besloten
+- De patch en het apparaat hebben nooit een verschillend bord: het apparaat wint (2026-12-29).
 - Een audiokanaal dat het bord niet heeft is stil, met een markering (2026-12-29).
 - De Seed-firmware wordt in stap 3 getest op een losse Daisy Seed; pas daarna komt hij op de website (2026-12-29).

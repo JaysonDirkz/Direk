@@ -173,8 +173,10 @@ ingedrukt altijd de draden).
   plek in de module zelf verandert; alle boxen met dezelfde module krijgen die indeling. Rechtsklik > Bediening weer vanzelf plaatsen haalt dat weer weg. Ctrl+klik
   opent de module. Bij een loop bedien je de box die voor alle kopieen geldt.
 - **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Passend zet alles in beeld.
-- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan), **Bewerken**, **Daisy** (samplerate, blokgrootte, USB-audio, overbelasting, bewaren), Hulp. Daarnaast waar je
+- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan), **Bewerken**, **Daisy** (bord, samplerate, blokgrootte, USB-audio, overbelasting, bewaren), Hulp. Daarnaast waar je
   bent: in een module staat er een knop **Terug**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
+- **Het bord:** in het venster Daisy staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Zonder Daisy kies je het zelf; de lijsten met kanalen, pinnen en samplerates laten dan
+  alleen zien wat dat bord heeft, en een pin die er niet is of bezet is geeft een fout bij de box. De patch onthoudt zijn bord: openen zonder Daisy kiest het weer.
 - **De balk onderin:** peilmeters voor alle audio-ingangen en -uitgangen, lampjes voor MIDI, het laatst ontvangen en verzonden bericht, de belasting en de ruimte op de MCU.
 - **Uitlijnen en verdelen:** rechtsklik op een groep geselecteerde boxes. Sneltoetsen: **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** =
   midden horizontaal / verticaal; **Alt+Shift+H** / **Alt+Shift+V** = horizontaal / verticaal verdelen (vanaf drie boxes).
@@ -183,7 +185,8 @@ ingedrukt altijd de draden).
   een map `subpatchers/` blijft die gebruiken. **Projectmap openen** opent patch en modules; een los bestand kan ook.
 - **Bestandsformaat:** een patch is een `.direk`-bestand: JSON met een box en een draad per regel, dus goed te lezen en met git te
   vergelijken (een box verplaatsen verandert een regel). De inhoud van een module staat er een keer in. Mislukt het opslaan
-  halverwege, dan blijft het oude bestand heel. De vorm staat bovenin [web/src/core/patchfile.ts](web/src/core/patchfile.ts); versie 7 kent ook de eigen namen en
+  halverwege, dan blijft het oude bestand heel. Vooraan staat ook voor welk bord hij is (`"board": "dxc-mother"`).
+  De vorm staat bovenin [editor/patchfile.py](editor/patchfile.py); versie 7 kent ook de eigen namen en
   de plek van bediening in de box van een module, en versie 6 opent gewoon.
 - **Oude patches (`.pd`, `.json`) omzetten:** `py -3 tools/convert_patches.py <map of bestand>` (Windows; elders `python3`). Elke
   `<naam>.pd` krijgt een `<naam>.direk` ernaast, ook in `subpatchers/`; het oude bestand blijft staan. De editor zelf opent alleen `.direk`.

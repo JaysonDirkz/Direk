@@ -520,7 +520,7 @@ def rand_file(r):
     k = min(len(paths), r.randint(0, 2))
     attempt(gr.share_subpatches, g, r.sample(paths, k), r.sample(paths, min(len(paths), r.randint(0, 1))))
     attempt(gr.rename_name, g, r.choice(NAMES), r.choice(["nieuw", "b"]), set(r.sample(NAMES, 2)))
-    d = dict(g.to_dict(), **({"update_hz": 10} if r.random() < .5 else {}), **({"samplerate": 96000, "blocksize": 16, "usb_in": 2, "usb_out": 2} if r.random() < .2 else {}))
+    d = dict(g.to_dict(), **({"update_hz": 10} if r.random() < .5 else {}), **({"samplerate": 96000, "blocksize": 16, "usb_in": 2, "usb_out": 2} if r.random() < .2 else {}), **({"board": r.choice(["seed", "eigen één", ""])} if r.random() < .3 else {}))
     attempt(subfiles.content_hash, g)
     text = pf.dumps(d)
     attempt(pf.loads, text)

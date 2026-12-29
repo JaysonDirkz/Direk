@@ -1,6 +1,6 @@
 /** Bewerken zonder venster: de handelingen op het canvas (web/src/edit), elk met wat eruit moet komen, en daarna lange reeksen willekeurige
  *  handelingen waarbij de patch heel moet blijven. Gebruik: node edit.mjs [aantal reeksen] */
-import { BOARD, BOARDS, channelChoices, flatten, Graph, GraphError, linkKey, LinkSet, portName, portsOf, parseBoard, setBoard, silentChannels, typeOf, unalias, type Board, type Gpio, type GraphDict, type Uid } from "../src/core";
+import { BOARD, BOARDS, channelChoices, Device, dumps, flatten, freePins, loads, Graph, GraphError, linkKey, LinkSet, portName, portsOf, parseBoard, setBoard, silentChannels, typeOf, unalias, type Board, type Gpio, type GraphDict, type Uid } from "../src/core";
 import { splitLabel, suggestions } from "../src/edit/boxes";
 import { Canvas, type Keys } from "../src/edit/mouse";
 import type { Point } from "../src/edit/geometry";
@@ -116,6 +116,16 @@ section("borden", () => {
   setBoard(BOARDS.seed);
   same("Seed: kanalen", [list("audio.out "), list("dc.in ")], [["audio.out 0: Seed 1, AC-gekoppeld", "audio.out 1: Seed 2, AC-gekoppeld"], []]);
   same("Seed: wat er niet is, is stil", ["audio.in 1", "audio.in", "audio.out 2", "dc.in 1", "dc.in", "ac.in 2"].map(at), [[1, []], [undefined, []], [2, [2]], [31, [1]], [31, [1]], [1, []]]);
+  const pinFault = (t: string) => { const c = new Desk(), d = new Device(); c.put_(t, 40, 40); d.gpio = freePins(); try { d.compile(c.root, true); return ""; } catch (e) { return (e as Error).message; } };
+  same("Seed: bezette pinnen, ook zonder apparaat", ["digital.in P14", "digital.in P15", "digital.in P6", "analog.in P22"].map(pinFault), ["digital.in P14: P14 (D13) is niet vrij op Daisy Seed: gebruikt voor MIDI", "digital.in P15: P15 (D14) is niet vrij op Daisy Seed: gebruikt voor MIDI", "", ""]);
+  const free = (t: string) => cv.pinChoices(t, freePins()).map((x) => x[0].split(" ")[1]);
+  same("Seed: alleen vrije pinnen in de lijst", [free("digital.in ").length, free("digital.in ").includes("P14"), free("digital.in ").includes("P6"), free("analog.in ").length], [29, false, true, 12]);
+  setBoard(BOARDS["dxc-mother"]);
+  same("DXC Mother: andere pinnen bezet", ["digital.in P14", "digital.in P6", "analog.in P35"].map(pinFault), ["", "digital.in P6: P6 (D5) is niet vrij op DXC Mother: gebruikt voor MIDI", "analog.in P35: P35 (D28, A11) is niet vrij op DXC Mother: gebruikt voor audio naar de codecs"]);
+  same("DXC Mother: alleen vrije pinnen in de lijst", [free("digital.in ").length, free("analog.in ").length, free("analog.out ").length], [22, 9, 2]);
+  setBoard(BOARDS.seed);
+  const empty: GraphDict = { version: 2, nodes: [], links: [], outlets: [], fixed_delays: [] };
+  same("het bord in het bestand", [dumps({ ...empty, board: "seed", update_hz: 10 }).split("\n")[0], loads(dumps({ ...empty, board: "seed" })).board, loads(dumps(empty)).board], ['{"format": "direk", "version": 7, "board": "seed", "update_hz": 10,', "seed", undefined]);
   check("Seed: dc staat niet in de lijst, ac wel", !suggestions("dc.").some((s) => s[0].startsWith("dc.")) && suggestions("ac.").some((s) => s[0] === "ac.in"), suggestions("dc."));
   const own: Board = { id: "eigen", name: "Eigen bord", audio: { in: [{ count: 12, coupling: "dc", label: "CV" }], out: [{ count: 1, coupling: "ac", label: "Uit" }], rates: [48000], blocks: [48, 48] }, reserved: {}, features: [],
     pins: { legs: [3, 4, 9], analog_in: [1], analog_out: [] } };
@@ -123,6 +133,9 @@ section("borden", () => {
   same("onbekend bord", ["dc.in 12", "audio.in 11", "audio.out 1"].map(at), [[11, []], [11, []], [1, [1]]]);
   same("onbekend bord: pinnen", [cv.pinChoices("digital.out ", null).map((x) => x[0]), cv.pinChoices("analog.in ", null).map((x) => x.join(": ")), cv.pinChoices("analog.out ", null)],
     [["digital.out P3", "digital.out P4", "digital.out P9"], ["analog.in P4: D1, A0"], []]);
+  const gone = new Desk(), far = gone.put_("digital.in P3", 40, 40);
+  gone.graph.node(far).args[0] = 7;                    // (gemaakt voor een bord met meer pinnen)
+  same("onbekend bord: een pin uit een patch voor een ander bord", (() => { const d = new Device(); d.gpio = freePins(); try { d.compile(gone.root, true); return ""; } catch (e) { return (e as Error).message; } })(), "digital.in 7: die pin heeft Eigen bord niet");
   const wrong = (t: string) => { const c = new Desk(); c.newBox(40, 40); return [c.commitEdit(t), c.msg]; };
   same("onbekend bord: een pin die er niet is", wrong("digital.in P8"), [false, "digital.in kan niet op P8; wel op P3 t/m P4 en P9"]);
   for (const [name, part] of [["zonder audio", { audio: undefined }], ["een pin buiten de rij", { pins: { legs: [1], analog_in: [4], analog_out: [] } }], ["vreemde koppeling", { audio: { ...own.audio, in: [{ count: 1, coupling: "x", label: "a" }] } }]] as const) {
