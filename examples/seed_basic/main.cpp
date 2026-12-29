@@ -8,8 +8,8 @@
 // aansluitingen op libDaisy.
 //
 // LET OP: dit voorbeeld is niet op echte hardware getest; de API-namen van libDaisy kunnen per versie verschillen. De
-// bibliotheek zelf (core/) is onafhankelijk van libDaisy en wel op de PC getest. projects/seed_mch_node in de
-// DaisyMultichannel-repository is de geteste firmware met dezelfde Host, FlashStore en DaisyMidiUart.
+// bibliotheek zelf (core/) is onafhankelijk van libDaisy en wel op de PC getest. targets/daisy/boards/dxc-mother
+// is de geteste firmware met dezelfde Host, FlashStore en DaisyMidiUart.
 #include "daisy_seed.h"
 #include "Engine.h"
 #include "Host.h"
