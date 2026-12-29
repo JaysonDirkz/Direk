@@ -1,5 +1,5 @@
 /** De keuzes van het menu Bewerken en van het menu bij rechtsklikken. */
-import { canLabel, typeOf } from "./core";
+import { BOARDS, canLabel, typeOf } from "./core";
 import type { Canvas } from "./edit/mouse";
 import { canUnlearn, learnMode } from "./edit/learnable";
 import { closePanels } from "./panels";
@@ -50,6 +50,14 @@ export function editMenu(cv: Canvas): { items: Choice[]; off: Set<string> } {
 export function fileMenu(folders: boolean): { items: Choice[]; off: Set<string> } {
   const groups = [["file_new"], ["file_open", "file_project"], ["file_save", "file_as", "file_loose"]];
   return { items: groups.flatMap((g, k) => [...(k ? [null] : []), ...g.map(choice)]), off: new Set(folders ? [] : ["file_project", "file_as"]) };
+}
+
+/** Een patch die in de pagina zit (examples/); board: alleen voor dat bord. */
+export interface Example { name: string; board: string | null; data: string }
+/** De voorbeelden, met een streep tussen die voor elk bord en die voor een bepaald bord. Zit er een ander bord aan (device), dan zijn die er niet te openen. */
+export function exampleMenu(all: Example[], device: string | null): { items: Choice[]; off: Set<string> } {
+  const items = all.flatMap((e, k): Choice[] => [...(k && e.board !== all[k - 1].board ? [null] : []), [`voorbeeld:${k}`, e.name, e.board ? BOARDS[e.board]?.name ?? e.board : ""]]);
+  return { items, off: new Set(all.flatMap((e, k) => (e.board && device && e.board !== device ? [`voorbeeld:${k}`] : []))) };
 }
 
 /** Een open menu op het scherm. */

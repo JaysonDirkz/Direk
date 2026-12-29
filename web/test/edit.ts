@@ -1,6 +1,7 @@
 /** Bewerken zonder venster: de handelingen op het canvas (web/src/edit), elk met wat eruit moet komen, en daarna lange reeksen willekeurige
  *  handelingen waarbij de patch heel moet blijven. Gebruik: node edit.mjs [aantal reeksen] */
 import { BOARD, BOARDS, channelChoices, Device, dumps, flatten, freePins, loads, Graph, GraphError, linkKey, LinkSet, portName, portsOf, parseBoard, setBoard, silentChannels, typeOf, unalias, type Board, type Gpio, type GraphDict, type Uid } from "../src/core";
+import { readdirSync, readFileSync } from "node:fs";
 import { splitLabel, suggestions } from "../src/edit/boxes";
 import { Canvas, type Keys } from "../src/edit/mouse";
 import type { Point } from "../src/edit/geometry";
@@ -56,6 +57,21 @@ function keeps(name: string, cv: Desk, f: () => unknown) {
   same(`${name}: opnieuw`, text(cv.root.toDict()), after);
 }
 const section = (name: string, f: () => void) => { try { f(); } catch (e) { bad++; console.log(`FOUT ${name}: ${(e as Error).stack}`); } };
+
+// ---- voorbeelden ----------------------------------------------------------------------------------------------------------------------------
+section("voorbeelden", () => {
+  const dir = "examples", files = readdirSync(dir).filter((f) => f.endsWith(".direk"));
+  check("er zijn voorbeelden", files.length > 10);
+  for (const f of files) {
+    const t = readFileSync(`${dir}/${f}`, "utf8").replaceAll("\r\n", "\n"), data = loads(t), cv = new Desk();
+    check(`${f}: zo schrijft de app hem ook`, dumps(data) === t);
+    setBoard(BOARDS[(data as { board?: string }).board ?? "seed"]);
+    cv.setGraph(Graph.fromDict(data));
+    same(`${f}: niets te melden bij openen`, cv.msg, "");
+    try { new Device().compile(cv.root); } catch (e) { check(f, false, (e as Error).message); }
+  }
+  setBoard(BOARDS["dxc-mother"]);
+});
 
 // ---- namen --------------------------------------------------------------------------------------------------------------------------------
 section("namen", () => {

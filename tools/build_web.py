@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import struct
 import subprocess
 import zlib
@@ -53,12 +54,23 @@ def firmware(images, bootloader):
     return json.dumps(out)
 
 
+def examples():
+    """De voorbeelden (examples/) voor het menu Voorbeelden, als JSON. Het nummer in de bestandsnaam bepaalt de volgorde; eerst die voor elk bord."""
+    out = []
+    folder = os.path.join(ROOT, "examples")
+    for file in sorted(f for f in os.listdir(folder) if f.endswith(".direk")):
+        with open(os.path.join(folder, file), encoding="utf-8") as f:
+            text = f.read()
+        out.append({"name": re.sub(r"^(\w+ )?\d+ ", "", file[:-6]), "board": json.loads(text).get("board"), "data": base64.b64encode(zlib.compress(text.encode(), 9)).decode()})
+    return json.dumps(sorted(out, key=lambda e: e["board"] is not None), ensure_ascii=False)
+
+
 def build(images=(), bootloader=None):
     with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
         page = f.read()
     with open(os.path.join(ROOT, "shared", "DejaVuSansMono.ttf"), "rb") as f:
         font = base64.b64encode(f.read()).decode()
-    for mark, text in (("/*FONT*/", font), ("/*TILES*/", bundle("src/view/tileworker.ts")), ("/*BUNDLE*/", firmware(images, bootloader)), ("/*SCRIPT*/", bundle("src/main.ts"))):
+    for mark, text in (("/*FONT*/", font), ("/*TILES*/", bundle("src/view/tileworker.ts")), ("/*BUNDLE*/", firmware(images, bootloader)), ("/*VOORBEELDEN*/", examples()), ("/*SCRIPT*/", bundle("src/main.ts"))):
         assert page.count(mark) == 1, mark
         page = page.replace(mark, text)
     return page

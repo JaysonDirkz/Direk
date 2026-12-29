@@ -504,7 +504,7 @@ export class Changes extends State {
         const path = todo.pop()!;
         this.within(path, () => {
           n += this.untangle(this.uids(), [], 0);
-          for (const u of this.uids()) if (this.graph.node(u).sub) todo.push([...path, u]);
+          for (const u of this.uids()) if (opens(this.graph.node(u))) todo.push([...path, u]);
         });
       }
       if (n) this.msg = `${many(n, "overlappende box", "overlappende boxen")} uit elkaar gezet (Ctrl+Z zet ze terug)`;

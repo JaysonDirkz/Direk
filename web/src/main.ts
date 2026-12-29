@@ -2,12 +2,12 @@
 import { BOARD, BOARDS, dumps, firstSubs, Graph, GraphError, LIM, loads, setBoard, SETTINGS, sortedJson, SUB_TEXT, subName, subStates, typeOf, type Board, type SubState, type Uid } from "./core";
 import { Canvas } from "./edit/mouse";
 import type { UsbLike } from "./dfu";
-import { Firmware, type Bundle } from "./firmware";
+import { Firmware, inflate, type Bundle } from "./firmware";
 import { Footer } from "./footer";
 import { Hands } from "./hands";
 import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
-import { choice, contextMenu, editMenu, fileMenu, Menu } from "./menu";
+import { choice, contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
 import { DaisyPanel, el, Help, Log, usbFor, usbText } from "./panels";
 import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
 import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
@@ -315,6 +315,7 @@ function run(f: () => unknown) {
 /** Een keuze uit een menu of een sneltoets. */
 function choose(what: string) {
   if (what.startsWith("file_")) return void attempt(() => files(what));
+  if (what.startsWith("voorbeeld:")) return void attempt(() => openExample(examples[Number(what.slice(10))]));
   if (what === "help") return help.toggle();
   if (what === "sub_tofile") return void attempt(subToFile);
   if (what === "learn_one" || what === "unlearn_one") return what === "learn_one" ? learn.start(cv.focus) : run(() => learn.clear(cv.focus));
@@ -356,6 +357,20 @@ $("file").onclick = () => {
   if (cv.edit) run(() => cv.finishEdit(field.text));
   menu.show(items, r.left, r.bottom + 4, off, $("file"));
 };
+const examples = JSON.parse($("voorbeelden").textContent!) as Example[];
+$("examples").onclick = () => {
+  if (menu.open) return menu.close();
+  const r = $("examples").getBoundingClientRect(), { items, off } = exampleMenu(examples, session.can ? BOARD.id : null);
+  if (cv.edit) run(() => cv.finishEdit(field.text));
+  menu.show(items, r.left, r.bottom + 4, off, $("examples"));
+};
+/** Een voorbeeld is een kopie zonder bestand, en gaat pas naar de Daisy als je dat zegt. */
+async function openExample(e: Example) {
+  if (!mayLose()) return;
+  const text = new TextDecoder().decode(await inflate(e.data));
+  project.loose();
+  openText(text, e.name + EXT);
+}
 $("edit").onclick = () => {
   if (menu.open) return menu.close();
   const { items, off } = editMenu(cv), r = $("edit").getBoundingClientRect();

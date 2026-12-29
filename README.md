@@ -18,6 +18,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
   `DaisyUsb.h`, de USB-poort als seriele poort en geluidskaart (`DaisyUsbAudio.h`) tegelijk, `DaisyQspiPause.h`, de flash veilig schrijven,
   `DaisyFirmware.h`, de kleine stukken die elke firmware nodig heeft, en `DaisyApp.h`, dat alles samen een hele firmware maakt. `firmware.mk` is de Makefile van elk bord
 - `targets/daisy/boards/dxc-mother/`: de firmware voor de DXC Mother (10 in, 10 uit, UART-MIDI, USB-audio), met een eigen libDaisy; zie [CLAUDE.md](targets/daisy/boards/dxc-mother/CLAUDE.md)
+- `examples/`: de voorbeeldpatches uit het menu Voorbeelden
 - `targets/daisy/boards/seed/`: de firmware voor een losse Daisy Seed (2 in, 2 uit, UART-MIDI, USB-audio) met de gewone libDaisy; ook het voorbeeld voor een eigen bord
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_board.py`: maakt van elke `targets/*/boards/<bord>/board.json` een `board.h` voor de firmware, en `shared/boards.json` voor de app (zie [BORDEN.md](BORDEN.md))
@@ -177,7 +178,7 @@ ingedrukt altijd de draden).
 - **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Passend zet alles in beeld.
 - **Verbinden** wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
   "Verbonden"; **Verbreken** is een kleine knop helemaal rechts.
-- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan) en **Bewerken** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Daisy** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
+- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan), **Voorbeelden** en **Bewerken** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Daisy** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
   bewaren) en **Hulp** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
   bent: in een module staat er een knop **Terug**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
 - **Het bord:** in het venster Daisy staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Zonder Daisy kies je het zelf; de lijsten met kanalen, pinnen en samplerates laten dan
@@ -185,6 +186,8 @@ ingedrukt altijd de draden).
 - **De balk onderin:** peilmeters voor alle audio-ingangen en -uitgangen, lampjes voor MIDI, het laatst ontvangen en verzonden bericht, de belasting en de ruimte op de MCU.
 - **Uitlijnen en verdelen:** rechtsklik op een groep geselecteerde boxes. Sneltoetsen: **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** =
   midden horizontaal / verticaal; **Alt+Shift+H** / **Alt+Shift+V** = horizontaal / verticaal verdelen (vanaf drie boxes).
+- **Voorbeelden:** patches met uitleg erin, van een eerste toon tot synth, drums, effecten, sampler en MIDI. Je opent een kopie zonder bestand; hij gaat pas
+  naar de Daisy als je op **Naar de Daisy** klikt. Voorbeelden met de naam van een bord erachter werken alleen op dat bord.
 - **Projecten:** een patch staat in een projectmap: `delay/delay.direk` met de map `delay/modules/` ernaast. **Bestand > Opslaan als project** vraagt een map en een
   naam (`delay`) en maakt dat aan. Kies je een bestaande projectmap, dan komt de patch daarin (een project kan meer patches hebben). Een ouder project met
   een map `subpatchers/` blijft die gebruiken. **Projectmap openen** opent patch en modules; een los bestand kan ook.
