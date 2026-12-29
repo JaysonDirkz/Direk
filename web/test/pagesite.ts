@@ -34,6 +34,7 @@ async function one(dir: string, exe: string) {
     // De installatieknop: eerst het echte bericht van de browser, daarna een nagemaakt bericht om de klik te volgen.
     const first = await js<boolean>("document.getElementById('update').hidden"), seen = "!document.getElementById('install').hidden", ask = "(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); window.asked = 0; e.prompt = () => { window.asked++; return Promise.resolve(); }; dispatchEvent(e); return e.defaultPrevented; })()";
     check("de browser biedt installeren zelf aan", await b.until(seen, 10000));
+    await js("addEventListener('beforeinstallprompt', (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true)");      // (de browser kan het intussen nog eens zeggen)
     check("installeren kan: de knop is er", (await js<boolean>(ask)) && (await js<boolean>(seen)));
     await js("document.getElementById('install').click()");
     check("een klik stelt de vraag, een keer", (await js("window.asked")) === 1 && !(await js(seen)));

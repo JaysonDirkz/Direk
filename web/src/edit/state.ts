@@ -33,8 +33,9 @@ export type Drag =
 /** Een losgehaalde draad, om hem zo nodig terug te zetten. */
 export interface Loose { link: Link; out: number; fixed: boolean; block: boolean }
 export type Guide = { up: boolean; at: number; from: number; to: number };
-/** port: de tekst is de naam van deze in- of uitgang van module `of`. */
-export interface Edit { uid: Uid | null; x: number; y: number; text: string; insert: Link | null; port?: { of: Uid; kind: "inlet" | "outlet"; nr: number } }
+/** port: de tekst is de naam van deze in- of uitgang van module `of`. inner: de box zit in deze modules, en wordt van buiten bewerkt; at: waar hij staat.
+ *  name: de tekst is alleen de eigen naam van de box. */
+export interface Edit { uid: Uid | null; x: number; y: number; text: string; insert: Link | null; port?: { of: Uid; kind: "inlet" | "outlet"; nr: number }; inner?: Uid[]; at?: Rect; name?: boolean }
 
 /** Zet de standen van de boxen in `old` over naar dezelfde boxen in `now`. */
 export function keepValues(old: Graph, now: Graph) {
@@ -161,7 +162,7 @@ export class State {
 
   /** De pinnen en pulls die achter een GPIO-node te kiezen zijn; bij een pin die een andere box al gebruikt staat welke. */
   pinChoices(text: string, free: Gpio | null): [string, string][] {
-    const used = new Map<number, string>(), skip = this.edit?.uid ?? null, here = this.graph;
+    const used = new Map<number, string>(), skip = this.edit?.inner ? null : this.edit?.uid ?? null, here = this.graph;
     const walk = (g: Graph) => {
       for (const [u, n] of g.nodes) {
         const pin = g === here && u === skip ? null : pinNumber(n);

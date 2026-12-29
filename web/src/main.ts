@@ -8,7 +8,7 @@ import { Hands } from "./hands";
 import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
 import { choice, contextMenu, editMenu, fileMenu, Menu } from "./menu";
-import { DaisyPanel, el, Help, Log } from "./panels";
+import { DaisyPanel, el, Help, Log, usbFor, usbText } from "./panels";
 import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
 import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
 import { Setup } from "./setup";
@@ -85,7 +85,7 @@ const session = new Session(() => link, {
     buttons();
   },
   values: redraw, status,
-  settings() { panel.update(); footer.update(); crumbs(); },
+  settings() { panel.update(); usbHint(); footer.update(); crumbs(); },
   activity: (a) => footer.activity(a),
   learned: (kind, ch, num) => learn.learned(kind, ch, num),
   looking(): number[] {                                          // ook de uitgang onder de muis: die heeft misschien geen draad
@@ -100,7 +100,7 @@ let pageState = "los bestand: de nieuwste staat op de website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
-const panel = new DaisyPanel($("instellingen"), session, (id) => useBoard(boardOf(id) ?? BOARD, true), (on) => remember("bewaren", on ? "ja" : "nee"), [
+const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => useBoard(boardOf(id) ?? BOARD, true), (on) => remember("bewaren", on ? "ja" : "nee"), [
   ["App", "de app zoekt zelf naar een nieuwe versie als je hem opent, en als je dit venster opent", () => $("update").hidden ? pageState : "er is een nieuwe versie", () => $("update")],
   ["Firmware", "de firmware op de Daisy; nieuwe firmware komt mee met een nieuwe versie van de app", () => firmware.about, () => $("firmware")],
 ], setup ? [el("button", { textContent: "Nieuwe Daisy inrichten", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
@@ -119,7 +119,7 @@ async function updateDaisy() {
   session.quiet = true;
   try { await firmware.install(image); } catch (e) { status((e as Error).message, true); } finally { session.quiet = false; }
 }
-const missing: About["missing"] = (s) => !!session.can && ["op", "mc", "delay"].includes(s.kind) && !session.can.supported.has(s.id), help = new Help($("hulp"), missing);
+const missing: About["missing"] = (s) => !!session.can && ["op", "mc", "delay"].includes(s.kind) && !session.can.supported.has(s.id), help = new Help($("hulp"), $("help"), missing);
 /** Voorkeuren in de browser; mag dat niet, dan gelden ze tot je de pagina sluit. */
 function remembered(key: string): string | null { try { return localStorage.getItem(`direk.${key}`); } catch { return null; } }
 function remember(key: string, v: string) { try { localStorage.setItem(`direk.${key}`, v); } catch { /* dan niet */ } }
@@ -134,7 +134,7 @@ const view = new Renderer($<HTMLCanvasElement>("c"), {
   view: (f, extra) => session.view(f, extra), cells: (g, l) => session.wireCells(g, l), moved: (c) => session.moved[c] ?? -Infinity,
   get learning() { return learn.here; }, cost, unsynced: (b) => !!SUB_TEXT[stateOf(b) ?? "ok"],
 }, cv, hand, tiles, redraw);
-const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), cv, view, run, () => session.gpio), menu = new Menu($("menu"), choose);
+const field = new TextField($<HTMLTextAreaElement>("tekst"), $("keuze"), $("argumenten"), cv, view, run, () => session.gpio), menu = new Menu($("menu"), choose);
 
 /** Rekentijd per box, uitgerekend zolang de meting en de tekening dezelfde zijn. */
 let costFor: [unknown, number, Map<Uid, number | null>] = [null, -1, new Map()];
@@ -216,7 +216,28 @@ function buttons() {
   $("daisy").hidden = $("send").hidden = session.live || !link?.connected;
   $("firmware").hidden = !firmware.newer || firmware.busy || !$("update").hidden;      // eerst de pagina, dan de Daisy
   panel.update();
+  usbHint();
 }
+/** Staat er USB-audio in de patch terwijl die uit staat, dan is dat te zien, en met een klik aan te zetten. */
+let usbNeeds: [number, number] = [0, 0];
+function usbHint() {
+  const need: [number, number] = [0, 0], walk = (g: Graph) => {
+    for (const n of g.nodes.values()) {
+      const k = ["usb.in", "usb.out"].indexOf(typeOf(n).name), [nr] = n.args;
+      if (k >= 0) need[k] = Math.max(need[k], typeof nr === "number" ? nr + 1 : 1);
+      if (n.sub) walk(n.sub);
+    }
+  };
+  walk(cv.root);
+  const { usb_in = 0, usb_out = 0 } = session.settings, can = session.can ? !!(session.can.flags & 16) : BOARD.features.includes("usb_audio");
+  usbNeeds = need;
+  $("usbuit").hidden = !can || need[0] + need[1] === 0 || usb_in + usb_out > 0;
+}
+$("usbuit").onclick = () => {
+  const [usb_in, usb_out] = usbFor(...usbNeeds);
+  session.set({ usb_in, usb_out });
+  status(`USB-audio staat aan (${usbText(usb_in, usb_out)}): kies in de computer het geluidsapparaat Direk`);
+};
 
 /** De kruimels en de tekening bijwerken na een wijziging. */
 const shown = { path: "", version: -1, crumbs: "", msg: "" };
@@ -236,7 +257,7 @@ function refresh(all = false) {
     }
     shown.path = path;
   } else if (all || cv.version !== shown.version) view.show((scene = cv.scene()));
-  if (shown.version !== cv.version) compareSoon();
+  if (shown.version !== cv.version) { compareSoon(); usbHint(); }
   shown.version = cv.version;
   crumbs();
   redraw();
@@ -387,9 +408,11 @@ function showTip() {
 }
 
 // ---- verbinden ----------------------------------------------------------------------------------------------------------------
+/** Verbreken staat ergens anders dan Verbinden, zodat je er niet per ongeluk op klikt. */
+function online(on: boolean) { $("connect").hidden = on; $("aan").hidden = $("leave").hidden = !on; }
 let waiting = false;                                   // we waren verbonden en de gebruiker koos niet voor Verbreken
 function offline(why: string, known: boolean) {
-  $("connect").textContent = "Verbinden";
+  online(false);
   learn.stop();
   firmware.closed();
   session.closed();
@@ -404,12 +427,13 @@ if (serial) {
   link = new Link(serial, {
     open() {
       waiting = true;
-      $("connect").textContent = "Verbreken";
+      online(true);
       buttons();
       firmware.opened();
       session.opened();
     },
     frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
+    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "er is een Daisy aangesloten" : "kies je Daisy"; },
   });
   status("seriële poorten zoeken…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
@@ -569,8 +593,8 @@ async function attempt(f: () => unknown) {
   try { await f(); } catch (e) { if ((e as Error).name !== "AbortError") status((e as Error).message, true); }
 }
 const button = (id: string, f: () => unknown) => { $(id).onclick = () => void attempt(f); };
-button("connect", async () => {
-  if (!link!.connected) return link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; });      // (niets gekozen)
+button("connect", () => link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; }));      // (niets gekozen)
+button("leave", async () => {
   await session.saveFirst();
   waiting = false;
   await link!.leave();

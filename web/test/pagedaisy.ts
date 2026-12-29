@@ -117,7 +117,7 @@ async function main(page: string, script: string, shots?: string) {
     await set("Vanzelf bewaren", true);
     await shot("daisy-venster");
     await turn(0.75);
-    await click("connect");
+    await click("leave");
     check("verbreken bewaart eerst", (await until("!direk.link.connected")) && (await js("fake.saves === count + 2")), await js("fake.saves"));
     await click("connect");
     check("weer verbonden", await live(3), await status());

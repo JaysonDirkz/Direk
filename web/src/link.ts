@@ -19,6 +19,8 @@ export interface LinkEvents {
   frame(cmd: number, payload: Uint8Array): void;
   /** Niet (meer) verbonden; known: er is een poort waar we op wachten. */
   closed(why: string, known: boolean): void;
+  /** Niet verbonden: is er een poort aangesloten waar al toestemming voor is? */
+  near(yes: boolean): void;
 }
 
 export class Link {
@@ -30,15 +32,17 @@ export class Link {
   badFrames = 0;
 
   constructor(private serial: SerialLike, private on: LinkEvents) {
-    serial.addEventListener("connect", () => void this.look());
+    for (const what of ["connect", "disconnect"]) serial.addEventListener(what, () => void this.look());
     setInterval(() => void this.look(), RETRY_MS);     // een poort die bezet was, of waar geen gebeurtenis van kwam
   }
   get connected() { return !!this.writer; }
 
   /** Een poort die we al kennen openen, als die er is. */
   async look() {
-    if (!this.wanted || this.port) return;
+    if (this.port) return;
     const [p] = await this.serial.getPorts();
+    this.on.near(!!p);
+    if (!this.wanted || this.port) return;
     if (p) await this.open(p);
     else this.tell("", false);
   }
@@ -55,6 +59,7 @@ export class Link {
   async leave() {
     this.wanted = false;
     await this.stop();
+    void this.look();
   }
 
   private async stop() {

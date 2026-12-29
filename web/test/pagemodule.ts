@@ -72,6 +72,37 @@ async function main(page: string, script: string) {
     const back = await js<string>(`(() => { while (direk.cv.path.length) direk.run(() => direk.cv.leave()); const g = direk.cv.graph, u = [...g.nodes].find(([, n]) => n.type === 56)?.[0]; return u === undefined ? "weg" : String(g.links.some((l) => l[0] === u)); })()`);
     check("U: eruit, met zijn draad", back === "true" && !(await inner(mod)).includes("noise"), back);
 
+    // ---- bediening van buiten aanpassen en een naam geven ----
+    const field = (t: string) => js(`(() => { const a = document.getElementById("tekst"); a.value = ${JSON.stringify(t)}; a.setSelectionRange(a.value.length, a.value.length); a.dispatchEvent(new Event("input")); })()`), text = () => js<string>("document.getElementById('tekst').value");
+    const widgets = (u: number) => js<string>(`[...direk.cv.graph.nodes.get(${u}).sub.nodes.values()].filter((n) => n.label).map((n) => n.args.slice(0, 2).join(" ") + " " + n.label).join()`), help = () => js<string>("(() => { const h = document.getElementById('argumenten'); return h.hidden ? '' : h.textContent; })()");
+    const twin = await js<number>(`(() => { const cv = direk.cv; cv.sel = new Set([${mod}]); direk.run(() => cv.paste(cv.copy(), null)); return Math.max(...cv.graph.nodes.keys()); })()`);
+    const on = async (k: number) => at(...(await js<XY>(`(() => { const [x, y, w, h] = direk.cv.box(${mod}).items[${k}].at; return [x + w / 2, y + 5]; })()`)));
+    const steps = await js<number>("direk.cv.steps[0]"), was = await widgets(mod), first = (await js<string>(`direk.cv.box(${mod}).items[0].n.label`)), p = await on(0);
+    await tap(p);
+    await tap(p, { clickCount: 2 });
+    check("dubbelklik op een schuif in een module: zijn tekst", (await text()) === `slider 0 1 ${first}`, await text());
+    check("met uitleg, ook zonder typen", (await help()).startsWith("slider min=0 max=1"), await help());
+    await field("slider 0 ");
+    check("en na een spatie: het argument van nu", (await help()).includes("max: bovenkant") && (await js("document.querySelector('#argumenten u').textContent")) === "max=1", await help());
+    await field("slider 0 5 sterkte");
+    await b.cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    check("de schuif in de module is veranderd", (await widgets(mod)).includes("0 5 sterkte") && !(await widgets(mod)).includes(first), [was, await widgets(mod)]);
+    check("in elke module met die naam, in een stap", twin !== mod && (await widgets(twin)) === (await widgets(mod)) && (await js<number>("direk.cv.steps[0]")) === steps + 1 && (await js<number>("direk.cv.path.length")) === 0, [mod, twin, await widgets(twin)]);
+    await js(`direk.run(() => { const cv = direk.cv, [x, y] = [cv.box(${mod}).items[0].at[0] + 9, cv.box(${mod}).items[0].at[1] + 5]; window.keuzes = cv.menuAt(x, y); cv.do("name"); })`);
+    check("Naam geven: alleen de naam", (await js<string>("keuzes.join()")).includes("part_edit,name") && (await text()) === "sterkte", [await js("keuzes.join()"), await text()]);
+    await field("kracht");
+    await key("Enter");
+    check("de nieuwe naam", (await widgets(mod)).includes("0 5 kracht"), await widgets(mod));
+    await js("direk.run(() => { direk.cv.undo(); direk.cv.undo(); })");
+    check("en terug", (await widgets(mod)) === was && (await widgets(twin)) === was, await widgets(mod));
+
+    // ---- USB-audio staat uit ----
+    check("zonder usb-box geen melding", !(await seen("usbuit")));
+    await make("usb.in 3", 500, 500);
+    check("een usb-box terwijl het uit staat: een knop", await seen("usbuit"));
+    await js("document.getElementById('usbuit').click()");
+    check("een klik zet het aan, met genoeg kanalen", !(await seen("usbuit")) && (await js<number>("direk.session.settings.usb_in")) > 3);
+
     // ---- een menu tegelijk ----
     const press = async (id: string) => tap(await js<XY>(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     for (const [first, then] of [["settings", "file"], ["settings", "edit"], ["file", "settings"]]) {
@@ -82,6 +113,10 @@ async function main(page: string, script: string) {
       await press(then);
       check(`${then} nog eens: dicht`, !(await seen("instellingen")) && !(await seen("menu")));
     }
+    await press("settings");
+    check("de knop blijft ingedrukt", await js<boolean>("document.getElementById('settings').classList.contains('open')"));
+    await js("document.querySelector('#instellingen .dicht').click()");
+    check("het kruisje sluit het venster", !(await seen("instellingen")) && (await b.until("!document.getElementById('settings').classList.contains('open')")));
     check("geen fouten in de pagina", !b.errors.length, b.errors);
     console.log(bad ? `${bad} van ${checks} controles mislukt` : `${checks} controles goed`);
   } finally { await b.stop(); }

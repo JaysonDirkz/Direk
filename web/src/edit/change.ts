@@ -1,6 +1,6 @@
 /** Bewerken: boxen in draden zetten, verwijderen, kopieren, modules maken en uitklappen, uitlijnen, en de tekst van een box. */
 import {
-  canForce, codeModule, contentHash, copyDef, empty, EXPR, exprGraph, Graph, gridWords, LinkMap, LinkSet, LOOKUP, named, newSub, numberPorts, PARAM, pinsToNumbers, portName, portsOf, pyParse, reloadSub, renameName, renumberCells,
+  canForce, canLabel, codeModule, contentHash, copyDef, empty, EXPR, exprGraph, Graph, gridWords, LinkMap, LinkSet, LOOKUP, named, newSub, numberPorts, PARAM, pinsToNumbers, portName, portsOf, pyParse, reloadSub, renameName, renumberCells,
   snapValue,  sortBy, sorted, sortedJson, subName, subState, substExpr, sumNames, SYSTEM_CONSTS, TextError, typeOf, walkPatchers,
   type Arg, type Expr, type GNode, type Learn, type Link, type Rate, type Spec, type SubFiles, type SubState, type Uid,
 } from "../core";
@@ -563,6 +563,37 @@ export class Changes extends State {
     const plain = textOf(n, typeOf(n)), text = n.label && splitLabel(pinsToNumbers(plain, this.names()), this.names())[1] !== n.label ? textOf(n, typeOf(n), true) : plain;
     this.edit = { uid: u, x, y, text, insert: null };
   }
+  /** Bediening die in een module zit bewerken zonder hem te openen; name: alleen zijn naam. */
+  editPart(uid: Uid, p: Part, name = false): boolean {
+    const n = p.grid?.n ?? p.n, inner = n === this.graph.nodes.get(uid) ? [] : [uid, ...this.pathTo(n, this.graph.node(uid).sub)], own = inner.length ? inner.pop()! : uid, at = (p.grid ?? p).at;
+    this.sel = new Set([uid]);
+    this.msg = "";
+    this.within([...this.path, ...inner], () => this.beginEdit(own));
+    this.sel = new Set([uid]);
+    Object.assign(this.edit!, { x: at[0], y: at[1], at, ...(inner.length ? { inner } : {}), ...(name ? { name, text: n.label ?? "" } : {}) });
+    return true;
+  }
+  /** De naam van de enige geselecteerde box, of van de bediening onder de muis. */
+  protected editName(): boolean {
+    const [u] = this.sel, p = this.nameable();
+    return !!p && this.editPart(u, p, true);
+  }
+  /** Waar Naam geven over gaat: het onderdeel onder de muis, of de box zelf. Een matrix heeft zijn naam vooraan staan, die niet. */
+  protected nameable(): Part | null {
+    const [u] = this.sel;
+    if (this.sel.size !== 1 || !this.graph.nodes.has(u)) return null;
+    const p = (this.focus?.uid === u && this.part(this.focus)) || this.box(u);
+    return !p.grid && canLabel(p.spec) ? p : null;
+  }
+  /** De modules van g tot en met box n. */
+  private pathTo(n: GNode, g: Graph | undefined): Uid[] {
+    for (const [u, m] of g?.nodes ?? []) {
+      if (m === n) return [u];
+      const deeper = m.sub ? this.pathTo(n, m.sub) : [];
+      if (deeper.length) return [u, ...deeper];
+    }
+    return [];
+  }
   cancelEdit() { this.edit = null; }
   /** Een klik ernaast: geldige tekst geldt, andere vervalt. */
   finishEdit(text: string) { if (this.edit && !this.commitEdit(text)) this.cancelEdit(); }
@@ -572,14 +603,32 @@ export class Changes extends State {
     const ed = this.edit;
     text = text.trim();
     if (ed?.port) return this.namePort(ed.port, text);
+    if (ed?.name) return this.editBox(ed, (n) => {
+      const label = words(text.replaceAll('"', "")).join(" ");
+      if (label) n.label = label; else delete n.label;
+      this.edit = null;
+      this.changed();
+      return true;
+    });
     if (!ed || !text) { this.edit = null; return true; }
     let t: Typed;
-    try { t = this.read(text, ed); } catch (e) {
+    try { t = this.within([...this.path, ...(ed.inner ?? [])], () => this.read(text, ed)); } catch (e) {
       if (!(e instanceof BoxTextError) && !(e instanceof TextError)) throw e;
       this.msg = e instanceof TextError ? e.text : e.message;
       return false;
     }
-    return this.action(() => this.apply(ed, t));
+    return this.editBox(ed, () => this.apply(ed, t));
+  }
+  /** Een bewerking aan de box van `ed`; zit die in een module, dan geldt hij voor alle modules met die naam. */
+  private editBox(ed: Edit, f: (n: GNode) => boolean): boolean {
+    const inner = ed.inner ?? [], outer = inner[0] ?? ed.uid;
+    return this.action(() => {
+      const ok = this.within([...this.path, ...inner], () => f(this.graph.nodes.get(ed.uid!)!));
+      for (let k = inner.length; k; k--) this.edits.push([...this.path, ...inner.slice(0, k)]);
+      if (inner.length) this.sel = new Set([outer!]);
+      if (outer !== null && (inner.length || ed.name)) this.settle([outer]);        // hij kan groter geworden zijn
+      return ok;
+    });
   }
 
   private read(text: string, ed: Edit): Typed {

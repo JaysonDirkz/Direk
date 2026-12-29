@@ -16,6 +16,7 @@ specs
     - dubbelklik op de box opent hem niet, maar bewerkt de naam
     - ESC of de knop Terug sluit de module
     - in- en uitgangen hebben een naam, ook van buiten te geven (dubbelklik op de aansluiting); die staat in de box
+    - bediening in een module is van buiten aan te passen (dubbelklik erop): bereik en naam, voor elke module met die naam
     - boxen in een module slepen, en eruit halen met U: de verbindingen blijven bestaan
     - een module meteen in een box maken: `[naam code]` (de code mag meerdere regels hebben) is altijd een module; de code
       klapt in de module uit tot losse boxen. Code zonder naam vooraan is een expressiebox. Lege plekken worden vanzelf
