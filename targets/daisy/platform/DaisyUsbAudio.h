@@ -13,6 +13,7 @@
 #include "usbd_core.h"
 #include "usbd_ctlreq.h"
 #include "usbd_ioreq.h"
+#include "DaisyMemory.h"
 #include "UsbAudioParts.h"
 
 extern "C" {
@@ -41,16 +42,16 @@ class DaisyUsbAudio {
     if (!s.playing) s.in.drop();
     else if (s.in.ready(n)) {
       float* d[kUsbAudioCh];
-      for (uint32_t c = 0; c < s.nIn; c++) in[c] = d[c] = s.buf[c];
+      for (uint32_t c = 0; c < s.nIn; c++) in[c] = d[c] = mem().buf[c];
       s.in.get(d, n);
     }
-    for (uint32_t c = 0; c < s.nOut; c++) out[c] = s.buf[s.nIn + c];
+    for (uint32_t c = 0; c < s.nOut; c++) out[c] = mem().buf[s.nIn + c];
   }
   static void end(size_t n) {
     S& s = st();
     if (!s.on || !s.recording || n > kBlockMax) return;
     const float* o[kUsbAudioCh];
-    for (uint32_t c = 0; c < s.nOut; c++) o[c] = s.buf[s.nIn + c];
+    for (uint32_t c = 0; c < s.nOut; c++) o[c] = mem().buf[s.nIn + c];
     s.out.put(o, n);
   }
 
@@ -76,12 +77,13 @@ class DaisyUsbAudio {
     s.on = false;
     s.nIn = in; s.nOut = out; s.rate = rate; s.block = block;
     if (fresh) s.playing = s.recording = false;
-    memset(s.buf, 0, sizeof s.buf);
+    if (fresh) memset(&mem(), 0, sizeof(Buf));
+    else memset(mem().buf, 0, sizeof mem().buf);
     s.clk = UsbClock();
     s.clk.fpm = rate / 1000;
-    s.in.reset(s.ring, in, s.clk.fpm + block + 16);
+    s.in.reset(mem().ring, in, s.clk.fpm + block + 16);
     // terug naar de computer schrijft de patch pas als het blok gerekend is, en dat duurt soms een heel blok
-    s.out.reset(s.ring + UsbRing::kFrames * in, out, s.clk.fpm + block * 3 / 2 + 16);
+    s.out.reset(mem().ring + UsbRing::kFrames * in, out, s.clk.fpm + block * 3 / 2 + 16);
     pll(in || out);
     s.on = in || out;
   }
@@ -129,11 +131,11 @@ class DaisyUsbAudio {
   static void dataOut(USBD_HandleTypeDef* d) {
     S& s = st();
     if (!s.playing) return;
-    s.in.put(s.inPkt, USBD_LL_GetRxDataSize(d, kEp) / (2 * s.nIn));
-    USBD_LL_PrepareReceive(d, kEp, (uint8_t*)s.inPkt, packet(s.nIn));
+    s.in.put(mem().inPkt, USBD_LL_GetRxDataSize(d, kEp) / (2 * s.nIn));
+    USBD_LL_PrepareReceive(d, kEp, (uint8_t*)mem().inPkt, packet(s.nIn));
   }
   static void missed(USBD_HandleTypeDef* d) {    // het klaarstaande pakket is ingetrokken: opnieuw klaarzetten, anders blijft het stil
-    if (st().playing) USBD_LL_PrepareReceive(d, kEp, (uint8_t*)st().inPkt, packet(st().nIn));
+    if (st().playing) USBD_LL_PrepareReceive(d, kEp, (uint8_t*)mem().inPkt, packet(st().nIn));
   }
   static void sof(USBD_HandleTypeDef* d) {       // elke ms
     S& s = st();
@@ -159,12 +161,16 @@ class DaisyUsbAudio {
     uint32_t lastSof, idle, frac;
     uint32_t pllN, pllFrac;                      // zoals libDaisy ze zette
     bool pllOurs;
+  };
+  static S& st() { static S s = {}; return s; }
+  // Het grote deel, in RAM_D2: begint met willekeurige inhoud, configure() wist het
+  struct Buf {
     int16_t inPkt[48 * kUsbAudioCh + 2] __attribute__((aligned(4)));
     int16_t outPkt[48 * kUsbAudioCh] __attribute__((aligned(4)));
     int16_t ring[UsbRing::kFrames * kUsbAudioCh];
     float buf[kUsbAudioCh][kBlockMax];
   };
-  static S& st() { static S s = {}; return s; }
+  static Buf& mem() { static Buf DIREK_D2_BSS b; return b; }
   static uint32_t packet(uint32_t ch) { return st().rate / 1000 * ch * 2; }
 
   static void play(USBD_HandleTypeDef* d, uint8_t alt) {
@@ -173,7 +179,7 @@ class DaisyUsbAudio {
     if (!alt) return;
     USBD_LL_OpenEP(d, kEp, USBD_EP_TYPE_ISOC, packet(s.nIn)); d->ep_out[kEp].is_used = 1;
     s.playing = true;
-    USBD_LL_PrepareReceive(d, kEp, (uint8_t*)s.inPkt, packet(s.nIn));
+    USBD_LL_PrepareReceive(d, kEp, (uint8_t*)mem().inPkt, packet(s.nIn));
   }
   static void record(USBD_HandleTypeDef* d, uint8_t alt) {
     S& s = st();
@@ -189,9 +195,9 @@ class DaisyUsbAudio {
   static void send(USBD_HandleTypeDef* d) {
     S& s = st();
     const uint32_t n = s.rate / 1000;
-    if (s.out.ready(n)) s.out.get(s.outPkt, n);
-    else memset(s.outPkt, 0, packet(s.nOut));
-    USBD_LL_Transmit(d, 0x80 | kEp, (uint8_t*)s.outPkt, packet(s.nOut));
+    if (s.out.ready(n)) s.out.get(mem().outPkt, n);
+    else memset(mem().outPkt, 0, packet(s.nOut));
+    USBD_LL_Transmit(d, 0x80 | kEp, (uint8_t*)mem().outPkt, packet(s.nOut));
     s.idle = 0;
   }
 

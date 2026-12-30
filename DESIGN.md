@@ -48,6 +48,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   SRAM 419132, DTCM 91672 bytes, dus 39 kB voor de stack; zonder `-DDIREK_DTCM` past het niet meer in het SRAM. Gemeten: even snel als met 8 kB
   (`add1000` 253902 -> 253006, sequencer 66526 -> 66488 cycli per blok, zelfde uitvoer); `add2000` kost 101 % cpu, dus nu is de cpu de grens.
   De bytecode naar de SDRAM (2026-12-30) scheelt 33 kB. Gelinkt (gcc 13.2): SRAM `seed` 478800 -> 445648 bytes (91 %), `dxc-mother` 455392 (93 %). Nog niet op de Daisy gemeten.
+- **RAM_D2** (256 kB, `DIREK_D2_BSS` in `targets/daisy/platform/DaisyMemory.h`): buffers van USB, die niet elke sample nodig zijn. Wordt bij het opstarten niet gewist, dus alleen
+  voor bytes die eerst geschreven worden; tellers en vlaggen blijven in het SRAM.
 - **Sectorbuffers** van `FlashStore` en `Updater` (elk 4 kB) geeft de firmware mee; `DaisyApp` zet ze in de SDRAM. Niet samenvoegen: `FlashStore` bewaart er
   tussen wissen en schrijven iets in, en een update kan daartussen komen.
 - **Bibliotheken:** `make libs` in de map van het bord bouwt libDaisy met `-O2`, niet met zijn eigen `-O3`: de code draait uit het SRAM en is zo 14 kB kleiner
