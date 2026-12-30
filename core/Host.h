@@ -9,7 +9,7 @@
 // De firmware levert alleen de aansluitingen op de hardware: een klok (Host::setClock), een MIDI-poort (MidiPort) en de
 // flash (Flash). Gebruik (zie targets/daisy/boards/dxc-mother/main.cpp of targets/daisy/boards/seed/main.cpp):
 //
-//   static direk::Engine graph;   static direk::Host host(graph);   static MijnFlash flash;   static direk::FlashStore<> store(flash, 0);
+//   static direk::Engine graph;   static direk::Host host(graph);   static MijnFlash flash;   static uint8_t sector[4096];   static direk::FlashStore<> store(flash, 0, sector);
 //   main:        graph.init(sr); host.setWriter(...); host.setClock(...); host.setMidi(&poort); store.begin(graph);
 //                start de audio en USB; daarna  for (;;) host.loop(ms);
 //   audio:       host.audio(in, out, n);
@@ -260,7 +260,8 @@ class FlashStore {
   static constexpr uint32_t kHead = 16;
   static constexpr uint32_t kSlot = (kHead + (uint32_t)kBlobMax + kSector - 1) / kSector * kSector;   // ruimte per vak
 
-  FlashStore(Flash& f, uint32_t base) : f_(f), base_(base) {}
+  // buf: kSector bytes voor deze FlashStore alleen (tussen twee stappen blijft er iets in staan). Alleen de hoofdlus gebruikt ze, dus traag geheugen is goed.
+  FlashStore(Flash& f, uint32_t base, uint8_t* buf) : f_(f), base_(base), buf_(buf) {}
 
   // Eenmalig, na graph.init() en voor de audio start: SAVE aansluiten en de bewaarde patch laden. true als er een patch kwam.
   bool begin(Engine& g) {
@@ -352,13 +353,13 @@ class FlashStore {
 
   Flash& f_;
   uint32_t base_;
+  uint8_t* buf_;
   int cur_ = -1, tgt_ = 0;                  // vak van de geldige patch; vak waar nu in geschreven wordt
   uint32_t seq_ = 0, len_ = 0, crc_ = 0;    // van het geldige vak
   const uint8_t* blob_ = nullptr;
   uint32_t blen_ = 0, ncrc_ = 0, nsec_ = 0, idx_ = 0;
   bool erased_ = false, same_ = false;
   uint8_t head_[kHead];
-  uint8_t buf_[kSector];
 };
 
 }  // namespace direk

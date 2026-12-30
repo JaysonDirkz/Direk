@@ -34,8 +34,8 @@ class DaisyApp {
   static constexpr uint16_t kBlock = 48;
 
   DaisyApp(daisy::DaisySeed& seed, const FirmwareId& id)
-      : seed_(seed), host_(graph_), qspi_(seed.qspi), store_(qspi_, 0),
-        updater_(qspi_, id, firmwareRam(), kAppMax, kAppAt, kAppAt, [] { NVIC_SystemReset(); }) { self() = this; }
+      : seed_(seed), host_(graph_), qspi_(seed.qspi), store_(qspi_, 0, sectors()),
+        updater_(qspi_, id, firmwareRam(), kAppMax, sectors() + 4096, kAppAt, kAppAt, [] { NVIC_SystemReset(); }) { self() = this; }
 
   // Voor run(), na Init() van het bord. hello: bytes die meteen de MIDI-uitgang op gaan.
   bool midi(daisy::UartHandler::Config::Peripheral uart, daisy::Pin tx, daisy::Pin rx, const uint8_t* hello = nullptr, size_t n = 0) {
@@ -100,6 +100,7 @@ class DaisyApp {
 
   static DaisyApp*& self() { static DaisyApp* p = nullptr; return p; }
   static uint8_t* firmwareRam() { static uint8_t DSY_SDRAM_BSS ram[kAppMax]; return ram; }
+  static uint8_t* sectors() { static uint8_t DSY_SDRAM_BSS buf[2 * 4096]; return buf; }     // een voor de patch, een voor nieuwe firmware
   static uint32_t ticks() { return daisy::System::GetTick(); }
 
   static void usbRx(uint8_t* buf, uint32_t* len) {                // interrupt

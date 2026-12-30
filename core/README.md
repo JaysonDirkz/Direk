@@ -59,7 +59,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    direk::Engine graph;
    direk::Host host(graph);                              // audio + MIDI per blok, overbelastingsmodi, cpu-meting, editorring, hoofdlus
    MijnFlash flash;                                   // : direk::Flash
-   direk::FlashStore<4096> store(flash, 0);              // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes
+   static uint8_t sector[4096];                       // alleen voor de hoofdlus; mag in de SDRAM
+   direk::FlashStore<4096> store(flash, 0, sector);      // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes
 
    graph.init(sr); host.setWriter(MijnUsbWrite);      // verzamelt berichten; de bytes blijven geldig tot de volgende geslaagde aanroep
    host.setRxHold(MijnUsbHold);                       // optioneel: de pc laten wachten als de ontvangstring bijna vol is

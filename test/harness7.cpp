@@ -114,7 +114,7 @@ static FakeFlash fflash;
 static direk::FlashStore<256>* store = nullptr;
 // Firmware-update: het programma vanaf 0x8000 in de nepflash, hooguit 8 kB; lezen mag overal (dan kan de test nakijken wat er staat)
 static const direk::FirmwareId fwid = {DIREK_FIRMWARE_MAGIC, 7, "proefbord"};
-static uint8_t fwram[8192];
+static uint8_t fwram[8192], fssector[256], fwsector[256];
 static direk::Updater<256>* updater = nullptr;
 static std::vector<uint8_t> unhex(const char* rest) {
   static char hex[8000]; std::vector<uint8_t> b;
@@ -243,11 +243,11 @@ int main() {
         g->init(sr); g->setWriter(wr); g->setProfiler(fakeTimer); g->cellsDivMs = 0xFFFF;
         host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
       }
-      delete store; store = new direk::FlashStore<256>(fflash, base);
+      delete store; store = new direk::FlashStore<256>(fflash, base, fssector);
       printf(reboot ? "BOOT %d\n" : "FSB %d\n", store->begin(*g) ? 1 : 0);
     } else if (!strcmp(cmd, "FSSTAT")) { printf("FSSTAT %d %d\n", fflash.erases, fflash.writes); fflash.erases = fflash.writes = 0; }
     else if (!strcmp(cmd, "UPBEGIN")) {
-      delete updater; updater = new direk::Updater<256>(fflash, fwid, fwram, sizeof fwram, 0x8000, sizeof fflash.m, [] { printf("RESTART\n"); });
+      delete updater; updater = new direk::Updater<256>(fflash, fwid, fwram, sizeof fwram, fwsector, 0x8000, sizeof fflash.m, [] { printf("RESTART\n"); });
       updater->begin(*g);
     } else if (!strcmp(cmd, "UPLOOP")) { unsigned ms, n = 1; if (sscanf(rest, "%u %u", &ms, &n) >= 1) while (n--) updater->loop(ms); }
     else if (!strcmp(cmd, "FSGOOD")) sscanf(rest, "%d", &fflash.good);

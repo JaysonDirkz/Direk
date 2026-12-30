@@ -117,7 +117,7 @@ sends values, dumps, saves and stats to the editor (batched by `host.setWriter`,
 `direk::daisyUsbHold` (`targets/daisy/platform/DaisyUsbFlow.h`) NAKs the USB endpoint so the PC waits; it lets go after 250 blocks without a main loop round, so
 `make flash` still works with a stuck main loop. Then the LED heartbeat.
 
-**Persistence:** `direk::FlashStore<4096> store(qspi, 0)`: two slots of 60 KB at QSPI offset 0 and 60 KB, each a header (sequence number,
+**Persistence:** `direk::FlashStore<4096> store(qspi, 0, sector)` (its 4 KB buffer is in SDRAM): two slots of 60 KB at QSPI offset 0 and 60 KB, each a header (sequence number,
 length, CRC32) and the image from `graph.serialize()`. `store.begin(graph)` (before audio starts) hooks up SAVE and loads the newest valid
 slot into `graph.blobBuffer()` (SDRAM; no RAM copy). SAVE writes the other slot with the header last, so a power cut during a SAVE leaves
 the previous patch; an image equal to the loaded one writes nothing; only 4 KB sectors that differ are erased and written. It runs in
