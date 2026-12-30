@@ -52,7 +52,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
   - het voorbereide programma en de profilertellers ≤ 97 kB DTCM (dat laat 31 kB voor de stack);
-  - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB.
+  - alles in de SDRAM (`.sdram_bss`) ≤ 60 MB;
+  - de hele firmware van elk bord ≤ 95 % van het SRAM (`tools/check_memory.py`, in CI; toont ook de grootste blokken). Waarom: het liep ongemerkt vol tot 99 %.
 - **Vrijgeven:** geheugen dat bij een compilatie vrijkomt wordt pas bij de **volgende** compilatie weer uitgedeeld: het oude programma
   draait door tot de wissel, en de MCU start nieuwe objecten en wist nieuwe buffers vóór de wissel. De MCU weigert (`BAD_ADDR`) een
   nieuw object of een nieuwe buffer die iets van het draaiende programma overlapt.
@@ -445,7 +446,7 @@ De voorbeelden (`examples/*.direk`) zijn gewone patches: maak of wijzig ze in de
 Een nieuwe node moet in minstens een voorbeeld zitten, anders faalt `test_examples.py`.
 
 GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware van elk bord (`seed` op de gewone
-libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, of er nog ruimte in het SRAM is, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
 
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

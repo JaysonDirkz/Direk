@@ -99,6 +99,8 @@ jobs:
           make -s -j4 -C third_party/DaisySP
           make -s -j4 -C ${{ matrix.libdaisy }}
       - run: make -j4 -C ${{ matrix.map }}
+      - name: Is er nog ruimte in het SRAM?
+        run: python3 tools/check_memory.py ${{ matrix.map }}/build/main.elf
       - name: Is de firmwareversie verhoogd als de firmware veranderd is?
         run: |
           git clone -q --depth 1 https://github.com/JaysonDirkz/jaysondirkz.github.io "$RUNNER_TEMP/website"
