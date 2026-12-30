@@ -1,6 +1,6 @@
 # Direk: ontwerp en technische regels
 
-Wat Direk moet kunnen (de wensen) staat in `SPEC.md`. Dit document beschrijft hoe het gebouwd is en waar elke wijziging zich aan moet houden. Verandert er iets aan een van deze punten, pas dan dit document in
+Wat Direk moet kunnen (de wensen) staat in `SPEC.md`, metingen en onderzoek in `METINGEN.md`. Dit document beschrijft hoe het gebouwd is en waar elke wijziging zich aan moet houden. Verandert er iets aan een van deze punten, pas dan dit document in
 dezelfde commit aan en zeg in de commit waarom. Getallen die uit `shared/nodes.json` komen staan daar; dit document noemt ze ter
 oriëntatie en verwijst naar de bron.
 
@@ -110,7 +110,7 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     valt dan wel in een blok van de k: de piek per blok blijft, en die telt voor het budget. Vanaf 1 ms: een tick per blok.
   - **Editor:** sample-rate boxen hebben een dikke rand, block-rate boxen een gewone. Een draad is dik en licht (sample-rate) of dun en grijs (block-rate); de uitgang waar hij
     uit komt bepaalt dat (`blockWires` in `graph.ts`), ook door de rand van een module heen.
-  - Waarom: gemeten (bench `--krate`/`--seq`, zie hieronder): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
+  - Waarom: gemeten (bench `--krate`/`--seq`, zie `METINGEN.md`): modulatie met smoothing wint weinig, sequencer-logica zonder smoother veel.
     Een automatische "exacte" versie (alleen wat per tick hetzelfde geeft als per sample) bleek niet te kunnen: `counter`/`acc` tellen
     per sample op en `delta`/`change` geven pulsen van een sample, dus dan kwam bijna niets in het blokdeel.
 - **Bediening en MIDI alleen na een gebeurtenis (`idle.skip`):** vooraan in het blokdeel staan de MIDI-learn-koppelingen en alle boxen die alleen
@@ -198,93 +198,24 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     (vaste volgtijden: tot 6 dB), `hihat` en `hihat.ring` (ruis met een vaste klok: tot 5 en 3 dB), `dust`, `drip` en `stringvoice` (toeval en
     ruis per sample: tot 3 a 5 dB). Bij 24 samples wijken ook `snare`, `synthsd` en `bassdrum` hoorbaar af (vaste pulsen: 2 dB harder, 5 tot 8 dB in een band).
     Alleen voor deze zou een wijziging in DaisySP iets opleveren.
-- **Snelle DaisySP (2026-12-29):** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid. Waarom een fork: DaisySP rekent veel
-  coefficienten elke sample opnieuw uit met `powf`, `sinf` en `tanf` van newlib, en daar kan de kern niets aan doen (met alleen een snellere kern ging
-  `snare` van 7753 naar 7525 cycli). De fork rekent ze uit als een instelling verandert, met polynomen (fout ~1e-7), dus ook per sample
-  gemoduleerd blijft het licht. Hij verhelpt ook inf/NaN bij uiterste instellingen (o.a. `snare` met een hoge freq) en `granular` die buiten zijn buffer las.
-  In de kern heeft elke wrapper nu `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`): staan de instellingen stil,
-  dan kost een sample alleen `tick()`. Gemeten op de DXC Mother, cycli per sample (vast / alles per sample gemoduleerd; voor -> na): `snare` 7753 / 7861 -> 426 / 1283,
-  `modal` 3986 / 4156 -> 706 / 2918, `resonator` 3574 / 3705 -> 561 / 2494, `hihat` 3277 / 3366 -> 418 / 931, `synthsd` 3536 / 3634 -> 421 / 1267, `bassdrum` 2102 / 2295 -> 347 / 743,
-  `svf` 198 / 1347 -> 136 / 386, `osc` 291 / 319 -> 136 / 222, `dcblock` 57 -> 14. Een patch met alleen een `snare`: 869 -> 111 µs per blok van 1000. De code groeide ~25 kB; daarom staan de profilertellers nu in het
-  DTCM, wordt de fork met `-O2` gebouwd en delen alle typen de lus voor bewegende instellingen (`blockRun`). SRAM 99 % (4 kB vrij).
-  De kern moet ook met de gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
+- **Snelle DaisySP:** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid; hij rekent coefficienten alleen uit als een instelling
+  verandert. In de kern heeft elke wrapper `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`). De kern moet ook met de
+  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`. Het SRAM zit op 99 % (4 kB vrij, 2026-12-29).
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
-  op `w[3+k]` (sinds protocol 18; ervoor `w[2+k]`), toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt
-  elk type alles op een vaste afstand, zonder `DIREK_NIN`/`DIREK_NSTATE` op te zoeken; de kop bevat de stap naar de volgende kop. `validate()`
-  telt na dat het in `kDecWords` past. Gemeten op de Daisy (480 MHz, `targets/daisy/boards/dxc-mother/bench`), in cycli per
-  instructie per sample, voor en na deze indeling: `+` 27,5 -> 20,5; `phasor` 68 -> 58; DaisySP `ladder` 729 -> 690; patch.json 31 -> 27.
-  Een grote `switch` tegenover computed goto scheelde in een prototype niets (13,2 tegen 12,9): wat per sample overblijft is de
-  pointer per ingang (ook voor een constante) en de sprong. Blokuitvoering (een box rekent een heel blok) kwam in hetzelfde prototype op
-  4,5 cycli voor `+` en 28 voor `phasor`; een `ladder` kost in DaisySP zelf al ~580.
-- **Blokuitvoering (ontwerp A, protocol 18).** `process()` rekent in stukken van `DIREK_BLOCK_MAX` (48) samples. Een instructie zonder
-  eilandbit rekent het hele stuk achter elkaar (`runProg`: per type een keer kiezen, dan een lus over de samples, `step<true>`); haar
-  ingangen zijn cellen of tijdelijke buffers (`tmp_`, 32 x 48 floats; bit 0 van de ingangspointer = buffer, sample s lezen), haar
-  uitgang gaat naar de cel en, als de kop bit 30 heeft, naar de buffer `ob`. Een reeks instructies met eilandbit (bit 31) draait samen
-  sample voor sample (`runIsland`, `step<false>`), zodat een draad terug in een lus de vorige sample leest, net als vroeger; een
-  eiland leest alleen cellen. Ruwe MIDI (`midi.in`) wordt per stuk vooraf per sample uitgepakt (`rawSt_`...), zodat beide manieren
-  hetzelfde zien. De kop is `op | nummer << 8 (14 bits) | stap << 22 (8 bits) | ob << 30 | eiland << 31`; het nummer is voor
-  de profiler, die alleen een pointer naar de draaiende kop krijgt (`curW_`), geen teller per instructie. `noise` krijgt zijn
-  pc-afhankelijke optelling in het extra-woord.
-  Stap 1: de compiler zet nog alles in een eiland (zelfde gedrag als ervoor). Gemeten (bench, cycli per instructie per sample):
-  `+` 20,5 -> 24,7; `phasor` 58 -> 61,5; `ladder` 690 -> 692; patch.json 27,4 -> 28,0. Wat in een eiland overblijft zijn echte
-  instructies: de store van `curW_` en de ob-test (bit 30). Geprobeerd en niet gehouden: de uitvoerlussen in het ITCM (geen
-  verschil, `ladder` 700 door de veneers) en een template zonder profiler-store (`+` 32,2, slechtere code). De teller vervangen door
-  de pointer scheelde 1 cyclus.
-  Stap 2 (protocol 19): de compiler (`plan_blocks`) maakt van elke lus (sterk samenhangend, ook via een z) een eiland, net als van
-  draden met een vaste vertraging, gebruikers van een buffer die per sample beschreven wordt en de MIDI-uit-boxen (volgorde van de
-  berichten); groepen die elkaar via een pad raken worden samengevoegd tot de samengetrokken graph geen lus meer heeft. Binnen een eiland
-  blijft de volgorde van de analyse, dus dezelfde vertragingen. Een z buiten een lus wordt `z.blk` (toestand, na zijn bron); in een lus
-  blijft hij een kopie die na zijn lezers draait. Tussen blok en eiland: `tmp.get` aan het begin van het eiland (in de cel van de bron) en
-  `tmp.put` direct na het lid (bij een z ervoor: dan is de cel nog de vorige sample). Een z die door een ander eiland gelezen wordt, voegt
-  de eilanden samen (`tmp.get` zou anders zijn cel overschrijven). Tijdelijke buffers leven van maker tot laatste lezer; meer dan 32
-  tegelijk: alles per sample. `test_block_diff` vergelijkt 40 willekeurige patches (lussen, z, toestand, buffer) sample voor sample met
-  alles-per-sample: gelijk. Gemeten: `+` 24,7 -> 21,6; `phasor` 61,5 -> 42,9; `ladder` 692 -> 716; patch.json 28,0 -> 24,7. De
-  bloklus is nog algemeen (per sample per ingang een masker, de cel elke sample, de ob-test): 15 instructies voor `+`.
-  Stap 3: `runFast()` (voor de algemene bloklus): kernels voor `+ - * / min max < > <= >= neg abs num clip scale slide phasor lfo
-  z.blk audio.in audio.out`. Een ingang wordt een keer per blok bekeken (buffer: per sample; cel: het hele blok gelijk, want in het sampledeel
-  komt een cel alleen uit het blokdeel of van de PC); geen test per sample, de cel krijgt aan het eind de laatste sample. Zonder ob
-  rekent een type zonder toestand alleen de laatste sample (de cel is dan het enige dat telt); met toestand schrijft hij naar
-  `junk_`. Twee-ingangen-kernels hebben vier varianten (buffer/cel) en zijn vier keer uitgerold (`DIREK_UNROLL`, ~6 kB code, `+` 10,0 ->
-  8,7). DaisySP: `dsp::processBlock` (ingangen als pointer + stap, een bloklus per type: zie "Snelle DaisySP"). Dezelfde uitdrukkingen als in `step()`, dus `test_block_diff` blijft gelijk. Gemeten: `+` 21,6 -> 8,7 (waarvan ~2,4 de
-  vaste kosten van `process()`); `phasor` 42,9 -> 34,5 (de Kahan-keten is per sample afhankelijk); `ladder` 716 -> 665 (voor stap 1:
-  690); patch.json 24,7 -> 21,6, cpu 20,3 % (voor stap 1 ~26 %; 67 van zijn 94 instructies zitten in het blokdeel, het meeste
-  rekenwerk is nu DaisySP). SRAM 93 %.
-  Stap 4: kleine blokken gemeten (bench, `process()` in stukken van bs; `_isl` = dezelfde patch als een groot eiland). bs4: blok en
-  eiland ongeveer gelijk (`+` 25 tegen 23, patch.json 53 tegen 53). bs1: blok veel trager (`+` 80 tegen 34, `ladder` 894 tegen 736,
-  patch.json 150 tegen 131). Geprobeerd en weer weggehaald: een stuk van 1 sample als eiland laten draaien. Met een eigen kopie
-  van de eilandlus (`step<true>`) kost dat 17 kB SRAM (96,8 %); met de bestaande eilandlus (`step<false>` haalt dan het merkbit van de
-  ingang weg) maar 0,35 kB, maar dan worden eilanden op bs48 trager (`+`-eiland 19,7 -> 26,2, phasor 58,5 -> 64,5). bs1 werd zo
-  10..50 % sneller. De firmware draait op bs48, dus gekozen voor snelle eilanden; bij 2 samples won het eiland al niet meer.
-- **Delay in een lus (C, protocol 20).** Een `delay` met vertraging D leest sample s uit wat D (en D+1) samples eerder geschreven is.
-  Gesplitst in `delay.rd` (lezen, op zijn plek) en `delay.wr` (schrijven, na de bronnen van in/feedback) breekt hij zo zelf een lus:
-  de analyse (`delay_late`) knipt bij voorkeur de draad naar in/feedback van een delay in de lus, en zo'n draad is nooit vertraagd.
-  Gekozen: precies D, niet D+1 zoals voorheen met de automatisch vertraagde draad (bestaande patches schuiven een sample). Per blok
-  leest `delay.rd` eerst n samples (teller `rp`: lezen waar de schrijfpositie dan zou staan) en schrijft `delay.wr` er daarna n; dat is
-  sample voor sample hetzelfde zolang D >= n. `decode()` zet de time-cel van elke `delay.rd` die niet met zijn `delay.wr` in hetzelfde
-  eiland zit in `dlim_`; `process()` maakt de stukken niet langer dan de kleinste D (meer dan 32: stukken van 1). Een time die per sample
-  verandert kan dat niet: dan zet de compiler lezen en schrijven samen in een eiland (zoals voorheen per sample). Een delay die niet in
-  een lus zit blijft `delay` (lezen en schrijven samen, elke D). `delay.wr` komt na zijn laatste bron, maar een z telt niet mee: die rekent
-  per sample als laatste, zijn cel is tot dan de vorige sample. De delaylijn is nu eigen code (zelfde rekenregels als DaisySP
-  `DelayLine<float, 96000>`), omdat `rp` erbij moest; `delay` en `delay.rd` delen het object (`objType`), dus een delay die in of uit een
-  lus gaat houdt zijn inhoud. Tests: `test_delay_loop` (echo's precies om de D, ook D = 1 en 10 < 48; adopt; validatie; blok == per
-  sample voor korte D, time per sample en twee lussen) en `test_delay_random` (40 willekeurige patches; eenmalig 200 gedraaid).
-  Gemeten (bench, cycli per blok van 48, `_isl` = alles per sample zoals voor C): echo met 20 boxen in de lus 52338 -> 30771 (cpu
-  10,9 -> 6,4 %; zonder de vaste ~12400 van `process()` 2,2 keer zo snel); Karplus-achtig (delay 109, z-middeling) 36041 -> 26905
-  (1,6 keer). Daarna eigen blokkernels: `delay` (`WDelay::runBlock`: een vaste time een keer bekijken), `delay.rd` (`readBlock`: de
-  leesindex telt per sample een terug, geen deling) en `delay.wr` (`runFast`, `dsp::delayWriteBlock`); de schrijfpositie telt terug
-  zonder deling. Zelfde uitkomst (`test_delay_random` met 200 patches). Gemeten: echo 30934 -> 26994, Karplus 26931 -> 23126,
-  patch.json (een gewone delay) 99135 -> 95933 cycli per blok; SRAM 94,1 %.
-- **Plek van de code (onderzocht na B).** Metingen schommelden tussen builds zonder dat de betrokken code veranderde. Met oude
-  Direk-versies in dezelfde bench (bs48): `phasor100` per blok 34,5 (stap 4, C) -> 44,7 na B, en `add100_isl` 19,7 (stap 4) ->
-  23,7 na C. Programma, data-indeling en de phasor-lus zelf waren instructie voor instructie gelijk; alle code 8..24 bytes
-  verschuiven (bench `--pad`) gaf maar ~3 %, en `-falign-loops`/`-falign-jumps` (bench `--align`) hielp niet. Phasor: B maakte de code
-  ervoor 2 bytes langer, de lus met drie sprongen per sample (omslag, phasor/lfo, vorm) werd 30 % trager. Opgelost door de lus
-  zonder sprong te schrijven (een lus per vorm, `t -= floorf(t)` altijd; in [0, 1) verandert dat niets, alleen -0 wordt +0, ook
-  per sample zo): phasor100 per blok 44,7 -> 22,9, als eiland 56,1 -> 36,5. Eiland: sinds C (een nieuw geval in `step` met een
-  functieaanroep) laat GCC alle gevallen van `runIsland` naar een gedeelde staart springen in plaats van elk een eigen kopie (een
-  sprong per instructie meer). Geprobeerd en teruggedraaid: de staart per geval uitschrijven (25,6, GCC voegde toch samen) en
-  `optimize("no-crossjumping", "no-tree-tail-merge")` (30,6). Gelaten zo: eilanden zijn sinds B en C zeldzamer (alleen lussen van
-  een sample). Les: korte hete lussen zonder sprong schrijven, dan hangt de snelheid niet van de plek af.
+  op `w[3+k]`, toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt elk type alles op een
+  vaste afstand; de kop bevat de stap naar de volgende kop. `validate()` telt na dat het in `kDecWords` past.
+- **Blokuitvoering:** `process()` rekent in stukken van `DIREK_BLOCK_MAX` (48) samples. Een instructie zonder eilandbit rekent het hele stuk achter elkaar
+  (`runProg`); een reeks met eilandbit draait samen sample voor sample (`runIsland`) en leest alleen cellen.
+  - Kop: `op | nummer << 8 (14 bits) | stap << 22 (8 bits) | ob << 30 | eiland << 31`. Tijdelijke buffers: `tmp_`, 32 x 48 floats; meer dan 32 tegelijk: alles per sample.
+  - De compiler (`plan_blocks`) maakt een eiland van elke lus, van draden met een vaste vertraging, van gebruikers van een buffer die per sample beschreven
+    wordt en van de MIDI-uit-boxen; eilanden die elkaar via een pad raken worden samengevoegd. Tussen blok en eiland: `tmp.get` en `tmp.put`.
+  - Een `z` buiten een lus is `z.blk` (toestand, na zijn bron); in een lus een kopie die na zijn lezers draait.
+  - Per blok en per sample moeten precies hetzelfde geven (`test_block_diff`).
+- **Delay in een lus:** `delay` met vertraging D wordt gesplitst in `delay.rd` (lezen) en `delay.wr` (schrijven, na de bronnen) en breekt zo zelf de lus, met precies
+  D samples. `process()` maakt de stukken niet langer dan de kleinste D (`dlim_`; meer dan 32: stukken van 1). Verandert time per sample, dan staan lezen en
+  schrijven samen in een eiland. Een delay buiten een lus blijft `delay`; `delay` en `delay.rd` delen het object (`objType`), dus de inhoud blijft bij het patchen.
+  Tests: `test_delay_loop` en `test_delay_random`.
+- **Korte hete lussen zonder sprong schrijven:** dan hangt de snelheid niet af van de plek van de code (gemeten: tot 30 % verschil tussen builds).
 - **Blokvertraging op een draad (B, protocol 21).** Een lus zonder delay moet per sample (een eiland). Een draad met blokvertraging
   (de gebruiker zet hem: B of rechtsklik) breekt de lus met een vertraging van een blok: `zb.rd` (vooraan, met de andere lezers van de
   vorige sample) leest, `zb.wr` (na de bron) schrijft. D = `blk_` (de grootte van de `process()`-aanroep, hooguit 48), dus de stukken van
@@ -326,53 +257,10 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   - **Overnemen van de MCU:** `adopt` kan een if niet uit het programma terugbouwen (`has_if`); alleen `recall` met de bewaarde patch.
   - Tests: `test_if.py` (o.a. 80 willekeurige patches, blok == per sample, met aan- en uitzetten) en `test_if_box` in `test_daisysp.py`.
     Cycli zijn nog niet op de Daisy gemeten.
-- **Een berekening per type, een blokkernel voor alle typen.** Elk type staat een keer in `step()` (de berekening van een sample).
-  Een eiland roept het per sample aan met de cellen; in blokmodus doet `runGen<op>` het: die zet een keer per stuk alles klaar wat het
-  hele stuk gelijk is (`Hoist`: ingangspointers en masker, uitgangscel, tijdelijke uitgangsbuffer, imm-bytes, en de toestand in een
-  lokale kopie die na de lus teruggaat) en draait dan de lus. Daarvoor laadde de algemene weg elke sample de pointers opnieuw uit het
-  programma (de compiler kan ze niet vasthouden: een uitgang kan er in zijn ogen naar wijzen) en schreef hij elke sample de uitgangscel.
-  Een type zonder eigen aanroep heeft hooguit 9 ingangen (zo groot is `Hoist`; `selector`: de keuze en 8 signalen).
-  Verder in `runGen`: een zuiver type (geen toestand, geen bijwerking) zonder tijdelijke uitgangsbuffer rekent alleen de laatste
-  sample; het gewone geval (signaal op ingang 0, de rest vast) heeft een eigen lus zonder masker; de goedkoopste typen (`tinyOp`:
-  `+ - * neg abs min max < > <= >= == != num z`) hebben een lus per combinatie van vaste en per-sample ingangen, vier samples per ronde.
-  De oude losse kernels voor `+ - * / min max < > <= >= neg abs num clip scale slide` zijn weg; `runFast()` houdt alleen typen met een
-  ander blokalgoritme (phasor, z buiten een lus, blokvertraging, audio.in/audio.out, delay in een lus, DaisySP); `runProg` kiest een keer per
-  instructie (een `switch`), alleen die typen en DaisySP gaan naar `runFast()`. Eerst riep `runProg` voor elke instructie `runFast()`
-  aan (een echte aanroep die bij de meeste typen `false` gaf): dat kostte ~15 cycli per instructie per blok (add100 +3,5 %).
-  Gemeten (bench `--ops`: per type een keten van 16, cycli per node per sample na aftrek van een leeg programma): bijna alles
-  10..40 % sneller (`==` 30,7 -> 19,5, `clip` 47,5 -> 29,0, `scale` 72 -> 44, `counter` 94 -> 73, `read` 83 -> 72, `posdelta` 40 -> 28,
-  `?` 32 -> 19), de goedkoopste iets sneller (`+` 12,6 -> 12,1), `/` 30 -> 32 (de deling zelf bepaalt het; unroll hielp niet).
-  Echte patches (bs48): `patch.json` 17,3 -> 14,5 % cpu, `add100` 9,1 -> 8,6 %, delay-lussen en DaisySP gelijk. Ook kleine
-  blokken: bs4 `add100` 28,9 -> 22,1 %, bs1 96,6 -> 68,5 %, `patch.json` bs1 175,6 -> 167,2 %. Eilanden: gelijk, behalve `read`/`write`
-  3..8 % trager (waarschijnlijk de plek van de code; niet onderzocht). Geheugen: unroll voor alle typen kostte 38 KB (past niet), voor
-  de zuivere met hooguit 2 ingangen 18 KB; nu 94,96 -> 95,90 % SRAM. Daarbij `smallOp` (`! ? s2ms ms2s delta sah`): vier samples per
-  ronde in de lus voor ingang 0, 1,2 KB, 5..13 % sneller (`delta` 14,2 -> 12,3, `ms2s` 16,1 -> 14,8). Geprobeerd en weggelaten: `&&` en
-  `latch` werden er trager van (25,9 -> 29,7 en 19,5 -> 26,0), `||` lijkt op `&&`.
-- **Control-rate-nodes (onderzocht, niet gebouwd).** Vraag: wat levert het op als boxen met toestand (`lfo`, `slide`, `counter`...)
-  een keer per blok rekenen in plaats van per sample? Eerlijk vergeleken: c-rate naar audio heeft smoothing nodig. Bench
-  `run.py --krate` (`targets/daisy/boards/dxc-mother/bench`), 8 stemmen, bs48, cycli per blok (budget 480000): *audio* = `lfo -> scale -> doel`;
-  *c-smooth* = `knob -> scale` (blokdeel; de bench zet de knob elk blok op een nieuwe waarde, zoals een c-rate-lfo) `-> slide 48 -> doel`,
-  plus wat 8 x lfo+scale een keer per blok kosten (3300, gemeten met een `process()` van 1 sample min een lege); *c-step* = zonder slide
-  (trapjes per blok, ter vergelijking). Ladder-cutoff: audio 364264, c-smooth 359598 (0,12 % cpu per stem minder), c-step 322251
-  (1,1 % per stem). VCA (`*`): audio 50731, c-smooth 46452 (0,11 % per stem), c-step 27321 (0,6 % per stem). Lfo+scale per sample kost
-  ~60 cycli per stem per sample, de `slide` die ervoor in de plaats komt ~50 (een deling per sample): de ruil is bijna een op een, omdat
-  de blokuitvoering per-sample-rekenen al goedkoop maakt. Bij de ladder kost `SetFreq` met een cutoff die per sample verandert ~120
-  cycli per sample, in beide varianten.
-  Lineaire ramp als smoother (*c-ramp*: knob nieuw en vorig blok -> scale, `d = t - p` in het blokdeel, per sample `p + d * r` met `*` en
-  `+`; r = audio.in 1, de ramp zelf kost dan niets), zelfde meting (andere build, audio/c-smooth/c-step binnen 0,1 % gelijk): ladder 348619
-  (0,41 % per stem minder dan audio), VCA 33771 (0,44 % per stem). Het `*`+`+`-paar kost ~16 cycli per stem per sample. Een echte
-  ramp-kernel (`y += stap`) in het prototype van de bench: 4,1 cycli per sample, tegenover 30,6 voor de slide-kernel (zelfde VM).
-  Een ramp-node zou dus ~0,5 % per pad schelen (geschat, dicht bij c-step bij de VCA). Bij de ladder blijft `SetFreq` per sample de
-  grootste post; alleen een c-rate-ingang op de DSP-node zelf (`SetFreq` een keer per blok, zoals c-step: ~1,1 % per ladder, met
-  trapjes in de coefficienten op 1 kHz) haalt die weg. Samengevat: met `slide` levert c-rate bijna niets op (~0,1 % per pad), met een
-  ramp ~0,4..0,5 % per pad, met een c-rate-ingang op de DSP-node ~1 %.
-  Sequencer (bench `--seq`, `bench/seq_metro.direk`): de metro (phasor) maakt alles erachter per sample (61 van de
-  176 instructies). Nagebootst met een block-rate metro (een knob die de bench in tempo aan/uit zet) en de boxen met toestand erachter
-  in het blokdeel (16 per sample over): 78044 -> 45307 + 1448 (de metro zelf een keer per blok) cycli per blok, 16,3 -> 9,7 % cpu.
-  Geen smoother nodig (stappen zijn de bedoeling), dus de volle winst. Daarom gekozen voor block-rate als tweede samplerate (zie
-  Block-rate in sectie 4). Met de echte compiler (protocol 26, bench-modus `forced`: de metro-module met de hand op block-rate,
-  verder ongewijzigd): 76692 -> 44007 cycli per blok, 15,9 -> 9,1 % cpu; de metro zelf kost in het blokdeel vrijwel niets (de
-  nagebootste versie zonder metro: 44021). Een lege `process()` (uitgangen op 0 en de piekmeters) kost al 12417 cycli (2,5 %).
+- **Een berekening per type, een blokkernel voor alle typen:** elk type staat een keer in `step()`. Een eiland roept het per sample aan, in blokmodus doet
+  `runGen<op>` het, dat vooraf klaarzet wat het hele stuk gelijk is (`Hoist`). Een type zonder eigen aanroep heeft hooguit 9 ingangen. `runFast()` is alleen voor
+  typen met een ander blokalgoritme (phasor, z buiten een lus, blokvertraging, audio.in/audio.out, delay in een lus, DaisySP).
+- **Geen aparte control-rate voor modulatie:** met smoothing wint die bijna niets (onderzocht); block-rate is er voor bediening en sequencer-logica.
 
 ## 5. Bytecode en protocol
 

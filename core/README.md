@@ -4,7 +4,7 @@ De graph uit de node-editor draait hier als **float-graph per sample** (graph-sn
 `phasor`/`lfo` rekenen in Hz van het audiosignaal. Je krijgt **audio-ingangen en -uitgangen** (`audio.in`, `audio.out`; standaard 10 en 10, hooguit 31 en 31),
 **MIDI in/uit met learn**, de pinnen van je bord als je die aansluit, en de editor uit `web/`.
 
-De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk_types.h`, geen heap, geen exceptions, C++11.
+De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk_types.h`, geen heap, geen exceptions, C++14.
 
 ## Toevoegen aan je eigen project
 1. Voeg Direk toe aan je project (bijv. als git-submodule) en verwijs naar `core/`.

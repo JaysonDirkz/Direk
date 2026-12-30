@@ -1860,7 +1860,7 @@ inline void Engine::runTiny(float* __restrict o, const DWord* w, uint32_t n, con
   _Pragma("GCC unroll 4") for (uint32_t s = 0; s < n; s++) o[s] = step<true, V>(OP, w, s, in, out, h);
 }
 
-// Kleine typen (ook met toestand of meer ingangen) waar vier samples per ronde loont in de lus voor ingang 0 (gemeten, zie DESIGN.md)
+// Kleine typen (ook met toestand of meer ingangen) waar vier samples per ronde loont in de lus voor ingang 0 (gemeten, zie METINGEN.md)
 static inline bool smallOp(uint8_t op) {
   switch (op) {
     case DIREK_LNOT: case DIREK_SEL: case DIREK_S2MS: case DIREK_MS2S: case DIREK_DELTA: case DIREK_SAH: return true;   // &&, || en latch werden trager

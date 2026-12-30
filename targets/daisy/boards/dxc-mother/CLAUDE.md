@@ -150,7 +150,7 @@ and a big part (buffers and large DaisySP objects). `-DDIREK_POOL_SDRAM` (Makefi
   instead (block and island), to measure the execution core per type. `--krate`: modulation (lfo -> map -> ladder/VCA) at audio
   rate against an emulated control rate with smoothing. `--seq`: `bench/seq_metro.direk` (fixed copy of the sequencer of 2026-12-19) as is against an emulated block-rate
   metro and against the metro forced to block-rate (`forced`). `pong.json` is the Daisy's PONG for the compiler;
-  delete it to fetch a fresh one (normal firmware must be running). Results are in Direk `DESIGN.md`.
+  delete it to fetch a fresh one (normal firmware must be running). Results are in Direk `METINGEN.md`.
 - `bench/patch.direk`: a patch saved by the editor, used by the benchmark only.
 
 ## Conventions
