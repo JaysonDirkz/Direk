@@ -263,11 +263,11 @@ class Engine {
   NrpnSlot nrpn_[kNrpnSlots];
 
   float* m_ = nullptr;                     // de cellen: het begin van het snelle deel van de pool
-  uint8_t prog_[2][DIREK_MAX_PROG];
+  uint8_t (*prog_)[DIREK_MAX_PROG];        // [2]; alleen in de hoofdlus, pas bruikbaar na init() (SDRAM)
   uint16_t plen_[2] = {};
   uint16_t clen_[2] = {};                  // de eerste clen_ bytes: het blokdeel (een keer per blok, zie process()); de rest per sample
-  // Drie grote tabellen staan buiten het object (Engine.cpp), zodat ze in een ander geheugen kunnen: dec_ in het DTCM
-  // (DIREK_DTCM), meta_ in de SDRAM (DIREK_POOL_SDRAM). Er is dus een Engine per firmware, net als bij de standaardpool.
+  // Vier grote tabellen staan buiten het object (Engine.cpp), zodat ze in een ander geheugen kunnen: dec_ in het DTCM
+  // (DIREK_DTCM), prog_ en meta_ in de SDRAM (DIREK_POOL_SDRAM). Er is dus een Engine per firmware, net als bij de standaardpool.
   DWord* dec_[2];                          // voorbereid programma (kDecWords woorden): celadressen als pointers (zie decode())
   uint16_t dlen_[2] = {};
   uint16_t dctl_[2] = {};                  // kop van de eerste instructie na het blokdeel (of dlen_)

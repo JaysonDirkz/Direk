@@ -36,16 +36,18 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
 - **Een pool** van woorden van 4 bytes, in twee stukken achter elkaar in een adresruimte:
   - **snel** (intern RAM, `DIREK_POOL_FAST_BYTES`, standaard `limits.pool_fast_bytes` = 48 kB): eerst de cellen (`limits.cells`), daarna kleine objecten (tot 4 kB);
   - **groot** (SDRAM met `-DDIREK_POOL_SDRAM`, `DIREK_POOL_BIG_BYTES`): grote objecten en buffers. Standaard de hele SDRAM min 4 MB voor de gebruiker
-    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld en de meta.
+    (`DIREK_SDRAM_RESERVE`) min het opslagbeeld, de meta en de bytecode.
 - **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
   staat met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
-  de meta met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt hem; `init()` wist hem, niet de constructor). Waarom: het SRAM
+  de meta en de ontvangen bytecode (`prog_`, twee keer 16 kB) met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt ze, de audio leest `dec_`;
+  `init()` wist ze, niet de constructor). Waarom: het SRAM
   zat bijna vol. Gelinkt (`targets/daisy/boards/seed` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
   (`add500` 130456 -> 136418 cycli per blok; oorzaak niet uitgezocht). `add1000` kost 53 % cpu: het programma raakt eerder vol dan de cpu.
   Protocol 37 (programma 16 kB): `dec_` heeft `kDecWords` = 11/16 woord per byte bytecode in plaats van 1 (patches gebruiken er 0,59 a 0,64), en de
   profilertellers zijn `u16` in het gewone SRAM. `validate()` telt de woorden na (`TOO_BIG`), de compiler ook (`prep_cap`). Gelinkt (`targets/daisy/boards/seed`):
   SRAM 419132, DTCM 91672 bytes, dus 39 kB voor de stack; zonder `-DDIREK_DTCM` past het niet meer in het SRAM. Gemeten: even snel als met 8 kB
   (`add1000` 253902 -> 253006, sequencer 66526 -> 66488 cycli per blok, zelfde uitvoer); `add2000` kost 101 % cpu, dus nu is de cpu de grens.
+  De bytecode naar de SDRAM (2026-12-30) scheelt 33 kB. Gelinkt (gcc 13.2): SRAM `seed` 478800 -> 445648 bytes (91 %), `dxc-mother` 455392 (93 %). Nog niet op de Daisy gemeten.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
@@ -200,7 +202,7 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     Alleen voor deze zou een wijziging in DaisySP iets opleveren.
 - **Snelle DaisySP:** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid; hij rekent coefficienten alleen uit als een instelling
   verandert. In de kern heeft elke wrapper `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`). De kern moet ook met de
-  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`. Het SRAM zit op 99 % (4 kB vrij, 2026-12-29).
+  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]`, toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt elk type alles op een
   vaste afstand; de kop bevat de stap naar de volgende kop. `validate()` telt na dat het in `kDecWords` past.

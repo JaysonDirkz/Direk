@@ -165,8 +165,8 @@ LDSCRIPT     = Direk/targets/daisy/platform/STM32H750IB_sram_bss.lds
   (`APP_TYPE = BOOT_SRAM`, uit de originele libDaisy): flash eenmalig de bootloader met `make program-boot`, daarna je firmware met
   `make program-dfu` (de bootloader staat bij het opstarten even open voor DFU). `make program` (ST-Link naar de interne flash) werkt dan niet.
 - **Linkerscript:** libDaisy's eigen `STM32H750IB_sram.lds` zet `.bss` in het DTCM (128 kB), maar de statische data van een firmware met
-  Direk is groter (`sizeof(direk::Engine)` ca. 51 kB, het snelle deel van de pool 56 kB, ...). `targets/daisy/platform/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
-  Het voorbeeld komt met `-DDIREK_DTCM` (voorbereid programma in het DTCM) uit op ca. 409 kB SRAM (85%); zonder past het niet.
+  Direk is groter (`sizeof(direk::Engine)` ca. 19 kB, het snelle deel van de pool 56 kB, ...). `targets/daisy/platform/STM32H750IB_sram_bss.lds` is dezelfde kopie met `.bss` in het SRAM (480 kB, waarvan de code ook een deel gebruikt).
+  Het voorbeeld komt met `-DDIREK_DTCM` (voorbereid programma in het DTCM) uit op ca. 435 kB SRAM (91%); zonder past het niet.
 - **QSPI:** de bootloader zet je programma vanaf `0x90040000`; de eerste 256 kB van de QSPI laat hij vrij. `direk::FlashStore` op offset 0
   (twee vakken van 60 kB) past daar.
 
@@ -207,7 +207,7 @@ Hoe het werkt:
 
 ## Limieten (shared/nodes.json, sectie `daisy`)
 4096 cellen waarvan 2048 boxcellen (celadressen zijn `u16`), programma 16384 bytes (twee keer: de programmawissel), meta 24576 bytes (posities en mc-tabel tot byte 8192,
-daarna de complete patch van de editor), 16-bit offsets in het protocol. De kern zelf (`sizeof(direk::Engine)`) is ca. 51 kB, plus 56 kB voor het snelle deel van de pool, 88 kB voor het voorbereide programma (twee keer; met `-DDIREK_DTCM` in het DTCM) en 24 kB meta (met `-DDIREK_POOL_SDRAM` in de SDRAM). Die laatste twee staan statisch in `Engine.cpp`: een `Engine` per firmware.
+daarna de complete patch van de editor), 16-bit offsets in het protocol. De kern zelf (`sizeof(direk::Engine)`) is ca. 19 kB, plus 56 kB voor het snelle deel van de pool, 88 kB voor het voorbereide programma (twee keer; met `-DDIREK_DTCM` in het DTCM), 32 kB voor de ontvangen bytecode en 24 kB meta (die twee met `-DDIREK_POOL_SDRAM` in de SDRAM). Die laatste drie staan statisch in `Engine.cpp`: een `Engine` per firmware.
 Opslagbeeld: hooguit `direk::kBlobMax` (ca. 57 kB), meestal een paar kB: het programma, alleen de cellen die de editor beheert (een bitmap
 van 512 bytes en hun waarden; toestand begint na een herstart op 0) en de meta tot de laatste gebruikte byte. De kern bouwt het in de SDRAM
 op, in `blobBuffer()`, die `direk::FlashStore` ook gebruikt om te laden (geen extra kopie in het RAM). Een beeld van een oudere versie wordt

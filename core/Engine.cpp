@@ -112,7 +112,7 @@ static_assert(DIREK_MAX_PROG / 4 + 1 < 0x3FFF, "de kop van een voorbereide instr
 #ifndef DIREK_SDRAM_RESERVE
 #define DIREK_SDRAM_RESERVE (4u * 1024u * 1024u)
 #endif
-#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8) - DIREK_META_BYTES)   // het opslagbeeld en de meta staan er ook
+#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8) - DIREK_META_BYTES - 2 * DIREK_MAX_PROG)   // het opslagbeeld, de meta en de bytecode staan er ook
 #else
 #define DIREK_POOL_BIG_BYTES (4u * 1024u * 1024u)
 #endif
@@ -124,6 +124,7 @@ alignas(8) static uint8_t g_poolFast[DIREK_POOL_FAST_BYTES];
 static uint8_t g_blob[kBlobMax] DIREK_POOL_ATTR;
 uint8_t* Engine::blobBuffer() { return g_blob; }
 alignas(8) static uint8_t g_meta[DIREK_META_BYTES] DIREK_POOL_ATTR;     // alleen in de hoofdlus gebruikt
+alignas(8) static uint8_t g_prog[2][DIREK_MAX_PROG] DIREK_POOL_ATTR;    // de ontvangen bytecode, ook alleen in de hoofdlus: de audio leest dec_
 alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG_BYTES) : 8] DIREK_POOL_ATTR;
 
 // Het voorbereide programma: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
@@ -144,10 +145,10 @@ Engine::Engine() {
   mem_[1] = g_poolBig; memW_[1] = (DIREK_POOL_BIG_BYTES) / 4;
   m_ = (float*)mem_[0];
   memset(m_, 0, DIREK_MAX_CELLS * sizeof(float));
-  memset(prog_, 0, sizeof prog_);
   dec_[0] = g_dec[0]; dec_[1] = g_dec[1];
   profAcc_ = g_profAcc;
-  meta_ = g_meta;                                        // niet hier wissen: de SDRAM werkt pas na hw.Init()
+  prog_ = g_prog;
+  meta_ = g_meta;                                        // deze twee niet hier wissen: de SDRAM werkt pas na hw.Init()
   memset(chan_, 0, sizeof chan_);
   memset((void*)nrpn_, 0, sizeof nrpn_);
   memset(bufs_, 0, sizeof bufs_);
@@ -158,7 +159,7 @@ void Engine::init(float sampleRate) {
   invSr_ = 1.0f / sr_;
   oscInv_ = invSr_;
   meterK_ = expf(-1.0f / (0.3f * sr_));
-  if (!metaInit_) { memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
+  if (!metaInit_) { memset(prog_, 0, sizeof g_prog); memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
   if (plen_[active_]) startNew(active_);                 // andere samplerate: alles wat ervan afhangt opnieuw
   tickIn_ = 0;
   wake();

@@ -6,7 +6,7 @@ using namespace daisy;
 
 static DaisySeed hw;
 // Verhoog de versie bij elke firmware die je uitgeeft: de app biedt alleen een hogere aan. Het bord moet gelijk blijven.
-static const direk::FirmwareId kFirmware = {DIREK_FIRMWARE_MAGIC, 2, DIREK_BOARD_ID};
+static const direk::FirmwareId kFirmware = {DIREK_FIRMWARE_MAGIC, 3, DIREK_BOARD_ID};
 static direk::DaisyApp app(hw, kFirmware);
 
 int main() {
