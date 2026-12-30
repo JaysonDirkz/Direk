@@ -104,6 +104,7 @@ struct FakeFlash : direk::Flash {
     writes++; good--; return true;
   }
 };
+static direk::HostBuffers hostbufs;
 static direk::Host* hostp = nullptr;
 static const uint32_t kRates[] = {16000, 32000, 48000, 96000};
 static direk::Engine* gp = nullptr;
@@ -127,7 +128,7 @@ int main() {
   direk::Engine* g = new direk::Engine();
   g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true);
   g->cellsDivMs = 0xFFFF;
-  direk::Host* host = new direk::Host(*g);
+  direk::Host* host = new direk::Host(*g, hostbufs);
   host->setClock(fakeTicks, 1); host->setMidi(&port);
   char line[8192];
   while (fgets(line, sizeof line, stdin)) {
@@ -204,7 +205,7 @@ int main() {
     else if (!strcmp(cmd, "REBOOT")) {
       delete host; delete g; g = new direk::Engine();
       g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true); g->cellsDivMs = 0xFFFF;
-      host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+      host = new direk::Host(*g, hostbufs); host->setClock(fakeTicks, 1); host->setMidi(&port);
       hostp = host; gp = g; host->setAudioModes(setAudio, kRates, 4, 8, 128, 48000, 48); host->setUsbAudio(usb);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
@@ -241,7 +242,7 @@ int main() {
       if (reboot) {
         delete host; delete g; g = new direk::Engine();
         g->init(sr); g->setWriter(wr); g->setProfiler(fakeTimer); g->cellsDivMs = 0xFFFF;
-        host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+        host = new direk::Host(*g, hostbufs); host->setClock(fakeTicks, 1); host->setMidi(&port);
       }
       delete store; store = new direk::FlashStore<256>(fflash, base, fssector);
       printf(reboot ? "BOOT %d\n" : "FSB %d\n", store->begin(*g) ? 1 : 0);

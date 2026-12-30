@@ -57,7 +57,8 @@ De bibliotheek is los van libDaisy: een `.h`/`.cpp` plus een gegenereerde `direk
    ```cpp
    #include "Host.h"
    direk::Engine graph;
-   direk::Host host(graph);                              // audio + MIDI per blok, overbelastingsmodi, cpu-meting, editorring, hoofdlus
+   direk::HostBuffers bufs;                              // ring en zendbuffers van de editor; mag in trager geheugen
+   direk::Host host(graph, bufs);                         // audio + MIDI per blok, overbelastingsmodi, cpu-meting, editorring, hoofdlus
    MijnFlash flash;                                   // : direk::Flash
    static uint8_t sector[4096];                       // alleen voor de hoofdlus; mag in de SDRAM
    direk::FlashStore<4096> store(flash, 0, sector);      // sectorgrootte, offset (op een sectorgrens); twee vakken van kSlot bytes

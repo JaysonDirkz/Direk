@@ -9,7 +9,7 @@
 // De firmware levert alleen de aansluitingen op de hardware: een klok (Host::setClock), een MIDI-poort (MidiPort) en de
 // flash (Flash). Gebruik (zie targets/daisy/boards/dxc-mother/main.cpp of targets/daisy/boards/seed/main.cpp):
 //
-//   static direk::Engine graph;   static direk::Host host(graph);   static MijnFlash flash;   static uint8_t sector[4096];   static direk::FlashStore<> store(flash, 0, sector);
+//   static direk::Engine graph;   static direk::HostBuffers bufs;   static direk::Host host(graph, bufs);   static MijnFlash flash;   static uint8_t sector[4096];   static direk::FlashStore<> store(flash, 0, sector);
 //   main:        graph.init(sr); host.setWriter(...); host.setClock(...); host.setMidi(&poort); store.begin(graph);
 //                start de audio en USB; daarna  for (;;) host.loop(ms);
 //   audio:       host.audio(in, out, n);
@@ -32,9 +32,17 @@ class MidiPort {
   virtual void flush() {}                                 // na het blok: zonder wachten naar de hardware (bijv. de UART-FIFO)
 };
 
+// De buffers tussen de editor en de hoofdlus. Los van Host, zodat de firmware ze in een ander geheugen kan zetten; ze hoeven niet leeg te beginnen.
+struct HostBuffers {
+  static constexpr size_t kRx = 4096;       // ontvangstring: ruim een vol USB-pakket per ms
+  static constexpr size_t kTx = 1024;       // zendbuffer, twee keer: een in gebruik bij USB, een om te vullen
+  uint8_t rx[kRx];
+  uint8_t tx[2][kTx];
+};
+
 class Host {
  public:
-  explicit Host(Engine& g) : g_(g) {}
+  Host(Engine& g, HostBuffers& b) : g_(g), b_(b) {}
 
   // Klok voor de cpu-meting: een vrijlopende teller (overlopen mag) en zijn aantal tikken per microseconde. Zet ook de
   // overbelastingsmodi aan (de editor kiest er een, zie audio()). Zonder klok: geen cpu-meting en altijd gewoon doorrekenen.
@@ -109,7 +117,7 @@ class Host {
     for (size_t i = 0; i < n; i++) {
       const size_t w = rxW_, nw = (w + 1) % kRx;
       if (nw == rxR_) break;
-      rxBuf_[w] = buf[i]; rxW_ = nw;
+      b_.rx[w] = buf[i]; rxW_ = nw;
     }
     // bij elk pakket opnieuw: de driver zet de ontvangst na een pakket zelf weer open
     if (rxHold_ && !holdOff_ && (rxW_ + kRx - rxR_) % kRx > kRx - kRxSpare) { held_ = true; rxHold_(true); }
@@ -117,7 +125,7 @@ class Host {
 
   // De hoofdlus: wat de editor stuurde naar de graph, dan waarden, dump, opslaan en statistieken terug (poll).
   void loop(uint32_t nowMs) {
-    while (rxR_ != rxW_) { g_.feed(rxBuf_[rxR_]); rxR_ = (rxR_ + 1) % kRx; }
+    while (rxR_ != rxW_) { g_.feed(b_.rx[rxR_]); rxR_ = (rxR_ + 1) % kRx; }
     heldBlocks_ = 0; holdOff_ = false;
     if (held_) { held_ = false; rxHold_(false); }
     uint32_t rate; uint16_t block;
@@ -128,10 +136,9 @@ class Host {
   }
 
  private:
-  static constexpr size_t kRx = 4096;   // ontvangstring: ruim een vol USB-pakket per ms
+  static constexpr size_t kRx = HostBuffers::kRx, kTx = HostBuffers::kTx;
   static constexpr size_t kRxSpare = 1024;  // zoveel ruimte over: laat de afzender wachten (er kan nog iets onderweg zijn)
   static constexpr uint32_t kHoldMax = 250; // zoveel ms (blokken, als die langer zijn) zonder hoofdlus: laat hem weer door (bijv. een commando naar de bootloader)
-  static constexpr size_t kTx = 1024;       // zendbuffer, twee keer: een in gebruik bij USB, een om te vullen
   static constexpr uint32_t kMainShare = 50;   // de hoofdlus heeft recht op 1/50 = 2% van de tijd
   static constexpr int kLateRun = 4;    // modus 0: zoveel te late blokken op rij, dan een overslaan
 
@@ -141,11 +148,11 @@ class Host {
   bool tx(const uint8_t* d, size_t n) {
     if (txLen_ + n > kTx) txFlush();
     if (txLen_ + n > kTx) return false;                              // USB nog bezig: de graph probeert het later opnieuw
-    memcpy(txBuf_[txIdx_] + txLen_, d, n); txLen_ += n;
+    memcpy(b_.tx[txIdx_] + txLen_, d, n); txLen_ += n;
     return true;
   }
   void txFlush() {
-    if (txLen_ && write_(txBuf_[txIdx_], txLen_, writeUser_)) { txIdx_ ^= 1; txLen_ = 0; }
+    if (txLen_ && write_(b_.tx[txIdx_], txLen_, writeUser_)) { txIdx_ ^= 1; txLen_ = 0; }
   }
 
   // De tijd die de hoofdlus tekortkomt: zijn deel van de verstreken tijd min wat een blok van `us` hem overliet. Wat een blok over
@@ -213,6 +220,7 @@ class Host {
   }
 
   Engine& g_;
+  HostBuffers& b_;
   MidiPort* midi_ = nullptr;
   uint32_t (*ticks_)() = nullptr;
   AudioFn audioFn_ = nullptr;
@@ -220,14 +228,12 @@ class Host {
   uint32_t tpu_ = 1;
   uint32_t irq_ = 0, work_ = 0, calls_ = 0;                          // sinds de vorige audioIrq(): interrupt, process(), blokken
   uint32_t over_ = 0;                                                // tikken per blok buiten process()
-  uint8_t rxBuf_[kRx];
   volatile size_t rxW_ = 0, rxR_ = 0;
   void (*rxHold_)(bool) = nullptr;
   volatile bool held_ = false, holdOff_ = false;                      // de afzender wacht; niet meer laten wachten tot de hoofdlus draait
   volatile uint32_t heldBlocks_ = 0;
   WriteFn write_ = nullptr;
   void* writeUser_ = nullptr;
-  uint8_t txBuf_[2][kTx];
   size_t txLen_ = 0;
   int txIdx_ = 0;
   uint32_t lag_ = 0;                                                 // zoveel us loopt de audio achter

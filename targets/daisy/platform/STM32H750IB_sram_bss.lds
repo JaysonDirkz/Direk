@@ -137,6 +137,7 @@ SECTIONS
 		. = ALIGN(4);
 		*(.ram_d2_bss)
 		*(.ram_d2_bss*)
+		*(.bss.UserRxBufferFS .bss.UserTxBufferFS)   /* libDaisy, usbd_cdc_if.c: de seriele poort */
 		. = ALIGN(4);
 	} > RAM_D2
 
