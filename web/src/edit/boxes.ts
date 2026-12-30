@@ -18,7 +18,8 @@ const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOw
 const number = (t: string): number | null => { const v = pyParse(t); return v !== null && Number.isFinite(v) ? v : null; };
 
 /** Haalt de eigen naam achteraan van de tekst af: 'audio.in 2 gitaar links' -> ['audio.in 2', 'gitaar links']. Hij begint bij het eerste woord dat
- *  geen getal of bekende naam (`known`: parameters, loopvariabelen) is; tussen aanhalingstekens mag alles. */
+ *  geen getal of bekende naam (`known`: parameters, loopvariabelen) is; tussen aanhalingstekens mag alles. Zijn alle argumenten al gegeven,
+ *  dan is ook een bekende naam de eigen naam: 'knob 10 400 2 0.1 bpm' met een parameter bpm. */
 export function splitLabel(text: string, known: readonly string[]): [text: string, label: string | null] {
   const st = text.trim(), m = /^([^\s(]+)\s*/.exec(st), spec = m && LOOKUP.get(m[1].toLowerCase()), whole: [string, null] = [st, null];
   if (!m || !spec || !canLabel(spec)) return whole;
@@ -28,9 +29,11 @@ export function splitLabel(text: string, known: readonly string[]): [text: strin
     do depth += st[at] === "(" ? 1 : st[at] === ")" ? -1 : 0; while (depth && ++at < st.length);
     return /^\s*["\p{L}_]/u.test(st.slice(at + 1)) ? cut(at + 1) : whole;
   }
+  let given = 0;
   for (const w of st.slice(m[0].length).matchAll(/\S+/g)) {
+    const full = given++ >= maxArgs(spec);
     const names = /^["\p{L}_]/u.test(w[0]) ? w[0].match(/[\p{L}_][\p{L}\p{N}_]*/gu) ?? [] : null;
-    if (!names || (w[0][0] !== '"' && (/[+*/%()=]/.test(w[0]) || names.every((k) => known.includes(k))))) continue;
+    if (!names || (w[0][0] !== '"' && (/[+*/%()=]/.test(w[0]) || (!full && names.every((k) => known.includes(k)))))) continue;
     return cut(m[0].length + w.index);
   }
   return whole;
@@ -111,7 +114,10 @@ function parseOwn(text: string, loopvars: readonly string[]): [Spec, Arg[]] {
   if (mcRole(spec)) check(mcArgsError(spec, args, true));
   check(countError(spec, args));
   if (spec.kind === "macro") check(macroError(spec, args, true));
-  if (args.length > m) throw new BoxTextError(m ? `${name} heeft maar ${m} argument(en)` : `${name} heeft geen argumenten`);
+  if (args.length > m) {
+    const extra = args[m], word = isExpr(extra) ? extra.expr : String(extra), why = `'${word}' is er een te veel${isExpr(extra) ? " (een parameter of loopvariabele met die naam telt als waarde)" : ""}`;
+    throw new BoxTextError(m ? `${name} heeft hoogstens ${m} argument${m === 1 ? "" : "en"}; ${why}` : `${name} heeft geen argumenten; ${why}`);
+  }
   if (spec.imm && args.length > slots.length && !isExpr(args[slots.length])) {
     const v = args[slots.length] as number, count = IO[spec.imm.io];
     if (!Number.isInteger(v) || v < 0 || v >= count) throw new BoxTextError(`${name}: nummer moet 0 t/m ${count - 1} zijn`);

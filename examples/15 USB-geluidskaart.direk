@@ -10,7 +10,7 @@
   {"id": 8, "type": "meter", "pos": [149, 349]},
   {"id": 9, "type": "meter", "pos": [298, 349]},
   {"id": 10, "type": "audio.in", "args": [0], "pos": [507, 160]},
-  {"id": 11, "type": "audio.in", "args": [1], "pos": [702, 160]},
+  {"id": 11, "type": "audio.in", "args": [1], "pos": [710, 160]},
   {"id": 12, "type": "knob", "args": [0, 4, 2], "pos": [609, 160], "label": "versterking", "val": 1},
   {"id": 13, "type": "*", "pos": [535, 273]},
   {"id": 14, "type": "*", "pos": [660, 273]},

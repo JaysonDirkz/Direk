@@ -69,7 +69,7 @@
   {"id": 67, "type": "num", "pos": [526, 576]},
   {"id": 68, "type": "trigger", "pos": [766, 427], "label": "klik"},
   {"id": 69, "type": "knob", "args": [0, 100], "pos": [874, 427], "label": "stand", "val": 50},
-  {"id": 70, "type": "momentary", "pos": [948, 427], "label": "hou"},
+  {"id": 70, "type": "momentary", "pos": [964, 427], "label": "hou"},
   {"id": 71, "type": "counter", "args": [0, 8], "pos": [650, 540]},
   {"id": 72, "type": "latch", "pos": [854, 540]},
   {"id": 73, "type": "sah", "pos": [921, 540]},

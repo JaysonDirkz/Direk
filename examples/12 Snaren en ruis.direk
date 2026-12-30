@@ -1,6 +1,6 @@
 {"format": "direk", "version": 7,
  "nodes": [
-  {"id": 1, "type": "toggle", "pos": [114, 188], "label": "speel", "val": 1},
+  {"id": 1, "type": "toggle", "pos": [130, 188], "label": "speel", "val": 1},
   {"id": 2, "type": "knob", "args": [0.5, 8], "pos": [40, 188], "label": "tempo", "val": 2},
   {"id": 3, "type": "*", "pos": [64, 301]},
   {"id": 4, "type": "dsy.metro", "pos": [46, 351]},

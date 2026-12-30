@@ -6,7 +6,7 @@ import {
 } from "../core";
 import { enter, limitsOf, makeBox, numField, opens, rootPlace, tagRect, valueOf, wraps, type Box, type Part, type Pin, type Place, type Rect, type Scene, type Wire } from "../view/layout";
 import { along, bend } from "../view/paint";
-import { CHAR_W, IO_W, KNOB_HEAD, numUnit } from "../view/text";
+import { CHAR_W, IO_W, numUnit } from "../view/text";
 import { FREE_NOT } from "./boxes";
 import { segDist, type Point } from "./geometry";
 
@@ -280,8 +280,8 @@ export class State {
     this.boxes.clear();
     this.version++;
   }
-  /** Een ander bord: dezelfde patch, maar de pinnen kunnen er anders heten. */
-  newBoard() { this.changed(); }
+  /** Dezelfde patch die er anders uitziet: op een ander bord heten de pinnen anders, en M toont de MIDI-koppelingen. */
+  relayout() { this.changed(); }
   /** Na een wijziging die alleen deze box raakt (plek of maat). */
   protected touched(u: Uid) {
     this.boxes.delete(u);
@@ -373,7 +373,7 @@ export class State {
       const p = this.partAt(uid, px, py), k = p && !p.level ? USABLE[p.widget ?? ""] : undefined, tag = tagRect(b)[0];
       if (p && p !== b && k && working(p, py)) return { k, uid, p };
       const top = tag[1];
-      if (!b.level && (b.widget === "knob" || px > x + EDGE) && (b.widget === "num" ? py > top + 2 : b.widget === "knob" ? py > top + KNOB_HEAD : (b.widget === "slider" || b.widget === "momentary") && py > top + EDGE && py < top + tag[3]))
+      if (!b.level && (b.widget === "knob" || px > x + EDGE) && (b.widget === "num" ? py > top + 2 : b.widget === "knob" ? py > top : (b.widget === "slider" || b.widget === "momentary") && py > top + EDGE && py < top + tag[3]))
         return { k: USABLE[b.widget!], uid, p: b };
       return { k: "box", uid, at: [px, py] };
     }

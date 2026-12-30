@@ -80,10 +80,17 @@ section("namen", () => {
     ["knob 20 20000 3 0 toon", "knob 20 20000 3 0", "toon"], ["midi.cc 1 74 filter", "midi.cc 1 74", "filter"], ["audio.in(2) gitaar", "audio.in(2)", "gitaar"], ['slider 0 1 "3 dB"', "slider 0 1", "3 dB"],
     ["slider 0 top", "slider 0 top", null], ["slider 0 top*2", "slider 0 top*2", null], ["slider 0 top hoog", "slider 0 top", "hoog"], ["* gain", "* gain", null], ["digital.in 7 0 knop", "digital.in 7 0", "knop"],
     ["adc 1 bas", "adc 1", "bas"], ["dc.in 1 pedaal", "dc.in 1", "pedaal"],
+    ["knob 10 400 2 0.1 top", "knob 10 400 2 0.1", "top"], ["knob 10 400 2 0.1 top links", "knob 10 400 2 0.1", "top links"], ["knob 10 400 2 top", "knob 10 400 2 top", null],
   ] as [string, string, string | null][]) same(`splitLabel ${t}`, splitLabel(t, ["top"]), [body, label]);
   const cv = new Desk(), u = cv.put_("slider 0 10 2 0.5 volume", 40, 40), n = cv.graph.node(u);
   same("naam op de slider", [n.args, n.label, cv.msg], [[0, 10, 2, 0.5], "volume", ""]);
   same("de tekst om te bewerken", cv.text(u), "slider 0 10 2 0.5 volume");
+  const cp = new Desk(); cp.put_("param bpm 120", 40, 40);
+  const k = cp.put_("knob 10 400 2 0.1 bpm", 40, 140), kn = cp.graph.node(k);
+  cp.type(cp.put_("clip 0 1", 300, 40), "clip 0 1 bpm");
+  check("te veel argumenten: de melding noemt welke", cp.msg.includes("clip heeft hoogstens 2 argumenten; 'bpm' is er een te veel (een parameter"), cp.msg);
+  cp.msg = "";
+  same("naam gelijk aan een parameter", [kn.args, kn.label, cp.msg, cp.text(k)], [[10, 400, 2, 0.1], "bpm", "", "knob 10 400 2 0.1 bpm"]);
   check("strook met de naam", cv.box(u).title === "volume" && cv.box(u).strip > 0, cv.box(u).title);
   cv.type(u, "slider 0 10");
   check("naam weer weg", !cv.graph.node(u).label && !cv.box(u).strip);

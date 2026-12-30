@@ -7,7 +7,7 @@ import type { Hit, Point } from "../edit/state";
 import { C } from "./colors";
 import { isGrid, Nearby, limitsOf, numField, shownValue, tagRect, valueOf, type Box, type Part, type Pin, type Rect, type Scene, type Wire } from "./layout";
 import { along, bend, type Bend, Drawing, FONT, hits, paintTile, SMALL, TILE } from "./paint";
-import { CHAR_W, FONT_PX, KNOB_HEAD, numDigit, numText, TEXT_PAD } from "./text";
+import { CHAR_W, FONT_PX, numDigit, numText, TEXT_PAD } from "./text";
 import type { Answer, Ask } from "./tileworker";
 
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend
@@ -19,6 +19,7 @@ const COST_WARN = 10, TRAVEL = 600, EVERY = 200, PIECE = 8, PIECE_MIN = 6, GLOW_
 const GLOW = [[5, 0.035], [1.8, 0.37]];
 const BOLT = [[0.6, 0], [0.28, 0.57], [0.48, 0.57], [0.4, 1], [0.72, 0.42], [0.52, 0.42]];
 
+const SHOWN_MS = 1000;                                 // zo lang blijft een waarde staan nadat hij veranderde
 /** Waar het tekenen de waarden vandaan haalt. */
 export interface Values {
   compiled: Compiled | null;
@@ -239,14 +240,25 @@ export class Renderer {
     }
     this.drawMarks(g, seen, letters, y0);
     this.drawEdit(g, seen);
-    const { held } = this;
-    if (held && (held.widget === "slider" || (held.grid && held.widget === "knob"))) this.drawBubble(g, held);
+    if (letters) for (const b of seen) for (const p of [b, ...b.items]) if (hits(p.at, x0, y0, x1, y1) && this.turned(p)) this.drawBubble(g, p);
   }
 
   // ---- bewerken ----------------------------------------------------------------------------------------------------------------
   private held: Part | null = null;                    // de bediening die je vasthoudt, waar je in typt en die je aanwijst
   private typing: Part | null = null;
   private hover: Part | null = null;
+  private stood = new WeakMap<GNode, { v: number; at: number }>();     // de stand van een schuif of knop, en wanneer die veranderde
+
+  /** Heb je deze schuif of knop vast, of is hij net verdraaid (met de muis of via MIDI)? Dan staat zijn waarde er even naast. */
+  private turned(p: Part): boolean {
+    if (p.level || !["slider", "knob"].includes(p.widget ?? "")) return false;
+    const v = valueOf(p), was = this.stood.get(p.n), now = performance.now();
+    if (was?.v !== v) this.stood.set(p.n, { v, at: was ? now : -SHOWN_MS });
+    if (p === this.held) return true;
+    if (!was || (was.v === v && now - was.at > SHOWN_MS)) return false;
+    this.redraw();                                     // (tot hij weer weg is)
+    return true;
+  }
 
   private line(g: Ctx, w: Pick<Wire, "from" | "to" | "flipFrom" | "flipTo">) {
     const c = bend(w);
@@ -405,7 +417,7 @@ export class Renderer {
     const [at] = tagRect(p), [x, y, w, h] = at, v = p.level || p.widget === "meter" ? this.values.view(p.fid) : null;
     switch (p.widget) {
       case "slider": return p.stepped ? this.drawSteps(g, p, at) : this.drawSlider(g, p, at, v);
-      case "knob": return this.drawKnob(g, p, at, v, letters);
+      case "knob": return this.drawKnob(g, p, at, v);
       case "num": return letters ? this.drawNum(g, p, at, v) : undefined;
       case "toggle": case "momentary": case "trigger": {
         const m = Math.min(w, h), d = Math.max(2, m / 6), lit = p.widget === "trigger" ? this.values.flashed.has(p.n) || (this.values.view(lampFid(p.fid)) ?? 0) > 0.5 : !!valueOf(p);
@@ -454,8 +466,8 @@ export class Renderer {
     for (let i = 1; i < n; i++) if (wide) { g.moveTo(x + len * i, y); g.lineTo(x + len * i, y + h); } else { g.moveTo(x, y + len * i); g.lineTo(x + w, y + len * i); }
     g.stroke();
   }
-  private drawKnob(g: Ctx, p: Part, [x, y, w, h]: Rect, v: number | null, letters: boolean) {
-    const head = p.grid ? 0 : KNOB_HEAD, cx = x + w / 2, cy = p.grid ? y + h / 2 + 1 : y + head + (h - head) / 2 - 3, r = p.grid ? Math.min(w, h) / 2 - 4 : Math.max(6, Math.min(w, h - head) / 2 - 8);
+  private drawKnob(g: Ctx, p: Part, [x, y, w, h]: Rect, v: number | null) {
+    const cx = x + w / 2, cy = y + h / 2 + (p.grid ? 1 : 2), r = p.grid ? Math.min(w, h) / 2 - 4 : Math.max(6, Math.min(w - 10, h) / 2 - 3);
     const t = this.place(p, v), a0 = 0.75 * Math.PI, a = a0 + 1.5 * Math.PI * t;
     g.lineWidth = Math.max(2, r / 5);
     g.strokeStyle = C.track;
@@ -465,10 +477,6 @@ export class Renderer {
     g.strokeStyle = C.text;
     g.lineWidth = Math.max(1.3, r / 9);
     g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + (r - 2) * Math.cos(a), cy + (r - 2) * Math.sin(a)); g.stroke();
-    if (p.grid || !letters) return;
-    const shown = p.level ? v : valueOf(p);
-    g.fillStyle = p.level ? C.live : C.text;
-    g.fillText(shown === null ? "-" : numText(shown, Math.floor((w - 2 * TEXT_PAD + 2) / CHAR_W)), x + TEXT_PAD, y + 9);
   }
   private drawNum(g: Ctx, p: Part, [, y, , h]: Rect, v: number | null) {
     const [tx, n] = numField(p), { typing, held, hover } = this, mine = typing === p, shown = p.level ? v : valueOf(p);
@@ -491,7 +499,7 @@ export class Renderer {
     g.lineWidth = 1.5;
     g.strokeRect(...p.at);
   }
-  /** De waarde naast de bediening die je vasthoudt. */
+  /** De waarde naast de bediening die je vasthoudt of die net veranderde. */
   private drawBubble(g: Ctx, p: Part) {
     const t = numText(shownValue(p), 9), x = p.at[0] + p.at[2] + 6, y = p.at[1];
     g.fillStyle = C.bubble;

@@ -142,11 +142,11 @@ async function main(page: string, script: string, shots?: string) {
     const learned = await b.js<number>("direk.session.compiled.views.get(3)");
     await b.js(`fake.cells[${learned}] = 2.5; fake.commands.length = 0; fake.report()`);
     await quiet();
-    const slider = (await parts()).find((p) => p.id === "3:3")!, knob = (await parts()).find((p) => p.id === "4:4")!;
+    const slider = (await parts()).find((p) => p.id === "3:3")!, knob = (await parts()).find((p) => p.id === "4:4")!, [kx, ky] = [knob.at[0] + knob.at[2] / 2, knob.at[1] + knob.at[3] / 2];
     check("een stand van MIDI loopt mee", slider.val === 2.5, slider);
-    await b.mouse("Pressed", knob.at[0] + 10, knob.at[1] + 30);
-    await b.mouse("Moved", knob.at[0] + 10, knob.at[1] + 20);
-    await b.mouse("Released", knob.at[0] + 10, knob.at[1] + 20);
+    await b.mouse("Pressed", kx, ky);
+    await b.mouse("Moved", kx, ky - 10);
+    await b.mouse("Released", kx, ky - 10);
     await quiet();
     check("en wordt niet teruggestuurd", (await b.js<number>(`fake.cells[${learned}]`)) === 2.5 && (await b.js<number>("fake.commands.length")) === 1, await b.js("fake.commands.length"));
     check("nooit iets bewaard of gewist", (await b.js<number>("fake.touched")) === 0);

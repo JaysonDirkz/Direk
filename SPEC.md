@@ -26,7 +26,9 @@ specs
     - in- en uitgangen heten `[in 0]`, `[in 1 naam]`, `[out 0]`: het nummer bepaalt de in-/uitgang (niet de plek); een gat of
       twee keer hetzelfde nummer is een fout
     - een patch staat in een projectmap (`naam/naam.direk`); modules staan als bestand in `naam/modules/`
-      (automatisch bij opslaan; een patch houdt een eigen kopie, en laat zien als hij niet synchroon is met het bestand)
+      (automatisch bij opslaan; een patch houdt een eigen kopie, en laat zien als hij niet synchroon is met het bestand). Is een bestand buiten de
+      patch veranderd, dan is er bij opslaan een vraag voor al die modules samen; na ja gaat het weer vanzelf. Bij opslaan als
+      project is er geen vraag: de map kiezen is al een ja
 * parameters (alleen lezen, vast bij het compileren: een andere waarde = opnieuw compileren)
     - in de hoofdpatch: `[time_ms 6]`, `[fb 0.5]`, ook met rekenen: `[n 5 * samplerate]`; net als een constante, maar overal
       bruikbaar met de naam (ook in modules), overal waar een getal mag: `[* fb]`, `wrap(, , time_ms)`, `for i 0 n`
@@ -154,6 +156,9 @@ specs van de c++ core
 specs van de node editor:
 * uiterlijk van een box: afgeronde hoeken, een dunne rand; in- en uitgangen zijn kleine cirkels die net los van de rand zweven (niet aangesloten:
   lichter van kleur). Aan de rechterrand maak je een box breder of smaller; in een smallere box loopt de tekst over meer regels
+* bediening heeft bovenin een regel met links het minimum, in het midden zijn naam en rechts het maximum, ook een matrix en de bediening in een module; een
+  knop wordt daar breed genoeg voor, bij een schuif of matrix alleen als het past. Aan welk MIDI-bericht hij gekoppeld is staat er niet bij, tot je op M drukt.
+  De waarde van een schuif of knop staat er alleen naast terwijl hij verandert, met de muis of via MIDI
 * per box kunnen de in- en uitgangen een kwartslag gedraaid worden: ingangen links, uitgangen rechts (nummer 1 boven); de tekst blijft horizontaal
 * de editor blijft vlot, ook met honderd boxen: tekenen kost alleen iets als er iets verandert
 * inzoomen en uitzoomen houdt de tekst scherp

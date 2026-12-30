@@ -11,7 +11,7 @@
   {"id": 9, "type": "num", "pos": [177, 599]},
   {"id": 10, "type": "momentary", "pos": [293, 160], "label": "poort"},
   {"id": 11, "type": "dsy.adsr", "args": [0.05, 0.3, 0.6, 0.5], "pos": [190, 273]},
-  {"id": 12, "type": "audio.out", "args": [3], "pos": [202, 386], "label": "envelope"},
+  {"id": 12, "type": "audio.out", "args": [3], "pos": [218, 386], "label": "envelope"},
   {"id": 13, "type": "audio.out", "args": [4], "pos": [397, 273], "label": "poort"},
   {"id": 14, "type": "audio.in", "args": [2], "pos": [612, 160], "label": "toonhoogte"},
   {"id": 15, "type": "scale", "args": [-1, 1, 24, 96], "pos": [621, 210]},

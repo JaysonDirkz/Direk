@@ -2,7 +2,7 @@
  "nodes": [
   {"id": 1, "type": "dsy.metro", "args": [3], "pos": [102, 258]},
   {"id": 2, "type": "module", "args": ["stem"], "pos": [40, 308], "params": {"omhoog": 0}, "state": {"7": {"val": 0.25}, "9": {"val": 1500}}},
-  {"id": 3, "type": "module", "args": ["stem"], "pos": [163, 308], "params": {"omhoog": 7}, "state": {"7": {"val": 0.6}, "9": {"val": 3500}}},
+  {"id": 3, "type": "module", "args": ["stem"], "pos": [189, 308], "params": {"omhoog": 7}, "state": {"7": {"val": 0.6}, "9": {"val": 3500}}},
   {"id": 4, "type": "+", "pos": [88, 547]},
   {"id": 5, "type": "momentary", "pos": [439, 216], "label": "zwaar"},
   {"id": 6, "type": "||", "pos": [381, 283]},
