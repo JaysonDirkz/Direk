@@ -30,7 +30,7 @@ DEBUG=1 make                  # debug build
   `STM32H750IB_sram.lds` with `.bss` in SRAM instead of DTCM, because the static data (≈ 229 KB) does not fit in the 128 KB DTCM.
 - DaisySP nodes: `USE_DAISYSP = 1` in `firmware.mk` (`EngineDaisySP.cpp`, `-DDIREK_DAISYSP`). `make USE_DAISYSP=0` builds without them
   (the editor then refuses those nodes), but the app type stays `BOOT_SRAM`.
-- libDaisy and DaisySP must be built first (`make` in both folders, or the task `build_all`).
+- libDaisy and DaisySP must be built first: `make libs` (or the task `build_all`). It builds libDaisy with `-O2`; its own `-O3` costs 14 KB more SRAM.
 - Typical size: SRAM ≈ 93% of 480 KB (code + `.bss`), DTCM ≈ 70% (prepared program; the rest is stack), SDRAM ≈ 60 MB (Engine's big pool).
 - Known warnings: `daisy_dxc_mother.h` uses `inline` variables (C++17) while the build uses `-std=gnu++14`. They're harmless.
 - There are no unit tests here. Engine's own tests are in `test/`.

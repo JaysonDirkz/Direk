@@ -2,7 +2,8 @@
 #   DIREK_DIR = pad/naar/Direk
 #   include $(DIREK_DIR)/targets/daisy/platform/firmware.mk
 # Daarvoor mag je zetten: LIBDAISY_DIR, DAISYSP_DIR, USE_DAISYSP, CPP_SOURCES, C_DEFS, C_INCLUDES.
-#   make                 bouwen; bouw eerst een keer libDaisy en DaisySP (make in die mappen)
+#   make libs            eerst, en na het bijwerken van een van de twee: libDaisy en DaisySP
+#   make                 bouwen
 #   make program-boot    een keer per Daisy: de bootloader (DFU: BOOT vasthouden, RESET)
 #   make flash           daarna: de app, over USB
 TARGET ?= main
@@ -46,3 +47,10 @@ BOOT_BIN = $(LIBDAISY_DIR)/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 include $(SYSTEM_FILES_DIR)/Makefile
 include $(DIREK_DAISY)/flash.mk
+
+# libDaisy zelf kiest -O3; -O2 scheelt 14 kB SRAM (de code draait daar). Eerst schoon: make ziet niet dat alleen de optie anders is.
+.PHONY: libs
+libs:
+	$(MAKE) -C $(LIBDAISY_DIR) clean
+	$(MAKE) -C $(LIBDAISY_DIR) OPT=-O2
+	$(MAKE) -C $(DAISYSP_DIR)

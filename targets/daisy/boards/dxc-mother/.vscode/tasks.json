@@ -98,7 +98,7 @@
       "type": "shell"
     },
     {
-      "command": "make",
+      "command": "make OPT=-O2",
       "label": "build_libdaisy",
       "options": {
         "cwd": "${workspaceFolder}/../../../../third_party/libDaisy-dxc/"
