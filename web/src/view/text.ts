@@ -1,12 +1,12 @@
 /** Tekst en maten van boxes. */
 import { argValue, boxToText, firstStr, isExpr, numbersToPins, pinArgs, portNr, SYSEX_TEXT, type Arg, type GNode, type Spec } from "../core";
 
-export const CHAR_W = 7, TEXT_PAD = 5, WRAP_PAD = 5, BOX_H = 20, LINE_H = 14, MIN_W = 36, NUM_W = 62, NUM_MIN = 28, KNOB_HEAD = 16;
+export const CHAR_W = 7, TEXT_PAD = 5, WRAP_PAD = 5, BOX_H = 20, LINE_H = 14, MIN_W = 36, NUM_W = 62, NUM_MIN = 28;
 export const FONT_PX = CHAR_W / 0.60205;               // DirekMono (DejaVu Sans Mono): een teken is 0,602 van de lettermaat breed
 type Size = [number, number];
 /** Standaard- en minimumgrootte van de bediening. */
 export const WIDGET_SIZE: Record<string, [Size, Size]> = {
-  slider: [[28, 110], [18, 18]], knob: [[52, 70], [36, 50]], toggle: [[24, 24], [16, 16]], trigger: [[24, 24], [16, 16]],
+  slider: [[28, 110], [18, 18]], knob: [[52, 43], [36, 28]], toggle: [[24, 24], [16, 16]], trigger: [[24, 24], [16, 16]],
   momentary: [[24, 24], [16, 16]], meter: [[18, 100], [10, 30]],
 };
 /** Hetzelfde voor een cel van een matrix. */

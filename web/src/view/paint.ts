@@ -2,8 +2,8 @@
  *  nooit op. De gegevens gaan er een keer per patch heen en bestaan dus alleen uit getallen en tekst. */
 import { linkKey, type Compiled, type Uid } from "../core";
 import { C } from "./colors";
-import { limitsOf, tagRect, type Box, type Part, type Rect, type Scene, type Wire } from "./layout";
-import { CHAR_W, FONT_PX, fmtG, GRID_TITLE_PX, LINE_H, TEXT_PAD } from "./text";
+import { tagRect, type Box, type Part, type Rect, type Scene, type Wire } from "./layout";
+import { CHAR_W, FONT_PX, GRID_TITLE_PX, LINE_H, smallWidth, TEXT_PAD } from "./text";
 
 export const TILE = 512, SMALL = 3;                    // apparaatpixels; kleinere letters tekenen we niet
 export const FONT = `${FONT_PX}px DirekMono, monospace`, SMALL_FONT = `${GRID_TITLE_PX}px DirekMono, monospace`;
@@ -58,13 +58,10 @@ function curve(w: Wire, kind: Kind): Curve {
 }
 
 function face(p: Part, look: Look): Face {
-  const [x, y] = p.at, [[ix, iy, iw, ih], strip] = tagRect(p), f: Face = { at: p.at, look, pins: [], lines: [], small: [], dim: [] };
+  const [x, y] = p.at, [, strip] = tagRect(p), f: Face = { at: p.at, look, pins: [], lines: [], small: [], dim: [] };
   if (strip) f.lines.push({ t: p.tag, x: strip[0] + (strip[2] - p.tag.length * CHAR_W) / 2, y: strip[1] + strip[3] / 2 + 0.5 });
-  if (p.title) f.small.push({ t: p.title, x: x + (p.strip ? 4 : 6), y: y + 8 });
-  if (p.widget === "knob" && !p.grid) {                // zijn grenzen, links en rechts onderin
-    const [lo, hi] = limitsOf(p)!.map((v) => (Math.abs(v) >= 1000 ? `${fmtG(v / 1000, 3)}k` : fmtG(v, 3)));
-    f.dim.push({ t: lo, x: ix + 3, y: iy + ih - 6 }, { t: hi, x: ix + iw - 3 - hi.length * GRID_TITLE_PX * 0.602, y: iy + ih - 6 });
-  }
+  if (p.title) f.small.push({ t: p.title, x: x + (p.at[2] - smallWidth(p.title)) / 2, y: y + 8 });
+  if (p.ends) f.dim.push({ t: p.ends[0], x: x + 4, y: y + 8 }, { t: p.ends[1], x: x + p.at[2] - 4 - smallWidth(p.ends[1]), y: y + 8 });
   return f;
 }
 

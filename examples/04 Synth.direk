@@ -15,7 +15,7 @@
   {"id": 13, "type": "dsy.osc", "args": [null, 0.5, 7], "pos": [536, 612]},
   {"id": 14, "type": "+", "pos": [420, 725]},
   {"id": 15, "type": "dsy.adsr", "args": [0.01, 0.3, 0.5, 0.4], "pos": [40, 499]},
-  {"id": 16, "type": "midi.cc", "args": [1, 1], "pos": [321, 499]},
+  {"id": 16, "type": "midi.cc", "args": [1, 1], "pos": [331, 499]},
   {"id": 17, "type": "*", "args": [4000], "pos": [305, 612]},
   {"id": 18, "type": "knob", "args": [0, 6000, 2], "pos": [247, 499], "label": "diepte", "val": 2500},
   {"id": 19, "type": "*", "pos": [138, 612]},

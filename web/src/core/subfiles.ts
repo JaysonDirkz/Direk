@@ -3,7 +3,7 @@
  *  Een patch houdt zijn eigen kopie. Elke module-box onthoudt in `synced` welke versie (een hash van de inhoud) hij het laatst met zijn bestand
  *  deelde; daarmee is te zien wie er veranderd is:
  *    geen bestand -> nieuw; gelijk -> ok; alleen de patch veranderd -> lokaal; alleen het bestand -> nieuwer; allebei (of onbekend) -> beide.
- *  Opslaan schrijft nieuw en lokaal; nieuwer en beide worden nooit vanzelf overschreven. */
+ *  Opslaan schrijft nieuw en lokaal; voor nieuwer en beide vraagt de editor het eerst. */
 import { copyDef, INSTANCE_KEYS, subName, walkPatchers, type Graph, type GraphDict } from "./graph";
 import { typeOf, type GNode } from "./nodespec";
 import { dumps } from "./patchfile";
@@ -13,7 +13,9 @@ export const SUB_DIRS = ["modules", "subpatchers"];
 export type SubState = "nieuw" | "ok" | "lokaal" | "nieuwer" | "beide";
 export const SUB_TEXT: Partial<Record<SubState, string>> = { nieuwer: "het bestand is nieuwer", beide: "de patch en het bestand zijn allebei veranderd" };
 /** De bestanden van een project, zoals ze nu op schijf staan. */
-export interface SubFiles { read(name: string): Graph | null; names(): string[]; dir: string }
+export interface SubFiles { read(name: string): Graph | null; names(): string[]; dir: string;
+  /** De hash van wat we zelf in dit bestand schreven: staat dat er nog, dan is het niet van een ander (na Ctrl+Z klopt `synced` niet meer). */
+  wrote?(name: string): string | undefined }
 
 /** De bestandsnaam van een module, zonder .direk. */
 export const fileName = (name: string): string => name.replace(/[^\p{L}\p{N}_.-]/gu, "_");
@@ -41,7 +43,7 @@ export function subState(n: GNode, files: SubFiles): SubState {
   const file = files.read(subName(n)!);
   if (!file) return "nieuw";
   const mine = contentHash(n.sub!), theirs = contentHash(file);
-  return mine === theirs ? "ok" : n.synced === theirs ? "lokaal" : n.synced === mine ? "nieuwer" : "beide";
+  return mine === theirs ? "ok" : n.synced === theirs || files.wrote?.(subName(n)!) === theirs ? "lokaal" : n.synced === mine ? "nieuwer" : "beide";
 }
 export const subStates = (root: Graph, files: SubFiles): Map<string, SubState> => new Map([...firstSubs(root)].map(([k, n]) => [k, subState(n, files)]));
 /** Onthoudt bij alle boxen met deze naam dat ze gelijk zijn aan hun bestand. */

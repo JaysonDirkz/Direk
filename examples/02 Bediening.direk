@@ -1,7 +1,7 @@
 {"format": "direk", "version": 7,
  "nodes": [
   {"id": 1, "type": "knob", "args": [20, 20000, 3], "pos": [40, 188], "label": "filter", "val": 440},
-  {"id": 2, "type": "slider", "args": [0, 10, 1, 0.5], "pos": [124, 188], "label": "stappen", "val": 4},
+  {"id": 2, "type": "slider", "args": [0, 10, 1, 0.5], "pos": [136, 188], "label": "stappen", "val": 4},
   {"id": 3, "type": "num", "args": [0, 127], "pos": [208, 188], "label": "noot", "val": 60},
   {"id": 4, "type": "num", "pos": [40, 341]},
   {"id": 5, "type": "num", "pos": [124, 341]},

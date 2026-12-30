@@ -33,12 +33,15 @@ export class Project implements SubFiles {
   file: FileHandle | null = null;                      // het bestand van de patch, als we er weer in mogen schrijven
   private subs: DirHandle | null = null;
   private kept = new Map<string, Kept>();              // naam in kleine letters: op Windows is Echo.direk hetzelfde bestand als echo.direk
+  private written = new Map<string, string>();         // wat we zelf in elk bestand schreven (hash)
+  private refused = new Map<string, string>();         // deze versie van het bestand wilde de gebruiker laten staan: niet steeds opnieuw vragen
   private epoch = 0;                                   // gaat omhoog als we zelf schrijven of een andere map kiezen: een lopende ronde telt dan niet meer
   version = 0;                                         // gaat omhoog als er een bestand veranderde
   get dir(): string { return this.subs?.name ?? SUB_DIRS[0]; }
   get active(): boolean { return !!this.subs; }
 
   read(name: string): Graph | null { return this.kept.get(fileName(name).toLowerCase())?.g ?? null; }
+  wrote(name: string): string | undefined { return this.written.get(fileName(name).toLowerCase()); }
   names(): string[] { return [...this.kept.values()].filter((k) => k.g).map((k) => k.name).sort(); }
 
   /** Een los bestand, of niets. */
@@ -51,7 +54,7 @@ export class Project implements SubFiles {
   private use(subs: DirHandle | null, file: FileHandle | null) {
     this.epoch++;
     this.version++;
-    this.kept.clear();
+    for (const m of [this.kept, this.written, this.refused]) m.clear();
     [this.subs, this.file] = [subs, file];
   }
 
@@ -83,10 +86,12 @@ export class Project implements SubFiles {
     this.epoch++;
     this.version++;
     this.kept.set(file.toLowerCase(), { name: file, stamp: `${f.lastModified} ${f.size}`, g: Graph.fromDict(loads(text)) });
+    this.written.set(file.toLowerCase(), contentHash(g));
   }
-  /** Bij het opslaan van de patch: schrijft nieuwe en hier veranderde modules. Geeft wat niet gelijk loopt met zijn bestand; dat blijft zo. */
-  async saveSubs(root: Graph): Promise<Map<string, SubState>> {
-    const left = new Map<string, SubState>();
+  /** Bij het opslaan van de patch: schrijft nieuwe en hier veranderde modules. Is een bestand door iets anders veranderd, dan vraagt `ask` een keer
+   *  voor al die modules samen of ze overschreven mogen worden. Geeft wat niet gelijk loopt met zijn bestand. */
+  async saveSubs(root: Graph, ask: (left: Map<string, SubState>) => boolean): Promise<Map<string, SubState>> {
+    const left = new Map<string, SubState>(), theirs = (name: string) => contentHash(this.read(name)!);
     if (!this.subs) return left;
     await this.poll();
     for (const [name, n] of firstSubs(root)) {
@@ -94,6 +99,14 @@ export class Project implements SubFiles {
       if (s === "nieuwer" || s === "beide") { left.set(name, s); continue; }
       if (s !== "ok") await this.write(name, n.sub!);
       markSub(root, name, contentHash(n.sub!));
+    }
+    const fresh = new Map([...left].filter(([name]) => this.refused.get(name) !== theirs(name)));
+    if (!fresh.size) return left;
+    const yes = ask(fresh);
+    for (const name of fresh.keys()) {
+      if (!yes) { this.refused.set(name, theirs(name)); continue; }
+      await this.saveOne(root, name);
+      left.delete(name);
     }
     return left;
   }

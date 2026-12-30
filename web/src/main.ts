@@ -15,7 +15,7 @@ import { Setup } from "./setup";
 import { TextField } from "./textfield";
 import { tip, type About } from "./tips";
 import { Renderer, type Hand } from "./view/draw";
-import { limitsOf, tagRect, valueOf, type Box, type Part, type Scene } from "./view/layout";
+import { limitsOf, show as shows, tagRect, valueOf, type Box, type Part, type Scene } from "./view/layout";
 import { textOf } from "./view/text";
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
@@ -123,6 +123,7 @@ const missing: About["missing"] = (s) => !!session.can && ["op", "mc", "delay"].
 /** Voorkeuren in de browser; mag dat niet, dan gelden ze tot je de pagina sluit. */
 function remembered(key: string): string | null { try { return localStorage.getItem(`direk.${key}`); } catch { return null; } }
 function remember(key: string, v: string) { try { localStorage.setItem(`direk.${key}`, v); } catch { /* dan niet */ } }
+shows.midi = remembered("midi") === "ja";
 let wrong = false, scene: Scene | null = null;
 /** De thread voor de tegels; script en lettertype staan in de pagina zelf. */
 const data = (id: string) => $(id).textContent!, bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
@@ -206,7 +207,7 @@ function useBoard(b: Board, picked = false) {
   const clean = !unsaved();
   setBoard(b);
   if (clean && !(picked && cv.root.nodes.size)) saved = stand();
-  cv.newBoard();
+  cv.relayout();
   session.check();
   panel.update();
   refresh();
@@ -324,6 +325,12 @@ function choose(what: string) {
     if (what === "unlearn") return learn.clear();
     const [x, y] = hand.mouse ?? view.world(view.width / 2, view.height / 2);
     if (what === "fit") return view.fit();
+    if (what === "show_midi") {
+      shows.midi = !shows.midi;
+      remember("midi", shows.midi ? "ja" : "nee");
+      cv.msg = `MIDI-koppeling bij de bediening: ${shows.midi ? "zichtbaar" : "verborgen"} (M)`;
+      return cv.relayout();
+    }
     if (what === "new") return cv.newBox(x, y);
     if (what === "fix") return cv.fixOverlaps() || (cv.msg = "er overlappen geen boxen");
     if (what === "copy" || what === "cut") {
@@ -513,9 +520,11 @@ async function openHandle(h: FileHandle) {
   project.loose(h);
   openText(text, h.name);
 }
-/** Schrijft de patch, en in een project ook de modules die nieuw of hier veranderd zijn. */
-async function writePatch(h: FileHandle) {
-  const left = await project.saveSubs(cv.root);
+const askModules = (left: Map<string, SubState>) => confirm(`Deze modules zijn in de map ${project.dir} anders dan in deze patch:\n${[...left].map(([k, s]) => `- ${k}: ${SUB_TEXT[s]}`).join("\n")}\n\n`
+  + "Allemaal overschrijven met de versie uit deze patch? Daarna gaat dat bij opslaan vanzelf, tot een bestand buiten deze patch verandert.\nAnnuleren: de patch wordt opgeslagen, deze bestanden blijven zoals ze zijn.");
+/** Schrijft de patch, en in een project ook de modules die nieuw of hier veranderd zijn. all: ook de andere, zonder te vragen. */
+async function writePatch(h: FileHandle, all = false) {
+  const left = await project.saveSubs(cv.root, all ? () => true : askModules);
   await writeText(h, patchText());
   project.file = h;
   ({ name } = h);
@@ -537,14 +546,14 @@ async function saveProject() {
   if (!pickers.showDirectoryPicker) return saveLoose();
   let dir = await pickers.showDirectoryPicker({ mode: "readwrite" });
   const inside = !!(await modulesIn(dir)), there = async (f: Promise<unknown>) => f.then(() => true, (e: Error) => { if (e.name === "NotFoundError") return false; throw e; });
-  const typed = prompt(inside ? `Naam van de patch in project ${dir.name}:` : `Naam van de patch (er komt een map met die naam in ${dir.name}):`, stem(name))?.trim();
+  const typed = prompt(inside ? `Naam van de patch in project ${dir.name} (modules met dezelfde naam worden daar overschreven):` : `Naam van de patch (er komt een map met die naam in ${dir.name}):`, stem(name))?.trim();
   if (!typed) return;
   const clean = stem(typed).replace(/[<>:"/\\|?*]/g, "_"), file = clean + EXT;
   if (!inside) dir = await dir.getDirectoryHandle(clean, { create: true });
   if ((await there(dir.getFileHandle(file))) && !(await project.file?.isSameEntry?.(await dir.getFileHandle(file))) && !confirm(`${file} bestaat al in ${dir.name}. Overschrijven?`)) return;
   const h = await dir.getFileHandle(file, { create: true });
   await project.open(dir, h, true);
-  await writePatch(h);
+  await writePatch(h, true);                           // (een map kiezen om in op te slaan is al een ja)
 }
 async function subToFile() {
   const sub = cv.subLabel;

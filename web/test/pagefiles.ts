@@ -130,9 +130,14 @@ async function main(page: string, script: string, shots?: string) {
     await js("document.querySelector('#menu [data-what=\"file_pick:A.direk\"]').click()");
     check("A open, met de melding dat echo nieuwer is", (await said("echo (het bestand is nieuwer)")) && (await state("echo", "nieuwer")), await status());
     const before = await echo();
+    const asked = () => js<number>("said.filter((t) => t.includes('Allemaal overschrijven')).length");
     await make("num", 400, 200);
+    await js("said = []; answer = false");
     await key("s", 2);
-    check("opslaan overschrijft een nieuwer bestand niet", (await said("A.direk opgeslagen")) && (await echo()) === before && (await status()).includes("niet gelijk"), await status());
+    check("een nieuwer bestand: vraag, en bij nee niet overschreven", (await said("A.direk opgeslagen")) && (await echo()) === before && (await status()).includes("niet gelijk") && (await asked()) === 1, [await status(), await js("said")]);
+    await key("s", 2);
+    await new Promise((r) => setTimeout(r, 300));
+    check("na nee niet elke keer opnieuw vragen", (await asked()) === 1 && (await echo()) === before);
     await shot("project-nieuwer");
     await js(`direk.cv.sel = new Set([${ea}]); window.menu = direk.cv.menuAt(...direk.cv.rect(${ea}).slice(0, 2).map((v) => v + 3))`);
     check("rechtsklikken: opnieuw laden en opslaan naar bestand", (await js<string>("menu.join()")).includes("sub_reload,sub_tofile"), await js("menu.join()"));
@@ -147,6 +152,22 @@ async function main(page: string, script: string, shots?: string) {
     check("opslaan naar bestand", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 3")), await status());
     await js(`(() => { const f = at("A/modules/echo.direk"); f.set(f.text.replace('"args": [100]', '"args": [50]').replace("100", "50")); })()`);
     check("een ander programma verandert het bestand: vanzelf nieuwer", await state("echo", "nieuwer"), await echo());
+    await js("said = []; answer = true");
+    await key("s", 2);
+    check("ja: overschreven", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 4")) && (await asked()) === 1, [await status(), await js("said"), await js("at('A/modules/echo.direk').writes")]);
+    await inside(ea, "* 7");
+    await key("s", 2);
+    check("daarna vanzelf, zonder vraag", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 5")) && (await asked()) === 1);
+    await key("z", 2);
+    check("Ctrl+Z na opslaan: gewoon hier veranderd", await state("echo", "lokaal"), await js("direk.states.get('echo')"));
+    await key("s", 2);
+    check("en dat gaat ook vanzelf", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 6")) && (await asked()) === 1);
+
+    await js(`(() => { const f = at("A/modules/echo.direk"); f.set(f.text.replace("100", "60")); })()`);
+    check("weer van buiten veranderd", await state("echo", "nieuwer"), await echo());
+    await js("pick = at('A'); typed = 'A'");
+    await file("file_as");
+    check("opslaan als project: modules meteen overschreven, zonder die vraag", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 7")) && (await asked()) === 1, [await status(), await js("said"), await js("at('A/modules/echo.direk').writes")]);
 
     // ---- namen die al een bestand zijn ----
     await file("file_project");

@@ -158,6 +158,7 @@ const KEYS: [string, string][] = [
   ["bediening in een module", "staat ook in de box van de module en werkt daar. Met Ctrl slepen verzet hem in die box; dubbelklik verandert zijn tekst (naam, bereik), en dat geldt voor elke module met die naam"],
   ["rand van een box slepen", "breder, smaller of hoger; lijnt uit op andere boxen"],
   ["L", "MIDI-learn voor wat geselecteerd is, een voor een: wat knippert wacht op een bericht. Nog eens L of Esc stopt; Shift+L koppelt los"],
+  ["M", "bij de bediening laten zien aan welk MIDI-bericht hij gekoppeld is (CC74 k1), of niet; de paarse kleur blijft"],
   ["wiel, middelste of rechter knop", "zoomen; de patch schuiven"],
   ["F", "alles in beeld"],
   ["Ctrl+S, Ctrl+Shift+S, Ctrl+O", "opslaan, opslaan als project, openen. Een bestand of projectmap op de pagina slepen mag ook"],

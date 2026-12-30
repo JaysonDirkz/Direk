@@ -179,6 +179,7 @@ export class Hands {
       case "u": return choose("move_out");
       case "f": return choose("fit");
       case "l": return choose("learn");
+      case "m": return choose("show_midi");
       case "F1": return choose("help");
       case "Escape": return this.act.stop() ? () => {} : () => {                    // eerst de selectie opheffen, dan een module terug
         if (!cv.sel.size && !cv.selLinks.size) return cv.leave();

@@ -400,8 +400,9 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   **Kromme en stap** (`slider lo hi kromme stap`, ook `knob`, `sliders`, `knobs`): de editor rekent plek -> waarde (`lo + plek ^ kromme * (hi - lo)`, daarna op het raster vanaf `lo`), en
   `midi.bind`/`midi.bindc` doen precies hetzelfde voor een geleerde regelaar; daarom staan beide als ingangen in die instructies. De node zelf kent ze niet: een waarde die er met een draad
   in komt blijft zoals hij is, en zonder MIDI kosten ze niets.
-  **Eigen naam** (`label`): bediening en alle in- en uitgangen hebben een naam achteraan in de tekst (`splitLabel`, `web/src/edit/boxes.ts`). Hij staat naast de argumenten, niet erin: hij gaat niet
-  naar de MCU en verandert het programma niet.
+  **Eigen naam** (`label`; de strook met de grenzen ernaast: `widgetSize`, `web/src/view/layout.ts`): bediening en alle in- en uitgangen hebben een naam achteraan in de tekst (`splitLabel`, `web/src/edit/boxes.ts`). Hij staat naast de argumenten, niet erin: hij gaat niet
+  naar de MCU en verandert het programma niet. Een parameter of loopvariabele op een plek voor een argument is een waarde; zijn alle argumenten gegeven,
+  dan is het woord de naam, ook als een parameter zo heet.
   Een matrix (`sliders 3 4 0 10`, ook `knobs`, `nums`, `toggles`, `triggers`, `momentaries`; `grid` in `nodes.json`) is een node op de MCU, altijd block-rate:
   `[op][dst][ob][toestand][rij][kolom][waarde][index][min][max][draden][rijen][kolommen]` (min en max niet bij toggles, triggers en momentaries). De uitgangscellen zijn rij, kolom,
   waarde, index en daarachter een cel per stand; `draden` zegt welke van rij, kolom, waarde en index (en stand, bij `toggles`) een draad hebben, de andere worden niet gelezen. De eerste
@@ -442,9 +443,10 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   staat als `{"expr": "fb"}` in de args. Een parameterbox met een draad wordt een constante.
   Modules als bestanden (`web/src/core/subfiles.ts`): een project is een map met `modules/` (heet hij in een ouder project `moduleers/`, dan blijft dat zo); elke module-box bewaart in
   `synced` de hash (`content_hash`: de inhoud zonder standen, MIDI-learn en synced) die hij het laatst met zijn bestand deelde.
-  `status` vergelijkt inhoud, bestand en synced: nieuw, ok, lokaal (wordt geschreven), nieuwer of beide (niet synchroon,
-  wordt niet overschreven). `save_all` draait in `write_patch` voor het patchbestand geschreven wordt (synced staat er dan
-  in).
+  `status` vergelijkt inhoud, bestand en synced: nieuw, ok, lokaal (wordt geschreven), nieuwer of beide (niet synchroon: bij
+  opslaan een vraag voor al die modules samen, bij opslaan als project meteen overschreven; na nee pas weer als het bestand opnieuw verandert). `Project.saveSubs` draait in `writePatch` voor het
+  patchbestand geschreven wordt (synced staat er dan in). `Project` onthoudt ook wat hij zelf in elk bestand schreef: na Ctrl+Z is `synced` oud, maar
+  het bestand nog steeds van deze patch, dus lokaal.
 - **Bestandsformaat** (`.direk`, versie 7, `web/src/core/patchfile.ts`): JSON met een box en een draad per regel, zodat een wijziging in
   git een regel is. Het bestand volgt `Graph.to_dict()` (de vorm in het geheugen, ook van undo en klembord), maar alles staat er een keer in:
   - een box heeft een vast `id`, de **Direk-naam** van zijn type (`phasor`, `audio.in 0`), `args`, `pos` en wat er verder gezet is. Diezelfde

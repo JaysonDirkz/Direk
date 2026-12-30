@@ -16,6 +16,7 @@ const ALL: Record<string, [string, string]> = {
   "align:boven": ["Boven uitlijnen", "Alt+↑"], "align:onder": ["Onder uitlijnen", "Alt+↓"], "align:midden horizontaal": ["Midden onder elkaar", "Alt+H"], "align:midden verticaal": ["Midden naast elkaar", "Alt+V"],
   "align:verdeel horizontaal": ["Gelijk verdelen, naast elkaar", "Alt+Shift+H"], "align:verdeel verticaal": ["Gelijk verdelen, onder elkaar", "Alt+Shift+V"], fit: ["Alles in beeld", "F"], fix: ["Overlappende boxen uit elkaar", ""],
   learn: ["MIDI-learn", "L"], unlearn: ["MIDI-learn loskoppelen", "Shift+L"], learn_one: ["MIDI-learn, alleen dit onderdeel", ""], unlearn_one: ["Dit onderdeel loskoppelen", ""],
+  show_midi: ["MIDI-koppeling tonen / verbergen", "M"],
   sub_reload: ["Opnieuw laden uit bestand", ""], sub_tofile: ["Opslaan naar bestand (overschrijft)", ""],
   file_new: ["Nieuwe patch", ""], file_open: ["Bestand openen…", "Ctrl+O"], file_project: ["Projectmap openen…", ""], file_save: ["Opslaan", "Ctrl+S"], file_as: ["Opslaan als project…", "Ctrl+Shift+S"],
   file_loose: ["Opslaan als los bestand…", ""],
@@ -42,7 +43,7 @@ export function editMenu(cv: Canvas): { items: Choice[]; off: Set<string> } {
   no(!n || !opens(n), "enter");
   no(!cv.reading(sel, (p) => learnMode(p) !== null).length, "learn");
   no(!cv.reading(sel, canUnlearn).length, "unlearn");
-  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "name", "enter", "encapsulate", "encapsulate_if", "move_out"], ["flip", "block"], ["learn", "unlearn"], ["fit", "fix"]];
+  const bar = null, groups = [["new", "undo", "redo"], ["copy", "cut", "paste", "delete", "all"], ["rename", "name", "enter", "encapsulate", "encapsulate_if", "move_out"], ["flip", "block"], ["learn", "unlearn", "show_midi"], ["fit", "fix"]];
   return { items: groups.flatMap((g, k) => [...(k ? [bar] : []), ...g.map(choice)]), off };
 }
 
@@ -65,6 +66,7 @@ export class Menu {
   private from: HTMLElement | null = null;
   constructor(private box: HTMLElement, private act: (what: string) => void) {
     addEventListener("pointerdown", (e) => { if (!box.contains(e.target as Node) && e.target !== this.from) this.close(); }, true);
+    box.addEventListener("contextmenu", (e) => e.preventDefault());       // onderaan schuift het menu omhoog onder de muis, en dan is de rechtsklik voor het menu
   }
   get open(): boolean { return !this.box.hidden; }
   close() { this.box.hidden = true; this.from = null; }

@@ -21,7 +21,8 @@ export interface Part {
   learned: boolean;
   grid: Part | null; cell: number;                     // de matrix waar deze cel in zit
   title: string;                                       // naam boven een matrix of een stuk bediening
-  strip: number;                                       // zo hoog is de strook met die naam (bij een matrix: 0, die hoort bij zijn eigen maat)
+  ends: [lo: string, hi: string] | null;               // zijn grenzen, links en rechts van die naam
+  strip: number;                                       // zo hoog is de strook daarmee (bij een matrix: 0, die hoort bij zijn eigen maat)
   at: Rect;
 }
 export interface Pin { x: number; y: number }
@@ -53,6 +54,8 @@ export class Nearby {
   }
 }
 
+/** Wat je van de bediening wilt zien; midi: waar MIDI-learn hem aan koppelde (M). */
+export const show = { midi: false };
 const LABEL_MAX = 140, LABEL_PAD = 4;                  // een langere naam wordt afgekapt
 const PANELS = ["sub", "if", "loop"], AUDIO_IO = ["audio.in", "audio.out", "bus.audio.in", "bus.audio.out", "ac.in", "ac.out", "dc.in", "dc.out", "usb.in", "usb.out", "digital.in", "digital.out", "analog.in", "analog.out"];
 /** Een box die je kunt openen. */
@@ -126,17 +129,30 @@ function resolve(args: GNode["args"], env: Env): GNode["args"] {
 }
 
 function part(n: GNode, fid: Uid, env: Env, level: boolean): Part {
-  const spec = typeOf(n), stepped = !spec.grid && isStepped(n, spec), tag = learnTag(n, spec);
-  return { n, spec, fid, stepped, level, tag, widget: stepped ? "slider" : spec.widget ?? null, args: resolve(n.args, env), learned: !!tag, grid: null, cell: -1, title: "", at: [0, 0, 0, 0],
-    strip: n.label && spec.widget ? T.GRID_TITLE_H : 0 };
+  const spec = typeOf(n), stepped = !spec.grid && isStepped(n, spec), tag = learnTag(n, spec), knob = spec.widget === "knob";
+  return { n, spec, fid, stepped, level, tag: show.midi ? tag : "", widget: stepped ? "slider" : spec.widget ?? null, args: resolve(n.args, env), learned: !!tag, grid: null, cell: -1, title: "", ends: null, at: [0, 0, 0, 0],
+    strip: (n.label || knob) && spec.widget ? T.GRID_TITLE_H : 0 };
 }
 
-/** Grootte van een bedieningsbox, met de strook voor zijn naam erboven (die telt niet mee in n.h). */
+/** De grenzen van een schuif of knop in weinig tekens; andere bediening heeft ze niet. */
+function endsOf(p: Part): [string, string] | null {
+  if (p.stepped || !["slider", "knob"].includes(p.widget ?? "")) return null;
+  const [lo, hi] = limitsOf(p)!.map((v) => (Math.abs(v) >= 1000 ? `${T.fmtG(v / 1000, 3)}k` : T.fmtG(v, 3)));
+  return [lo, hi];
+}
+/** Zo breed is een strook met de naam in het midden en de grenzen ernaast. */
+const stripWidth = (title: string, ends: [string, string]): number =>
+  (title ? T.smallWidth(title) + 2 * Math.max(...ends.map(T.smallWidth)) + 2 * T.GRID_TITLE_CHAR_W : T.smallWidth(ends.join(" "))) + 2 * LABEL_PAD;
+
+/** Grootte van een bedieningsbox, met de strook voor zijn naam en grenzen erboven (die telt niet mee in n.h). Een knop wordt zo breed dat ze
+ *  passen; bij een schuif, of als je zelf een breedte koos, gaan de grenzen weg als ze niet naast de naam passen. */
 function widgetSize(p: Part): Size {
   const [w, h] = plainSize(p), { label } = p.n;
   if (!p.strip) return [w, h];
-  const wide = p.n.w && !T.SQUARE.includes(p.widget!) ? w : Math.max(w, Math.min(LABEL_MAX, T.smallWidth(label!)) + 2 * LABEL_PAD);
-  p.title = T.fitSmall(label!, wide - 2 * LABEL_PAD + 0.01);
+  const ends = endsOf(p), need = Math.max(Math.min(LABEL_MAX, T.smallWidth(label ?? "")) + 2 * LABEL_PAD, ends && p.widget === "knob" ? Math.min(LABEL_MAX, stripWidth(label ?? "", ends)) : 0);
+  const wide = p.n.w && !T.SQUARE.includes(p.widget!) ? w : Math.max(w, need);
+  p.title = label ? T.fitSmall(label, wide - 2 * LABEL_PAD + 0.01) : "";
+  p.ends = ends && stripWidth(p.title, ends) <= wide + 0.01 ? ends : null;
   return [wide, h + p.strip];
 }
 function plainSize(p: Part): Size {
@@ -167,8 +183,12 @@ function gridLayout(p: Part): [Size, Rect[]] {
 /** De cellen van matrix p, op hun plek in de box. */
 function gridParts(p: Part, env: Env): [Size, Part[]] {
   const [size, rects] = gridLayout(p), name = gridWords(p.n)[0];
-  if (name) p.title = T.fitSmall(name, size[0] - 2 * T.CELL_PAD + 2);
-  const cells = Array.from({ length: gridCount(p.n) }, (_, k): Part => ({ ...part(gridCell(p.n, k), cellFid(p.fid, k), env, false), grid: p, cell: k, at: rects[k] }));
+  const cells = Array.from({ length: gridCount(p.n) }, (_, k): Part => ({ ...part(gridCell(p.n, k), cellFid(p.fid, k), env, false), grid: p, cell: k, strip: 0, at: rects[k] }));
+  if (name) {
+    p.title = T.fitSmall(name, size[0] - 2 * T.CELL_PAD + 2);
+    const ends = endsOf(cells[0]);
+    p.ends = ends && stripWidth(p.title, ends) <= size[0] ? ends : null;
+  }
   return [size, cells];
 }
 

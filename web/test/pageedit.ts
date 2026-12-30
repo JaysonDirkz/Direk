@@ -247,6 +247,48 @@ async function main(page: string, script: string, shots?: string) {
     check("de waarde onder de muis", await b.until("!document.getElementById('uitleg').hidden && document.getElementById('uitleg').textContent.startsWith('0.5\\n')"), await js("document.getElementById('uitleg').textContent"));
     await b.mouse("Moved", 5, 700);
     check("weg zonder muis", await b.until("document.getElementById('uitleg').hidden"));
+    // ---- naam met grenzen, en de MIDI-koppeling (M) ----
+    await js(`(() => {
+      
+      const cv = direk.cv, put = (t, x, y) => { direk.run(() => cv.newBox(x, y)); direk.run(() => cv.finishEdit(t)); return Math.max(...cv.graph.nodes.keys()); };
+      window.demo = [put("knob 1 8 max", 40, 1000), put("knob 10 400 2 0.1 bpm", 140, 1000), put("knob 0 1", 260, 1000), put("slider 0 1 volume", 340, 1000), put("knobs steps 2 2 0 20000", 440, 1000), put("sliders vol 1 1 0 1", 600, 1000), put("toggle aan", 680, 1000)];
+      direk.run(() => { cv.graph.node(demo[0]).learn = { kind: "nrpn", num: 5, ch: 1 }; cv.graph.node(demo[3]).learn = { kind: "cc", num: 74, ch: 2 }; cv.relayout(); });
+      direk.run(() => cv.newBox(780, 1000)); direk.run(() => cv.finishEdit("module paneel"));
+    })()`);
+    const boxOf = (k: number) => js<{ title: string; ends: string[] | null; tag: string; learned: boolean; at: number[] }>(`(() => { const { title, ends, tag, learned, at } = direk.cv.box(demo[${k}]); return { title, ends, tag, learned, at }; })()`);
+    const looks = await Promise.all([0, 1, 2, 3, 4, 5, 6].map(boxOf));
+    check("naam in het midden, grenzen ernaast", JSON.stringify(looks.map((l) => [l.title, l.ends])) === JSON.stringify([["max", ["1", "8"]], ["bpm", ["10", "400"]], ["", ["0", "1"]], ["volume", null], ["steps", ["0", "20k"]], ["vol", null], ["aan", null]]), looks);
+    check("MIDI-koppeling standaard verborgen, de kleur blijft", !looks[0].tag && looks[0].learned && !looks[3].tag && looks[3].learned, looks);
+    check("de cellen van een matrix hebben geen strook", await js("direk.cv.box(demo[4]).items.every((p) => p.strip === 0)"));
+    await js("direk.view.x = 20 - 40 * (direk.view.z = 1.6); direk.view.y = 60 - 1000 * 1.6; 0");
+    await js(REDRAWN);
+    await shot("bew-namen");
+    const turned = () => js<boolean>("(() => { const v = direk.view, p = direk.cv.box(demo[1]); v.draw(); const now = v.stood.get(p.n); return !!now && performance.now() - now.at < 900; })()");
+    check("een stilstaande knop toont zijn waarde niet", !(await turned()));
+    await js("direk.cv.graph.node(demo[1]).val = 120; 0");   // zoals bij een waarde die via MIDI binnenkomt
+    check("verandert hij, dan staat de waarde ernaast", await turned());
+    await shot("bew-waarde");
+    await new Promise((r) => setTimeout(r, 1100));
+    check("en daarna weer weg", !(await turned()));
+    await key("m");
+    const tagged = await boxOf(0);
+    check("M toont hem", tagged.tag === "NRPN5 k1" && tagged.at[3] === looks[0].at[3] + 17 && (await status()).includes("zichtbaar"), [tagged, await status()]);
+    check("ook dan kloppen de tegels", (diff = await js<number[]>(REDRAWN))[0] < 40, diff);
+    await shot("bew-namen-midi");
+    await key("m");
+    check("nog eens M: weg, en onthouden", !(await boxOf(0)).tag && (await js("localStorage.getItem('direk.midi')")) === "nee");
+    await js("(() => { const cv = direk.cv; direk.run(() => { cv.sel = new Set([...cv.graph.nodes].filter(([, n]) => n.pos[1] >= 900).map(([u]) => u)); cv.deleteSelection(); }); })()");
+    // ---- laag rechtsklikken: ons menu schuift onder de muis, het menu van de browser blijft weg ----
+    const low = await js<number>("direk.view.canvas.getBoundingClientRect().bottom - 12");
+    await js("window.menus = []; addEventListener('contextmenu', (e) => menus.push([e.target.closest('#menu') ? 'menu' : e.target.tagName, e.defaultPrevented])); 0");
+    await b.mouse("Pressed", 700, low, right);
+    await b.mouse("Released", 700, low, { ...right, buttons: 0 });
+    const menus = await js<[string, boolean][]>("menus");
+    check("laag rechtsklikken: alleen ons eigen menu", (await seen("menu")) && menus.length === 1 && menus[0][1], menus);
+    await b.mouse("Pressed", 700, low, right);          // en op ons menu zelf rechtsklikken
+    await b.mouse("Released", 700, low, { ...right, buttons: 0 });
+    check("rechtsklikken op ons menu: geen menu van de browser", (await js<[string, boolean][]>("menus")).every((m) => m[1]), await js("menus"));
+    await js("document.getElementById('menu').hidden = true; 0");
     // ---- schuiven en zoomen ----
     const view = () => js<XY & number[]>("[direk.view.x, direk.view.y, direk.view.z]"), v0 = await view(); await js("window.pasted = []; addEventListener('paste', (e) => pasted.push(e.isTrusted ? 'browser' : 'test'), true); 0");
     const steps = await js<number>("direk.cv.steps[0]");
