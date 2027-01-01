@@ -208,4 +208,4 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   | `seed` 6 | 62 - 68 | 69 - 78 | 73 - 78 | 68 - 77 |
   | `dxc-mother` 11 | 60 - 72 | 68 - 81 | 74 - 82 | 67 - 77 |
 
-  Beide borden geven dus ongeveer hetzelfde. Op 2026-12-29 was het 75 of beter; waarom het nu op sommige plekken lager is, is niet uitgezocht (andere meetmethode, andere kabels).
+  Beide borden geven dus ongeveer hetzelfde. Op 2026-12-29 was het 75 of beter; waarom het nu op sommige plekken lager is, is niet uitgezocht, en hoe er toen precies gemeten is staat er niet bij.
