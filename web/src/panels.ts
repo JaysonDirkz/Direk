@@ -53,8 +53,8 @@ export class DaisyPanel extends Panel {
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);
     head("This patch");
-    this.select("Board", "the board this patch is for: it determines the audio channels and pins. When a device is connected, the device determines the board",
-      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard, () => !!session.can);
+    this.select("Board", "the board this patch is for: it determines the audio channels and pins. This computer plays at once; choosing another board disconnects the device",
+      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard);
     this.select("Sample rate", "the audio stops for a moment; a higher sample rate costs proportionally more cpu", () => {
       const r = session.can?.rates ?? BOARD.audio.rates; // (wat er al staat blijft te zien, ook als dit bord het niet kan)
       return sorted([...r, now().samplerate]).map((v) => [String(v), `${v / 1000} kHz`]);
@@ -102,7 +102,7 @@ export class DaisyPanel extends Panel {
     this.box.append(el("label", { title }, label, input));
     this.rows.push(update);
   }
-  private select(label: string, title: string, options: () => [string, string][], value: () => string, set: (v: string) => void, locked = () => false) {
+  private select(label: string, title: string, options: () => [string, string][], value: () => string, set: (v: string) => void) {
     const s = el("select");
     let shown = "";
     s.onchange = () => { set(s.value); this.update(); };
@@ -111,7 +111,6 @@ export class DaisyPanel extends Panel {
       if (key !== shown) s.replaceChildren(...all.map(([v, text]) => el("option", { value: v, textContent: text })));
       shown = key;
       s.value = value();
-      s.disabled = locked();
     });
   }
   private check(label: string, title: string, value: () => boolean, set: (on: boolean) => void) {

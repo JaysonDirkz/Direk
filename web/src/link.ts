@@ -27,11 +27,11 @@ export class Link {
   private port: SerialPortLike | null = null;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  private wanted = true;                               // false na Verbreken
   private said: string | null = null;
   badFrames = 0;
 
-  constructor(private serial: SerialLike, private on: LinkEvents) {
+  /** wanted: vanzelf verbinden met een poort die we kennen; niet meer na Verbreken. */
+  constructor(private serial: SerialLike, private on: LinkEvents, private wanted = true) {
     for (const what of ["connect", "disconnect"]) serial.addEventListener(what, () => void this.look());
     setInterval(() => void this.look(), RETRY_MS);     // een poort die bezet was, of waar geen gebeurtenis van kwam
   }
@@ -47,11 +47,20 @@ export class Link {
     else this.tell("", false);
   }
 
-  /** De gebruiker een poort laten kiezen. */
-  async choose() {
+  /** Weer vanzelf verbinden, na Verbreken. */
+  async resume() {
+    this.wanted = true;
+    await this.look();
+  }
+
+  /** De gebruiker een poort laten kiezen; before: voordat een andere verbinding daarvoor weg gaat. */
+  async choose(before: () => Promise<unknown>) {
     const p = await this.serial.requestPort({ filters: [FILTER] });
     this.wanted = true;
-    if (this.port !== p) await this.stop();
+    if (this.port && this.port !== p) {
+      await before();
+      await this.stop();
+    }
     await this.open(p);
   }
 

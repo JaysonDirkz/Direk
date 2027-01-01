@@ -107,7 +107,7 @@ let pageState = "loose file: the latest is on the website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
-const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => useBoard(boardOf(id) ?? BOARD, true), (on) => remember("bewaren", on ? "ja" : "nee"), [
+const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => void attempt(() => pickBoard(boardOf(id) ?? BOARD)), (on) => remember("bewaren", on ? "ja" : "nee"), [
   ["App", "the app looks for a new version by itself when you open it, and when you open this window", () => $("update").hidden ? pageState : "a new version is available", () => $("update")],
   ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => firmware.about, () => $("firmware")],
 ], { on: () => !!pc, options: (w) => lists[w], value: (w) => picks[w], set(w, v) { picks[w] = v; remember("apparaten", JSON.stringify(picks)); void attempt(() => pc?.picked(w)); } }, setup ? [el("button", { textContent: "Set up a new Daisy", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
@@ -467,6 +467,9 @@ function online(on: boolean) {
   $("aan").textContent = pc ? BOARDS.pc.name : session.can ? BOARD.name : "Connected";
 }
 const wasm = $("pcwasm").textContent!.trim();
+/** Kan en moet deze computer spelen? */
+const playsHere = () => !!wasm && BOARD.id === "pc";
+let stopped = false;                                   // de gebruiker koos voor Verbreken
 let waiting = false;                                   // we waren verbonden en de gebruiker koos niet voor Verbreken
 function offline(why: string, known: boolean) {
   pc = null;
@@ -483,6 +486,7 @@ function offline(why: string, known: boolean) {
 }
 const none: SerialLike = Object.assign(new EventTarget(), { getPorts: () => Promise.resolve([]), requestPort: () => Promise.reject(new Error("this browser cannot talk to the Daisy")) });
 if (serial || wasm) {
+  const here = playsHere();                            // dan wacht hij niet op een Daisy
   link = new Link(serial ?? none, {
     open() {
       waiting = true;
@@ -493,14 +497,14 @@ if (serial || wasm) {
     },
     frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
     near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or on this computer"; },
-  });
-  status("looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
+  }, !here);
+  status(here ? "ready: this computer plays what you open or make" : "looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
   online(false);
 }
 if (!serial) {
-  $("connect").disabled = true;
-  status("This browser cannot talk to a Daisy: use Chrome, Edge or Brave. Playing on this computer does work", true);
+  $("connect").disabled = !wasm;
+  status(`This browser cannot talk to a Daisy: use Chrome, Edge or Brave${wasm ? ". Playing on this computer does work" : ""}`, true);
 }
 
 // ---- bestanden ----------------------------------------------------------------------------------------------------------------
@@ -520,6 +524,7 @@ function openText(text: string, file: string) {
   markSaved();
   run(() => {});
   if (pc && session.ready) $("send").click();          // (er staat daar niets dat weg kan raken)
+  else void attempt(playHere);
 }
 /** Een patch uit een projectmap. */
 async function openProject(dir: DirHandle, file: FileHandle) {
@@ -658,23 +663,44 @@ async function attempt(f: () => unknown) {
 }
 const button = (id: string, f: () => unknown) => { $(id).onclick = () => void attempt(f); };
 const targets: Target[] = [
-  { id: "daisy", name: "Daisy", via: "USB", why: serial ? "" : "needs Chrome, Edge or Brave", connect: () => link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; }) },      // (niets gekozen)
+  { id: "daisy", name: "Daisy", via: "USB", why: serial ? "" : "needs Chrome, Edge or Brave", connect: () => link!.choose(() => session.saveFirst()).catch((e: Error) => { if (e.name !== "NotFoundError") throw e; }) },      // (niets gekozen)
   { id: "pc", name: BOARDS.pc.name, via: "no hardware needed", why: wasm ? "" : "not in this build", async connect() {
+    if (pc) return;
+    await leave();
+    stopped = false;
     pc = new PcPort(wasm, $("pcworklet").textContent!, picks, status, () => void devices());
     void devices();
     await link!.attach(pc);
+    if (!link!.connected) pc = null;
   } },
 ];
-$("connect").onclick = () => {
+/** De lijst is er ook als je verbonden bent: dan wissel je. */
+for (const id of ["connect", "aan"]) $(id).onclick = () => {
   if (menu.open) return menu.close();
-  const r = $("connect").getBoundingClientRect(), { items, off } = targetMenu(targets);
-  menu.show(items, r.left, r.bottom + 4, off, $("connect"));
+  const r = $(id).getBoundingClientRect(), { items, off } = targetMenu(targets, pc ? "pc" : link?.connected ? "daisy" : null);
+  menu.show(items, r.left, r.bottom + 4, off, $(id));
 };
-button("leave", async () => {
+/** Verbreken; wat nog niet op de Daisy bewaard is gaat eerst. */
+async function leave() {
+  if (!link?.connected) return;
   await session.saveFirst();
   waiting = false;
-  await link!.leave();
-});
+  await link.leave();
+}
+/** Is de patch voor deze computer, dan speelt hij daar zonder verbinden; na Disconnect niet meer. */
+const playHere = async () => { if (playsHere() && !stopped && !link!.connected) await targets.find((t) => t.id === "pc")!.connect(); };
+for (const what of ["pointerup", "keydown"]) addEventListener(what, () => void attempt(playHere), { once: true });      // (eerder laat de browser geen geluid toe)
+/** Een bord uit het venster Device. Zit er iets anders aan, dan gaat dat los. */
+async function pickBoard(b: Board) {
+  const was = pc ? "pc" : link?.connected ? BOARD.name : null;
+  await leave();
+  useBoard(b, true);
+  stopped = false;
+  if (playsHere()) return playHere();
+  if (was === "pc") await link!.resume();              // misschien zit er een Daisy aan
+  else if (was) status(`${was} disconnected: ${name} is now for ${b.name}`);
+}
+button("leave", () => { stopped = true; return leave(); });
 button("send", () => {
   if (!session.ready) return status("the device is not ready yet", true);
   const said = $("status").textContent;

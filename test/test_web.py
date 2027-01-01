@@ -131,7 +131,7 @@ def main():
         no_pc = text if os.environ.get("CI") else ""          # op GitHub hoort Zig er te zijn
     else:
         js_, *built = bundle("pagepc")
-        pages["pagepc"] = js_, ""
+        pages["pagepc"] = js_, fake
         todo.append(built)
     pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--firmware", fw2, "--bootloader", boot, *([] if code else ["--pc", pc])])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as pool:

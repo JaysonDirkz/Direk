@@ -10,5 +10,6 @@ export interface Target {
   why: string;
   connect(): Promise<void>;
 }
-export const targetMenu = (all: Target[]): { items: Choice[]; off: Set<string> } =>
-  ({ items: all.map((t) => [`target:${t.id}`, t.name, t.why || t.via]), off: new Set(all.filter((t) => t.why).map((t) => `target:${t.id}`)) });
+/** now: waar de patch nu speelt. */
+export const targetMenu = (all: Target[], now: string | null): { items: Choice[]; off: Set<string> } =>
+  ({ items: all.map((t) => [`target:${t.id}`, t.name, t.why || (t.id === now ? "connected" : t.via)]), off: new Set(all.filter((t) => t.why).map((t) => `target:${t.id}`)) });

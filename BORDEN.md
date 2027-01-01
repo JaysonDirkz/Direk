@@ -60,7 +60,9 @@ Een doel zonder vaste kanalen, zoals later de browser-host, stuurt zijn beschrij
 - **Er is één bord:** de patch op het scherm heeft altijd het bord waar je voor werkt.
 - **Niets aangesloten:** in het venster Device kies je een bord. Standaard het laatst gebruikte, de eerste keer de Daisy Seed. De samplerates, blokgroottes en USB-audio die je daar
   kunt kiezen zijn dan die van het bord; een andere waarde die al in de patch staat blijft staan.
-- **Wel aangesloten:** het apparaat bepaalt het bord, ook voor de patch op het scherm (met een melding als die voor een ander bord was); de keuze is dan alleen te lezen.
+- **Wel aangesloten:** het apparaat bepaalt het bord, ook voor de patch op het scherm (met een melding als die voor een ander bord was). Kies je in het venster Device toch een ander bord,
+  dan gaat het apparaat los en is de patch voor dat bord.
+- **Deze computer:** is dat het bord, dan speelt de patch daar zonder verbinden. Van deze computer naar een Daisy-bord: zit er een bekende Daisy aan, dan neemt die het over.
 - **De patch onthoudt zijn bord** (`"board": "dxc-mother"` in het bestand). Openen zonder apparaat kiest dat bord. In het bestand verandert het pas als je opslaat.
 - **Geen bord in het bestand, of een dat de app niet kent:** het gekozen bord blijft, bij een onbekend bord met een melding.
 - **De keuzelijst** toont alleen kanalen en pinnen die er zijn, met hun label: `audio.in 2` "Mother 1".

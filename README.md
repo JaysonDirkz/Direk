@@ -178,11 +178,12 @@ ingedrukt altijd de draden).
   opent de module. Bij een loop bedien je de box die voor alle kopieen geldt.
 - **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Fit zet alles in beeld.
 - **Connect** is een lijst met alles waar een patch op kan spelen: een Daisy, of deze computer. De knop wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
-  de naam van het bord; **Disconnect** is een kleine knop helemaal rechts.
+  de naam van het bord, met dezelfde lijst eronder: zo wissel je zonder eerst te verbreken. **Disconnect** is een kleine knop helemaal rechts.
 - **De balk bovenin:** **Connect**, **File** (openen, opslaan), **Examples** en **Edit** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Device** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
   bewaren) en **Help** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
   bent: in een module staat er een knop **Back**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
-- **Het bord:** in het venster Device staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Zonder Daisy kies je het zelf; de lijsten met kanalen, pinnen en samplerates laten dan
+- **Het bord:** in het venster Device staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Je kunt ook zelf kiezen: **This computer** speelt dan meteen,
+  zonder Connect (ook als je de app de volgende keer opent, vanaf je eerste klik), en met een ander bord dan wat eraan zit gaat de Daisy los; de lijsten met kanalen, pinnen en samplerates laten dan
   alleen zien wat dat bord heeft, en een pin die er niet is of bezet is geeft een fout bij de box. De patch onthoudt zijn bord: openen zonder Daisy kiest het weer.
 - **De balk onderin:** peilmeters voor alle audio-ingangen en -uitgangen, lampjes voor MIDI, het laatst ontvangen en verzonden bericht, de belasting en de ruimte op de MCU.
 - **Uitlijnen en verdelen:** rechtsklik op een groep geselecteerde boxes. Sneltoetsen: **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** =

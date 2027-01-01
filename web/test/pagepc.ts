@@ -1,6 +1,6 @@
 /** De patch op de computer zelf laten spelen: de echte kern als WebAssembly in de echte pagina, zonder Daisy. Luistert naar wat er uit komt.
- *  node pagepc.mjs Direk.html [map voor schermafdrukken]        (gebouwd met --pc) */
-import { writeFileSync } from "node:fs";
+ *  node pagepc.mjs Direk.html fakedaisy.js [map voor schermafdrukken]        (gebouwd met --pc) */
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Chrome } from "./chrome";
@@ -25,8 +25,8 @@ const FAKE = `window.midiSent = []; window.midiAsked = []; window.midiPort = { i
   navigator.requestMIDIAccess = async (o) => { midiAsked.push(!!o.sysex); return { inputs: new Map([["in1", midiPort]]), outputs: new Map(["a", "b"].map((id) => [id, { id, name: "Uit " + id, send: (d) => midiSent.push(id + ":" + [...d]) }])), onstatechange: null }; };
   window.midiIn = (...d) => midiPort.onmidimessage?.({ data: Uint8Array.from(d) });`;
 
-async function main(page: string, shots?: string) {
-  const b = await Chrome.start(pathToFileURL(resolve(page)).href, FAKE, undefined, true, ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]), js = b.js.bind(b), until = b.until.bind(b);
+async function main(page: string, script: string, shots?: string) {
+  const b = await Chrome.start(pathToFileURL(resolve(page)).href, FAKE + readFileSync(script, "utf8"), undefined, true, ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]), js = b.js.bind(b), until = b.until.bind(b);
   const status = () => js<string>("document.getElementById('status').textContent"), seen = (id: string) => js<boolean>(`!document.getElementById("${id}").hidden`);
   const open = (text: string, name: string) => js(`direk.openText(${JSON.stringify(text)}, ${JSON.stringify(name)})`);
   const at = (id: string) => js<[number, number]>(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -104,10 +104,55 @@ async function main(page: string, shots?: string) {
     await js(`(() => { const s = ${row("MIDI out")}.querySelector("select"); s.value = "b"; s.onchange(); midiSent.length = 0; midiIn(0x80, 81, 0); midiIn(0x90, 69, 1); })()`);
     [, hz] = await hear();
     check("alleen naar de gekozen uitgang", /^b:\S+ b:\S+$/.test(await js("midiSent.join(' ')")) && Math.abs(hz - 440) < 10, [await js("midiSent.join(' ')"), hz]);
+    // ---- wisselen zonder eerst te verbreken ----
+    const menu = async (from: string, what: string) => {
+      await click(...(await at(from)));
+      await click(...(await js<[number, number]>(`(() => { const r = document.querySelector('#menu [data-what="target:${what}"]').getBoundingClientRect(); return [r.x + 20, r.y + r.height / 2]; })()`)));
+    };
+    const board = (v: string) => js(`(() => { const s = ${row("Board")}.querySelector("select"); s.value = "${v}"; s.onchange(); })()`), shown = () => js<string>("document.getElementById('aan').textContent");
+    await js("fake.plugged = true");
+    await menu("aan", "daisy");
+    check("van de computer naar de Daisy", (await until("direk.link.connected && !direk.pc && direk.session.ready")) && (await shown()) !== "This computer", [await shown(), await status()]);
+    check("de patch op het scherm blijft", (await js("direk.cv.root.nodes.size")) === 5);
+    await click(...(await at("aan")));
+    check("het menu zegt waar je bent", (await js<string>("document.getElementById('menu').textContent")).startsWith("Daisyconnected"), await js("document.getElementById('menu').textContent"));
+    await click(...(await at("aan")));
+    await menu("aan", "pc");
+    check("en weer terug: de patch speelt meteen", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "This computer", [await shown(), await status()]);
+    await js("document.getElementById('settings').click()");
+    await board("seed");
+    check("een Daisy-bord kiezen: de Daisy die eraan zit neemt het over", await until("direk.link.connected && !direk.pc && direk.session.ready"), await status());
+    const here = await js<string>("localStorage.getItem('direk.bord')"), other = here === "seed" ? "dxc-mother" : "seed";
+    await board(other);
+    check("een ander bord dan de Daisy: die gaat los, en de patch is voor dat bord", (await until("!direk.link.connected")) && (await until(`localStorage.getItem('direk.bord') === '${other}'`)), await status());
+    await new Promise((r) => setTimeout(r, 2500));      // (elke 2 s kijkt hij of er een Daisy is)
+    check("en blijft los", !(await js("direk.link.connected")), await status());
+    await board("pc");
+    check("deze computer kiezen: hij speelt, zonder Connect", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "This computer", await status());
+
+    // ---- de volgende keer ----
+    await js("onbeforeunload = null, direk.cv.edited, window.oud = 1, direk.openText('{\"format\": \"direk\", \"version\": 7, \"nodes\": [], \"wires\": []}', 'leeg.direk')");
+    await until("direk.session.live && !direk.session.busy");
+    await js("setTimeout(() => location.reload())");
+    await until("!window.oud && window.direk");
+    await js("fake.plugged = true");
+    await new Promise((r) => setTimeout(r, 2500));
+    check("opnieuw geopend: wacht op een klik, en pakt de Daisy niet", !(await js("direk.link.connected")), await status());
+    await click(700, 500);
+    check("de eerste klik is genoeg", await until("direk.pc && direk.session.ready"), await status());
+    await open(JSON.stringify(SINE), "toon.direk");
+    await until("direk.session.live");
+    [peak, hz] = await hear();
+    check("en een geopende patch klinkt", Math.abs(peak - 0.25) < 0.01 && Math.abs(hz - 440) < 8, [peak, hz]);
+    await click(...(await at("leave")));
+    await until("!direk.link.connected");
+    await open(JSON.stringify(SINE), "toon.direk");
+    await new Promise((r) => setTimeout(r, 2500));
+    check("na Disconnect blijft het stil", !(await js("direk.pc || direk.link.connected")), await status());
     if (shots) writeFileSync(`${shots}/pc.png`, await b.shot());
     check("geen fouten in de pagina", b.errors.length === 0, b.errors[0]);
   } finally { await b.stop(); }
 }
-await main(process.argv[2], process.argv[3]);
+await main(process.argv[2], process.argv[3], process.argv[4]);
 console.log(bad ? `${bad} van ${checks} fout` : `${checks} controles goed`);
 process.exit(bad ? 1 : 0);

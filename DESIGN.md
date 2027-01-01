@@ -410,6 +410,8 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
     uitgang mogen verschillen, maar hebben dan elk hun eigen klok en de browser vangt dat op met wat extra vertraging.
 - **Targets in de app (`web/src/targets.ts`):** het menu Connect is een lijst, met per target een regel: naam, hoe je hem bereikt en `connect()`. Een target levert een verbinding op die zich als seriele poort
   gedraagt; welk bord eraan zit meldt het apparaat zelf (`BOARD`). Een nieuw bord met een bestaande verbinding heeft dus geen regel nodig, een nieuwe verbinding (netwerk, plug-in) wel.
+  Wisselen kan altijd zonder eerst te verbreken; wat nog niet op de Daisy bewaard is gaat eerst. Is het bord `pc`, dan begint de app vanzelf bij de eerste klik of toets (eerder laat een browser geen geluid toe) en
+  pakt hij geen Daisy uit zichzelf; na Disconnect blijft alles los tot de gebruiker iets kiest.
 - **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `targets/daisy/platform/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
   (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
   bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.

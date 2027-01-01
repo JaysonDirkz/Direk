@@ -175,12 +175,12 @@ async function main(page: string, script: string, shots?: string) {
     await js("fake.flags |= 32; fake.unplug(); fake.plug()");
     check("weer de DXC Mother", (await live(opens + 3)) && (await bars()) === "10,10", [await bars(), await status()]);
     await click("settings");
-    check("aangesloten: het bord is alleen te lezen", (await js<boolean>(`${field("Board")}.disabled`)) && (await get("Board")) === "dxc-mother");
+    check("aangesloten: het venster toont het bord van de Daisy", (await get("Board")) === "dxc-mother");
     await js("window.keep = direk.patchText()");
     await file("seed", [pin, far]);
     check("een patch van een ander bord: het apparaat bepaalt het", (await status()).includes("it was for Daisy Seed, now for DXC Mother") && (await get("Board")) === "dxc-mother" && !(await star()) && (await js<string>("direk.patchText()")).includes('"board": "dxc-mother"'), await status());
     await js("fake.unplug()");
-    check("losgekoppeld: hetzelfde bord, weer te kiezen", (await until(`!${field("Board")}.disabled`)) && (await get("Board")) === "dxc-mother");
+    check("losgekoppeld: hetzelfde bord", (await until("!direk.link.connected")) && (await get("Board")) === "dxc-mother");
     await set("Board", "seed");
     await js("window.gezegd = []; fake.plug()");
     check("weer aangesloten: de patch gaat mee naar dat bord, met melding", (await until("gezegd.some((t) => t.includes('is now for DXC Mother (was Daisy Seed)'))")) && (await until("direk.session.ready")) && (await bars()) === "10,10", await js("gezegd"));
