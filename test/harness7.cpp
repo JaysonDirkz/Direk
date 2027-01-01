@@ -1,6 +1,6 @@
 // PC-testharnas rond de Daisy-bibliotheek (Engine). Leest regels van stdin:
 //   F <hex>          voer bytes in (seriele ontvangst)
-//   ADC <ch> <v..>   zet het ingangssignaal van kanaal ch (patroon, herhaalt zich over het blok)
+//   ADC <ch> <v..>   zet het ingangssignaal van kanaal ch (patroon van hooguit 480 samples, herhaalt zich over het blok)
 //   UIN <ch> <v..>   idem voor kanaal ch van USB-audio;  USBDECL 1/0   USB-audio kan (host.setUsbAudio) of niet: dan ook OUT 10..17, voor
 //                    de kanalen van de gekozen indeling (host.loop print "USB <in> <uit>" bij een andere)
 //   RUN <n>          draai n samples (alle 10 ingangen/uitgangen); print OUT <ch> <v..> voor elk kanaal
@@ -41,7 +41,7 @@
 static bool serOk = true;
 static std::vector<uint8_t> flash;
 static float sr = 48000.f;
-static float adc[direk::kAllIn][64];
+static float adc[direk::kAllIn][480];
 static int adcLen[direk::kAllIn];
 
 struct FakeGpio : direk::GpioPort {
@@ -149,7 +149,7 @@ int main() {
         if (cmd[0] == 'U') ch += direk::kAudioIn;
         rest += k;
         float v;
-        while (n < 64 && sscanf(rest, "%f%n", &v, &k) == 1) { adc[ch][n++] = v; rest += k; }
+        while (n < 480 && sscanf(rest, "%f%n", &v, &k) == 1) { adc[ch][n++] = v; rest += k; }
         adcLen[ch] = n;
       }
     } else if (!strcmp(cmd, "RUN")) {

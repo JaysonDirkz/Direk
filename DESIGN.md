@@ -441,6 +441,7 @@ python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug,
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
 python3 test/test_firmware_version.py   # de controle op een vergeten firmwareversie
+python3 test/test_listen.py       # de metingen van tools/listen.py op geluid met en zonder fouten (numpy)
 python3 test/test_web.py          # de webpagina: compiler gelijk aan die in Python, bewerken, en bedienen in een browser
 ```
 
@@ -462,6 +463,13 @@ Een nieuwe node moet in minstens een voorbeeld zitten, anders faalt `test_exampl
 
 GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware van elk bord (`seed` op de gewone
 libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, of er nog ruimte in het SRAM is, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+
+**Luisteren** (`tools/listen.py`) hoort niet bij CI: het neemt een patch op in de kern op de pc of op de Daisy, en meet en vergelijkt. Gemeten op de DXC Mother
+(2027-01-01, 48 kHz): pc en Daisy verschillen hooguit 2 stapjes van 16 bits (oscillator, filters, sequencer met drums), en een sweep heen en terug 1 stapje. Meer verschil is dus
+een fout, of toeval: `noise` en `dsy.maytrig` loten op de Daisy anders.
+- De kern op de pc moet in blokken van de patch draaien (`RUN 48`, niet 480): het block-rate deel tikt een keer per aanroep van `process()`.
+- De opname gaat via `usb.out`, dus zonder de codec en de echte uitgangen. USB-audio kost zelf ook cpu en geheugen.
+- Hij stuurt geen SAVE en zet na afloop terug wat er draaide, ook na een fout.
 
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.
