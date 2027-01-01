@@ -423,18 +423,9 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
 
 ## 6. Tests
 
-Voor een commit draai je wat bij de wijziging hoort. Naar `main` gaat alleen een pull request waarin alles op GitHub slaagt.
-Waarom niet altijd alles: GitHub doet dat al bij elke pull request, en lokaal duurt het ruim tien minuten.
-
-| wat er verandert | wat je draait |
-|---|---|
-| alleen tekst (`.md`) | niets |
-| firmware of bouwregels (`targets/`) | beide borden bouwen (`make libs`, `make`) en `tools/check_memory.py`; bij USB-audio ook `test_usb_audio.py`. Geen test kijkt naar `firmware.mk`: alleen bouwen laat zien of het klopt |
-| alleen de webpagina (`web/`, buiten `web/src/core`) | `test_web.py pagina` |
-| voorbeelden (`examples/`) | `test_examples.py` |
-| kern, compiler (`editor/`, `web/src/core`), protocol of `shared/nodes.json` | alles |
-| meer soorten tegelijk | alles wat erbij hoort |
-| twijfel, of iets wat hier niet staat | alles |
+CI draait alles en bouwt beide borden bij elke push naar een branch met een pull request, in een paar minuten. Werk is pas af als CI slaagt, en alleen dan mag het naar `main`.
+Lokaal draai je alleen wat je nodig hebt om te weten of een wijziging werkt. Voor het flashen: lokaal bouwen, en bij een wijziging in de kern eerst de tests van de
+kern (`test_daisy.py`, `test_if.py`, `test_daisysp.py`, `test_examples.py`). Geen test kijkt naar `firmware.mk`: alleen bouwen laat zien of het klopt.
 
 Alle tests:
 

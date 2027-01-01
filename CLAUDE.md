@@ -9,7 +9,8 @@ bytecode/protocol en versiebeleid. Wijkt een wijziging daarvan af, werk `DESIGN.
 
 - `shared/nodes.json` is de enige bron voor nodetypes, limieten en protocolnummers; genereer daarna `core/direk_types.h`
   (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`). Bewerk die twee nooit met de hand.
-- Draai voor een commit de tests die bij de wijziging horen (tabel in `DESIGN.md`, sectie 6); naar `main` alleen als alles op GitHub slaagt.
+- Test lokaal alleen wat je nodig hebt om te weten of je wijziging werkt; CI draait alles bij elke push naar een branch met een pull request (`DESIGN.md`, sectie 6).
+- Werk is pas af als CI slaagt. Voor het flashen: lokaal bouwen, en bij een wijziging in de kern eerst de tests van de kern.
 - Commentaar en meldingen in het Nederlands, commitberichten in het Engels.
-- Is het gevraagde werk af en slagen die tests, commit en push dan zonder te vragen, op een eigen branch. Nooit rechtstreeks naar `main`, en nooit met force.
-- Samenvoegen met `main`, flashen en SAVE op de Daisy: eerst vragen.
+- Commit en push zonder te vragen, op een eigen branch. Nooit rechtstreeks naar `main`, en nooit met force.
+- Samenvoegen met `main` (alleen met een geslaagde CI), flashen en SAVE op de Daisy: eerst vragen.
