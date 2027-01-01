@@ -11,3 +11,5 @@ bytecode/protocol en versiebeleid. Wijkt een wijziging daarvan af, werk `DESIGN.
   (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`). Bewerk die twee nooit met de hand.
 - Draai voor elke commit alle tests (lijst in `DESIGN.md`, sectie 6).
 - Commentaar en meldingen in het Nederlands, commitberichten in het Engels.
+- Is het gevraagde werk af en slagen alle tests, commit en push dan zonder te vragen, op een eigen branch. Nooit rechtstreeks naar `main`, en nooit met force.
+- Samenvoegen met `main`, flashen en SAVE op de Daisy: eerst vragen.
