@@ -1302,7 +1302,7 @@ static inline uint32_t choice(float c) { return (c >= 0.0f && c < 8.0f) ? (uint3
 // de ingangen zijn cellen); de blokkernel runGen in een lus over de samples, met een vaste `op` (de compiler haalt de switch weg)
 // en de ingangen in P/M, die runGen een keer per instructie uit het programma haalt (zo blijven ze in registers: het programma
 // zelf kan de compiler niet per sample vasthouden, want een uitgang kan er in zijn ogen naar wijzen).
-template <bool B, int V, bool C>
+template <bool B, int V>
 #if defined(__GNUC__)
 __attribute__((always_inline))
 #endif
@@ -1371,8 +1371,8 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         float x = IN(0), y = ST(0);
         float sl = x > y ? IN(1) : IN(2);                    // in samples
         if (!B) sl *= rate_;                                 // lagere samplerate: minder samples voor dezelfde tijd (B: zie runGen)
-        if (sl <= 1.0f || x == y) y = x; else y += (x - y) / sl;
-        if (!C) y = finiteOr(y, ST(0));                      // C: runGen heeft de ingangen al nagekeken
+        if (sl <= 1.0f) y = x; else y += (x - y) / sl;
+        y = finiteOr(y, ST(0));
         ST(0) = y;
         v = y;
         break;
@@ -1925,13 +1925,21 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   // verandering (doet alleen iets bij de laatste sample)
   const bool last = !h.O && (pureOp(OP) || (OP == DIREK_WRITE && !(vm & 1u)) || (OP == DIREK_MIDI_SYSEXOUTBUF && h.I[1] == 2));
   float v;
-  // slide: zijn de toestand en alle ingangen gewone getallen, dan blijft ook zijn waarde dat (ze ligt ertussen): geen controle per sample
-  bool good = DIREK_GUARD && OP == DIREK_SLIDE && h.O && isModest(st[0]);
-  for (uint8_t k = 0; good && k < 3; k++) good = h.M[k] ? finiteAll(h.P[k], n, kModest) : isModest(*h.P[k]);
-  if (good) {
-    float* __restrict const o = h.O; v = 0.0f;
-    if (vm == 1) for (uint32_t s = 0; s < n; s++) o[s] = v = step<true, 1, true>(OP, w, s, in, out, &h);
-    else for (uint32_t s = 0; s < n; s++) o[s] = v = step<true, -1, true>(OP, w, s, in, out, &h);
+  // slide met vaste tijden, en gewone getallen op de ingang en in de toestand: dan blijft zijn waarde dat ook (ze ligt ertussen), dus
+  // geen controle per sample. Zonder sprongen in de lus: die maakten de snelheid afhankelijk van waar de code in het geheugen valt.
+  if (OP == DIREK_SLIDE && h.O && !h.M[1] && !h.M[2] &&
+      (!DIREK_GUARD || (isModest(st[0]) && isModest(*h.P[1]) && isModest(*h.P[2]) && (h.M[0] ? finiteAll(h.P[0], n, kModest) : isModest(*h.P[0]))))) {
+    float* __restrict const o = h.O;
+    const float* const x = h.P[0];
+    const uint32_t dx = h.M[0] & 1u;
+    const float up = *h.P[1], down = *h.P[2];
+    float y = st[0];
+    if (up > 1.0f && down > 1.0f) for (uint32_t s = 0; s < n; s++) { const float d = x[s * dx] - y; o[s] = y = y + d / (d > 0.0f ? up : down); }
+    else for (uint32_t s = 0; s < n; s++) {
+      const float a = x[s * dx], sl = a > y ? up : down;
+      o[s] = y = sl <= 1.0f ? a : y + (a - y) / sl;
+    }
+    st[0] = v = y;
   }
   else {
   if (last) v = step<true>(OP, w, n - 1, in, out, &h);

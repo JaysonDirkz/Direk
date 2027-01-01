@@ -823,22 +823,16 @@ struct WDelay : Cache<2> {
     return a + (b - a) * frac;
   }
   void write(float x) {
-    put(finiteOr(x, 0.0f));
-  }
-  void put(float x) {                                // zonder controle: daarna clean()
-    line[wp] = x;
+    line[wp] = finiteOr(x, 0.0f);
     wp = wp ? wp - 1 : kDelayMax - 1;
     if (rp) rp--;
   }
-  // de laatste n geschreven samples (wp + 1 en verder) nakijken: NaN en oneindig worden 0. Alleen als niemand ze al las
-  void clean(uint32_t n) {
-    if (!DIREK_GUARD) return;
-    uint32_t i = wp + 1 == kDelayMax ? 0 : wp + 1;
-    while (n) {
-      const uint32_t m = n < kDelayMax - i ? n : kDelayMax - i;
-      if (!finiteAll(line + i, m)) for (uint32_t k = i; k < i + m; k++) line[k] = finiteOr(line[k], 0.0f);
-      n -= m; i = 0;
-    }
+  // een blok schrijven: x (in het snelle geheugen) eerst nakijken, want de lijn teruglezen uit de SDRAM is duur
+  void writeBlock(const float* x, uint32_t n) {
+    float tmp[DIREK_BLOCK_MAX];
+    x = finiteIn(x, n, tmp);
+    for (uint32_t s = 0; s < n; s++) { line[wp] = x[s]; wp = wp ? wp - 1 : kDelayMax - 1; }
+    rp = rp > n ? rp - n : 0;
   }
   // een blok (processBlock): zelfde rekenregels als run() per sample. Een vaste time wordt een keer bekeken; lezen loopt met een
   // index die per sample een terugtelt (geen deling per sample)
@@ -847,14 +841,13 @@ struct WDelay : Cache<2> {
     const uint32_t sx = step[0], st = step[1], sf = step[2];
     if (!st) { const float tt[2] = {0.0f, *t}; if (chg(tt, 1)) setTime(*t); }   // c[1] = time, zoals chg(in, 1) in run()
     float y = 0.0f;
-    if (!st && slew == 0.0f && d >= n) {             // dit blok leest niets terug van wat het schrijft: achteraf nakijken
-      for (uint32_t s = 0; s < n; s++) {
-        y = read();
-        put(*x + *fb * y);
-        x += sx; fb += sf;
-        if (ob) ob[s] = y;
-      }
-      clean(n);
+    if (!st && slew == 0.0f && d >= n) {             // dit blok leest niets terug van wat het schrijft: eerst alles lezen
+      float buf[DIREK_BLOCK_MAX], dummy;
+      readBlock(*t, &dummy, buf, n);
+      y = buf[n - 1];
+      if (ob) for (uint32_t s = 0; s < n; s++) ob[s] = buf[s];
+      for (uint32_t s = 0; s < n; s++) { buf[s] = *x + *fb * buf[s]; x += sx; fb += sf; }
+      writeBlock(buf, n);
       out[0] = y;
       return;
     }
@@ -1074,8 +1067,9 @@ void delayWrite(void* obj, float in, float fb, float y) { static_cast<WDelay*>(o
 
 void delayWriteBlock(void* obj, const float* in, uint32_t si, const float* fb, uint32_t sf, const float* y, uint32_t sy, uint32_t n) {
   WDelay* const d = static_cast<WDelay*>(obj);
-  for (uint32_t s = 0; s < n; s++) { d->put(*in + *fb * *y); in += si; fb += sf; y += sy; }
-  d->clean(n);                                       // delay.rd las dit blok al vooruit
+  float buf[DIREK_BLOCK_MAX];
+  for (uint32_t s = 0; s < n; s++) { buf[s] = *in + *fb * *y; in += si; fb += sf; y += sy; }
+  d->writeBlock(buf, n);
 }
 
 uint32_t delaySamples(float time) { return (uint32_t)(int32_t)delayClamp(time * gRate); }

@@ -272,3 +272,23 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   Zelfde meting als hierboven; "eerst" is de kolom cycli 2 daarvan. Geen te late blokken. De patch van de gebruiker werd met controle juist sneller, en gaf zonder controle in
   twee bouwen 573 en 592 us: tussen twee bouwen verschilt die patch dus tot zo'n 35 us om een andere reden (vermoedelijk de plek van de code, niet uitgezocht). Aan die patch is de
   prijs van de controle dus niet af te lezen. `delay` won niets: de controle achteraf leest de lijn terug uit de SDRAM, en een write zet die niet in de cache (niet los gemeten).
+
+- **`slide` zonder sprongen, `delay` eerst in intern geheugen (2027-01-02):** `slide` met vaste tijden heeft een eigen lus zonder sprongen; `delay` rekent een blok uit in intern geheugen,
+  kijkt het daar na en schrijft het dan naar de lijn. Beide gelden ook zonder controle. Zelfde meting, geen te late blokken:
+
+  | patch | firmware 12 | 0 | 1 | cycli 1 tegenover 0 | cycli 1 tegenover firmware 12 |
+  |---|--:|--:|--:|--:|--:|
+  | 64x `phasor`, vast | 238 | 238 | 240 | 0,3 | 0,3 |
+  | 64x `phasor`, `freq` per sample | 253 | 254 | 282 | 4,4 | 4,5 |
+  | 64x `slide` | 386 | 396 | 429 | 5,2 | 6,7 |
+  | 64x `z` | 109 | 110 | 126,5 | 2,6 | 2,7 |
+  | 16x `delay` met feedback | 203 | 165 | 176 | 6,9 | -16,9 |
+  | 32x lus met `z` | 385 | 374,5 | 379 | 1,4 | -1,9 |
+  | 32x lus met `z` en `phasor` | 509 | 510 | 528 | 5,6 | 5,9 |
+  | patch van de gebruiker (704 bytes) | 571 | 576 | 607,5 | | |
+  | 04 Synth | 155 | 155 | 158 | | |
+  | 06 Meerstemmig | 459 | 460 | 458 | | |
+  | 07 Drums en sequencer | 200 | 201 | 200,5 | | |
+  | 09 Effecten | 337,5 | 335 | 336 | | |
+
+  De patch van de gebruiker liep over de bouwen van deze proef uiteen van 558 tot 607,5 us, zonder verband met de controle; de oorzaak is niet uitgezocht.
