@@ -17,6 +17,23 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   `svf` 198 / 1347 -> 136 / 386, `osc` 291 / 319 -> 136 / 222, `dcblock` 57 -> 14. Een patch met alleen een `snare`: 869 -> 111 µs per blok van 1000. De code groeide ~25 kB; daarom staan de profilertellers nu in het
   DTCM, wordt de fork met `-O2` gebouwd en delen alle typen de lus voor bewegende instellingen (`blockRun`). SRAM 99 % (4 kB vrij).
   De kern moet ook met de gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
+- **Herstel van `varshape` en `oscbank` (2027-01-01):** `dxc-mother` 11 tegen 12 op dezelfde Daisy, 48 kHz, blok 48, `max_load_us`: mediaan (laagste-hoogste) van 6 STATS,
+  2 s na het laden. `oscbank` op 100 Hz terwijl een lfo `a1` beweegt: 12800 Hz met 11, 99,97 Hz met 12. `varshape` met om de seconde NaN op `syncfreq`: 12 loopt door en
+  speelt ertussen weer 440 Hz; met 11 niet geprobeerd, want die loopt dan vast.
+
+  | patch | 11 | 12 |
+  |---|--:|--:|
+  | 16x `varshape`, vast | 291 (291-291) | 291 (290-291) |
+  | 16x `varshape`, `syncfreq` per sample | 507 (507-508) | 519 (519-521) |
+  | 16x `oscbank`, vast | 270 (270-271) | 268 (268-268) |
+  | 16x `oscbank`, `freq` per sample | 887 (886-888) | 877,5 (876-878) |
+  | 16x `oscbank`, `a1` per sample | 819 (819-819) | 847 (846-848) |
+  | 05 Oscillatoren | 254 (254-255) | 252 (252-255) |
+  | 06 Meerstemmig | 459 (458-462) | 459 (458-459) |
+  | 10 Filters | 256 (256-257) | 256 (256-257) |
+
+  Geen te late blokken. `syncfreq` per sample kost dus ~7,5 cycli per sample per box extra. Bij `a1` per sample speelt 11 door de fout een andere toon dan 12, dus die twee
+  zijn niet goed te vergelijken; waar het verschil vandaan komt is niet uitgezocht.
 
 ## Voorbereid programma
 
