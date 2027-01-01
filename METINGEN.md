@@ -226,3 +226,26 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   | `dxc-mother` 11 | 60 - 72 | 68 - 81 | 74 - 82 | 67 - 77 |
 
   Beide borden geven dus ongeveer hetzelfde. Op 2026-12-29 was het 75 of beter; waarom het nu op sommige plekken lager is, is niet uitgezocht, en hoe er toen precies gemeten is staat er niet bij.
+
+## Proef: NaN en oneindig niet onthouden
+
+- **Kosten per sample (2027-01-01):** `dxc-mother`, 48 kHz, blok 48, `max_load_us`, mediaan van 6 STATS. `DIREK_GUARD` in `core/Finite.h`: 0 = geen controle, 1 = naar 0, 2 = `phasor`,
+  `lfo` en `slide` houden hun vorige waarde (`z`, draad met blokvertraging en `delay`: altijd 0). Cycli: extra per sample per box tegenover 0.
+
+  | patch | firmware 12 | 0 | 1 | 2 | cycli 1 | cycli 2 |
+  |---|--:|--:|--:|--:|--:|--:|
+  | 64x `phasor`, vast | 238 | 238,5 | 244 | 308 | 0,9 | 10,9 |
+  | 64x `phasor`, `freq` per sample | 253 | 253,5 | 260 | 325 | 1,0 | 11,2 |
+  | 64x `slide` | 386 | 386 | 499 | 500 | 17,7 | 17,8 |
+  | 64x `z` | 109 | 111 | 187,5 | 187 | 12,0 | 11,9 |
+  | 16x `delay` met feedback | 203 | 203,5 | 224 | 224 | 12,8 | 12,8 |
+  | 32x lus met `z` | 385 | 386 | 410 | 411 | 7,5 | 7,8 |
+  | 32x lus met `z` en `phasor` | 509 | 509,5 | 601 | 605 | 28,6 | 29,8 |
+  | patch van de gebruiker (704 bytes) | 571 | 573 | 575 | 577,5 | | |
+  | 04 Synth | 155 | 157 | 154,5 | 155 | | |
+  | 06 Meerstemmig | 459 | 460 | 461,5 | 460 | | |
+  | 07 Drums en sequencer | 200 | 200,5 | 200,5 | 200,5 | | |
+  | 09 Effecten | 337,5 | 338 | 337 | 338,5 | | |
+
+  Geen te late blokken. SRAM: 410468 (0), 411580 (1) en 411484 (2) bytes. Firmware 12 en 0 rekenen hetzelfde; hun verschil (hooguit 2 us) is de ruis. De controle is nog niet
+  op snelheid geschreven, en de andere boxen met een geheugen (`acc`, de meeste DaisySP-boxen) zitten niet in de proef.

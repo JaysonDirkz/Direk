@@ -1169,6 +1169,23 @@ def _pitch(h, blocks=200):
     return sum(a < 0 <= b for a, b in zip(y, y[1:])) * SR / len(y)
 
 
+def test_delay_recover(h):
+    """NaN en oneindig komen niet in de lijn van een delay, ook niet met feedback (binnen de box en in een lus)."""
+    for lus in (False, True):
+        for bad in (math.nan, math.inf, -math.inf):
+            g = Graph(); a = g.add_node("adc", [0]); d = g.add_node("delay", [100] if lus else [100, 0.5])
+            if lus:
+                p, m = g.add_node("+"), g.add_node("*", [0.5])
+                g.connect(a, p, 0); g.connect(p, d, 0); g.connect(d, m, 0); g.connect(m, p, 1)
+            else:
+                g.connect(a, d, 0)
+            g.connect(d, g.add_node("dac", [0]), 0)
+            h.adc(0, [0.5]); load(h, g); h.run(4800)
+            h.adc(0, [0.5] * 20 + [bad] * 10 + [0.5] * 18); y = list(h.run(48)[0])
+            h.adc(0, [0.5]); y += [v for _ in range(100) for v in h.run(48)[0]]
+            ok(f"delay, {bad}, lus {lus}: nooit in de lijn, en daarna hersteld", finite(y) and abs(y[-1] - 1) < 1e-4 and not h.errors(), str((y[-1], h.errors())))
+
+
 def test_varshape_nan():
     """NaN en oneindig op syncfreq van varshape: geen oneindige lus (die zou de Daisy laten hangen), en daarna weer de gewone toon."""
     def patch(h, freq, kind):
@@ -1231,7 +1248,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain):
+        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

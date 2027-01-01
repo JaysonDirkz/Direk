@@ -1372,12 +1372,13 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         float sl = x > y ? IN(1) : IN(2);                    // in samples
         if (!B) sl *= rate_;                                 // lagere samplerate: minder samples voor dezelfde tijd (B: zie runGen)
         if (sl <= 1.0f || x == y) y = x; else y += (x - y) / sl;
+        if (DIREK_GUARD) y = finiteOr(y, DIREK_GUARD == 2 ? ST(0) : 0.0f);
         ST(0) = y;
         v = y;
         break;
       }
-      case DIREK_Z: v = IN(0); break;                       // in een lus: draait na zijn lezers, dus die zien de vorige sample
-      case DIREK_ZS: v = ST(0); ST(0) = IN(0); break;       // z buiten een lus: met toestand, draait na zijn bron
+      case DIREK_Z: v = stored(IN(0)); break;                       // in een lus: draait na zijn lezers, dus die zien de vorige sample
+      case DIREK_ZS: v = ST(0); ST(0) = stored(IN(0)); break;       // z buiten een lus: met toestand, draait na zijn bron
       case DIREK_TMP_GET: v = INP(0)[s]; break;             // eiland: sample s van een blokbuffer in de cel van de box die hem vulde
       case DIREK_TMP_PUT: v = IN(0); w[2].p[s] = v; break;  // eiland: de cel (dst = dezelfde cel) per sample naar de buffer
       case DIREK_ZB_RD: {                                     // draad met blokvertraging: de bron van een blok eerder
@@ -1391,7 +1392,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_ZB_WR: {                                     // de bron de ring in; dst (de cel van zb.rd) blijft
         float* const st = (float*)EXTRA.v;
         const uint32_t wi = zbIdx(st[0]), rp = zbAhead(st[1]);
-        st[2 + wi] = IN(0);
+        st[2 + wi] = stored(IN(0));
         st[0] = (float)((wi + 1) % kZbRing);
         st[1] = (float)(rp ? rp - 1 : 0);
         v = *dst;
@@ -1674,11 +1675,12 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       }
       case DIREK_PHASOR: case DIREK_LFO: {
         // fase in cel 0, Kahan-correctie in cel 1: zonder correctie loopt een trage oscillator uit de maat
-        float y = IN(0) * oscInv_ - ST(1);
-        float ph = ST(0), t = ph + y;
-        ST(1) = (t - ph) - y;
+        const float c0 = ST(1);
+        float y = IN(0) * oscInv_ - c0;
+        float ph = ST(0), t = ph + y, c = (t - ph) - y;
         t -= floorf(t);                                    // in [0, 1) verandert dit niets (alleen -0 wordt +0): zonder sprong, zie runFast
-        ST(0) = t;
+        keepPhase(t, c, ph, c0);
+        ST(0) = t; ST(1) = c;
         if (op == DIREK_LFO) { v = t < 0.5f ? t * 2.0f : (1.0f - t) * 2.0f; break; }
         if (IN(2) > 0.0f) { ST(0) = 0.0f; ST(1) = 0.0f; t = 0.0f; }
         v = phaseShift(t, IN(1));
@@ -1965,10 +1967,12 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
       // afhangt van waar de code in het geheugen valt (met de sprongen was hij 30 % trager na een kleine wijziging elders in runFast)
       auto run = [&](auto shape) {
         for (uint32_t s = 0; s < n; s++) {
+          const float c0 = c;
           float y = f.p[s * df] * isr - c;
           float t = ph + y;
           c = (t - ph) - y;
           t -= floorf(t);
+          keepPhase(t, c, ph, c0);
           ph = t;
           o[s] = shape(t);
         }
@@ -1978,10 +1982,12 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
         if (sh.v || rs.v || *rs.p > 0.0f) {                // fase of reset per sample (of de reset staat aan)
           const uint32_t ds = sh.v, dr = rs.v;
           for (uint32_t s = 0; s < n; s++) {
+            const float c0 = c;
             float y = f.p[s * df] * isr - c;
             float t = ph + y;
             c = (t - ph) - y;
             t -= floorf(t);
+            keepPhase(t, c, ph, c0);
             const float keep = rs.p[s * dr] > 0.0f ? 0.0f : 1.0f;
             ph = t * keep; c *= keep;
             o[s] = phaseShift(ph, sh.p[s * ds]);
@@ -1999,8 +2005,8 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
       float* const o = w[2].p ? w[2].p : junk_;
       const Src a(w[3].u);
       float* const st = w[-1].p;
-      if (a.v) { o[0] = st[0]; for (uint32_t s = 1; s < n; s++) o[s] = a.p[s - 1]; st[0] = a.p[n - 1]; }
-      else { o[0] = st[0]; for (uint32_t s = 1; s < n; s++) o[s] = *a.p; st[0] = *a.p; }
+      if (a.v) { o[0] = st[0]; for (uint32_t s = 1; s < n; s++) o[s] = stored(a.p[s - 1]); st[0] = stored(a.p[n - 1]); }
+      else { const float x = stored(*a.p); o[0] = st[0]; for (uint32_t s = 1; s < n; s++) o[s] = x; st[0] = x; }
       *w[1].p = o[n - 1];
       return true;
     }
@@ -2019,7 +2025,7 @@ bool Engine::runFast(uint8_t op, const DWord* w, uint32_t n, const float* const*
       const Src a(w[3].u);
       float* const st = (float*)w[-2].v;
       const uint32_t wi = zbIdx(st[0]), rp = zbAhead(st[1]);
-      for (uint32_t s = 0; s < n; s++) st[2 + (wi + s) % kZbRing] = a.p[a.v ? s : 0];
+      for (uint32_t s = 0; s < n; s++) st[2 + (wi + s) % kZbRing] = stored(a.p[a.v ? s : 0]);
       st[0] = (float)((wi + n) % kZbRing);
       st[1] = (float)(rp >= n ? rp - n : 0);
       return true;

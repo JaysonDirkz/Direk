@@ -10,6 +10,7 @@
 #ifdef DIREK_DAISYSP
 
 #include "EngineDaisySP.h"
+#include "Finite.h"
 
 #include <math.h>
 #include <new>
@@ -822,7 +823,7 @@ struct WDelay : Cache<2> {
     return a + (b - a) * frac;
   }
   void write(float x) {
-    line[wp] = x;
+    line[wp] = stored(x);
     wp = wp ? wp - 1 : kDelayMax - 1;
     if (rp) rp--;
   }

@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "Finite.h"
 #include "direk_types.h"
 
 namespace direk {
