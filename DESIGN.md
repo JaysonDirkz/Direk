@@ -212,7 +212,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     Alleen voor deze zou een wijziging in DaisySP iets opleveren.
 - **Snelle DaisySP:** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid; hij rekent coefficienten alleen uit als een instelling
   verandert. In de kern heeft elke wrapper `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`). De kern moet ook met de
-  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
+  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`. Fouten die in
+  de fork hersteld zijn, meldt die test dan als bekend (`fork_ok`) in plaats van te mislukken.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]`, toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt elk type alles op een
   vaste afstand; de kop bevat de stap naar de volgende kop. `validate()` telt na dat het in `kDecWords` past.

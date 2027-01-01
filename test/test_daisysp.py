@@ -4,10 +4,12 @@ Draaien:  python3 test/test_daisysp.py   (DaisySP: $DAISYSP_DIR of de submodule 
 import math
 import struct
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sim7 import Harness7, daisysp_dir, f32, SR                    # noqa: E402
+from sim7 import Harness7, build_harness, daisysp_dir, f32, ROOT, SR   # noqa: E402
 import protocol as proto                                             # noqa: E402
 from compiler import Graph, GraphError, Device, LOOKUP, TYPES        # noqa: E402
 from test_daisy import connect, get_dump                             # noqa: E402
@@ -1093,7 +1095,6 @@ def test_lower_rate():
                 ("svf", [800], {"sig": 300}), ("ladder", [800], {"sig": 300}), ("onepole", [300], {"sig": 300}), ("soap", [300, 100], {"sig": 300}),
                 ("tremolo", [20], {"sig": 300}), ("chorus", [5], {"sig": 300}), ("flanger", [5], {"sig": 300}),
                 ("string", [300], {"sig": 300}), ("resonator", [300], {"sig": 300}), ("delay", [2400], {"sig": 437}), ("delay", [2400, 0.5], {"sig": 440}), ("delay", [7], {"sig": 437})]
-    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(8) as ex:
         def een(gv):
             box, args, kw = gv
@@ -1130,6 +1131,99 @@ def test_lower_rate():
     ok("fm2 440 2 klinkt meteen op 440 Hz", abs(zc - 70.4) <= 1, str(zc))
 
 
+def fork_ok(name, cond, info=""):
+    """Een fout die in onze fork hersteld is. Met een andere DaisySP ($DAISYSP_DIR) is hij bekend: melden, niet laten mislukken."""
+    if cond or daisysp_dir() == ROOT / "third_party" / "DaisySP":
+        ok(name, cond, info)
+    else:
+        print(f"bekend, hersteld in onze DaisySP-fork: {name} {info}")
+
+
+def _with_limit(f, seconds=10):
+    """f(h) met een eigen harnas; loopt dat vast, dan wordt het na `seconds` gestopt. -> (uitkomst, vastgelopen)"""
+    h = Harness7(dsp=True)
+    stop = threading.Event()
+
+    def kill():
+        stop.set(); h.p.kill()
+    t = threading.Timer(seconds, kill); t.start()
+    try:
+        return f(h), False
+    except (RuntimeError, OSError):                      # de pijp is dicht
+        if not stop.is_set():
+            raise
+        return None, True
+    finally:
+        t.cancel()
+        if stop.is_set():
+            h.p.wait()
+        else:
+            h.close()
+
+
+def _pitch(h, blocks=200):
+    """Toonhoogte in Hz van uitgang 0: nuldoorgangen omhoog per seconde; None als er iets anders dan een gewoon getal uit komt."""
+    y = [v for _ in range(blocks) for v in h.run(48)[0]]
+    if not finite(y):
+        return None
+    return sum(a < 0 <= b for a, b in zip(y, y[1:])) * SR / len(y)
+
+
+def test_varshape_nan():
+    """NaN en oneindig op syncfreq van varshape: geen oneindige lus (die zou de Daisy laten hangen), en daarna weer de gewone toon."""
+    def patch(h, freq, kind):
+        g = Graph()
+        op = g.add_node("varshape", [freq, 0.5, 0])
+        m = g.add_node("mtof"); g.connect(g.add_node("adc", [0]), m, 0)           # noot 2000 geeft oneindig
+        if kind == "gewoon":
+            g.connect(m, op, 3)
+        else:                                            # NaN: 440 + (x - x); -oneindig: 880 - x
+            sub = g.add_node("-"); g.connect(m, sub, 1)
+            if kind == "nan":
+                g.connect(m, sub, 0)
+                add = g.add_node("+", [440]); g.connect(sub, add, 0); g.connect(add, op, 3)
+            else:
+                g.connect(g.add_node("const", [880]), sub, 0); g.connect(sub, op, 3)
+        g.connect(g.add_node("adc", [1]), op, 4)
+        g.connect(op, g.add_node("dac", [0]), 0)
+        h.adc(0, [69.0]); h.adc(1, [0.0])
+        load(h, g)
+        ok(f"varshape {kind}: patch zonder fout", not h.errors(), str(h.errors()))
+        before = _pitch(h)
+        for sync in (0.0, 1.0, 0.0):                     # met hard sync op 12 kHz wordt 0 * oneindig ook NaN
+            h.adc(0, [2000.0]); h.adc(1, [sync]); h.run(960)
+        h.adc(0, [69.0]); h.run(480)
+        return before, _pitch(h)
+    cases = [("gewoon", 220), ("nan", 220), ("nan", 12000), ("-inf", 220), ("-inf", 12000)]
+    build_harness(True)
+    with ThreadPoolExecutor(len(cases)) as ex:
+        results = list(ex.map(lambda c: _with_limit(lambda h: patch(h, c[1], c[0])), cases))
+    for (kind, freq), (got, hangs) in zip(cases, results):
+        fork_ok(f"varshape, syncfreq {kind}, freq {freq}: loopt niet vast", not hangs)
+        if not hangs:
+            fork_ok(f"varshape, syncfreq {kind}, freq {freq}: daarna weer 440 Hz", None not in got and all(abs(x - 440) < 8 for x in got), str(got))
+
+
+def test_oscbank_pitch():
+    """De toonhoogte van oscbank hangt alleen van freq af, hoe vaak de sterktes ook veranderen."""
+    def patch(h):
+        g = Graph()
+        op = g.add_node("oscbank", [100, 1])
+        g.connect(g.add_node("adc", [0]), op, 0); g.connect(g.add_node("adc", [1]), op, 3)
+        g.connect(op, g.add_node("dac", [0]), 0)
+        h.adc(0, [100.0]); h.adc(1, [0.0])
+        load(h, g)
+        ok("oscbank: patch zonder fout", not h.errors(), str(h.errors()))
+        got = [(100, _pitch(h))]
+        for freq, amp in ((800, 0), (100, 0), (100, 0.01), (100, 0.02), (800, 0.02), (800, 0.01), (4000, 0.01), (4000, 0.02), (100, 0.02)):   # 800 = 8 x 100
+            h.adc(0, [float(freq)]); h.adc(1, [amp]); h.run(480)
+            got.append((freq, _pitch(h)))
+        return got
+    got, hangs = _with_limit(patch)
+    ok("oscbank loopt niet vast", not hangs)
+    fork_ok("oscbank: toonhoogte blijft gelijk aan freq", got and all(y is not None and abs(y - f) <= 6 for f, y in got), str(got))
+
+
 def main():
     if daisysp_dir() is None:
         print("DaisySP niet gevonden ($DAISYSP_DIR of third_party/DaisySP): alleen de test zonder DaisySP")
@@ -1145,6 +1239,8 @@ def main():
                 traceback.print_exc()
                 ok(f"{t.__name__} zonder uitzondering", False, repr(e))
         h.close()
+        test_varshape_nan()
+        test_oscbank_pitch()
         test_lower_rate()
         test_pool()
         test_memory_budget()
