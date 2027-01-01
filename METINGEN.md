@@ -250,6 +250,25 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   Geen te late blokken. SRAM: 410468 (0), 411580 (1) en 411484 (2) bytes. Firmware 12 en 0 rekenen hetzelfde; hun verschil (hooguit 2 us) is de ruis. De controle is nog niet
   op snelheid geschreven, en de andere boxen met een geheugen (`acc`, de meeste DaisySP-boxen) zitten niet in de proef.
 
-- **Snellere controle (nog niet op de Daisy gemeten):** `DIREK_GUARD` is nu 0 of 1 (1 = `phasor`, `lfo` en `slide` houden hun vorige waarde, de rest 0). De blokkernels kijken eerst
+- **Snellere controle (2027-01-01):** `DIREK_GUARD` is nu 0 of 1 (1 = `phasor`, `lfo` en `slide` houden hun vorige waarde, de rest 0). De blokkernels kijken eerst
   hun hele ingang na op de bits (`finiteAll`, 19 instructies per 4 samples) en draaien dan de lus zonder controle; `delay` kijkt achteraf na wat hij schreef als hij dat in dit blok
   niet terugleest. Het resultaat is dat van een controle per sample. SRAM op `dxc-mother`: 410684 (0) en 412284 (1) bytes.
+
+  | patch | 0 | 1 | cycli nu | cycli eerst |
+  |---|--:|--:|--:|--:|
+  | 64x `phasor`, vast | 238,5 | 241 | 0,4 | 10,9 |
+  | 64x `phasor`, `freq` per sample | 254,5 | 281 | 4,1 | 11,2 |
+  | 64x `slide` | 386 | 450 | 10,0 | 17,8 |
+  | 64x `z` | 111 | 126,5 | 2,4 | 11,9 |
+  | 16x `delay` met feedback | 194 | 219 | 15,6 | 12,8 |
+  | 32x lus met `z` | 386,5 | 390 | 1,1 | 7,8 |
+  | 32x lus met `z` en `phasor` | 509 | 527,5 | 5,8 | 29,8 |
+  | patch van de gebruiker (704 bytes) | 592 | 558 | | |
+  | 04 Synth | 155 | 156 | | |
+  | 06 Meerstemmig | 458,5 | 458 | | |
+  | 07 Drums en sequencer | 200,5 | 200 | | |
+  | 09 Effecten | 337,5 | 339 | | |
+
+  Zelfde meting als hierboven; "eerst" is de kolom cycli 2 daarvan. Geen te late blokken. De patch van de gebruiker werd met controle juist sneller, en gaf zonder controle in
+  twee bouwen 573 en 592 us: tussen twee bouwen verschilt die patch dus tot zo'n 35 us om een andere reden (vermoedelijk de plek van de code, niet uitgezocht). Aan die patch is de
+  prijs van de controle dus niet af te lezen. `delay` won niets: de controle achteraf leest de lijn terug uit de SDRAM, en een write zet die niet in de cache (niet los gemeten).
