@@ -104,6 +104,7 @@ struct FakeFlash : direk::Flash {
     writes++; good--; return true;
   }
 };
+static direk::HostBuffers hostbufs;
 static direk::Host* hostp = nullptr;
 static const uint32_t kRates[] = {16000, 32000, 48000, 96000};
 static direk::Engine* gp = nullptr;
@@ -114,7 +115,7 @@ static FakeFlash fflash;
 static direk::FlashStore<256>* store = nullptr;
 // Firmware-update: het programma vanaf 0x8000 in de nepflash, hooguit 8 kB; lezen mag overal (dan kan de test nakijken wat er staat)
 static const direk::FirmwareId fwid = {DIREK_FIRMWARE_MAGIC, 7, "proefbord"};
-static uint8_t fwram[8192];
+static uint8_t fwram[8192], fssector[256], fwsector[256];
 static direk::Updater<256>* updater = nullptr;
 static std::vector<uint8_t> unhex(const char* rest) {
   static char hex[8000]; std::vector<uint8_t> b;
@@ -127,7 +128,7 @@ int main() {
   direk::Engine* g = new direk::Engine();
   g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true);
   g->cellsDivMs = 0xFFFF;
-  direk::Host* host = new direk::Host(*g);
+  direk::Host* host = new direk::Host(*g, hostbufs);
   host->setClock(fakeTicks, 1); host->setMidi(&port);
   char line[8192];
   while (fgets(line, sizeof line, stdin)) {
@@ -204,7 +205,7 @@ int main() {
     else if (!strcmp(cmd, "REBOOT")) {
       delete host; delete g; g = new direk::Engine();
       g->init(sr); g->setWriter(wr); g->setSaver(sv); g->setProfiler(fakeTimer); g->setOverloadModes(true); g->cellsDivMs = 0xFFFF;
-      host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+      host = new direk::Host(*g, hostbufs); host->setClock(fakeTicks, 1); host->setMidi(&port);
       hostp = host; gp = g; host->setAudioModes(setAudio, kRates, 4, 8, 128, 48000, 48); host->setUsbAudio(usb);
       printf("BOOT %d\n", (!flash.empty() && g->deserialize(flash.data(), flash.size())) ? 1 : 0);
     } else if (!strcmp(cmd, "HRUN")) {
@@ -241,13 +242,13 @@ int main() {
       if (reboot) {
         delete host; delete g; g = new direk::Engine();
         g->init(sr); g->setWriter(wr); g->setProfiler(fakeTimer); g->cellsDivMs = 0xFFFF;
-        host = new direk::Host(*g); host->setClock(fakeTicks, 1); host->setMidi(&port);
+        host = new direk::Host(*g, hostbufs); host->setClock(fakeTicks, 1); host->setMidi(&port);
       }
-      delete store; store = new direk::FlashStore<256>(fflash, base);
+      delete store; store = new direk::FlashStore<256>(fflash, base, fssector);
       printf(reboot ? "BOOT %d\n" : "FSB %d\n", store->begin(*g) ? 1 : 0);
     } else if (!strcmp(cmd, "FSSTAT")) { printf("FSSTAT %d %d\n", fflash.erases, fflash.writes); fflash.erases = fflash.writes = 0; }
     else if (!strcmp(cmd, "UPBEGIN")) {
-      delete updater; updater = new direk::Updater<256>(fflash, fwid, fwram, sizeof fwram, 0x8000, sizeof fflash.m, [] { printf("RESTART\n"); });
+      delete updater; updater = new direk::Updater<256>(fflash, fwid, fwram, sizeof fwram, fwsector, 0x8000, sizeof fflash.m, [] { printf("RESTART\n"); });
       updater->begin(*g);
     } else if (!strcmp(cmd, "UPLOOP")) { unsigned ms, n = 1; if (sscanf(rest, "%u %u", &ms, &n) >= 1) while (n--) updater->loop(ms); }
     else if (!strcmp(cmd, "FSGOOD")) sscanf(rest, "%d", &fflash.good);

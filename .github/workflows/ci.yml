@@ -96,9 +96,10 @@ jobs:
         run: |
           git submodule update --init --depth 1 third_party/DaisySP ${{ matrix.libdaisy }}
           git -C ${{ matrix.libdaisy }} submodule update --init --depth 1 Drivers/STM32H7xx_HAL_Driver Drivers/CMSIS-Device/ST/STM32H7xx Drivers/CMSIS_5 Drivers/CMSIS-DSP Middlewares/ST/STM32_USB_Device_Library
-          make -s -j4 -C third_party/DaisySP
-          make -s -j4 -C ${{ matrix.libdaisy }}
+          make -s -j4 -C ${{ matrix.map }} libs
       - run: make -j4 -C ${{ matrix.map }}
+      - name: Is er nog ruimte in het SRAM?
+        run: python3 tools/check_memory.py ${{ matrix.map }}/build/main.elf
       - name: Is de firmwareversie verhoogd als de firmware veranderd is?
         run: |
           git clone -q --depth 1 https://github.com/JaysonDirkz/jaysondirkz.github.io "$RUNNER_TEMP/website"

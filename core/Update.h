@@ -4,7 +4,8 @@
 //
 //   static const direk::FirmwareId id = {DIREK_FIRMWARE_MAGIC, 1, "mijn-bord"};      // versie: verhogen bij elke uitgave
 //   static uint8_t DSY_SDRAM_BSS ram[480 * 1024];
-//   static direk::Updater<> updater(flash, id, ram, sizeof ram, 0x40000, 0x40000, herstart);
+//   static uint8_t DSY_SDRAM_BSS sector[4096];
+//   static direk::Updater<> updater(flash, id, ram, sizeof ram, sector, 0x40000, 0x40000, herstart);
 //   main: updater.begin(graph);   hoofdlus: updater.loop(ms);
 //
 // Eerst komt het hele beeld in `ram`; pas als de lengte, de CRC32 en het bord kloppen gaat het naar de flash. Daar wordt de eerste sector als eerste
@@ -35,10 +36,11 @@ class Updater {
   enum Status : uint8_t { kOk = 0, kTooBig = 1, kBadCrc = 2, kWrongBoard = 3, kIncomplete = 4, kFlashError = 5 };
   static constexpr uint32_t kReadMax = 128;
 
+  // buf: kSector bytes voor deze Updater alleen; alleen de hoofdlus gebruikt ze.
   // app: waar het programma in de flash begint. patches: zoveel bytes vanaf 0 mag de editor lezen (de bewaarde patches; na een
   // nieuwe protocolversie laadt de firmware die niet meer, maar de editor haalt de patch er dan nog uit).
-  Updater(Flash& f, const FirmwareId& id, uint8_t* ram, uint32_t cap, uint32_t app, uint32_t patches, void (*restart)())
-      : f_(f), id_(id), ram_(ram), cap_(cap), app_(app), patches_(patches), restart_(restart) {}
+  Updater(Flash& f, const FirmwareId& id, uint8_t* ram, uint32_t cap, uint8_t* buf, uint32_t app, uint32_t patches, void (*restart)())
+      : f_(f), id_(id), ram_(ram), cap_(cap), buf_(buf), app_(app), patches_(patches), restart_(restart) {}
 
   void begin(Engine& g) { g_ = &g; g.setUpdater(messageFn, this); }
 
@@ -142,7 +144,9 @@ class Updater {
   Flash& f_;
   const FirmwareId& id_;
   uint8_t* ram_;
-  const uint32_t cap_, app_, patches_;
+  const uint32_t cap_;
+  uint8_t* buf_;
+  const uint32_t app_, patches_;
   void (*restart_)();
   Engine* g_ = nullptr;
   State state_ = kIdle;
@@ -152,7 +156,6 @@ class Updater {
   uint32_t size_ = 0, crc_ = 0, have_ = 0, idx_ = 0, t0_ = 0;
   uint8_t out_[5 + kReadMax];
   size_t nout_ = 0;
-  alignas(4) uint8_t buf_[kSector];
 };
 
 }  // namespace direk

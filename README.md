@@ -4,7 +4,7 @@ Van DXC (DirkXoniC); heette eerder DaisyVizz. Daisy is een platform van Electro-
 
 Live-patchbare node-graph voor microcontrollers (geoptimaliseerd voor de Daisy Seed / STM32H7): een editor op een webpagina (Chrome, Edge of Brave)
 en een kleine float-interpreter per sample op de MCU, verbonden via USB-CDC of UART. De kern (`core/`) is een `.h`/`.cpp` zonder
-afhankelijkheden (geen libDaisy, geen heap, geen exceptions, C++11) en draait dus in elk C++-project; zie [core/README.md](core/README.md).
+afhankelijkheden (geen libDaisy, geen heap, geen exceptions, C++14) en draait dus in elk C++-project; zie [core/README.md](core/README.md).
 Alle operatoren en DSP-nodes (`change`, `delta`, `counter`, `min`, `max`, `clip`, `wrap`, `fold`, `slide`, `scale`, ...) staan in
 [NODES.md](NODES.md). Feedback (lussen) werkt. De objecten uit Electrosmiths **DaisySP** (oscillatoren, envelopes, drums, filters, effecten, physical modeling,
 delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebouwd is: zie [core/README.md](core/README.md#daisysp-nodes) en [NODES.md](NODES.md#daisysp).
@@ -16,7 +16,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `targets/daisy/platform/`: alleen voor Daisy-firmware (gewone libDaisy): `DaisyMidiUart.h`, UART-MIDI per audioblok voor `direk::Host`, en
   `DaisyAudioTime.h`, de cpu-meting over de hele audio-interrupt, `DaisyUsbFlow.h`, de pc laten wachten als de ontvangst vol is,
   `DaisyUsb.h`, de USB-poort als seriele poort en geluidskaart (`DaisyUsbAudio.h`) tegelijk, `DaisyQspiPause.h`, de flash veilig schrijven,
-  `DaisyFirmware.h`, de kleine stukken die elke firmware nodig heeft, en `DaisyApp.h`, dat alles samen een hele firmware maakt. `firmware.mk` is de Makefile van elk bord
+  `DaisyMemory.h`, buffers in RAM_D2, `DaisyFirmware.h`, de kleine stukken die elke firmware nodig heeft, en `DaisyApp.h`, dat alles samen een hele firmware maakt. `firmware.mk` is de Makefile van elk bord
 - `targets/daisy/boards/dxc-mother/`: de firmware voor de DXC Mother (10 in, 10 uit, UART-MIDI, USB-audio), met een eigen libDaisy; zie [CLAUDE.md](targets/daisy/boards/dxc-mother/CLAUDE.md)
 - `examples/`: de voorbeeldpatches uit het menu Voorbeelden
 - `targets/daisy/boards/seed/`: de firmware voor een losse Daisy Seed (2 in, 2 uit, UART-MIDI, USB-audio) met de gewone libDaisy; ook het voorbeeld voor een eigen bord
@@ -575,7 +575,7 @@ Versie 8 verschilde van 7 alleen in de nummering van de nodetypes (de Arduino Na
 een graph die een oudere firmware in het flash bewaarde wordt niet geladen (patchbestanden wel: die gebruiken namen).
 
 ## Tests
-Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt).
+Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (ontwerp en technische regels waar elke wijziging zich aan houdt) en [METINGEN.md](METINGEN.md) (wat er gemeten en geprobeerd is).
 
 - `python3 test/test_daisysp.py`: de DaisySP-nodes met echte DaisySP-code (DaisySP in `$DAISYSP_DIR` of in `third_party/`), plus een geheugencheck voor de Seed met `arm-none-eabi-g++` als die er is
 - `python3 test/test_usb_audio.py`: USB-audio zonder hardware: de descriptors, en een minuut geluid met verschillende klokken en blokken zonder gat of sprong

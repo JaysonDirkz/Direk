@@ -112,7 +112,7 @@ static_assert(DIREK_MAX_PROG / 4 + 1 < 0x3FFF, "de kop van een voorbereide instr
 #ifndef DIREK_SDRAM_RESERVE
 #define DIREK_SDRAM_RESERVE (4u * 1024u * 1024u)
 #endif
-#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8) - DIREK_META_BYTES)   // het opslagbeeld en de meta staan er ook
+#define DIREK_POOL_BIG_BYTES (64u * 1024u * 1024u - DIREK_SDRAM_RESERVE - (uint32_t)((kBlobMax + 7) / 8 * 8) - DIREK_META_BYTES - 2 * DIREK_MAX_PROG)   // het opslagbeeld, de meta en de bytecode staan er ook
 #else
 #define DIREK_POOL_BIG_BYTES (4u * 1024u * 1024u)
 #endif
@@ -124,6 +124,7 @@ alignas(8) static uint8_t g_poolFast[DIREK_POOL_FAST_BYTES];
 static uint8_t g_blob[kBlobMax] DIREK_POOL_ATTR;
 uint8_t* Engine::blobBuffer() { return g_blob; }
 alignas(8) static uint8_t g_meta[DIREK_META_BYTES] DIREK_POOL_ATTR;     // alleen in de hoofdlus gebruikt
+alignas(8) static uint8_t g_prog[2][DIREK_MAX_PROG] DIREK_POOL_ATTR;    // de ontvangen bytecode, ook alleen in de hoofdlus: de audio leest dec_
 alignas(8) static uint8_t g_poolBig[(DIREK_POOL_BIG_BYTES) > 0 ? (DIREK_POOL_BIG_BYTES) : 8] DIREK_POOL_ATTR;
 
 // Het voorbereide programma: met -DDIREK_DTCM in het DTCM (zelfde sectie als DSY_DTCM_BSS uit
@@ -144,10 +145,10 @@ Engine::Engine() {
   mem_[1] = g_poolBig; memW_[1] = (DIREK_POOL_BIG_BYTES) / 4;
   m_ = (float*)mem_[0];
   memset(m_, 0, DIREK_MAX_CELLS * sizeof(float));
-  memset(prog_, 0, sizeof prog_);
   dec_[0] = g_dec[0]; dec_[1] = g_dec[1];
   profAcc_ = g_profAcc;
-  meta_ = g_meta;                                        // niet hier wissen: de SDRAM werkt pas na hw.Init()
+  prog_ = g_prog;
+  meta_ = g_meta;                                        // deze twee niet hier wissen: de SDRAM werkt pas na hw.Init()
   memset(chan_, 0, sizeof chan_);
   memset((void*)nrpn_, 0, sizeof nrpn_);
   memset(bufs_, 0, sizeof bufs_);
@@ -158,7 +159,7 @@ void Engine::init(float sampleRate) {
   invSr_ = 1.0f / sr_;
   oscInv_ = invSr_;
   meterK_ = expf(-1.0f / (0.3f * sr_));
-  if (!metaInit_) { memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
+  if (!metaInit_) { memset(prog_, 0, sizeof g_prog); memset(meta_, 0, DIREK_META_BYTES); metaInit_ = true; }
   if (plen_[active_]) startNew(active_);                 // andere samplerate: alles wat ervan afhangt opnieuw
   tickIn_ = 0;
   wake();
@@ -1312,9 +1313,9 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
 #define IN(k) (B ? (V < 0 ? H->P[k][s & H->M[k]] : (((V >> (k)) & 1) ? H->P[k][s] : H->P[k][0])) : *w[3 + (k)].p)
 #define INP(k) ((float*)(INA(k) & ~(uintptr_t)1))
 #define ST(k) ((B ? H->S : w[-1].p)[k])
-#define EXTRA (w[-2])                                                           // imm-bytes in de bytecode, of het DaisySP-object
+#define EXTRA (w[-2])                                                           // de eerste vier imm-bytes, of het DaisySP-object
 #define XU (B ? H->X : EXTRA.u)
-#define IMM (B ? H->I : EXTRA.b)
+#define IMM (B ? H->I : (const uint8_t*)&EXTRA)
     float v = 0.0f;
     switch (op) {
       case DIREK_ADD: v = IN(0) + IN(1); break;
@@ -1860,7 +1861,7 @@ inline void Engine::runTiny(float* __restrict o, const DWord* w, uint32_t n, con
   _Pragma("GCC unroll 4") for (uint32_t s = 0; s < n; s++) o[s] = step<true, V>(OP, w, s, in, out, h);
 }
 
-// Kleine typen (ook met toestand of meer ingangen) waar vier samples per ronde loont in de lus voor ingang 0 (gemeten, zie DESIGN.md)
+// Kleine typen (ook met toestand of meer ingangen) waar vier samples per ronde loont in de lus voor ingang 0 (gemeten, zie METINGEN.md)
 static inline bool smallOp(uint8_t op) {
   switch (op) {
     case DIREK_LNOT: case DIREK_SEL: case DIREK_S2MS: case DIREK_MS2S: case DIREK_DELTA: case DIREK_SAH: return true;   // &&, || en latch werden trager
@@ -1917,7 +1918,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   h.S = st;
   const bool extra = DIREK_ILEN[OP] > immAt(OP) || OP == DIREK_NOISE;
   if (extra) h.X = w[-2].u;
-  if (extra && OP != DIREK_NOISE) for (uint8_t k = 0; k < 4 && k < DIREK_ILEN[OP] - immAt(OP); k++) h.I[k] = w[-2].b[k];
+  if (extra && OP != DIREK_NOISE) for (uint8_t k = 0; k < 4 && k < DIREK_ILEN[OP] - immAt(OP); k++) h.I[k] = ((const uint8_t*)&w[-2])[k];
   // alleen de laatste sample: een zuiver type dat niemand per sample leest; een write op een vaste plek zonder tijdelijke
   // uitgangsbuffer (in een blok ziet niemand de tussenwaarden: de volgende instructie draait pas na alle samples); midi.sysexoutbuf
   // verandering (doet alleen iets bij de laatste sample)
@@ -2130,7 +2131,7 @@ void Engine::runIsland(const DWord* w, const DWord* const end, const float* cons
 // Zet de (gevalideerde) bytecode van programma `slot` om naar DWords, zodat process() geen adressen meer hoeft uit te rekenen:
 // [extra?][toestand?][kop: op | nummer << 8 | stap << 22 | ob << 30 | eiland << 31][dst][ob][ingang...]. Met extra staat er altijd een
 // toestandsplek (eventueel leeg), zodat extra steeds op w[-2] en toestand op w[-1] staat. Een celadres wordt een float*, de bytes na de
-// celadressen een pointer erheen (imm, buffer-id), en een DaisySP-object een pointer naar het object in de pool.
+// celadressen (imm, buffer-id) staan er zelf in (hooguit vier), en een DaisySP-object een pointer naar het object in de pool.
 // validate() heeft al nageteld dat het in kDecWords past.
 void Engine::decode(uint8_t slot) {
   const uint8_t* p = prog_[slot];
@@ -2161,7 +2162,9 @@ void Engine::decode(uint8_t slot) {
     const uint8_t ob = q[3], obuf = ob & DIREK_OB_NONE;
     DWord* d = w + h;
     if (extra) {
-      d[-2].b = q + immAt(op);
+      // de eerste vier imm-bytes zelf, geen pointer: de bytecode staat in de SDRAM en daar moet de audio niet op wachten
+      d[-2].u = 0;
+      for (uint8_t k = 0; k < 4 && k < DIREK_ILEN[op] - immAt(op); k++) ((uint8_t*)&d[-2])[k] = q[immAt(op) + k];
 #ifdef DIREK_DAISYSP
       if (isDsp(op) || op == DIREK_DELAY_WR) d[-2].v = word(rd24(q + immAt(op)));
 #endif

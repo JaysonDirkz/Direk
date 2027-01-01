@@ -30,8 +30,8 @@ DEBUG=1 make                  # debug build
   `STM32H750IB_sram.lds` with `.bss` in SRAM instead of DTCM, because the static data (≈ 229 KB) does not fit in the 128 KB DTCM.
 - DaisySP nodes: `USE_DAISYSP = 1` in `firmware.mk` (`EngineDaisySP.cpp`, `-DDIREK_DAISYSP`). `make USE_DAISYSP=0` builds without them
   (the editor then refuses those nodes), but the app type stays `BOOT_SRAM`.
-- libDaisy and DaisySP must be built first (`make` in both folders, or the task `build_all`).
-- Typical size: SRAM ≈ 85% of 480 KB (code + `.bss`), DTCM ≈ 70% (prepared program; the rest is stack), SDRAM ≈ 60 MB (Engine's big pool).
+- libDaisy and DaisySP must be built first: `make libs` (or the task `build_all`). It builds libDaisy with `-O2`; its own `-O3` costs 14 KB more SRAM.
+- Typical size: SRAM ≈ 93% of 480 KB (code + `.bss`), DTCM ≈ 70% (prepared program; the rest is stack), SDRAM ≈ 60 MB (Engine's big pool).
 - Known warnings: `daisy_dxc_mother.h` uses `inline` variables (C++17) while the build uses `-std=gnu++14`. They're harmless.
 - There are no unit tests here. Engine's own tests are in `test/`.
 
@@ -117,7 +117,7 @@ sends values, dumps, saves and stats to the editor (batched by `host.setWriter`,
 `direk::daisyUsbHold` (`targets/daisy/platform/DaisyUsbFlow.h`) NAKs the USB endpoint so the PC waits; it lets go after 250 blocks without a main loop round, so
 `make flash` still works with a stuck main loop. Then the LED heartbeat.
 
-**Persistence:** `direk::FlashStore<4096> store(qspi, 0)`: two slots of 60 KB at QSPI offset 0 and 60 KB, each a header (sequence number,
+**Persistence:** `direk::FlashStore<4096> store(qspi, 0, sector)` (its 4 KB buffer is in SDRAM): two slots of 60 KB at QSPI offset 0 and 60 KB, each a header (sequence number,
 length, CRC32) and the image from `graph.serialize()`. `store.begin(graph)` (before audio starts) hooks up SAVE and loads the newest valid
 slot into `graph.blobBuffer()` (SDRAM; no RAM copy). SAVE writes the other slot with the header last, so a power cut during a SAVE leaves
 the previous patch; an image equal to the loaded one writes nothing; only 4 KB sectors that differ are erased and written. It runs in
@@ -150,7 +150,7 @@ and a big part (buffers and large DaisySP objects). `-DDIREK_POOL_SDRAM` (Makefi
   instead (block and island), to measure the execution core per type. `--krate`: modulation (lfo -> map -> ladder/VCA) at audio
   rate against an emulated control rate with smoothing. `--seq`: `bench/seq_metro.direk` (fixed copy of the sequencer of 2026-12-19) as is against an emulated block-rate
   metro and against the metro forced to block-rate (`forced`). `pong.json` is the Daisy's PONG for the compiler;
-  delete it to fetch a fresh one (normal firmware must be running). Results are in Direk `DESIGN.md`.
+  delete it to fetch a fresh one (normal firmware must be running). Results are in Direk `METINGEN.md`.
 - `bench/patch.direk`: a patch saved by the editor, used by the benchmark only.
 
 ## Conventions
