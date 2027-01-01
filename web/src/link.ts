@@ -55,6 +55,13 @@ export class Link {
     await this.open(p);
   }
 
+  /** Met deze poort verbinden, zonder te kiezen (de computer zelf, zie pc/port.ts). */
+  async attach(p: SerialPortLike) {
+    this.wanted = true;
+    await this.stop();
+    await this.open(p);
+  }
+
   /** Verbreken, en zo laten. */
   async leave() {
     this.wanted = false;

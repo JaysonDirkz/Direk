@@ -397,6 +397,16 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   3. `targets/daisy/boards/<bord>/`: wat alleen dit bord heeft (codecs, MIDI-pinnen, versienummer).
   4. De libDaisy-fork: alleen wat in libDaisy zelf moet veranderen (TDM op de SAI, de omzetting van samples) en de codecs van de DXC Mother. Iets wat de losse Seed ook nodig heeft hoort
      daar niet, want die bouwt met de gewone libDaisy.
+- **De computer zelf (`targets/pc`, proef sinds 2027-01-01):** dezelfde kern als WebAssembly in de webpagina, zodat je zonder Daisy en zonder installeren kunt patchen en luisteren.
+  Er komt daarom geen los pc-programma. `tools/build_pc.py` bouwt hem met Zig (een C++-compiler in een pakket van 100 MB), `tools/build_web.py --pc` zet hem in de pagina; zonder
+  `--pc` is de knop er niet. `web/src/pc/worklet.ts` draait op de audiodraad van de browser en is daar de geluidskaart en de hoofdlus tegelijk, dus die twee onderbreken elkaar nooit.
+  `web/src/pc/port.ts` doet zich voor als een seriele poort: het protocol, en dus de rest van de editor, is hetzelfde als bij een Daisy.
+  - Het worklet komt uit een `data:`-adres: uit een blob laadt Chrome hem niet als de pagina een los bestand is.
+  - Alleen 48 kHz: de browser rekent om naar de geluidskaart. Een blok van de patch past niet altijd in de 128 samples van de browser; het geluid komt daarom een blok later.
+  - Geen SAVE (het bord noemt `save` niet in `features`): de patch bewaar je als bestand. Bij verbinden speelt meteen wat op het scherm staat.
+  - De browser geeft op de audiodraad alleen hele milliseconden; cpu is dus een gemiddelde, en overbelasting (`OVERLOAD`) is er niet.
+  - WebAssembly kan heel kleine getallen (denormals) niet afronden naar 0 zoals de Daisy. Na lang uitklinken kost een patch met feedback daardoor 3 tot 7 keer zoveel, gemeten: hooguit 9 %.
+  - Nog niet: MIDI, audio-ingangen (die zijn stil) en de pagina op de website.
 - **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `targets/daisy/platform/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
   (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
   bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.
@@ -443,6 +453,8 @@ python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeli
 python3 test/test_firmware_version.py   # de controle op een vergeten firmwareversie
 python3 test/test_web.py          # de webpagina: compiler gelijk aan die in Python, bewerken, en bedienen in een browser
 ```
+
+`test_web.py pagina` bouwt met Zig ook de kern voor de computer zelf en luistert in de browser of die goed klinkt (`web/test/pagepc.ts`). Zonder Zig slaat hij dat over, behalve op GitHub.
 
 `test_web.py` heeft Node en Chrome (of Edge) nodig, en een keer `npm ci --ignore-scripts` in `web/`. `tools/record.py` neemt op wat de Python-compiler doet in de andere
 suites en in willekeurige patches, boxteksten en berichten; `web/test/compare.ts` doet dezelfde aanroepen in TypeScript. Verandert er iets aan de

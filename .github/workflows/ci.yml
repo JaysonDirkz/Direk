@@ -77,6 +77,9 @@ jobs:
       - name: Browsers mogen hun sandbox gebruiken
         if: matrix.deel == 'pagina'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Zig, voor de kern als WebAssembly (tools/build_pc.py)
+        if: matrix.deel == 'pagina'
+        run: pip install --break-system-packages ziglang==0.17.1
       - run: python3 test/test_web.py ${{ matrix.deel }}
 
   firmware:

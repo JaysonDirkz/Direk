@@ -73,7 +73,7 @@ export class DaisyPanel extends Panel {
     this.check("Vanzelf bewaren", "bewaart de patch op de Daisy als er 10 seconden niets verandert", () => session.autosave, (on) => { session.autosave = on; onAutosave(on); });
     this.check("Rekentijd per box", "hoeveel procent van een blok elke box kost, boven de box; steekproeven, dus het schommelt wat", () => session.profiling, (on) => session.setProfile(on));
     const save = el("button", { textContent: "Nu bewaren", id: "bewaar", onclick: () => void session.save() });
-    this.rows.push(() => { save.disabled = !session.live || session.isSaving; });
+    this.rows.push(() => { save.disabled = !session.live || !session.keeps || session.isSaving; });
     box.append(save);
     head("Versies");
     for (const [label, title, text, install] of versions) {            // is er een nieuwere, dan staat hier dezelfde knop als in de balk

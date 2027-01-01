@@ -121,7 +121,7 @@ export class Footer {
       this.room.className = tight ? "let" : "";
       this.memory.textContent = `geheugen ${kb(r.geheugen[0])} van ${kb(r.geheugen[1])}`;
     } else this.room.textContent = this.memory.textContent = "";
-    const s = !session.live ? "" : session.isSaving ? "bewaren…" : session.saved ? "bewaard" : "nog niet bewaard";
+    const s = !session.live || !session.keeps ? "" : session.isSaving ? "bewaren…" : session.saved ? "bewaard" : "nog niet bewaard";
     this.store.textContent = s;
     this.store.title = s === "nog niet bewaard" ? `na uitzetten draait de Daisy de vorige bewaarde versie${session.autosave ? "; hij bewaart vanzelf na 10 seconden rust" : "; bewaar met de knop Daisy"}` : s ? "na uitzetten draait de Daisy verder met deze patch" : "";
     this.store.className = s === "nog niet bewaard" ? "let" : "";

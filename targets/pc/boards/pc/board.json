@@ -1,0 +1,11 @@
+{
+  "id": "pc",
+  "name": "Deze computer",
+  "audio": {
+    "in": [{ "count": 2, "coupling": "ac", "label": "Microfoon" }],
+    "out": [{ "count": 2, "coupling": "ac", "label": "Luidspreker" }],
+    "rates": [48000],
+    "blocks": [8, 128]
+  },
+  "features": []
+}

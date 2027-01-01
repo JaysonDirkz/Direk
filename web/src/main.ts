@@ -10,6 +10,7 @@ import { Link, type SerialLike } from "./link";
 import { choice, contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
 import { DaisyPanel, el, Help, Log, usbFor, usbText } from "./panels";
 import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
+import { PcPort } from "./pc/port";
 import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
 import { Setup } from "./setup";
 import { TextField } from "./textfield";
@@ -38,7 +39,10 @@ cv.files = project;
 let views: [number, number, number][] = [];            // hoe je in de patches daarboven keek
 let link: Link | null = null;
 
+let pc: PcPort | null = null;                          // de patch speelt op deze computer (of daar wordt mee verbonden)
+
 function status(text: string, bad = false) {
+  if (pc) text = text.replace(/\b(de|je) Daisy\b/g, "deze computer");
   $("status").textContent = $("status").title = text;
   $("status").className = bad ? "fout" : "";
   log.add(text, bad);
@@ -59,6 +63,7 @@ function redraw() {
 
 const session = new Session(() => link, {
   patch(g, file) {
+    if (pc && !g) { own = false; mine = cv.root.nodes.size > 0; return cv.root; }       // die begint leeg: wat op het scherm staat speelt meteen
     if (own || (g && (cv.edited || mine))) return null;
     if (!g) return cv.root.nodes.size ? null : cv.root;
     project.loose();
@@ -82,6 +87,7 @@ const session = new Session(() => link, {
   },
   live(on) {
     if (on && fresh) markSaved();
+    if (on && pc) status(cv.root.nodes.size ? `${name} speelt op deze computer; wat je verandert hoor je meteen` : "verbonden: open een voorbeeld of maak een patch, en hij speelt meteen");
     buttons();
   },
   values: redraw, status,
@@ -431,9 +437,16 @@ function showTip() {
 
 // ---- verbinden ----------------------------------------------------------------------------------------------------------------
 /** Verbreken staat ergens anders dan Verbinden, zodat je er niet per ongeluk op klikt. */
-function online(on: boolean) { $("connect").hidden = on; $("aan").hidden = $("leave").hidden = !on; }
+function online(on: boolean) {
+  $("connect").hidden = on;
+  $("pc").hidden = on || !wasm;
+  $("aan").hidden = $("leave").hidden = !on;
+  $("aan").textContent = pc ? "Speelt op deze computer" : "Verbonden";
+}
+const wasm = $("pcwasm").textContent!.trim();
 let waiting = false;                                   // we waren verbonden en de gebruiker koos niet voor Verbreken
 function offline(why: string, known: boolean) {
+  pc = null;
   online(false);
   learn.stop();
   firmware.closed();
@@ -445,8 +458,9 @@ function offline(why: string, known: boolean) {
   const what = known ? "wacht op de Daisy" : waiting ? "wacht op de Daisy; komt hij niet vanzelf terug, klik dan op Verbinden" : "klik op Verbinden";
   status(`niet verbonden${why ? ` (${why})` : ""}: ${what}`, !!why && why !== "verbroken");
 }
-if (serial) {
-  link = new Link(serial, {
+const none: SerialLike = Object.assign(new EventTarget(), { getPorts: () => Promise.resolve([]), requestPort: () => Promise.reject(new Error("deze browser kan niet met de Daisy praten")) });
+if (serial || wasm) {
+  link = new Link(serial ?? none, {
     open() {
       waiting = true;
       online(true);
@@ -459,7 +473,9 @@ if (serial) {
   });
   status("seriële poorten zoeken…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
-} else {
+  online(false);
+}
+if (!serial) {
   $("connect").disabled = true;
   status("Deze browser kan niet met de Daisy praten: gebruik Chrome, Edge of Brave", true);
 }
@@ -480,6 +496,7 @@ function openText(text: string, file: string) {
   session.open(g, settings);
   markSaved();
   run(() => {});
+  if (pc && session.ready) $("send").click();          // (er staat daar niets dat weg kan raken)
 }
 /** Een patch uit een projectmap. */
 async function openProject(dir: DirHandle, file: FileHandle) {
@@ -618,6 +635,11 @@ async function attempt(f: () => unknown) {
 }
 const button = (id: string, f: () => unknown) => { $(id).onclick = () => void attempt(f); };
 button("connect", () => link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; }));      // (niets gekozen)
+button("pc", async () => {
+  await session.saveFirst();
+  pc = new PcPort(wasm, $("pcworklet").textContent!);
+  await link!.attach(pc);
+});
 button("leave", async () => {
   await session.saveFirst();
   waiting = false;
@@ -695,4 +717,4 @@ session.root = cv.root;
 session.autosave = remembered("bewaren") !== "nee";
 markSaved();
 run(() => {});
-Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, firmware, get states() { return states; }, get link() { return link; }, get scene() { return scene; } } });      // voor de tests
+Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, firmware, get states() { return states; }, get link() { return link; }, get pc() { return pc; }, get scene() { return scene; } } });      // voor de tests

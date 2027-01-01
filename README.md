@@ -20,6 +20,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
 - `targets/daisy/boards/dxc-mother/`: de firmware voor de DXC Mother (10 in, 10 uit, UART-MIDI, USB-audio), met een eigen libDaisy; zie [CLAUDE.md](targets/daisy/boards/dxc-mother/CLAUDE.md)
 - `examples/`: de voorbeeldpatches uit het menu Voorbeelden
 - `targets/daisy/boards/seed/`: de firmware voor een losse Daisy Seed (2 in, 2 uit, UART-MIDI, USB-audio) met de gewone libDaisy; ook het voorbeeld voor een eigen bord
+- `targets/pc/`: proef: dezelfde kern als WebAssembly in de webpagina, om zonder Daisy te spelen (`tools/build_pc.py`, en dan `tools/build_web.py --pc build/pc.wasm`)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_board.py`: maakt van elke `targets/*/boards/<bord>/board.json` een `board.h` voor de firmware, en `shared/boards.json` voor de app (zie [BORDEN.md](BORDEN.md))
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`

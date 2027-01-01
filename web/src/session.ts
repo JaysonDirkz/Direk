@@ -4,6 +4,7 @@ import {
   META_CHUNK, metaBytes, msgAudio, msgDump, msgLearn, msgMetaWrite, msgOverload, msgPing, msgProfile, msgSave, msgSettings, msgUsbAudio, push, setAudio, sortBy, sortedJson, SPEC, stateIndex, statesOf, toRaw, typeOf,
   unpackPatch, walkFids, type Board, type Compiled, type GNode, type GraphDict, type Link as Wire, type Pong, type Uid,
 } from "./core";
+import { BOARD } from "./core/board";
 import type { Stored } from "./firmware";
 import type { Link } from "./link";
 
@@ -614,6 +615,8 @@ export class Session {
     if (this.owed) this.touched();
     this.on.settings();
   }
+  /** Kan dit apparaat een patch bewaren? De computer zelf niet: daar is het bestand voor. */
+  get keeps(): boolean { return !this.pong || BOARD.features.includes("save"); }
   get saved(): boolean { return !this.owed; }
   get isSaving(): boolean { return this.saving > 0; }
   private stored() {
@@ -624,7 +627,7 @@ export class Session {
   /** Er is iets veranderd dat bewaard moet worden. hand: door de gebruiker; anders zette de Daisy zelf een stand (MIDI). Dat laatste stelt het
    *  bewaren van een echte wijziging niet uit, en een patch die steeds zijn eigen knoppen bedient wordt daar niet steeds om bewaard. */
   touched(hand = true) {
-    if (!this.isLive || (!hand && this.owed)) return;
+    if (!this.isLive || !this.keeps || (!hand && this.owed)) return;
     if (this.auto) this.saveAt = now() + SAVE_DELAY;
     if (!hand || this.owed) return;
     this.owed = true;
