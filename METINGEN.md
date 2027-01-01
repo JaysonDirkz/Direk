@@ -195,4 +195,17 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   maar `make libs` bouwde `build/audio.o`, terwijl libDaisy v9 `build/src/hid/audio.o` gebruikt: er zat een `-O2`-versie in. Hersteld in firmware 11 (`seed`: 6), met een
   controle in `make libs`. De imm-bytes in `dec_` (ook nieuw in 10) maken hooguit 1,5 us verschil. Waarom 12 en de patch van de gebruiker met `-O3` sneller zijn
   dan in 7 is niet uitgezocht. Met 10 gingen 50 patchwissels, opslaan en herstarten goed. Firmware 11 is op het versienummer na
-  byte voor byte gelijk aan 10 + `-O3`. De `seed` heeft nog niet op een Daisy gedraaid.
+  byte voor byte gelijk aan 10 + `-O3`.
+- **`seed` 6 en `dxc-mother` 11 op de Daisy (2027-01-01):** dezelfde Seed (AK4556), met kabels van de twee uitgangen van de Seed-codec naar zijn ingangen en een draad van D13 naar D14.
+  `max_load_us` van de `seed` op 48 kHz, blok 48, mediaan (laagste-hoogste) van 10 STATS: 04 Synth 121 (121-123), 06 Meerstemmig 440 (439-442), 07 Drums en sequencer 163 (162-164),
+  09 Effecten 299 (298-301), 10 Filters 223 (222-223), 12 Snaren en ruis 204 (203-205), patch van de gebruiker 565 (565-566). Geen te late blokken, 50 patchwissels goed.
+  MIDI over de draad: 4548 berichten (cc en noten, 100 t/m 500 per seconde, ook met sysex ertussen), alle 4548 terug, en steeds de laatste 1000 van een reeks precies gelijk.
+  Audio over de kabels: een toon van 0,5 per kanaal, kanalen niet verwisseld, geen te late blokken bij 16 t/m 96 kHz met blok 8, 48 en 128. Ruis en vervorming samen, in dB
+  onder de toon (de slechtste en de beste van beide kanalen en alle blokken):
+
+  | | 16 kHz | 32 kHz | 48 kHz | 96 kHz |
+  |---|--:|--:|--:|--:|
+  | `seed` 6 | 62 - 68 | 69 - 78 | 73 - 78 | 68 - 77 |
+  | `dxc-mother` 11 | 60 - 72 | 68 - 81 | 74 - 82 | 67 - 77 |
+
+  Beide borden geven dus ongeveer hetzelfde. Op 2026-12-29 was het 75 of beter; waarom het nu op sommige plekken lager is, is niet uitgezocht (andere meetmethode, andere kabels).
