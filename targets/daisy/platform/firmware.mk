@@ -50,9 +50,13 @@ include $(DIREK_DAISY)/flash.mk
 
 # libDaisy zelf kiest -O3; -O2 scheelt 14 kB SRAM (de code draait daar). Eerst schoon: make ziet niet dat alleen de optie anders is.
 # Alleen audio.cpp blijft -O3: die zet elk blok de samples van alle kanalen om, en gcc rolt de lus over de kanalen pas bij -O3 uit.
+# De regel met cmp vergelijkt wat er in de library zit met die -O3-bouw: in firmware 10 klopte het pad niet en zat ongemerkt de -O2-versie erin.
+AUDIO_O = build/src/hid/audio.o
 .PHONY: libs
 libs:
 	$(MAKE) -C $(LIBDAISY_DIR) clean
-	$(MAKE) -C $(LIBDAISY_DIR) OPT=-O3 build/audio.o
+	$(MAKE) -C $(LIBDAISY_DIR) OPT=-O3 $(AUDIO_O)
+	cp $(LIBDAISY_DIR)/$(AUDIO_O) $(LIBDAISY_DIR)/build/audio-O3.o
 	$(MAKE) -C $(LIBDAISY_DIR) OPT=-O2
+	cd $(LIBDAISY_DIR)/build && $(CC:gcc=ar) x libdaisy.a audio.o && cmp audio.o audio-O3.o
 	$(MAKE) -C $(DAISYSP_DIR)

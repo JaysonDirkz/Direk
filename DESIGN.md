@@ -55,7 +55,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   tussen wissen en schrijven iets in, en een update kan daartussen komen.
 - **Bibliotheken:** `make libs` in de map van het bord bouwt libDaisy met `-O2`, niet met zijn eigen `-O3`: de code draait uit het SRAM en is zo ruim 10 kB kleiner
   (`-Os` scheelt meer, maar is trager). Alleen `audio.cpp` blijft `-O3`: die zet elk blok de samples van alle kanalen om, en gcc rolt die lus bij `-O2`
-  niet uit (480 in plaats van 3244 bytes code op de `dxc-mother`).
+  niet uit (456 in plaats van 3412 bytes code op de `dxc-mother`, gcc 10.2.1). Gemeten: met `-O2` kost een blok daar meestal 6 tot 11 us meer, zie
+  "Geheugen verplaatst" in `METINGEN.md`. `make libs` controleert dat de `-O3`-versie echt in de library zit: in firmware 10 was dat niet zo.
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);

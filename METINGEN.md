@@ -176,6 +176,23 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
 
   Geen te late blokken, ook niet in 30 minuten of bij 16 t/m 96 kHz met blok 8, 48 en 128 (hoogstens 70 %). Opslaan, 200 patchwissels, MIDI en USB-audio
   (digitaal heen en terug) gingen goed. De `seed` is niet getest.
-- **Firmware 10:** het verschil is meestal ongeveer even groot, hoe zwaar de patch ook is, dus waarschijnlijk vaste kosten per blok. Twee dingen hersteld:
-  `audio.cpp` van libDaisy weer met `-O3`, en de imm-bytes (buffer, modus) staan nu in `dec_` in plaats van een pointer naar de bytecode, waarvoor de audio
-  op de SDRAM wachtte. Het effect is nog niet op de Daisy gemeten.
+- **Waar de vertraging zat (2027-01-01):** zelfde opstelling (gcc 10.2.1, 48 kHz, blok 48), gelijke knopstanden, per patch 3 s wachten en dan 20 keer STATS.
+  Mediaan van `max_load_us`, tussen haakjes laagste en hoogste. 7 is aan het eind nog eens gemeten, met byte voor byte hetzelfde beeld.
+  ff5b6d9 (firmware 8) = bytecode in de SDRAM; 3f6d88d = ook libDaisy met `-O2`; 9 = 9664dc5; 10 = 4511785; 10 + `-O3` = 10 met `audio.cpp` echt met `-O3`.
+
+  | patch | 7 | 7 opnieuw | ff5b6d9 | 3f6d88d | 9 | 10 | 10 + `-O3` |
+  |---|--:|--:|--:|--:|--:|--:|--:|
+  | 04 Synth | 155 (155-157) | 155 (154-157) | 155 (155-157) | 165 (165-166) | 165 (164-166) | 166 (165-167) | 155 (155-157) |
+  | 06 Meerstemmig | 459 (458-460) | 459 (458-461) | 461 (460-463) | 469 (468-470) | 470 (469-471) | 469 (468-471) | 459,5 (459-462) |
+  | 07 Drums en sequencer | 202 (198-203) | 202 (200-203) | 200 (197-201) | 209,5 (207-212) | 210 (208-212) | 210 (206-211) | 200 (198-201) |
+  | 09 Effecten | 339 (337-342) | 339 (336-343) | 339 (337-343) | 346 (344-349) | 345,5 (343-348) | 345 (344-347) | 337,5 (335-340) |
+  | 10 Filters | 256 (255-257) | 256 (255-257) | 256 (255-257) | 266 (265-267) | 265,5 (265-266) | 266 (266-268) | 256 (255-258) |
+  | 12 Snaren en ruis | 257 (255-258) | 256,5 (255-259) | 253 (252-256) | 251 (250-253) | 251 (250-253) | 252 (251-255) | 241 (240-244) |
+  | patch van de gebruiker (704 bytes) | 580,5 (577-608) | 579 (578-598) | 582 (579-595) | 585 (585-588) | 580 (578-582) | 581 (579-583) | 572 (570-575) |
+  | SRAM (bytes) | 487232 | 487232 | 453424 | 440572 | 408148 | 408228 | 410396 |
+
+  Geen te late blokken. De vertraging komt erbij met `-O2` en is weg als alleen `audio.cpp` `-O3` krijgt (2168 bytes SRAM). In firmware 10 had dat al zo moeten zijn,
+  maar `make libs` bouwde `build/audio.o`, terwijl libDaisy v9 `build/src/hid/audio.o` gebruikt: er zat een `-O2`-versie in. Hersteld in firmware 11 (`seed`: 6), met een
+  controle in `make libs`. De imm-bytes in `dec_` (ook nieuw in 10) maken hooguit 1,5 us verschil. Waarom 12 en de patch van de gebruiker met `-O3` sneller zijn
+  dan in 7 is niet uitgezocht. Met 10 gingen 50 patchwissels, opslaan en herstarten goed. Firmware 11 is op het versienummer na
+  byte voor byte gelijk aan 10 + `-O3`. De `seed` heeft nog niet op een Daisy gedraaid.
