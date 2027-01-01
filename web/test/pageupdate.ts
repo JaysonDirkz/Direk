@@ -32,7 +32,7 @@ async function main(page: string, script: string, shots?: string) {
     check("nieuwere firmware: knop", await until(seen("firmware")), await js("JSON.stringify(direk.firmware.info)"));
     const fw = `[...document.querySelectorAll("#instellingen .versie")][1]`;
     await click("settings");
-    check("ook in het venster Daisy", (await js<string>(`${fw}.textContent`)).startsWith("versie 1, versie 2 is er") && !(await js(`${fw}.lastChild.hidden`)), await js(`${fw}.textContent`));
+    check("ook in het venster Daisy", (await js<string>(`${fw}.textContent`)).startsWith("version 1, version 2 is available") && !(await js(`${fw}.lastChild.hidden`)), await js(`${fw}.textContent`));
     await shot("firmware-knop");
     await click("settings");
     await js("document.getElementById('update').hidden = false; direk.firmware.on.changed()");
@@ -43,16 +43,16 @@ async function main(page: string, script: string, shots?: string) {
     await js("yes = true; (() => { const n = direk.cv.root.node(1); n.val = 0.25; direk.session.value(n); })(); fake.loseData = 3");
     const before = await js<string>("direk.patchText()");
     await click("firmware");
-    check("met voortgang", await until(said("firmware 2 sturen: ")), await status());
+    check("met voortgang", await until(said("firmware 2: sending ")), await status());
     check("intussen geen knop", !(await js(seen("firmware"))));
-    check("klaar en opnieuw begonnen", (await until("fake.version === 2 && direk.session.live", 15000)) && (await until(said("firmware 2 staat op de Daisy"))), await js("gezegd.slice(-8)"));
+    check("klaar en opnieuw begonnen", (await until("fake.version === 2 && direk.session.live", 15000)) && (await until(said("firmware 2 is on the Daisy"))), await js("gezegd.slice(-8)"));
     check("het beeld kwam goed aan, ook met verloren berichten", (await same()) && (await js("fake.loseData === 0")));
     check("de proefpatch heeft een module", before.includes('"mix"') && before.includes("slider"));
     check("de patch was eerst bewaard", (await js<number>("fake.saves")) === 1);
     check("en loopt weer", (await js("direk.patchText()")) === before && (await js("direk.cv.root.node(1).val")) === 0.25, await js("direk.patchText()"));
     check("geen knop meer", !(await js(seen("firmware"))));
     await click("settings");
-    check("en het venster zegt dat het de nieuwste is", (await js<string>(`${fw}.firstChild.textContent`)) === "versie 2, de nieuwste" && (await js(`${fw}.lastChild.hidden`)), await js(`${fw}.textContent`));
+    check("en het venster zegt dat het de nieuwste is", (await js<string>(`${fw}.firstChild.textContent`)) === "version 2, the latest" && (await js(`${fw}.lastChild.hidden`)), await js(`${fw}.textContent`));
     await shot("alles-nieuw");
     await click("settings");
 
@@ -74,10 +74,10 @@ async function main(page: string, script: string, shots?: string) {
     await js(START);
     await js(`ready.then(() => { fake.prog.fill(0); fake.meta.fill(0); fake.plen = 0; fake.proto = 7; const s = ${JSON.stringify(flash)}; for (let k = 0; k < s.length; k++) fake.flash[k] = s.charCodeAt(k); })`);
     await js("fake.plug()");
-    check("ander protocol: uitleg en de knop", (await until(said("spreekt protocol 7"))) && (await until(seen("firmware"))), await status());
+    check("ander protocol: uitleg en de knop", (await until(said("speaks protocol 7"))) && (await until(seen("firmware"))), await status());
     await click("firmware");
     check("bijwerken kan ook dan", await until("fake.version === 2 && direk.session.ready", 15000), await js("gezegd.slice(-8)"));
-    check("dezelfde patch als voor de update", (await until(said("was bewaard door de vorige firmware"))) && (await until("direk.session.live && !direk.session.busy")) && (await js("direk.patchText()")) === before, [before, await js("direk.patchText()"), await js("gezegd.slice(-8)")]);
+    check("dezelfde patch als voor de update", (await until(said("was saved by the previous firmware"))) && (await until("direk.session.live && !direk.session.busy")) && (await js("direk.patchText()")) === before, [before, await js("direk.patchText()"), await js("gezegd.slice(-8)")]);
     const old = await js<string>("(async () => { const o = await direk.firmware.stored(); return JSON.stringify([o.rec.file, o.settings, o.rec.patch.nodes.length]); })()");
     check("met naam en instellingen", old === '["proef.direk",{"samplerate":96000,"blocksize":32,"usb_in":0,"usb_out":0},3]', old);
 
@@ -90,11 +90,11 @@ async function main(page: string, script: string, shots?: string) {
     await back("fake.version = 1; fake.badFlash = 9");
     await until(seen("firmware"));
     await click("firmware");
-    check("blijft het fout gaan: uitleg", (await until(said("de flash laat zich niet goed beschrijven"), 10000)) && (await js("fake.version")) === 1 && (await until(seen("firmware"))), await js("JSON.stringify([gezegd, asked.length, fake.version, direk.firmware.info, direk.firmware.busy, direk.session.live, direk.session.busy, direk.session.saved, direk.session.isSaving])"));
+    check("blijft het fout gaan: uitleg", (await until(said("the flash cannot be written properly"), 10000)) && (await js("fake.version")) === 1 && (await until(seen("firmware"))), await js("JSON.stringify([gezegd, asked.length, fake.version, direk.firmware.info, direk.firmware.busy, direk.session.live, direk.session.busy, direk.session.saved, direk.session.isSaving])"));
     await back("fake.badFlash = 0; fake.stuckAt = 30000");
     await until(seen("firmware"));
     await click("firmware");
-    check("kabel eruit tijdens het sturen: er is niets veranderd", (await until(said("De Daisy draait gewoon door op de oude"), 10000)) && !(await js("direk.firmware.busy")), await js("gezegd.slice(-4)"));
+    check("kabel eruit tijdens het sturen: er is niets veranderd", (await until(said("The Daisy keeps running the old one"), 10000)) && !(await js("direk.firmware.busy")), await js("gezegd.slice(-4)"));
     await js("fake.plug()");
     check("en daarna kan het weer", (await until("direk.session.ready")) && (await until(seen("firmware"))));
     await back("fake.board = 'anders'");
@@ -102,7 +102,7 @@ async function main(page: string, script: string, shots?: string) {
     check("firmware voor een ander bord: geen knop", !(await js(seen("firmware"))));
     await back("fake.canUpdate = false; fake.board = 'proefbord'");
     await until("direk.firmware.refused");
-    check("firmware van voor de updates: geen knop en geen foutmelding", !(await js(seen("firmware"))) && !(await js(said("fout van de Daisy"))), await js("gezegd"));
+    check("firmware van voor de updates: geen knop en geen foutmelding", !(await js(seen("firmware"))) && !(await js(said("error from the device"))), await js("gezegd"));
 
     // ---- een nieuwe Daisy ----
     await click("settings");
@@ -114,17 +114,17 @@ async function main(page: string, script: string, shots?: string) {
     await shot("inrichten");
     const text = "document.getElementById('inrichten').textContent", inside = async (what: string, at: string, src: string) => js<boolean>(`(async () => { const w = new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(direk.firmware.bundle.${src}), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); return w.length > 1000 && dfu.started === ${at} && !dfu.opened && dfu.bytes(${at}, w.length).every((x, i) => x === w[i]); })()`);
     await click("zoekdfu");
-    check("niets gekozen: er gebeurt niets", !(await js(`${text}.includes('mislukt') || document.getElementById('zoekdfu').disabled`)));
+    check("niets gekozen: er gebeurt niets", !(await js(`${text}.includes('failed') || document.getElementById('zoekdfu').disabled`)));
     await js("dfu = new FakeDfu(true); 0");
     await click("zoekdfu");
-    check("eerst de bootloader", (await until(`${text}.includes('De bootloader staat erop')`, 10000)) && (await inside("boot", "0x08000000", "bootloader")), await js(text));
+    check("eerst de bootloader", (await until(`${text}.includes('The bootloader is installed')`, 10000)) && (await inside("boot", "0x08000000", "bootloader")), await js(text));
     await js("dfu = new FakeDfu(false); 0");
     await click("zoekdfu");
-    check("dan de firmware", (await until(`${text}.includes('Klaar: de firmware staat erop')`, 15000)) && (await inside("app", "0x90040000", "apps[0].data")), await js(text));
+    check("dan de firmware", (await until(`${text}.includes('Done: the firmware is installed')`, 15000)) && (await inside("app", "0x90040000", "apps[0].data")), await js(text));
     check("de bewaarde patches blijven staan", await js("![...dfu.mem.keys()].some((a) => a < 0x90040000)"));
     await js("dfu = new FakeDfu(false); dfu.failAt = 0x90040000 + 5000; 0");
     await click("zoekdfu");
-    check("een schrijffout wordt gemeld", await until(`${text}.includes('schrijven mislukt')`, 10000), await js(text));
+    check("een schrijffout wordt gemeld", await until(`${text}.includes('writing failed')`, 10000), await js(text));
     check("geen fouten in de pagina", !b.errors.length, b.errors);
   } finally { await b.stop(); }
 }

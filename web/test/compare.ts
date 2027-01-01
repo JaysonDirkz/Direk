@@ -173,7 +173,7 @@ function diff(a: Any, b: Any, at = ""): string | null {
 
 /** De soort fout die bij het werk hoort, anders crashte de Python-versie (dat is ook een fout). */
 const KNOWN: Record<string, Any> = { GraphError: D.GraphError, TextError: D.TextError, PatchFileError: D.PatchFileError };
-const VAGUE = ["opgeslagen patch onleesbaar", "geen Direk-patch ("];     // daarachter staat de melding van Python zelf
+const VAGUE = ["the saved patch is unreadable", "not a Direk patch ("];     // daarachter staat de melding van Python zelf
 
 function sameError(want: Any, e: Any, t: string): string | null {
   const type = KNOWN[want.type];

@@ -56,13 +56,13 @@ async function main(page: string, script: string, shots?: string) {
     const list = () => js<string[]>("[...document.querySelectorAll('#menu button')].map((b) => b.firstChild.textContent)");
     await js("document.getElementById('examples').click()");
     const names = await list();
-    check("menu Voorbeelden", names.length > 10 && names[0] === "Eerste geluid", names);
+    check("menu Voorbeelden", names.length > 10 && names[0] === "First sound", names);
     await js("document.querySelector('#menu button').click()");
-    check("een voorbeeld openen", (await said("Eerste geluid.direk geopend")) && (await js<number>("direk.cv.root.nodes.size")) > 5, await status());
+    check("een voorbeeld openen", (await said("First sound.direk opened")) && (await js<number>("direk.cv.root.nodes.size")) > 5, await status());
     await make("noise", 900, 60);
     await js("said = []; answer = false; document.getElementById('examples').click()");
     await js("document.querySelectorAll('#menu button')[1].click()");
-    check("vraagt het als er iets niet opgeslagen is", (await js<number>("said.length")) === 1 && (await status()).includes("Eerste geluid") && (await js<string>("document.getElementById('path').textContent")).startsWith("Eerste geluid"), await status());
+    check("vraagt het als er iets niet opgeslagen is", (await js<number>("said.length")) === 1 && (await status()).includes("First sound") && (await js<string>("document.getElementById('path').textContent")).startsWith("First sound"), await status());
     await js("answer = true; document.getElementById('examples').click()");
     await js("[...document.querySelectorAll('#menu button')].find((b) => b.textContent.startsWith('Mixer')).click()");
     check("een voorbeeld voor een bord kiest dat bord", await until("direk.patchText().includes('\"board\": \"dxc-mother\"')"));
@@ -75,7 +75,7 @@ async function main(page: string, script: string, shots?: string) {
     check("nog niet opgeslagen", (await js<string>("document.getElementById('path').textContent")).endsWith("*"));
     await js("pick = new F('los.direk')");
     await key("s", 2);
-    check("Ctrl+S zonder bestand: kiezen en schrijven", (await said("los.direk opgeslagen")) && (await js<string>("pick.text")).includes('"slider"'), await status());
+    check("Ctrl+S zonder bestand: kiezen en schrijven", (await said("los.direk saved")) && (await js<string>("pick.text")).includes('"slider"'), await status());
     check("opgeslagen", (await js<string>("document.getElementById('path').textContent")) === "los.direk");
     check("met de vernieuwsnelheid, zoals de Python-editor", (await js<string>("pick.text")).includes('"update_hz": 10'));
     await make("dac 0", 60, 300);
@@ -85,7 +85,7 @@ async function main(page: string, script: string, shots?: string) {
     check("een andere instelling is ook niet opgeslagen", (await js<string>("document.getElementById('path').textContent")).endsWith("*"));
     await js("answer = false; window.keep = direk.cv.root");
     await file("file_new");
-    check("nieuw: eerst een vraag", (await js<string>("said.at(-1)")).includes("niet opgeslagen") && (await js("direk.cv.root === keep")), s);
+    check("nieuw: eerst een vraag", (await js<string>("said.at(-1)")).includes("not saved") && (await js("direk.cv.root === keep")), s);
     await js("answer = true; pick.locked = true");
     await key("s", 2);
     check("niet mogen schrijven wordt gemeld", await said("geen toestemming"), await status());
@@ -98,12 +98,12 @@ async function main(page: string, script: string, shots?: string) {
     const ea = await make("echo wrap(in(0), , 100) * 0.5", 60, 60);
     await js("pick = disk; typed = 'A'");
     await file("file_as");
-    check("nieuw project: map, patch en modules", (await said("opgeslagen met modules")) && (await js("!!at('A/A.direk') && !!at('A/modules/echo.direk')")), await status());
+    check("nieuw project: map, patch en modules", (await said("saved with modules")) && (await js("!!at('A/A.direk') && !!at('A/modules/echo.direk')")), await status());
     check("module gelijk aan zijn bestand", await state("echo", "ok"));
     check("in het bestand geen standen of synced", !(await echo()).includes("synced") && (await js<string>("at('A/A.direk').text")).includes("synced"));
     await js("pick = at('A'); typed = 'A'; answer = false; direk.project.file = null");
     await file("file_as");
-    check("bestaat al: eerst een vraag", (await until("said.at(-1).includes('bestaat al')")) && (await js<number>("at('A/A.direk').writes")) === 1);
+    check("bestaat al: eerst een vraag", (await until("said.at(-1).includes('already exists')")) && (await js<number>("at('A/A.direk').writes")) === 1);
 
     // ---- een tweede patch in hetzelfde project ----
     await js("answer = true");
@@ -111,7 +111,7 @@ async function main(page: string, script: string, shots?: string) {
     await make("num", 60, 60);
     await js("pick = at('A'); typed = 'B'");
     await file("file_as");
-    check("in een bestaand project", (await said("B.direk opgeslagen")) && (await js("!!at('A/B.direk') && !at('A/B')")), await status());
+    check("in een bestaand project", (await said("B.direk saved")) && (await js("!!at('A/B.direk') && !at('A/B')")), await status());
     await js("direk.run(() => direk.cv.newBox(300, 60))");
     await b.cmd("Input.insertText", { text: "ec" });
     check("suggesties uit modules", (await js<string>("document.getElementById('keuze').textContent")).includes("echo"));
@@ -123,18 +123,18 @@ async function main(page: string, script: string, shots?: string) {
     await key("s", 2);
     check("opslaan schrijft het bestand", (await state("echo", "ok")) && (await until("at('A/modules/echo.direk').writes === 2")));
 
-    // ---- terug naar A: het bestand is nieuwer ----
+    // ---- terug naar A: the file is newer ----
     await js("pick = at('A')");
     await file("file_project");
     check("meer patches in de map: kiezen", await until("!document.getElementById('menu').hidden") && (await js<string>("document.getElementById('menu').textContent")) === "A.direkB.direk", await js("document.getElementById('menu').textContent"));
     await js("document.querySelector('#menu [data-what=\"file_pick:A.direk\"]').click()");
-    check("A open, met de melding dat echo nieuwer is", (await said("echo (het bestand is nieuwer)")) && (await state("echo", "nieuwer")), await status());
+    check("A open, met de melding dat echo nieuwer is", (await said("echo (the file is newer)")) && (await state("echo", "nieuwer")), await status());
     const before = await echo();
-    const asked = () => js<number>("said.filter((t) => t.includes('Allemaal overschrijven')).length");
+    const asked = () => js<number>("said.filter((t) => t.includes('Overwrite them all')).length");
     await make("num", 400, 200);
     await js("said = []; answer = false");
     await key("s", 2);
-    check("een nieuwer bestand: vraag, en bij nee niet overschreven", (await said("A.direk opgeslagen")) && (await echo()) === before && (await status()).includes("niet gelijk") && (await asked()) === 1, [await status(), await js("said")]);
+    check("een nieuwer bestand: vraag, en bij nee niet overschreven", (await said("A.direk saved")) && (await echo()) === before && (await status()).includes("not in sync") && (await asked()) === 1, [await status(), await js("said")]);
     await key("s", 2);
     await new Promise((r) => setTimeout(r, 300));
     check("na nee niet elke keer opnieuw vragen", (await asked()) === 1 && (await echo()) === before);
@@ -145,7 +145,7 @@ async function main(page: string, script: string, shots?: string) {
     check("ook hier veranderd: beide", await state("echo", "beide"));
     const mine = await count(ea);
     await js(`direk.cv.sel = new Set([${ea}]); direk.choose("sub_reload")`);
-    check("opnieuw geladen", (await state("echo", "ok")) && (await msg()).includes("opnieuw geladen"), await msg());
+    check("reloaded", (await state("echo", "ok")) && (await msg()).includes("reloaded"), await msg());
     await key("z", 2);
     check("Ctrl+Z: weer de eigen versie", (await state("echo", "beide")) && (await count(ea)) === mine);
     await js(`direk.cv.sel = new Set([${ea}]); direk.choose("sub_tofile")`);
@@ -173,9 +173,9 @@ async function main(page: string, script: string, shots?: string) {
     await file("file_project");
     await until("!document.getElementById('menu').hidden");
     await js("document.querySelector('#menu [data-what=\"file_pick:A.direk\"]').click()");
-    await said("A.direk geopend");
+    await said("A.direk opened");
     await js("(() => { const cv = direk.cv; cv.sel = new Set(cv.graph.nodes.keys()); direk.run(() => cv.deleteSelection()); })()");
-    check("[echo code] als echo al een bestand is: melding", !(await make("echo wrap(in(0), , 5)", 60, 60)) && (await msg()).includes("bestand"), await msg());
+    check("[echo code] als echo al een bestand is: melding", !(await make("echo wrap(in(0), , 5)", 60, 60)) && (await msg()).includes("file"), await msg());
     check("[echo 1 + 2] (een parameter): melding", !(await make("echo 1 + 2", 60, 60)) && (await msg()).includes("module"), await msg());
     await js("(async () => { const f = await at('A/modules').getFileHandle('metro.direk', { create: true }); f.set(at('A/modules/echo.direk').text); })()");
     await until("direk.project.names().includes('metro')");
@@ -185,7 +185,7 @@ async function main(page: string, script: string, shots?: string) {
     // ---- erin slepen ----
     const drop = (what: string) => js(`(() => { const h = ${what}, e = new Event("drop", { cancelable: true }); e.dataTransfer = { items: [{ kind: "file", getAsFile: () => h.kind === "file" ? new File([h.text], h.name) : null, getAsFileSystemHandle: async () => h }] }; dispatchEvent(e); })()`);
     await drop("at('A/B.direk')");
-    check("een bestand erin slepen", await said("B.direk geopend"), await status());
+    check("een bestand erin slepen", await said("B.direk opened"), await status());
     check("dat is een los bestand", await js("!direk.project.active && direk.project.file === at('A/B.direk')"));
     await drop("at('A')");
     check("een projectmap erin slepen", await until("!document.getElementById('menu').hidden"));
@@ -193,10 +193,10 @@ async function main(page: string, script: string, shots?: string) {
     check("is het project", (await until("direk.project.active")) && (await until("document.getElementById('menu').hidden && direk.cv.root.nodes.size === 2 && !direk.session.dirty")));
     await new Promise((r) => setTimeout(r, 100));
     await drop("new F('plaatje.png')");
-    check("iets anders: melding", await said("geen .direk-bestand"));
+    check("iets anders: melding", await said("not a .direk file"));
     await js("window.kapot = new F('kapot.direk'); kapot.set('{'); window.keep = direk.cv.root");
     await drop("kapot");
-    check("een kapot bestand: melding, en de patch blijft", (await said("geen Direk-patch")) && (await js("direk.cv.root === keep && direk.project.active")), await status());
+    check("een kapot bestand: melding, en de patch blijft", (await said("not a Direk patch")) && (await js("direk.cv.root === keep && direk.project.active")), await status());
     check("geen fouten in de pagina", !b.errors.length, b.errors);
     console.log(bad ? `${bad} van ${checks} controles mislukt` : `${checks} controles goed`);
   } finally { await b.stop(); }

@@ -92,9 +92,9 @@ check("... [in n] en [out n] met hun nummer", [port_nr(g.nodes[u]) for u in port
 check("... netjes neergezet: geen twee op dezelfde plek", len({tuple(n["pos"]) for n in g.nodes.values()}) == len(g.nodes))
 
 # ---- fouten ----------------------------------------------------------------------------------------------------------------
-for text, want in (("wrap(x + 1)", "geen namen"), ("dac(adc(0))", "kan niet"), ("wrap(slider(0, 1))", "kan niet"), ("foo(2)", "foo"),
-                   ("wrap(1", ""), ("adc(0) +", ""), ("adc(0) x", ""), ("svf(adc(0)).bnd", "bnd"), ("out(2) = adc(0)", "uitgang 0"),
-                   ("out(0) = adc(0)\nout(0) = adc(1)", "twee keer"), ("x = y\ny", "geen namen"), ("wrap(i * 2)", "geen namen"),
+for text, want in (("wrap(x + 1)", "no outside names"), ("dac(adc(0))", "cannot be used"), ("wrap(slider(0, 1))", "cannot be used"), ("foo(2)", "foo"),
+                   ("wrap(1", ""), ("adc(0) +", ""), ("adc(0) x", ""), ("svf(adc(0)).bnd", "bnd"), ("out(2) = adc(0)", "output 0"),
+                   ("out(0) = adc(0)\nout(0) = adc(1)", "twice"), ("x = y\ny", "no outside names"), ("wrap(i * 2)", "no outside names"),
                    ("wrap(adc(0), 1, 2, 3, 4)", ""), ("mul(adc(99), adc(0))", "")):
     e = err(text)
     check(f"fout: {text!r}", e is not None and want in e, e)

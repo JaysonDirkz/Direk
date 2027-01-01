@@ -77,11 +77,11 @@ function namesIn(n: GNode, out = new Set<string>()): Set<string> {
 /** Waarom deze boxen niet in box P kunnen, of null. */
 export function whyNotIn(g: Graph, P: Uid, uids: Uid[]): string | null {
   const n = g.node(P), kind = kindOf(g, P), name = subName(n), S = new Set(uids), ins = portsOf(n.sub!, "inlet");
-  if (kind === "sub" && name && uids.some((u) => namesIn(g.node(u)).has(name))) return `'${name}' kan niet in zichzelf`;
+  if (kind === "sub" && name && uids.some((u) => namesIn(g.node(u)).has(name))) return `'${name}' cannot go inside itself`;
   for (const l of g.links) {
     if (l[1] !== P || !S.has(l[0])) continue;
-    if (kind === "if" && !l[2]) return "deze box maakt de voorwaarde van de if: die blijft erbuiten";
-    if (kind === "loop" && carried(n.sub!, ins[l[2]], "inlet")) return "deze box geeft de beginwaarde van de loop: die blijft erbuiten";
+    if (kind === "if" && !l[2]) return "this box makes the condition of the if: it stays outside";
+    if (kind === "loop" && carried(n.sub!, ins[l[2]], "inlet")) return "this box gives the start value of the loop: it stays outside";
   }
   return null;
 }

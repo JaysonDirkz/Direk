@@ -94,7 +94,7 @@ export class Session {
     this.pong = this.metaSent = this.greet = null;
     this.dump = null;
     this.lastPing = 0;
-    this.on.status("verbonden, wacht op antwoord");
+    this.on.status("connected, waiting for an answer");
     this.tick();
   }
   closed() {
@@ -138,7 +138,7 @@ export class Session {
       if (this.saving && now() - this.saving > SAVE_WAIT) {
         this.saving = 0;
         this.failed = true;
-        this.on.status("de Daisy meldde niet dat de patch bewaard is", true);
+        this.on.status("the device did not report that the patch is saved", true);
         this.touched();
       }
       if (this.saveAt && now() >= this.saveAt) void this.save();
@@ -205,7 +205,7 @@ export class Session {
     const d = this.dump;
     if (d?.failed) {
       this.dump = null;
-      this.on.status("uitlezen mislukt: klik op Verbreken en verbind opnieuw", true);
+      this.on.status("reading failed: click Disconnect and connect again", true);
     }
     this.send(f);
   }
@@ -232,9 +232,9 @@ export class Session {
       if (sortedJson(daisy) !== sortedJson(this.settings)) this.send(...this.modes());
       this.edited(0);
       if (this.owed) this.touched();
-      return this.on.status("weer verbonden: verder met deze patch");
+      return this.on.status("connected again: continuing with this patch");
     }
-    if (this.on.edited() && back && this.start()) return this.on.status("weer verbonden: de Daisy draaide iets anders, deze patch is opnieuw gestuurd");
+    if (this.on.edited() && back && this.start()) return this.on.status("connected again: the device was running something else, this patch was sent again");
     setAudio(rate, block);
     this.device = new Device();
     this.device.configure(p);
@@ -246,20 +246,20 @@ export class Session {
         try {
           g = this.device.recall(rec, prog, cells);
           file = rec.file ?? "";
-        } catch (e) { how = ` (zonder modules: ${(e as Error).message})`; }
+        } catch (e) { how = ` (without modules: ${(e as Error).message})`; }
       }
-      if (g.hasIf) throw new GraphError(`er staat een if-box in, en de complete patch staat niet (goed) op de Daisy${how}`);
+      if (g.hasIf) throw new GraphError(`there is an if box in it, and the complete patch is not (properly) on the device${how}`);
       c = this.device.compile(g, true);
     } catch (e) {
       this.useAudio();
       this.check();
-      return this.on.status(`de patch op de Daisy is niet te laden: ${(e as Error).message}`, true);
+      return this.on.status(`the patch on the device cannot be loaded: ${(e as Error).message}`, true);
     }
     const root = this.on.patch(g, file || "patch.direk");
     if (!root) {
       this.useAudio();
       this.check();
-      return this.on.status("verbonden: op de Daisy staat een andere patch dan op het scherm");
+      return this.on.status("connected: the patch on the device is not the one on the screen");
     }
     this.settings = daisy;
     this.file = file;
@@ -270,13 +270,13 @@ export class Session {
     this.divSent = this.div();
     this.dirty = false;
     this.synced = same(c.program, prog) && !c.writes.length;
-    if (!this.synced) how += " (het programma op de Daisy wijkt af: bij de eerste bediening wordt het bijgewerkt)";
+    if (!this.synced) how += " (the program on the device differs: it is updated as soon as you use a control)";
     this.on.problem(null);
     this.setLive(true);
     this.index();
     if (this.owed && ours) this.touched();             // (een instelling van net voor het opnieuw verbinden)
     else this.stored();
-    this.on.status(`${file || "patch"} van de Daisy gelezen: ${countBoxes(root)} boxen${how}`);
+    this.on.status(`${file || "patch"} read from the device: ${countBoxes(root)} boxes${how}`);
   }
 
   /** De beschrijving van het bord komt in stukken, na PONG en voor al het andere. Blijft er een weg, dan vraagt de volgende ping alles opnieuw. */
@@ -289,7 +289,7 @@ export class Session {
     w.got.push(...bytes);
     if (w.got.length < total) return this.send(msgBoard(w.got.length));
     this.greet = null;
-    try { this.on.board(parseBoard(new TextDecoder().decode(Uint8Array.from(w.got)))); } catch (e) { this.on.status(`het bord is niet te herkennen: ${(e as Error).message}`, true); }
+    try { this.on.board(parseBoard(new TextDecoder().decode(Uint8Array.from(w.got)))); } catch (e) { this.on.status(`the board cannot be recognised: ${(e as Error).message}`, true); }
     this.hello(w.pong);
   }
   private hello(m: Pong) {
@@ -304,7 +304,7 @@ export class Session {
     if (cmd === EVT.PONG) {
       if (this.pong) return;                           // van een herhaalde ping
       const m = decodePong(p);
-      if (!("cells" in m)) return this.on.status(`de firmware spreekt protocol ${m.version}, deze pagina ${SPEC.protocol_version}: ${m.version > SPEC.protocol_version ? "ververs de pagina of haal een nieuwere Direk" : "zet nieuwe firmware op de Daisy"}`, true);
+      if (!("cells" in m)) return this.on.status(`the firmware speaks protocol ${m.version}, this page ${SPEC.protocol_version}: ${m.version > SPEC.protocol_version ? "refresh the page or get a newer Direk" : "put new firmware on the Daisy"}`, true);
       if (!(m.flags & 32)) return this.hello(m);       // firmware zonder beschrijving: het bord blijft wat het was
       this.greet = { pong: m, got: [] };
       this.send(msgBoard(0));
@@ -331,7 +331,7 @@ export class Session {
       if (!this.saving) return;
       this.saving = 0;
       if (this.saveAt || !this.saved) return this.on.settings();             // (intussen alweer iets veranderd)
-      if (this.failed) this.on.status("bewaard op de Daisy");
+      if (this.failed) this.on.status("saved on the device");
       this.failed = false;
       this.stored();
     } else if (cmd === EVT.ERROR && this.isLive) {
@@ -340,11 +340,11 @@ export class Session {
         this.owed = this.failed = true;
         this.saving = 0;
         this.on.settings();
-        return this.on.status("de Daisy kon de patch niet bewaren", true);
+        return this.on.status("the device could not save the patch", true);
       }
-      if (name === "BAD_CMD" && at === CMD.PROFILE) return this.stopProfile("deze firmware kan de rekentijd per box niet meten");
-      const uid = this.compiled?.offsets.get(at), box = name.startsWith("BAD_") && uid !== undefined ? ` bij box ${uid}` : "";
-      this.on.status(`fout van de Daisy: ${name} (${at})${box}; de patch wordt opnieuw ${this.on.edited() ? "gestuurd" : "gelezen"}`, true);
+      if (name === "BAD_CMD" && at === CMD.PROFILE) return this.stopProfile("this firmware cannot measure cpu per box");
+      const uid = this.compiled?.offsets.get(at), box = name.startsWith("BAD_") && uid !== undefined ? ` at box ${uid}` : "";
+      this.on.status(`error from the device: ${name} (${at})${box}; the patch is being ${this.on.edited() ? "sent" : "read"}`, true);
       if (!this.dump) this.recover();
     }
   }
@@ -353,7 +353,7 @@ export class Session {
     const back = this.wasLive && !!this.was && alike(this.was, m);
     this.wasLive = false;
     if (back) {
-      this.on.status("weer verbonden: de Daisy was leeg, deze patch is opnieuw gestuurd");
+      this.on.status("connected again: the device was empty, this patch was sent again");
       return void this.start(this.root);
     }
     const old = await this.on.stored().catch(() => null);
@@ -362,7 +362,7 @@ export class Session {
     try { if (old) g = Graph.fromDict(old.rec.patch); } catch { /* niet te lezen: dan begint hij leeg */ }
     const file = old?.rec.file || "patch.direk", root = this.on.patch(g, g ? file : "");
     if (root && g) [this.settings, this.file] = [own({ ...DEFAULTS, ...old!.settings }), file];
-    this.on.status(!g ? "verbonden, maar er staat geen patch op de Daisy" : root ? `${file} was bewaard door de vorige firmware en is teruggezet` : "verbonden: op de Daisy staat een andere patch dan op het scherm");
+    this.on.status(!g ? "connected, but there is no patch on the device" : root ? `${file} was saved by the previous firmware and has been restored` : "connected: the patch on the device is not the one on the screen");
     if (root) this.start(root);
   }
   /** De Daisy draait iets anders dan wij denken: opnieuw lezen, of (hier bewerkt) opnieuw sturen, hoogstens een keer per seconde. */
@@ -520,7 +520,7 @@ export class Session {
         await this.link()?.send([...frames, ...this.tail.splice(0)]);
       }
     } catch (e) {
-      this.on.status(`niet gestuurd: ${(e as Error).message}`, true);
+      this.on.status(`not sent: ${(e as Error).message}`, true);
       reportError(e);
     } finally { this.busy = false; }
   }
@@ -580,7 +580,7 @@ export class Session {
       const rate = !p.rates.length ? p.sample_rate : p.rates.includes(s.samplerate) ? s.samplerate : sortBy(p.rates, (r) => [Math.abs(r - s.samplerate)])[0];
       const block = p.rates.length ? Math.max(p.blocks[0], Math.min(p.blocks[1], s.blocksize)) : p.block;
       if (rate !== s.samplerate || block !== s.blocksize) {
-        this.on.status(`dit apparaat kan ${khz(s.samplerate)} met blokken van ${s.blocksize} niet: het wordt ${khz(rate)}, ${block}`, true);
+        this.on.status(`this device cannot do ${khz(s.samplerate)} with blocks of ${s.blocksize}: it becomes ${khz(rate)}, ${block}`, true);
         this.settings = own({ ...s, samplerate: rate, blocksize: block });
       }
       if (p.rates.length) out.push(msgAudio(rate, block));
@@ -592,7 +592,7 @@ export class Session {
         this.usb = now;
         this.tail = [msgUsbAudio(s.usb_in, s.usb_out)];
       }
-      else if (usb) this.on.status("dit apparaat heeft geen USB-audio: usb.in en usb.out werken hier niet", true);
+      else if (usb) this.on.status("this device has no USB audio: usb.in and usb.out do not work here", true);
     }
     return out;
   }
@@ -635,8 +635,8 @@ export class Session {
   }
   /** Bewaart nu. False: dat kan niet. */
   async save(): Promise<boolean> {
-    if (!this.isLive || !this.compiled || !this.root.nodes.size) return this.refuse("er is niets om te bewaren: deze patch staat niet op de Daisy");
-    if (this.broken) return this.refuse("niet bewaard op de Daisy: de patch heeft een fout");
+    if (!this.isLive || !this.compiled || !this.root.nodes.size) return this.refuse("there is nothing to save: this patch is not on the device");
+    if (this.broken) return this.refuse("not saved on the device: the patch has an error");
     if (this.busy || this.dump || this.dirty || this.changed.size || this.saving) { this.saveAt = now() + 0.3; return true; }      // eerst sturen
     this.busy = true;
     this.saveAt = 0;
@@ -681,8 +681,8 @@ export class Session {
   costs: Map<Uid, number> | null = null;               // % van een blok, per box in de platte graph
   private hits: number[] | null = null;
   setProfile(on: boolean) {
-    if (on && !this.pong) return this.stopProfile("rekentijd per box: verbind eerst met de Daisy");
-    if (on && !(this.pong!.flags & 2)) return this.stopProfile("deze firmware kan de rekentijd per box niet meten");
+    if (on && !this.pong) return this.stopProfile("cpu per box: connect a device first");
+    if (on && !(this.pong!.flags & 2)) return this.stopProfile("this firmware cannot measure cpu per box");
     this.profiling = on;
     this.costs = this.hits = null;
     if (this.pong) this.send(msgProfile(on));

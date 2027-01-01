@@ -48,7 +48,7 @@ export function macroSub(n: { type: number; args: Arg[] }, fid: Uid = 0): Graph 
     let items: (number | null)[] = n.args.flatMap((a) => (isStr(a) ? [...a].map((c) => c.codePointAt(0)!) : [a === null ? null : num(a)])).slice(0, SYSEX_MAX);
     if (!items.length) items = [null];
     g.addNode("buffer", [name, 2 * items.length]);
-    const so = g.addNode("midi.sysexoutbuf", [name, "verandering"]);
+    const so = g.addNode("midi.sysexoutbuf", [name, "change"]);
     g.connect(g.addNode("const", [1]), so, 0);
     let k = 0;
     items.forEach((v, p) => write(name, p, () => (v === null ? g.addNode("inlet", [k++]) : g.addNode("const", [v]))));
@@ -193,7 +193,7 @@ export function planBlocks(sample: Uid[], edges: EdgeSet, together: Uid[][], pos
 /** De inhoud van een nieuwe box met een subgraph: leeg, en bij een if de ingang voor de voorwaarde. */
 export function newSub(spec: Spec): Graph {
   const g = new Graph();
-  if (spec.kind === "if") g.addNode("inlet", ["aan", 0], [20, 10]);
+  if (spec.kind === "if") g.addNode("inlet", ["on", 0], [20, 10]);
   return g;
 }
 
@@ -209,14 +209,14 @@ export class Graph {
 
   node(u: Uid): GNode {
     const n = this.nodes.get(u);
-    if (!n) throw new Error(`box ${u} bestaat niet`);
+    if (!n) throw new Error(`box ${u} does not exist`);
     return n;
   }
   spec(u: Uid): Spec { return typeOf(this.node(u)); }
 
   addNode(name: string, args: Arg[] = [], pos: [number, number] = [0, 0], uid: number = this.nextUid): number {
     const spec = LOOKUP.get(name.toLowerCase());
-    if (!spec) throw new GraphError(`onbekende node '${name}'`);
+    if (!spec) throw new GraphError(`unknown node '${name}'`);
     this.nextUid = Math.max(this.nextUid, uid + 1);
     const n: GNode = { type: spec.id, args: [...args], pos };
     if (hasSub(spec)) n.sub = newSub(spec);
@@ -247,10 +247,10 @@ export class Graph {
 
   connect(src: Uid, dst: Uid, slot: number, outlet = 0) {
     const s = this.nodes.get(src), d = this.nodes.get(dst);
-    if (!s || !d) throw new GraphError("onbekende node");
-    if (typeOf(s).kind === "comment") throw new GraphError("commentaar heeft geen uitgang", src);
-    if (slot >= nInputsOf(d, typeOf(d))) throw new GraphError("deze node heeft die ingang niet", dst);
-    if (outlet >= Math.max(1, nOutletsOf(s, typeOf(s)))) throw new GraphError("deze node heeft die uitgang niet", src);
+    if (!s || !d) throw new GraphError("unknown node");
+    if (typeOf(s).kind === "comment") throw new GraphError("a comment has no output", src);
+    if (slot >= nInputsOf(d, typeOf(d))) throw new GraphError("this node does not have that input", dst);
+    if (outlet >= Math.max(1, nOutletsOf(s, typeOf(s)))) throw new GraphError("this node does not have that output", src);
     if (this.links.some((l) => l[1] === dst && l[2] === slot)) this.keepLinks((l) => l[1] !== dst || l[2] !== slot);   // een draad per ingang
     this.links.push([src, dst, slot]);
     clearArg(d, slot);                                 // een ingang met een draad heeft geen getal in de box
@@ -278,18 +278,18 @@ export class Graph {
       const sp = this.spec(u);
       return ["sub", "port", "virtual", "expr", "if"].includes(sp.kind) || mcRole(sp) === "chan" || nOuts(sp) > 1;
     });
-    return bad ? "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen module, expressiebox, bus of box met meer uitgangen)" : "";
+    return bad ? "block delay only works on a wire between two ordinary boxes (no module, expression box, bus or box with more outputs)" : "";
   }
 
   /** Blokvertraging op een draad aan/uit. Geeft een melding. */
   toggleBlockDelay(l: Link): string {
     if (!this.links.some((x) => sameLink(x, l))) return "";
-    if (this.blockDelays.delete(l)) return "blokvertraging uit";
+    if (this.blockDelays.delete(l)) return "block delay off";
     const why = this.blockDelayOk(l);
     if (why) return why;
     this.blockDelays.add(l);
     this.fixedDelays.delete(l);
-    return "blokvertraging aan: de draad levert de bron van een blok eerder (een lus erdoor rekent per blok)";
+    return "block delay on: the wire delivers the source of one block earlier (a loop through it runs per block)";
   }
 
   // ---- analyse -----------------------------------------------------------------------------------------------------------------------
@@ -320,13 +320,13 @@ export class Graph {
     const writes = ops.filter((u) => name(u) === "write");
     const after = ops.filter((u) => name(u) === "midi.sysexoutbuf").flatMap((u) => writes.filter((w) => buf(w) === buf(u)).map((w): Link => [w, u, -1]));
     const order = kahn(ops, [...active, ...rev, ...after]) ?? kahn(ops, [...active, ...rev]) ?? kahn(ops, active);
-    if (!order) throw new GraphError("lus in de graph");
+    if (!order) throw new GraphError("loop in the graph");
     // een draad leest de vorige sample precies als zijn bron later in de volgorde staat dan de lezer (of dezelfde node is)
     const pos = new Map(order.map((u, k) => [u, k]));
     const broken = new LinkSet(wires.filter((l) => pos.get(l[0])! >= pos.get(l[1])! && !delayLate(this, l)));
     // een z die uit een andere z leest moet eerst, anders ziet hij al de nieuwe waarde
     const zorder = kahn(zs, this.links.filter((l) => zset.has(l[0]) && zset.has(l[1])).map((l): Link => [l[1], l[0], l[2]]));
-    if (!zorder) throw new GraphError("een lus van alleen z-nodes kan niet; zet er een andere node tussen", sorted(zs)[0]);
+    if (!zorder) throw new GraphError("a loop of only z nodes is not possible; put another node in between", sorted(zs)[0]);
     return { order: [...order, ...zorder], broken };
   }
 
@@ -336,7 +336,7 @@ export class Graph {
     const check = (err: string | null) => { if (err) throw new GraphError(err, uid); };
     if (mcRole(spec)) return check(mcArgsError(spec, n.args)), [raws, null];
     if (spec.kind === "macro") return check(macroError(spec, n.args)), [raws, null];
-    if (n.args.length > maxArgs(spec)) check(`'${spec.name}' heeft maar ${maxArgs(spec)} argument(en)`);
+    if (n.args.length > maxArgs(spec)) check(`'${spec.name}' takes only ${maxArgs(spec)} argument(s)`);
     const [strs, args] = splitArgs(n.args);
     if (spec.strs.length) check(strsError(spec, strs));
     let k = 0;
@@ -347,7 +347,7 @@ export class Graph {
     let imm: number | null = null;
     if (spec.imm) {
       const v = k < args.length ? args[k] : spec.imm.default, lim = IO[spec.imm.io];
-      if (v === null || v !== Math.trunc(v) || v < 0 || v >= lim) check(`${spec.name} ${spec.imm.name}: kies 0..${lim - 1}`);
+      if (v === null || v !== Math.trunc(v) || v < 0 || v >= lim) check(`${spec.name} ${spec.imm.name}: choose 0..${lim - 1}`);
       imm = v;
       k++;
     }
@@ -355,7 +355,7 @@ export class Graph {
     if (spec.grid && spec.nums.length > 2) raws.splice(GRID_IN, raws.length, ...gridLimits(n, spec).map(toRaw));   // min en max
     if (spec.name === "buffer") {
       const v = k < args.length ? args[k] : spec.nums[0].default;
-      if (v === null || v !== Math.trunc(v) || v < 1 || v > BUF_MAX) check(`buffer: grootte 1 t/m ${BUF_MAX}`);
+      if (v === null || v !== Math.trunc(v) || v < 1 || v > BUF_MAX) check(`buffer: size 1 to ${BUF_MAX}`);
     }
     return [raws, imm];
   }
@@ -416,7 +416,7 @@ export class Graph {
 }
 
 function must2(p: [number, number] | null): [number, number] {
-  if (!p) throw new Error("een box zonder plek");
+  if (!p) throw new Error("a box without a position");
   return p;
 }
 
@@ -487,7 +487,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
     const todo = new Map<string, Uid>(), env: Env = new Map(ctx.env);
     for (const [u, n] of ctx.g.nodes) {
       if (typeOf(n).kind !== "param") continue;
-      if (todo.has(nm(n))) throw new GraphError(`twee parameters heten '${nm(n)}'`, ctx.fid(u));
+      if (todo.has(nm(n))) throw new GraphError(`two parameters are called '${nm(n)}'`, ctx.fid(u));
       todo.set(nm(n), u);
     }
     while (todo.size) {
@@ -499,7 +499,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
       if (!done.size) {                                // niets meer uit te rekenen: de eerste melding
         const [name, u] = [...todo][0], other = new Map(env);
         for (const k of todo.keys()) if (k !== name) other.set(k, 0);
-        let msg = `parameter '${name}' gebruikt zichzelf (via andere parameters)`;
+        let msg = `parameter '${name}' uses itself (through other parameters)`;
         try { argValue(ctx.g.node(u).args[1], other); } catch (e) { msg = `parameter '${name}': ${txt(e)}`; }
         throw new GraphError(msg, ctx.fid(u));
       }
@@ -513,7 +513,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
     for (const [u, n] of ctx.g.nodes) {
       const spec = typeOf(n), kind = spec.kind, top = ctx.top ?? u, f = ctx.fid(u), rate = n.rate ?? ctx.rate;
       const put = (id: Uid, node: GNode) => { flat.nodes.set(id, node); if (ctx.top !== null) owner.set(id, ctx.top); };
-      if (kind === "if" && !portsOf(n.sub!, "inlet").length) throw new GraphError("if: [in 0] ontbreekt; dat is de voorwaarde", f);
+      if (kind === "if" && !portsOf(n.sub!, "inlet").length) throw new GraphError("if: [in 0] is missing; that is the condition", f);
       if (hasSub(spec)) {
         const bad = portProblem(n.sub!);
         if (bad) throw new GraphError(`${kind === "sub" ? nm(n) : kind}: ${bad}`, f);
@@ -533,7 +533,7 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
         const child = new Ctx(n.sub!, f, ctx, u, top, env, null, rate, kind === "if" ? f : null);
         ctx.children.set(u, child);
         try { build(child); } catch (e) {              // een ontbrekende waarde: zeg in welke module
-          if (e instanceof GraphError && kind === "sub" && e.message.includes("geen waarde") && !e.message.startsWith(`${nm(n)}:`))
+          if (e instanceof GraphError && kind === "sub" && e.message.includes("no value") && !e.message.startsWith(`${nm(n)}:`))
             throw new GraphError(`${nm(n)}: ${e.message}`, e.uid ?? f);
           throw e;
         }
@@ -542,11 +542,11 @@ export function flatten(root: Graph, prov: Prov | null = null): [Graph, Map<Uid,
         let lo: number, hi: number;
         try { [lo, hi] = [Math.trunc(numArg(n.args[1], ctx.env)), Math.trunc(numArg(n.args[2], ctx.env))]; } catch (e) {
           if (e instanceof GraphError) throw new GraphError(`loop: ${e.message}`, f);
-          if (e instanceof RangeError) throw new GraphError("loop: geef for naam van tot", f);
+          if (e instanceof RangeError) throw new GraphError("loop: use for name from to", f);
           throw e;
         }
-        if (!name) throw new GraphError("loop: geef de naam van de loopvariabele (for i 0 8)", f);
-        if (hi - lo > MAX_LOOP) throw new GraphError(`loop: hoogstens ${MAX_LOOP} keer`, f);
+        if (!name) throw new GraphError("loop: give the name of the loop variable (for i 0 8)", f);
+        if (hi - lo > MAX_LOOP) throw new GraphError(`loop: at most ${MAX_LOOP} times`, f);
         const copies: Ctx[] = [];
         for (let k = lo; k < hi; k++) {
           const c = new Ctx(n.sub!, uidCalc(f, 0, LOOP_MUL, k - lo), ctx, u, top, new Map(ctx.env).set(name, k), copies, rate);
@@ -752,7 +752,7 @@ export function shareModules(root: Graph, edited: Uid[][] = [], renamed: Uid[][]
     const name = n ? subName(n) : null, src = n && walkPatchers(root).map((x) => x[2]).find((m) => m !== n && !fresh.includes(m) && subName(m) === name);
     if (!n || !src || defKey(src.sub!) === defKey(n.sub!)) continue;
     copyDef(src.sub!, n);
-    msgs.push(`'${name ?? "None"}' bestond al: deze module heeft nu die inhoud (Ctrl+Z zet alles terug)`);
+    msgs.push(`'${name ?? "None"}' already existed: this module now has that content (Ctrl+Z puts everything back)`);
   }
   const first = new Map<string, string>(), all = walkPatchers(root), used = new Set(all.map((x) => subName(x[2])));
   for (const [, , m] of all) {
@@ -767,7 +767,7 @@ export function shareModules(root: Graph, edited: Uid[][] = [], renamed: Uid[][]
       used.add(now);
       m.args = m.args.map((a) => (a === name ? now : a));
       first.set(now, defKey(m.sub!));
-      msgs.push(`twee modules heetten '${name}' met een andere inhoud: de tweede heet nu '${now}'`);
+      msgs.push(`two modules were called '${name}' with different content: the second is now called '${now}'`);
     }
   }
   return msgs;

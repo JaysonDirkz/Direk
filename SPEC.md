@@ -95,14 +95,14 @@ specs
         * trigger box (vierkant, met een bliksemschicht) die een flank geeft van 0 naar 1 naar 0 voor 1 tick; een flank op de ingang (van <= 0 naar > 0) werkt als een klik
         * momentary (mom), een ronde drukknop: 1 zolang je hem indrukt (muis of geleerde noot) of zolang de ingang boven 0 is, anders 0
         * alle GUI-boxen hebben een ingang
-        * matrix van elk bedieningsobject: [sliders rijen kolommen min max], ook [knobs], [nums], [toggles], [triggers] en [momentaries] (moms). In- en uitgangen: row, col, waarde en index.
+        * matrix van elk bedieningsobject: [sliders rows columns min max], ook [knobs], [nums], [toggles], [triggers] en [momentaries] (moms). In- en uitgangen: row, col, value en index.
           Cellen op nummer (index, vanaf 0): [knobs row 4 2] telt rij voor rij (standaard), [knobs col 4 2] kolom voor kolom omlaag. Met index in kies je
           een cel (in plaats van met row en col); index uit is de gekozen cel.
           Met een naam vooraan ([toggles steps col 4 2 0 1 2]) lezen en schrijven [read steps] en [write steps] de cellen op index, zonder aparte buffer.
           write schrijft alleen als index of waarde verandert, en kan niet als er een draad op waarde of stand zit.
           Een ingang zonder draad is niet 0 maar wordt niet geschreven: met rij en kolom kies je een cel en komt zijn waarde op de uitgang; zonder draad is
           het de cel die je het laatst aanraakte. Een verandering op de ingang waarde zet de gekozen cel.
-          [toggles rijen kolommen waarde0 waarde1 ...]: dezelfde standen voor elke cel, vanaf drie met een vijfde ingang stand. (Vervangt de [bus]-varianten.)
+          [toggles rows columns waarde0 waarde1 ...]: dezelfde standen voor elke cel, vanaf drie met een vijfde ingang state. (Vervangt de [bus]-varianten.)
         * GUI- en MIDI-boxen werken alleen als er iets binnenkomt van MIDI of van de editor (scheelt cpu)
         * bediening in een module is altijd zichtbaar en te bedienen in de patch erboven, en met ctrl+slepen daar op een eigen plek te zetten
     * GUI weergave objecten
@@ -125,7 +125,7 @@ specs
             - [midi.sysexout("text", , "text2", , )], vormt "text<in1>text2<in2><in3>"
             - een getal in de box is een vaste byte: [midi.sysexout("ab", 65, )]
         - [midi.sysexoutbuf <buffernaam>], heeft als ingang een gate die bepaalt of er verzonden wordt (stijgende flank; met
-          modus steeds: zolang gate > 0; met modus verandering: een keer per blok als een byte van de eerste helft verandert, de tweede helft
+          mode always: zolang gate > 0; met mode change: een keer per blok als een byte van de eerste helft verandert, de tweede helft
           is de kopie van het laatst verstuurde). Elk element is een byte, tot de eerste negatieve waarde of het eind van de buffer
 * audio in en uit heten `audio.in 0..` en `audio.out 0..` (heetten adc en dac); hoeveel er zijn zegt het bord, en een kanaal dat er niet is, is stil
     - zonder apparaat kies je het bord zelf; met een apparaat eraan bepaalt dat het. Een patch onthoudt zijn bord in het bestand, en er verdwijnt niets uit als je hem voor een ander bord opent

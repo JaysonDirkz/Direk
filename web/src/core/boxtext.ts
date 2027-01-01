@@ -32,13 +32,13 @@ const SYMOPS = new Set(["+", "-", "*", "/", "%"]);     // rekenen met een parame
 
 /** Fout in de tekst; `line` is het regelnummer (vanaf 1) of null, `unknown` de naam die hier niet bestaat (of null). */
 export class TextError extends Error {
-  constructor(readonly text: string, readonly line: number | null = null, readonly unknown: string | null = null) { super(line ? `regel ${line}: ${text}` : text); }
+  constructor(readonly text: string, readonly line: number | null = null, readonly unknown: string | null = null) { super(line ? `line ${line}: ${text}` : text); }
 }
 
 /** De functienaam van een node in de tekst. */
 export function textName(spec: Spec): string {
   const name = [TEXT_ALIAS.get(spec.name) ?? spec.name, ...spec.aliases].find((n) => DOTTED.test(n));   // + -> add
-  if (!name) throw new Error(`geen tekstnaam voor ${spec.name}`);
+  if (!name) throw new Error(`no text name for ${spec.name}`);
   return name;
 }
 
@@ -88,7 +88,7 @@ function tokenize(text: string): Token[] {
   for (let pos = 0; pos < text.length;) {
     TOKEN.lastIndex = pos;
     const m = TOKEN.exec(text);
-    if (!m) throw new TextError(`onbekend teken '${String.fromCodePoint(text.codePointAt(pos)!)}'`, line);
+    if (!m) throw new TextError(`unknown character '${String.fromCodePoint(text.codePointAt(pos)!)}'`, line);
     const [kind, val] = Object.entries(m.groups!).find(([, v]) => v !== undefined)!;
     pos = TOKEN.lastIndex;
     if (kind === "nl") {
@@ -103,7 +103,7 @@ function tokenize(text: string): Token[] {
   return [...out, { kind: "end", val: "", line }];
 }
 
-const shown = (t: Token) => t.val.trim() || "einde van de regel";
+const shown = (t: Token) => t.val.trim() || "end of the line";
 
 class Parser {
   private toks: Token[];
@@ -116,7 +116,7 @@ class Parser {
   private take(val: string): boolean { const ok = this.at(val); if (ok) this.i++; return ok; }
   private expect(val: string) {
     const t = this.next();
-    if (t.kind !== "op" || t.val !== val) throw new TextError(`'${val}' verwacht, niet '${shown(t)}'`, t.line);
+    if (t.kind !== "op" || t.val !== val) throw new TextError(`'${val}' expected, not '${shown(t)}'`, t.line);
   }
 
   expr(): Ast {
@@ -152,11 +152,11 @@ class Parser {
       const { line } = this.peek();
       if (this.take(".")) {
         const n = this.next();
-        if (n.kind !== "name" || n.val.includes(".")) throw new TextError("naam van een uitgang verwacht na de punt", n.line);
+        if (n.kind !== "name" || n.val.includes(".")) throw new TextError("name of an output expected after the dot", n.line);
         e = { t: "member", base: e, attr: n.val, line };
       } else if (this.take("[")) {
         const n = this.next();
-        if (n.kind !== "num" || !isInt(Number(n.val))) throw new TextError("nummer van een uitgang verwacht tussen [ ]", n.line);
+        if (n.kind !== "num" || !isInt(Number(n.val))) throw new TextError("number of an output expected between [ ]", n.line);
         this.expect("]");
         e = { t: "member", base: e, attr: Number(n.val), line };
       } else return e;
@@ -172,7 +172,7 @@ class Parser {
       this.expect(")");
       return e;
     }
-    if (kind !== "name") throw new TextError(`onverwacht '${shown(t)}'`, line);
+    if (kind !== "name") throw new TextError(`unexpected '${shown(t)}'`, line);
     if (this.at("(")) return this.call(val, line);
     const [name, ...attrs] = val.split(".");           // f.band: een uitgang van naam f
     return attrs.reduce<Ast>((base, attr) => ({ t: "member", base, attr, line }), { t: "name", name, line });
@@ -187,10 +187,10 @@ class Parser {
       else if (this.peek().kind === "name" && this.at(":", 1)) {
         const n = this.next().val;
         this.i++;
-        if (named.has(n)) throw new TextError(`'${n}' staat er twee keer`, line);
+        if (named.has(n)) throw new TextError(`'${n}' appears twice`, line);
         named.set(n, this.expr());
       } else {
-        if (named.size) throw new TextError("na een ingang bij naam (naam: waarde) komen alleen nog ingangen bij naam", line);
+        if (named.size) throw new TextError("after a named input (name: value) only named inputs can follow", line);
         args.push(this.expr());
       }
     } while (this.take(","));
@@ -236,7 +236,7 @@ const isArg = (v: Val): v is Extract<Val, { t: "lit" | "sym" }> => v.t === "lit"
 const toArg = (v: Extract<Val, { t: "lit" | "sym" }>): Arg => (v.t === "lit" ? v.v : { expr: printExpr(v.e).replace(/ /g, "") });
 
 function fold(op: string, a: number, b: number, line: number): number {
-  if ((op === "/" && b === 0) || (op === "%" && (b === 0 || !Number.isFinite(a)))) throw new TextError("delen door 0", line);
+  if ((op === "/" && b === 0) || (op === "%" && (b === 0 || !Number.isFinite(a)))) throw new TextError("division by 0", line);
   return op === "+" ? a + b : op === "-" ? a - b : op === "*" ? a * b : op === "/" ? a / b : a % b;
 }
 
@@ -279,15 +279,15 @@ class Builder {
       if (e.base.t === "name" && !this.env.has(e.base.name)) return { t: "pend", name: e.base.name, attr: e.attr };
       const b = this.value(e.base);
       if (b.t === "pend") {
-        if (b.attr !== null) throw new TextError("een uitgang van een uitgang kan niet", e.line);
+        if (b.attr !== null) throw new TextError("an output of an output is not possible", e.line);
         return { ...b, attr: e.attr };
       }
-      if (b.t !== "node") throw new TextError("alleen een box met meerdere uitgangen heeft .naam of [nummer]", e.line);
+      if (b.t !== "node") throw new TextError("only a box with several outputs has .name or [number]", e.line);
       return { t: "out", u: b.u, o: this.outlet(b.u, e.attr, e.line) };
     }
     if (e.t === "call") {
       if (!isCall(e, "in")) return { t: "node", u: this.call(e) };
-      if (!this.ports) throw new TextError("in(n) kan alleen in een box met meerdere nodes of de code van een module", e.line);
+      if (!this.ports) throw new TextError("in(n) only works in a box with several nodes or in the code of a module", e.line);
       return { t: "node", u: this.inlet(portOf(e)!, e.line) };
     }
     const vals = e.operands.map((o) => this.value(o)), [a, b] = vals;
@@ -301,25 +301,25 @@ class Builder {
   private outlet(uid: Uid, attr: Attr, line: number): number {
     const n = this.g.node(uid), spec = typeOf(n), k = nOutletsOf(n, spec), names = spec.outs.map((o) => o.name);
     if (typeof attr === "number") {
-      if (attr >= k) throw new TextError(`${textName(spec)} heeft ${k} uitgang(en)`, line);
+      if (attr >= k) throw new TextError(`${textName(spec)} has ${k} output(s)`, line);
       return attr;
     }
     const known = names.filter(Boolean);
-    if (!names.includes(attr)) throw new TextError(`${textName(spec)} heeft geen uitgang '${attr}'${known.length ? ` (wel: ${known.join(", ")})` : ""}`, line);
+    if (!names.includes(attr)) throw new TextError(`${textName(spec)} has no output '${attr}'${known.length ? ` (it has: ${known.join(", ")})` : ""}`, line);
     return names.indexOf(attr);
   }
 
   private call(e: CallAst): number {
     const fn = e.fn.toLowerCase(), spec = FUNCS.get(fn);
-    if (["in", "out", "blk"].includes(fn)) throw new TextError(`${fn}(...) kan hier niet`, e.line);
-    if (!spec) throw new TextError(`onbekende functie '${e.fn}'`, e.line);
+    if (["in", "out", "blk"].includes(fn)) throw new TextError(`${fn}(...) cannot be used here`, e.line);
+    if (!spec) throw new TextError(`unknown function '${e.fn}'`, e.line);
     const pairs = e.args.map((a): Pair => ({ e: a, v: a && this.value(a) })), named = new Map([...e.named].map(([k, a]): [string, Pair] => [k, { e: a, v: this.value(a) }]));
     return this.nodeFrom(spec, pairs, named, e.line);
   }
 
   /** midi.sysexout("abc", , 65, x): tekst, vaste bytes en ingangen door elkaar. */
   private sysexNode(spec: Spec, pairs: Pair[], named: Map<string, Pair>, line: number): number {
-    if (named.size) throw new TextError("midi.sysexout: geen ingangen bij naam", line);
+    if (named.size) throw new TextError("midi.sysexout: no named inputs", line);
     const ins = pairs.filter(({ v }) => !v || (v.t !== "str" && !isArg(v)));
     const args = pairs.map(({ v }): Arg => (v?.t === "str" ? v.s : v && isArg(v) ? toArg(v) : null)), err = macroError(spec, args);
     if (err) throw new TextError(err, line);
@@ -330,35 +330,35 @@ class Builder {
 
   private nodeFrom(spec: Spec, all: Pair[], named: Map<string, Pair>, line: number): number {
     const role = mcRole(spec), tn = textName(spec), { inputs } = spec, strs: string[] = [];
-    if (spec.kind === "sub" || spec.kind === "port") throw new TextError(`${tn} kan niet in een expressie`, line);
+    if (spec.kind === "sub" || spec.kind === "port") throw new TextError(`${tn} cannot be used in an expression`, line);
     if (spec === SYSEX_TEXT) return this.sysexNode(spec, all, named, line);
     for (const { v } of all) { if (v?.t !== "str") break; strs.push(v.s); }
     const pairs = all.slice(strs.length);
-    if (strs.length && !spec.strs.length) throw new TextError(`${tn} heeft geen tekstargumenten`, line);
-    if (pairs.some(({ v }) => v?.t === "str")) throw new TextError(`${tn}: tekst ("...") alleen vooraan`, line);
+    if (strs.length && !spec.strs.length) throw new TextError(`${tn} has no text arguments`, line);
+    if (pairs.some(({ v }) => v?.t === "str")) throw new TextError(`${tn}: text ("...") only at the start`, line);
     let nIn = inputs.length, ins: Pair[], rest: Pair[] = [];
     if (spec === BANK) {                               // bank("seq", 8, a, b): grootte, dan de ingangen (de rest open)
-      if (named.size) throw new TextError("bank: geen ingangen bij naam", line);
+      if (named.size) throw new TextError("bank: no named inputs", line);
       const size = pairs[0]?.v;
       if (size?.t !== "lit" || !isInt(size.v) || size.v < 1 || size.v > BANK_MAX)
-        throw new TextError(`bank: eerst de naam en de grootte (1 t/m ${BANK_MAX}), bijv. bank("seq", 8, a, b)`, line);
+        throw new TextError(`bank: first the name and the size (1 to ${BANK_MAX}), e.g. bank("seq", 8, a, b)`, line);
       nIn = size.v;
-      if (pairs.length - 1 > nIn) throw new TextError(`bank: ${nIn} plekken, maar ${pairs.length - 1} ingangen`, line);
+      if (pairs.length - 1 > nIn) throw new TextError(`bank: ${nIn} slots, but ${pairs.length - 1} inputs`, line);
       ins = pairs.slice(1);
     } else if (role === "combine") {
       nIn = pairs.length;
-      if (nIn < 1 || nIn > 16) throw new TextError(`bus.join: 1 t/m ${MAXCH} ingangen`, line);
+      if (nIn < 1 || nIn > 16) throw new TextError(`bus.join: 1 to ${MAXCH} inputs`, line);
       ins = pairs;
     } else [ins, rest] = [pairs.slice(0, nIn), pairs.slice(nIn)];
     while (ins.length < nIn) ins.push({ e: null, v: null });
     for (const [k, p] of named) {                      // ingangen bij naam
       const i = role === "combine" ? -1 : inputs.findIndex((x) => x.name === k);
-      if (i < 0) throw new TextError(`${tn} heeft geen ingang '${k}'`, line);
-      if (ins[i].v) throw new TextError(`ingang '${k}' staat er twee keer`, line);
+      if (i < 0) throw new TextError(`${tn} has no input '${k}'`, line);
+      if (ins[i].v) throw new TextError(`input '${k}' appears twice`, line);
       ins[i] = p;
     }
     const nums = rest.map(({ v }) => {                 // getallen achter de ingangen: imm en nums, of de kanalen
-      if (!v || !isArg(v)) throw new TextError(`${tn} heeft ${nIn} ingang(en); daarna komen alleen getallen`, line);
+      if (!v || !isArg(v)) throw new TextError(`${tn} has ${nIn} input(s); after those only numbers`, line);
       return toArg(v);
     });
     const lits = new Map<number, Arg>(), consts: { i: number; line: number; val: Arg }[] = [];
@@ -367,7 +367,7 @@ class Builder {
       if (isArg(v)) {
         if (role === null && spec !== BANK && inputs[i].arg) lits.set(i, toArg(v));
         else if (!spec.hidden_inputs) consts.push({ i, line: e!.line, val: toArg(v) });   // een getal op een ingang zonder argument: een const-box
-      } else if (spec.hidden_inputs) throw new TextError(`${tn}: ${inputs[i].name} moet een getal zijn`, line);
+      } else if (spec.hidden_inputs) throw new TextError(`${tn}: ${inputs[i].name} must be a number`, line);
     });
     let args: Arg[] = strs;
     if (role === "combine") args = [nIn];
@@ -375,7 +375,7 @@ class Builder {
     else if (spec === LOOKUP_NODE || role !== null) args = [...strs, ...nums];   // lookup(idx, 4, 5, 8, 3): de waarden achter de ingang
     else {
       const slots = argSlots(spec), last = nums.length ? slots.length : slots.reduce((m, i, k) => (lits.has(i) ? k + 1 : m), 0);
-      if (nums.length > (spec.imm ? 1 : 0) + spec.nums.length) throw new TextError(`${tn}: te veel argumenten`, line);
+      if (nums.length > (spec.imm ? 1 : 0) + spec.nums.length) throw new TextError(`${tn}: too many arguments`, line);
       args = [...strs, ...slots.slice(0, last).map((i) => lits.get(i) ?? null), ...nums];   // null: een lege plek (de ingang houdt zijn pin)
     }
     const uid = this.make(spec, args, line), err = mcArgsError(spec, args);
@@ -397,19 +397,19 @@ class Builder {
     let v = from;
     while (v.t === "pend") {
       const { name, attr } = v;
-      if (seen.has(name)) throw new TextError(`'${name}' verwijst naar zichzelf zonder box ertussen`, line);
+      if (seen.has(name)) throw new TextError(`'${name}' refers to itself without a box in between`, line);
       seen.add(name);
       const b = this.env.get(name);
-      if (!b) throw new TextError(`'${name}' bestaat niet`, line);
+      if (!b) throw new TextError(`'${name}' does not exist`, line);
       if (attr === null) v = b;
       else if (b.t === "node") v = { t: "out", u: b.u, o: this.outlet(b.u, attr, line) };
       else if (b.t === "pend" && b.attr === null) v = { ...b, attr };
-      else throw new TextError(`'${name}' heeft geen uitgang '${attr}'`, line);
+      else throw new TextError(`'${name}' has no output '${attr}'`, line);
     }
     if (v.t === "out") return { src: v.u, out: v.o, fwd: seen.size > 0 };
-    if (v.t !== "node") throw new Error("geen box");
+    if (v.t !== "node") throw new Error("not a box");
     const n = this.g.node(v.u);
-    if (!nOutletsOf(n, typeOf(n))) throw new TextError(`${textName(typeOf(n))} heeft geen uitgang`, line);
+    if (!nOutletsOf(n, typeOf(n))) throw new TextError(`${textName(typeOf(n))} has no output`, line);
     return { src: v.u, out: 0, fwd: seen.size > 0 };
   }
 
@@ -426,7 +426,7 @@ class Builder {
     this.asText(() => {
       if (asWanted()) return;
       g.fixedDelays = new LinkSet(want);
-      if (!asWanted()) throw new TextError("de volgorde van de regels geeft een lus die niet klopt");
+      if (!asWanted()) throw new TextError("the order of the lines gives an invalid loop");
     }, (e) => (e.uid === null ? null : this.lines.get(e.uid) ?? null));
     for (const l of forward) if (kind(l[0]) === "port" || kind(l[1]) === "port") g.fixedDelays.add(l);   // de analyse van de platte graph ziet ze (flatten)
     return g;
@@ -470,40 +470,40 @@ function boxProgram(text: string, loopvars: readonly string[]): Line[] {
       p.next();
       const v = p.expr(), k = isCall(e, "out") ? portOf(e) : null;
       if (e.t === "name") {
-        if (KEYWORDS.has(e.name) || PREFIXES.has(e.name) || loopvars.includes(e.name)) throw new TextError(`'${e.name}' kan geen naam zijn`, line);
+        if (KEYWORDS.has(e.name) || PREFIXES.has(e.name) || loopvars.includes(e.name)) throw new TextError(`'${e.name}' cannot be a name`, line);
         prog.push({ t: "name", to: e.name, e: v });
       } else if (k !== null) prog.push({ t: "out", to: k, e: v });
-      else throw new TextError("links van = staat een naam of out(n)", line);
+      else throw new TextError("left of = goes a name or out(n)", line);
     } else prog.push({ t: "bare", e });
     if (!["nl", "end"].includes(p.peek().kind)) {
       if (prog.length === 1 && prog[0].t === "bare" && e.t === "name")
-        throw new TextError(`schrijf de argumenten tussen haakjes met komma's, bijv. ${e.name}(, 0, 1)`, line);
-      throw new TextError(`na de expressie staat nog '${p.peek().val}'`, line);
+        throw new TextError(`write the arguments between brackets with commas, e.g. ${e.name}(, 0, 1)`, line);
+      throw new TextError(`the expression is followed by '${p.peek().val}'`, line);
     }
   }
-  if (!prog.length) throw new TextError("lege tekst", 1);
+  if (!prog.length) throw new TextError("empty text", 1);
   const [one] = prog;
   if (prog.length === 1 && one.t === "bare" && one.e.t === "name" && !loopvars.includes(one.e.name)) {
     const nm = one.e.name, close = closeMatches(nm.toLowerCase(), [...LOOKUP.keys()].filter((k) => k.includes(".") || /^[A-Za-z_]\w*$/.test(k)));
-    throw new TextError(`onbekende node '${nm}'${close.length ? ` - bedoel je: ${close.join(", ")}?` : ""}`, 1);
+    throw new TextError(`unknown node '${nm}'${close.length ? ` - did you mean: ${close.join(", ")}?` : ""}`, 1);
   }
   const names = prog.flatMap((l) => (l.t === "name" ? [l.to] : [])), dup = names.find((n) => names.indexOf(n) !== names.lastIndexOf(n));
-  if (dup !== undefined) throw new TextError(`'${dup}' krijgt twee keer een waarde`, 1);
+  if (dup !== undefined) throw new TextError(`'${dup}' gets a value twice`, 1);
 
   const calls = (x: Ast): Ast => {
     if (x.t === "name") {
       if (loopvars.includes(x.name) || names.includes(x.name)) return x;
       if (FUNCS.has(x.name.toLowerCase())) return call(x.name, [], undefined, x.line);
-      if (loopvars.length) throw new TextError(`'${x.name}' is geen getal (namen hier: ${loopvars.join(", ")})`, x.line, x.name);
-      throw new TextError(`'${x.name}': geen namen van buiten in een box; laat de plek leeg, dan komt er een pin voor een draad`, x.line, x.name);
+      if (loopvars.length) throw new TextError(`'${x.name}' is not a number (names here: ${loopvars.join(", ")})`, x.line, x.name);
+      throw new TextError(`'${x.name}': no outside names in a box; leave the slot empty and it becomes a pin for a wire`, x.line, x.name);
     }
     const fn = x.t === "call" ? x.fn.toLowerCase() : "", n = x.t === "call" ? portOf(x) : null;
     if (fn === "in") {                                 // in(n): deze plek is ingang n (een lege plek telt door)
-      if (n === null) throw new TextError("in(n): n is het nummer van de ingang (0, 1, ...)", x.line);
+      if (n === null) throw new TextError("in(n): n is the number of the input (0, 1, ...)", x.line);
       return x;
     }
     if (fn === "out") {                                // out(n) lezen: wat er naar uitgang n gaat
-      if (n === null) throw new TextError("out(n): n is het nummer van de uitgang (0, 1, ...)", x.line);
+      if (n === null) throw new TextError("out(n): n is the number of the output (0, 1, ...)", x.line);
       return { t: "name", name: `out(${n + 0})`, line: x.line };
     }
     return mapAst(x, calls);
@@ -519,7 +519,7 @@ const programText = (prog: Line[]): string =>
  *  (EXPR, [expressie]) waarvan exprGraph de inhoud maakt. loopvars: de loopvariabelen op deze plek. Gooit TextError. */
 export function boxFromText(text: string, loopvars: readonly string[] = []): [Spec, Arg[]] {
   const t = text.trim(), sp = LOOKUP.get(t.toLowerCase());
-  if (!t) throw new TextError("lege tekst", 1);
+  if (!t) throw new TextError("empty text", 1);
   if (sp && !sp.internal && sp.kind !== "expr") return [sp, []];       // een naam zonder haakjes: alle ingangen open
   const prog = boxProgram(t, loopvars), [{ e }] = prog;
   if (prog.length > 1 || prog[0].t !== "bare") {       // meerdere regels of out(n)/naam =: altijd een expressiebox
@@ -562,9 +562,9 @@ export function exprGraph(text: string, loopvars: readonly string[] = []): Graph
     if (x.t !== "call") return mapAst(x, fill);
     const fn = x.fn.toLowerCase(), spec = FUNCS.get(fn);
     if (fn === "in") return x;
-    if (fn === "out" || fn === "blk") throw new TextError(`${fn}(...) kan niet in een box`, x.line);
-    if (!spec) throw new TextError(`onbekende functie '${x.fn}'`, x.line);
-    if (!exprOk(spec)) throw new TextError(`${textName(spec)} kan niet in een box met meerdere nodes`, x.line);
+    if (fn === "out" || fn === "blk") throw new TextError(`${fn}(...) cannot be used in a box`, x.line);
+    if (!spec) throw new TextError(`unknown function '${x.fn}'`, x.line);
+    if (!exprOk(spec)) throw new TextError(`${textName(spec)} cannot be used in a box with several nodes`, x.line);
     // een lege plek op een ingang is een pin (niet op een tekstargument, een ingang bij naam of een getal achter de ingangen)
     const firstNum = x.args.findIndex((a) => a?.t !== "str"), nstr = firstNum < 0 ? x.args.length : firstNum, nIn = spec.hidden_inputs ? 0 : spec.inputs.length;
     const args = [...x.args, ...Array<null>(Math.max(0, nstr + nIn - x.args.length)).fill(null)].map((a, i) => {
@@ -580,12 +580,12 @@ export function exprGraph(text: string, loopvars: readonly string[] = []): Graph
   const val = ({ e }: Line): Val => {
     const v = b.value(fill(e));
     if (isArg(v)) return { t: "node", u: b.make(LOOKUP.get("const")!, [toArg(v)], e.line) };
-    if (v.t === "pend") throw new TextError(`'${v.name}' heeft hier (nog) geen waarde: geef het een waarde voor je het leest`, e.line);
-    if (v.t === "str") throw new TextError("geen geldige expressie voor een box", e.line);
+    if (v.t === "pend") throw new TextError(`'${v.name}' has no value here (yet): give it a value before you read it`, e.line);
+    if (v.t === "str") throw new TextError("not a valid expression for a box", e.line);
     return v;
   };
   const put = (j: number, v: Val, line: number) => {
-    if (outs.has(j)) throw new TextError(`uitgang ${j} krijgt twee keer een waarde`, line);
+    if (outs.has(j)) throw new TextError(`output ${j} gets a value twice`, line);
     outs.set(j, v);
     b.env.set(`out(${j})`, v);
   };
@@ -601,9 +601,9 @@ export function exprGraph(text: string, loopvars: readonly string[] = []): Graph
       }
     }
   }
-  if (!outs.size) throw new TextError("de box heeft geen uitgang: schrijf een regel zonder = of out(n) = ...", 1);
+  if (!outs.size) throw new TextError("the box has no output: write a line without = or out(n) = ...", 1);
   const nrs = sorted(outs.keys()), gap = nrs.findIndex((j, k) => j !== k);
-  if (gap >= 0) throw new TextError(`uitgang ${gap} heeft geen waarde`, 1);
+  if (gap >= 0) throw new TextError(`output ${gap} has no value`, 1);
   for (const j of nrs) b.wires.push({ v: outs.get(j)!, dst: b.outletPort(j, 1), slot: 0, line: 1 });
   const g = b.finish();
   for (const [k, u] of b.inlets) g.node(u).pos = [20 * k, 0];

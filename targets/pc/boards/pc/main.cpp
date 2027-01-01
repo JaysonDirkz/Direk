@@ -19,6 +19,22 @@ static float bin[kAudioIn][board::kBlockMax], bout[kAudioOut][board::kBlockMax];
 static uint8_t rx[1024], tx[kTxMax];
 static uint32_t txLen, rate = 48000, block = 48, at;
 
+// MIDI van en naar de browser. Erin: een wachtrij waar hele berichten bij komen; eruit: alles van deze ronde.
+struct BrowserMidi : MidiPort {
+  uint8_t in[4096], out[4096];
+  size_t inLen = 0, inAt = 0, outLen = 0;
+  size_t read(uint8_t* buf, size_t cap) override {
+    const size_t n = inLen - inAt < cap ? inLen - inAt : cap;
+    memcpy(buf, in + inAt, n);
+    inAt += n;
+    if (inAt == inLen) inAt = inLen = 0;
+    return n;
+  }
+  size_t room() override { return sizeof out - outLen; }
+  void write(const uint8_t* buf, size_t n) override { memcpy(out + outLen, buf, n); outLen += n; }
+};
+static BrowserMidi midi;
+
 static bool write(const uint8_t* d, size_t n, void*) {
   if (txLen + n > kTxMax) return false;
   memcpy(tx + txLen, d, n);
@@ -35,6 +51,7 @@ static void setAudio(uint32_t r, uint16_t b) {
 API(pc_init) void pc_init() {
   graph.init((float)rate);
   host.setWriter(write);
+  host.setMidi(&midi);
   host.setAudioModes(setAudio, board::kRates, sizeof board::kRates / sizeof *board::kRates, board::kBlockMin, board::kBlockMax, rate, (uint16_t)block);
   graph.setBoard(board::kJson, sizeof board::kJson - 1);
   host.setAudio(rate, (uint16_t)block);
@@ -53,6 +70,16 @@ API(pc_loop) uint32_t pc_loop(uint32_t ms) {
   txLen = 0;
   host.loop(ms);
   return txLen;
+}
+// MIDI: n bytes op pc_midi_in() gezet (hooguit pc_midi_room()); pc_midi_take() geeft hoeveel er op pc_midi_out() klaarstaat en begint opnieuw
+API(pc_midi_in) uint8_t* pc_midi_in() { return midi.in + midi.inLen; }
+API(pc_midi_room) uint32_t pc_midi_room() { return (uint32_t)(sizeof midi.in - midi.inLen); }
+API(pc_midi_feed) void pc_midi_feed(uint32_t n) { midi.inLen += n; }
+API(pc_midi_out) uint8_t* pc_midi_out() { return midi.out; }
+API(pc_midi_take) uint32_t pc_midi_take() {
+  const uint32_t n = (uint32_t)midi.outLen;
+  midi.outLen = 0;
+  return n;
 }
 // Een blok kostte gemiddeld us microseconden (de browser heeft geen klok die een los blok kan meten)
 API(pc_load) void pc_load(uint32_t us) { graph.stats.max_load_us = us > 65535 ? 65535 : (uint16_t)us; }

@@ -47,7 +47,7 @@ export class Dfu {
         await dfu.idle();
         return dfu;
       }
-      throw new Error("dit apparaat heeft geen flash om te beschrijven");
+      throw new Error("this device has no flash to write to");
     } catch (e) {
       await d.close().catch(() => {});
       throw e;
@@ -59,7 +59,7 @@ export class Dfu {
   private out(request: number, value = 0, data?: Uint8Array) { return this.d.controlTransferOut({ requestType: "class", recipient: "interface", request, value, index: this.itf }, data as BufferSource | undefined); }
   private async status() {
     const { data } = await this.d.controlTransferIn({ requestType: "class", recipient: "interface", request: GETSTATUS, value: 0, index: this.itf }, 6);
-    if (!data || data.byteLength < 6) throw new Error("geen antwoord op GETSTATUS");
+    if (!data || data.byteLength < 6) throw new Error("no answer to GETSTATUS");
     return { status: data.getUint8(0), wait: data.getUint8(1) | (data.getUint8(2) << 8) | (data.getUint8(3) << 16), state: data.getUint8(4) };
   }
   private async idle() {
@@ -68,21 +68,21 @@ export class Dfu {
       if (state === IDLE) return;
       await this.out(state === ERROR ? CLRSTATUS : ABORT);
     }
-    throw new Error("de bootloader is niet klaar om te ontvangen");
+    throw new Error("the bootloader is not ready to receive");
   }
   private async download(block: number, data: Uint8Array) {
     const r = await this.out(DNLOAD, block, data);
-    if (r.status && r.status !== "ok") throw new Error("de bootloader weigert de gegevens");
+    if (r.status && r.status !== "ok") throw new Error("the bootloader refuses the data");
     let s = await this.status();
     for (const end = performance.now() + 30000; s.state === BUSY && performance.now() < end;) { await sleep(s.wait); s = await this.status(); }
-    if (s.state !== DNLOAD_IDLE || s.status) throw new Error(`schrijven mislukt (status ${s.status}, toestand ${s.state})`);
+    if (s.state !== DNLOAD_IDLE || s.status) throw new Error(`writing failed (status ${s.status}, state ${s.state})`);
   }
   private command(code: number, at: number) { return this.download(0, Uint8Array.of(code, at & 255, (at >> 8) & 255, (at >> 16) & 255, at >>> 24)); }
 
   /** Wissen en schrijven vanaf adres `at`, en het programma starten. */
   async write(at: number, body: Uint8Array, progress: (done: number) => void) {
     const end = at + body.length, todo = this.sectors.filter((s) => s.at < end && s.at + s.size > at);
-    if (!todo.length || todo[0].at !== at || todo.at(-1)!.at + todo.at(-1)!.size < end) throw new Error("dit past niet in de flash van dit apparaat");
+    if (!todo.length || todo[0].at !== at || todo.at(-1)!.at + todo.at(-1)!.size < end) throw new Error("this does not fit in the flash of this device");
     const steps = todo.length + Math.ceil(body.length / this.piece);
     let n = 0;
     for (const s of todo) { await this.command(0x41, s.at); progress(++n / steps); }

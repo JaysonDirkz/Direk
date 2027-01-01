@@ -53,7 +53,7 @@ export function minBy<T>(items: Iterable<T>, key: (x: T) => readonly Prim[], sig
     const k = key(x);
     if (bk === undefined || sign * cmpSeq(k, bk) < 0) [best, bk] = [x, k];
   }
-  if (bk === undefined) throw new Error("minBy: leeg");
+  if (bk === undefined) throw new Error("minBy: empty");
   return best as T;
 }
 

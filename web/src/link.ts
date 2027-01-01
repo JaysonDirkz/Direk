@@ -85,7 +85,7 @@ export class Link {
     this.port = p;
     try { await p.open({ baudRate: SPEC.baud, bufferSize: 65536 }); } catch (e) {
       this.port = null;
-      return this.tell(`de poort gaat niet open (is hij in gebruik door een ander programma of tabblad?): ${(e as Error).message}`, true);
+      return this.tell(`the port does not open (is another program or tab using it?): ${(e as Error).message}`, true);
     }
     void this.run(p);
   }
@@ -114,9 +114,9 @@ export class Link {
     await writer?.abort().catch(() => {});             // (bij een poort die weg is, is dit al gebeurd)
     writer?.releaseLock();
     reader?.releaseLock();
-    await p.close().catch((e: Error) => { why ||= `de poort gaat niet dicht: ${e.message}`; });
+    await p.close().catch((e: Error) => { why ||= `the port does not close: ${e.message}`; });
     this.port = null;
-    this.tell(why || "verbroken", this.wanted);
+    this.tell(why || "disconnected", this.wanted);
   }
 
   /** Versturen; klaar als de browser alles heeft doorgegeven. */

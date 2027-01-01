@@ -42,9 +42,9 @@ export class Chrome {
   }
 
   /** Opent url (standaard zonder internet), met `script` in de pagina voordat die begint. */
-  static async start(url: string, script = "", exe = PLACES.find(existsSync), offline = true): Promise<Chrome> {
+  static async start(url: string, script = "", exe = PLACES.find(existsSync), offline = true, flags: string[] = []): Promise<Chrome> {
     if (!exe) throw new Error("geen Chrome of Edge gevonden");
-    const dir = mkdtempSync(join(tmpdir(), "direk-")), p = spawn(exe, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${dir}`, "--no-first-run", "--window-size=1400,900", "about:blank"],
+    const dir = mkdtempSync(join(tmpdir(), "direk-")), p = spawn(exe, ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${dir}`, "--no-first-run", ...flags, "--window-size=1400,900", "about:blank"],
       { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }), c = new Chrome(p, dir);
     let tab: { type: string; targetId: string } | undefined;
     for (const end = Date.now() + 20000; !tab && Date.now() < end;) {      // op een drukke computer is het tabblad er nog niet meteen

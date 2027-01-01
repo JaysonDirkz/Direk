@@ -144,10 +144,10 @@ function readArg(a: unknown, where: string): Arg {
   if (a === null || isStr(a)) return a;
   if (isObj(a)) {
     const expr = get(a, "expr");
-    need(isStr(expr), `${where}: een argument heeft geen "expr"`);
+    need(isStr(expr), `${where}: an argument has no "expr"`);
     return { expr };
   }
-  need(isNum(a), `${where}: argument ${pyRepr(a)} is geen getal of tekst`);
+  need(isNum(a), `${where}: argument ${pyRepr(a)} is not a number or text`);
   return a;
 }
 
@@ -155,15 +155,15 @@ function readArg(a: unknown, where: string): Arg {
 function readOwn(n: Obj, where: string): Pick<NodeDict, "val" | "learn" | "cells"> {
   const out: Pick<NodeDict, "val" | "learn" | "cells"> = {}, val = get(n, "val"), lr = get(n, "learn"), cells = get(n, "cells");
   if (val !== null) {
-    need(isNum(val), `${where}: "val" is geen getal`);
+    need(isNum(val), `${where}: "val" is not a number`);
     out.val = val;
   }
   if (lr !== null) {
-    need(isObj(lr) && isStr(get(lr, "kind")) && isId(get(lr, "ch", 0)) && isId(get(lr, "num", 0)), `${where}: "learn" klopt niet`);
+    need(isObj(lr) && isStr(get(lr, "kind")) && isId(get(lr, "ch", 0)) && isId(get(lr, "num", 0)), `${where}: "learn" is invalid`);
     out.learn = { ...lr } as unknown as NodeDict["learn"];
   }
   if (cells !== null) {                                // een matrix (knobs 3 4): hetzelfde per cel
-    need(Array.isArray(cells) && cells.length <= MAXCH && cells.every(isObj), `${where}: "cells" klopt niet`);
+    need(Array.isArray(cells) && cells.length <= MAXCH && cells.every(isObj), `${where}: "cells" is invalid`);
     out.cells = cells.map((c: Obj) => readOwn({ val: get(c, "val"), learn: get(c, "learn") }, where) as Cell);
   }
   return out;
@@ -190,9 +190,9 @@ const OLD_GRIDS = new Map<string, { kind: string; w: number; h: number; limits: 
 function oldGrid(n: Obj, where: string): [GraphDict, string] {
   const { kind, w, h, limits, hasIn, hasOut } = OLD_GRIDS.get((n.type as string).toLowerCase())!, gap = 8;
   const args = (get(n, "args", []) as unknown[]).map((a) => readArg(a, where)), size = args.slice(0, 2);
-  need(size.every((a) => isNum(a) && a >= 1), `${where}: rijen en kolommen kloppen niet`);
+  need(size.every((a) => isNum(a) && a >= 1), `${where}: rows and columns are invalid`);
   const nums = (size as number[]).map(Math.trunc), [rows, cols] = nums.length > 1 ? nums : [1, nums[0] ?? 4], count = rows * cols;
-  need(count <= MAXCH, `${where}: te veel cellen`);
+  need(count <= MAXCH, `${where}: too many cells`);
   const nodes: NodeDict[] = [], links: number[][] = [], below = 90 + rows * (h + 24), [inl, sp, jo, out] = [1, 2, 3, 4].map((k) => count + k);
   for (let k = 0; k < count; k++) {
     nodes.push({ uid: k + 1, type: kind, args: limits ? args.slice(2, 4) : [], pos: [30 + (k % cols) * (w + gap), 90 + Math.floor(k / cols) * (h + 24)],
@@ -215,15 +215,15 @@ class Decoder {
   constructor(private subs: Obj) {}
 
   graph(g: unknown, where: string): GraphDict {
-    need(isObj(g) && Array.isArray(get(g, "nodes")) && Array.isArray(get(g, "wires")), `${where}: "nodes" of "wires" ontbreekt`);
+    need(isObj(g) && Array.isArray(get(g, "nodes")) && Array.isArray(get(g, "wires")), `${where}: "nodes" or "wires" is missing`);
     const nodes = (g.nodes as unknown[]).map((n) => this.node(n, where)), ids = new Set(nodes.map((n) => n.uid));
-    need(ids.size === nodes.length, `${where}: twee boxes hebben hetzelfde id`);
+    need(ids.size === nodes.length, `${where}: two boxes have the same id`);
     const links: number[][] = [], outlets: number[][] = [], delays: Record<string, number[][]> = { sample: [], block: [] };
     for (const w of g.wires as unknown[]) {
       need(Array.isArray(w) && (w.length === 4 || w.length === 5) && w.slice(0, 4).every((v) => isId(v) && v >= 0)
-        && (w.length === 4 || (isStr(w[4]) && has(delays, w[4]))), `${where}: draad ${pyRepr(w)} klopt niet`);
+        && (w.length === 4 || (isStr(w[4]) && has(delays, w[4]))), `${where}: wire ${pyRepr(w)} is invalid`);
       const [s, o, d, slot] = w as number[];
-      need(ids.has(s) && ids.has(d), `${where}: draad ${pyRepr(w)} gaat naar een box die er niet is`);
+      need(ids.has(s) && ids.has(d), `${where}: wire ${pyRepr(w)} goes to a box that is not there`);
       links.push([s, d, slot]);
       if (o) outlets.push([s, d, slot, o]);
       if (w.length === 5) delays[w[4] as string].push([s, d, slot]);
@@ -234,7 +234,7 @@ class Decoder {
   }
 
   private node(n: unknown, at: string): NodeDict {
-    need(isObj(n) && isId(get(n, "id")) && (n.id as number) > 0 && isStr(get(n, "type")), `${at}: een box zonder "id" of "type"`);
+    need(isObj(n) && isId(get(n, "id")) && (n.id as number) > 0 && isStr(get(n, "type")), `${at}: a box without "id" or "type"`);
     const type = n.type as string, where = `${at}, box ${n.id} (${type})`;
     if (OLD_GRIDS.has(type.toLowerCase())) {
       const [sub, name] = oldGrid(n, where), box = Object.fromEntries(Object.entries(n).filter(([k]) => !["args", "w", "h", "cells", "val", "learn"].includes(k)));
@@ -243,44 +243,44 @@ class Decoder {
       return out;
     }
     const spec = LOOKUP.get(type.toLowerCase()), args = get(n, "args", []), pos = get(n, "pos", [0, 0]);
-    need(spec && !spec.internal, `${where}: deze node bestaat niet`);
-    need(Array.isArray(args), `${where}: "args" is geen lijst`);
-    need(Array.isArray(pos) && pos.length === 2 && pos.every(isNum), `${where}: "pos" klopt niet`);
+    need(spec && !spec.internal, `${where}: this node does not exist`);
+    need(Array.isArray(args), `${where}: "args" is not a list`);
+    need(Array.isArray(pos) && pos.length === 2 && pos.every(isNum), `${where}: "pos" is invalid`);
     const out: NodeDict = { uid: n.id as number, type, args: args.map((a) => readArg(a, where)), pos: [...pos] };
     for (const k of ["w", "h"] as const) {
       const v = get(n, k);
       if (v === null) continue;
-      need(isNum(v) && v > 0, `${where}: "${k}" klopt niet`);
+      need(isNum(v) && v > 0, `${where}: "${k}" is invalid`);
       out[k] = v;
     }
     const flip = get(n, "flip"), rate = get(n, "rate"), params = get(n, "params"), synced = get(n, "synced");
     if (flip !== null) {
-      need(typeof flip === "boolean", `${where}: "flip" is true of false`);
+      need(typeof flip === "boolean", `${where}: "flip" is true or false`);
       out.flip = flip;
     }
     if (get(n, "label") !== null) {
-      need(isStr(n.label), `${where}: "label" is geen tekst`);
+      need(isStr(n.label), `${where}: "label" is not text`);
       out.label = n.label;
     }
     if (get(n, "panel") !== null) {
-      need(Array.isArray(n.panel) && n.panel.length === 2 && n.panel.every(isNum), `${where}: "panel" klopt niet`);
+      need(Array.isArray(n.panel) && n.panel.length === 2 && n.panel.every(isNum), `${where}: "panel" is invalid`);
       out.panel = [...n.panel];
     }
     Object.assign(out, readOwn(n, where));
     if (rate !== null) {
-      need(rate === "block" || rate === "sample", `${where}: "rate" is block of sample`);
+      need(rate === "block" || rate === "sample", `${where}: "rate" is block or sample`);
       out.rate = rate;
     }
     if (!empty(params)) {
-      need(isObj(params), `${where}: "params" klopt niet`);
+      need(isObj(params), `${where}: "params" is invalid`);
       out.params = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, readArg(v, where)]));
     }
     if (synced !== null) {
-      need(isStr(synced), `${where}: "synced" klopt niet`);
+      need(isStr(synced), `${where}: "synced" is invalid`);
       out.synced = synced;
     }
     if (has(n, "sub") || HAS_SUB.includes(spec.kind)) {
-      need(HAS_SUB.includes(spec.kind), `${where}: deze box heeft geen inhoud`);
+      need(HAS_SUB.includes(spec.kind), `${where}: this box cannot have contents`);
       out.sub = this.body(n, spec.kind, args, where);
     }
     return out;
@@ -290,17 +290,17 @@ class Decoder {
     if (has(n, "sub")) return this.graph(n.sub, where);   // de inhoud staat in de box zelf
     if (kind === "expr") {
       const body = isStr(args[0]) ? exprBody(args[0]) : null;
-      need(body, `${where}: de expressie is niet te lezen`);
+      need(body, `${where}: the expression cannot be read`);
       return structuredClone(body);
     }
     const name = args.find(isStr);
-    need(kind === "sub" && name !== undefined && has(this.subs, name), `${where}: de inhoud ontbreekt`);
-    need(!this.open.includes(name), `module ${name} bevat zichzelf`);
+    need(kind === "sub" && name !== undefined && has(this.subs, name), `${where}: the contents are missing`);
+    need(!this.open.includes(name), `module ${name} contains itself`);
     this.open.push(name);
     const body = this.graph(this.subs[name], `module ${name}`);
     this.open.pop();
     const state = get(n, "state", {});
-    need(isObj(state), `${where}: "state" klopt niet`);
+    need(isObj(state), `${where}: "state" is invalid`);
     for (const [path, own] of Object.entries(state)) {
       let g: GraphDict | null | undefined = body, box: NodeDict | undefined;
       for (const i of path.split("/")) {               // een pad naar een box die er niet meer is telt niet
@@ -308,7 +308,7 @@ class Decoder {
         g = box?.sub;
       }
       if (!box) continue;
-      need(isObj(own), `${where}: "state" klopt niet`);
+      need(isObj(own), `${where}: "state" is invalid`);
       setOwn(box, readOwn(own, where));
     }
     return body;
@@ -318,20 +318,20 @@ class Decoder {
 /** Lezen met een nette melding als de patch te diep genest is (de stack is dan vol). */
 function nested<T>(f: () => T): T {
   try { return f(); } catch (e) {
-    if (e instanceof RangeError) throw new PatchFileError("de patch is te diep genest");
+    if (e instanceof RangeError) throw new PatchFileError("the patch is nested too deeply");
     throw e;
   }
 }
 
 /** De dict van een bestand -> een dict zoals Graph.fromDict hem leest (met de instellingen die erin staan). */
 export function decode(f: unknown): GraphDict {
-  need(isObj(f) && get(f, "format") === FORMAT && isId(get(f, "version")), "geen Direk-patch");
+  need(isObj(f) && get(f, "format") === FORMAT && isId(get(f, "version")), "not a Direk patch");
   const version = f.version as number, subs = get(f, "subs", {});
-  need(version <= VERSION, `gemaakt met een nieuwere Direk (bestandsversie ${version}, deze editor kent ${VERSION})`);
-  need(version !== 5, "een patch van voor de MIDI-kanalen 1 t/m 16: zet hem om met tools/convert_patches.py");
-  need(version === VERSION || version === 6, `onbekende bestandsversie ${version}`);
-  need(isObj(subs), "\"subs\" klopt niet");
-  const out = nested(() => new Decoder(subs).graph(f, "de patch"));
+  need(version <= VERSION, `made with a newer Direk (file version ${version}, this editor knows ${VERSION})`);
+  need(version !== 5, "a patch from before MIDI channels 1 to 16: convert it with tools/convert_patches.py");
+  need(version === VERSION || version === 6, `unknown file version ${version}`);
+  need(isObj(subs), "\"subs\" is invalid");
+  const out = nested(() => new Decoder(subs).graph(f, "the patch"));
   const board = get(f, "board");
   if (isStr(board) && board) out.board = board;
   for (const k of SETTINGS) { const v = get(f, k); if (isNum(v)) out[k] = v; }
@@ -343,11 +343,11 @@ export const isPatchText = (text: string): boolean => text.trimStart().startsWit
 
 /** De tekst van een bestand -> een dict zoals Graph.fromDict hem leest. Gooit PatchFileError. */
 export function loads(text: string): GraphDict {
-  need(!text.trimStart().startsWith("#N canvas"), "een oude .pd-patch: zet hem om met tools/convert_patches.py");
+  need(!text.trimStart().startsWith("#N canvas"), "an old .pd patch: convert it with tools/convert_patches.py");
   let f: unknown;
   try { f = nested(() => JSON.parse(text)); } catch (e) {
-    throw e instanceof PatchFileError ? e : new PatchFileError(`geen Direk-patch (${(e as Error).message})`);
+    throw e instanceof PatchFileError ? e : new PatchFileError(`not a Direk patch (${(e as Error).message})`);
   }
-  need(!(isObj(f) && !has(f, "format") && has(f, "nodes")), "een oude .json-patch: zet hem om met tools/convert_patches.py");
+  need(!(isObj(f) && !has(f, "format") && has(f, "nodes")), "an old .json patch: convert it with tools/convert_patches.py");
   return decode(f);
 }

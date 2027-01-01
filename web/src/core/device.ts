@@ -128,7 +128,7 @@ export class Device extends DeviceAdopt {
     const at = this.place(busy, n, fastFirst);
     if (at === null) {
       const [used, cap] = this.memUsage();
-      throw new GraphError(`het geheugen van de MCU is vol: ${what} (${sizeTxt(4 * n)}) past niet (${sizeTxt(used)} van ${sizeTxt(cap)} in gebruik)`, uid);
+      throw new GraphError(`the memory of the device is full: ${what} (${sizeTxt(4 * n)}) does not fit (${sizeTxt(used)} of ${sizeTxt(cap)} in use)`, uid);
     }
     busy.push([at, at + n]);
     return at;
@@ -140,10 +140,10 @@ export class Device extends DeviceAdopt {
     for (const u of real) {
       if (specOf(u).name !== "buffer") continue;
       const args = g.node(u).args, name = args[0] as string, nums = splitArgs(args)[1];
-      if (decl.has(name)) throw new GraphError(`buffer '${name}' is al gedeclareerd`, u);
+      if (decl.has(name)) throw new GraphError(`buffer '${name}' is already declared`, u);
       decl.set(name, { u, size: Math.trunc(nums.length ? nums[0]! : specOf(u).nums[0].default) });
     }
-    if (decl.size > NBUF) throw new GraphError(`maximaal ${NBUF} buffers`);
+    if (decl.size > NBUF) throw new GraphError(`at most ${NBUF} buffers`);
     const names = sorted(decl.keys()), now = new Map<string, Region>();
     for (const [name, { size }] of decl) {
       const prev = s.bufs.get(name);

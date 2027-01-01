@@ -44,7 +44,7 @@ def macro_sub(node, fid=0):
                 items.append(a if a is None else (float(a) if isinstance(a, (int, float)) else 0.0))
         items = items[:SYSEX_MAX] or [None]
         g.add_node("buffer", [name, float(2 * len(items))])
-        so = g.add_node("midi.sysexoutbuf", [name, "verandering"])   # verstuurt als een byte verandert (en de eerste keer)
+        so = g.add_node("midi.sysexoutbuf", [name, "change"])   # verstuurt als een byte verandert (en de eerste keer)
         g.connect(g.add_node("const", [1.0]), so, 0)
         k = 0
         for p, v in enumerate(items):                  # vaste bytes: een keer per blok; ingangen: elke sample (afronden doet de MCU)
@@ -258,7 +258,7 @@ def new_sub(spec):
     """De inhoud van een nieuwe box met een subgraph: leeg, en bij een if de ingang voor de voorwaarde."""
     g = Graph()
     if spec["kind"] == "if":
-        g.add_node("inlet", ["aan", 0.0], (20, 10))
+        g.add_node("inlet", ["on", 0.0], (20, 10))
     return g
 
 
@@ -275,7 +275,7 @@ class Graph:
     def add_node(self, type_name: str, args=None, pos=(0, 0), uid=None) -> int:
         spec = lookup(type_name)
         if spec is None:
-            raise GraphError(f"onbekende node '{type_name}'")
+            raise GraphError(f"unknown node '{type_name}'")
         if uid is None:
             uid = self._next_uid
         self._next_uid = max(self._next_uid, uid + 1)
@@ -303,13 +303,13 @@ class Graph:
 
     def connect(self, src: int, dst: int, slot: int, outlet: int = 0):
         if src not in self.nodes or dst not in self.nodes:
-            raise GraphError("onbekende node")
+            raise GraphError("unknown node")
         if TYPES[self.nodes[src]["type"]]["kind"] == "comment":
-            raise GraphError("commentaar heeft geen uitgang", src)
+            raise GraphError("a comment has no output", src)
         if slot >= n_inputs_of(self.nodes[dst], TYPES[self.nodes[dst]["type"]]):
-            raise GraphError("deze node heeft die ingang niet", dst)
+            raise GraphError("this node does not have that input", dst)
         if outlet >= max(1, n_outlets_of(self.nodes[src], TYPES[self.nodes[src]["type"]])):
-            raise GraphError("deze node heeft die uitgang niet", src)
+            raise GraphError("this node does not have that output", src)
         self.fixed_delays = {l for l in self.fixed_delays if not (l[1] == dst and l[2] == slot)}
         self.block_delays = {l for l in self.block_delays if not (l[1] == dst and l[2] == slot)}
         self.links = [l for l in self.links if not (l[1] == dst and l[2] == slot)]  # een draad per ingang
@@ -345,7 +345,7 @@ class Graph:
         for u in (src, dst):
             sp = TYPES[self.nodes[u]["type"]]
             if sp["kind"] in ("sub", "port", "virtual", "expr", "if") or mc_role(sp) == "chan" or n_outs(sp) > 1:
-                return "blokvertraging kan alleen op een draad tussen twee gewone boxen (geen subpatch, expressiebox, bus of box met meer uitgangen)"
+                return "block delay only works on a wire between two ordinary boxes (no module, expression box, bus or box with more outputs)"
         return ""
 
     def toggle_block_delay(self, link) -> str:
@@ -355,13 +355,13 @@ class Graph:
             return ""
         if link in self.block_delays:
             self.block_delays.discard(link)
-            return "blokvertraging uit"
+            return "block delay off"
         why = self.block_delay_ok(link)
         if why:
             return why
         self.block_delays.add(link)
         self.fixed_delays.discard(link)
-        return "blokvertraging aan: de draad levert de bron van een blok eerder (een lus erdoor rekent per blok)"
+        return "block delay on: the wire delivers the source of one block earlier (a loop through it runs per block)"
 
     # ---- analyse ----------------------------------------------------------
     def analyze(self) -> Analysis:
@@ -420,7 +420,7 @@ class Graph:
             zorder = self._kahn(zs, zedges)
         except GraphError:
             stuck = min(zs)
-            raise GraphError("een lus van alleen z-nodes kan niet; zet er een andere node tussen", stuck)
+            raise GraphError("a loop of only z nodes is not possible; put another node in between", stuck)
         return Analysis(order + zorder, broken)
 
     @staticmethod
@@ -441,7 +441,7 @@ class Graph:
                 if indeg[d] == 0:
                     heapq.heappush(heap, d)
         if len(order) != len(nodes):
-            raise GraphError("lus in de graph")
+            raise GraphError("loop in the graph")
         return order
 
     def resolve_args(self, uid: int):
@@ -460,7 +460,7 @@ class Graph:
                 raise GraphError(err, uid)
             return [to_raw(inp["default"]) for inp in spec["inputs"]], None
         if len(args) > max_args(spec):
-            raise GraphError(f"'{spec['name']}' heeft maar {max_args(spec)} argument(en)", uid)
+            raise GraphError(f"'{spec['name']}' takes only {max_args(spec)} argument(s)", uid)
         strs, args = split_args(args)
         if spec["strs"]:
             err = strs_error(spec, strs)
@@ -477,7 +477,7 @@ class Graph:
             v = args[k] if k < len(args) else spec["imm"]["default"]
             lim = IO[spec["imm"]["io"]]
             if v != int(v) or not 0 <= int(v) < lim:
-                raise GraphError(f"{spec['name']} {spec['imm']['name']}: kies 0..{lim - 1}", uid)
+                raise GraphError(f"{spec['name']} {spec['imm']['name']}: choose 0..{lim - 1}", uid)
             imm = int(v)
             k += 1
         err = count_error(spec, args)
@@ -488,7 +488,7 @@ class Graph:
         for j, d in enumerate(spec["nums"]):
             v = args[k + j] if k + j < len(args) else d["default"]
             if spec["name"] == "buffer" and (v != int(v) or not 1 <= v <= BUF_MAX):
-                raise GraphError(f"buffer: grootte 1 t/m {BUF_MAX}", uid)
+                raise GraphError(f"buffer: size 1 to {BUF_MAX}", uid)
         return raws, imm
 
     # ---- opslaan / laden --------------------------------------------------
@@ -613,7 +613,7 @@ def flatten(root: "Graph", prov=None):
             if TYPES[n["type"]]["kind"] == "param":
                 name = sub_name(n)
                 if name in todo:
-                    raise GraphError(f"twee parameters heten '{name}'", fid(ctx, u))
+                    raise GraphError(f"two parameters are called '{name}'", fid(ctx, u))
                 todo[name] = u
         env = dict(ctx.env)
         while todo:
@@ -628,7 +628,7 @@ def flatten(root: "Graph", prov=None):
                 name, u = next(iter(todo.items()))
                 try:
                     arg_value(ctx.g.nodes[u]["args"][1], dict(env, **{k: 0.0 for k in todo if k != name}))
-                    msg = f"parameter '{name}' gebruikt zichzelf (via andere parameters)"
+                    msg = f"parameter '{name}' uses itself (through other parameters)"
                 except GraphError as e:
                     msg = f"parameter '{name}': {e}"
                 raise GraphError(msg, fid(ctx, u))
@@ -643,7 +643,7 @@ def flatten(root: "Graph", prov=None):
             kind = TYPES[n["type"]]["kind"]
             top = ctx.top if ctx.top is not None else u
             if kind == "if" and not ports_of(n["sub"], "inlet"):
-                raise GraphError("if: [in 0] ontbreekt; dat is de voorwaarde", fid(ctx, u))
+                raise GraphError("if: [in 0] is missing; that is the condition", fid(ctx, u))
             if kind in ("sub", "expr", "loop", "if") and port_problem(n["sub"]):
                 name = sub_name(n) if kind == "sub" else kind
                 raise GraphError(f"{name}: {port_problem(n['sub'])}", fid(ctx, u))
@@ -667,7 +667,7 @@ def flatten(root: "Graph", prov=None):
                 try:
                     build(ctx.children[u])
                 except GraphError as e:                        # een ontbrekende waarde: zeg in welke subpatch
-                    if kind == "sub" and "geen waarde" in str(e) and not str(e).startswith(f"{sub_name(n)}:"):
+                    if kind == "sub" and "no value" in str(e) and not str(e).startswith(f"{sub_name(n)}:"):
                         raise GraphError(f"{sub_name(n)}: {e}", e.uid if e.uid is not None else fid(ctx, u))
                     raise
             elif kind == "loop":                               # uitrollen: een kopie per waarde van de loopvariabele
@@ -675,11 +675,11 @@ def flatten(root: "Graph", prov=None):
                     var = next((a for a in n["args"] if isinstance(a, str)), None)
                     lo, hi = int(arg_value(n["args"][1], ctx.env)), int(arg_value(n["args"][2], ctx.env))
                 except (GraphError, IndexError) as e:
-                    raise GraphError(f"loop: {e}" if isinstance(e, GraphError) else "loop: geef for naam van tot", fid(ctx, u))
+                    raise GraphError(f"loop: {e}" if isinstance(e, GraphError) else "loop: use for name from to", fid(ctx, u))
                 if not var:
-                    raise GraphError("loop: geef de naam van de loopvariabele (for i 0 8)", fid(ctx, u))
+                    raise GraphError("loop: give the name of the loop variable (for i 0 8)", fid(ctx, u))
                 if hi - lo > MAX_LOOP:
-                    raise GraphError(f"loop: hoogstens {MAX_LOOP} keer", fid(ctx, u))
+                    raise GraphError(f"loop: at most {MAX_LOOP} times", fid(ctx, u))
                 copies = []
                 for k in range(lo, max(lo, hi)):
                     c = Ctx(n["sub"], fid(ctx, u) * LOOP_MUL + (k - lo), ctx, u, top, dict(ctx.env, **{var: k}), copies,
@@ -938,7 +938,7 @@ def share_subpatches(root, edited=(), renamed=()) -> list:
         src = next((m for _p, _g, m in walk_patchers(root) if m is not n and m not in renamed_nodes and sub_name(m) == name), None)
         if src is not None and def_key(src["sub"]) != def_key(n["sub"]):
             copy_def(src["sub"], n)
-            msgs.append(f"'{name}' bestond al: deze module heeft nu die inhoud (Ctrl+Z zet alles terug)")
+            msgs.append(f"'{name}' already existed: this module now has that content (Ctrl+Z puts everything back)")
     first, used = {}, {sub_name(m) for _p, _g, m in walk_patchers(root)}
     for _p, _g, m in walk_patchers(root):
         name = sub_name(m)
@@ -955,7 +955,7 @@ def share_subpatches(root, edited=(), renamed=()) -> list:
             used.add(new)
             m["args"] = [new if a == name else a for a in m["args"]]
             first[new] = def_key(m["sub"])
-            msgs.append(f"twee modules heetten '{name}' met een andere inhoud: de tweede heet nu '{new}'")
+            msgs.append(f"two modules were called '{name}' with different content: the second is now called '{new}'")
     return msgs
 
 

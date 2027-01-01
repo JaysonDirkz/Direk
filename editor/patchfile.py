@@ -247,9 +247,9 @@ def _arg(a, where):
     if a is None or isinstance(a, str):
         return a
     if isinstance(a, dict):
-        _need(isinstance(a.get("expr"), str), f"{where}: een argument heeft geen \"expr\"")
+        _need(isinstance(a.get("expr"), str), f"{where}: an argument has no \"expr\"")
         return {"expr": a["expr"]}
-    _need(_is_num(a), f"{where}: argument {a!r} is geen getal of tekst")
+    _need(_is_num(a), f"{where}: argument {a!r} is not a number or text")
     return float(a)
 
 
@@ -257,16 +257,16 @@ def _own(n, where):
     """De stand en MIDI-learn van een box."""
     out = {}
     if n.get("val") is not None:
-        _need(_is_num(n["val"]), f"{where}: \"val\" is geen getal")
+        _need(_is_num(n["val"]), f"{where}: \"val\" is not a number")
         out["val"] = float(n["val"])
     if n.get("learn") is not None:
         lr = n["learn"]
         _need(isinstance(lr, dict) and isinstance(lr.get("kind"), str) and _is_id(lr.get("ch", 0)) and _is_id(lr.get("num", 0)),
-              f"{where}: \"learn\" klopt niet")
+              f"{where}: \"learn\" is invalid")
         out["learn"] = dict(lr)
     if n.get("cells") is not None:                        # een matrix (knobs 3 4): hetzelfde per cel
         _need(isinstance(n["cells"], list) and len(n["cells"]) <= MAXCH and all(isinstance(c, dict) for c in n["cells"]),
-              f"{where}: \"cells\" klopt niet")
+              f"{where}: \"cells\" is invalid")
         out["cells"] = [_own({k: c[k] for k in ("val", "learn") if k in c}, where) for c in n["cells"]]
     return out
 
@@ -282,10 +282,10 @@ def old_grid(n, where):
     """De box van een oude matrix (zoals in het bestand) als subpatch-box: de cellen (nummer 1, 2, ...), bus.split en bus.join."""
     kind, size, limits, has_in, has_out = OLD_GRIDS[n["type"].lower()]
     args = [_arg(a, where) for a in n.get("args", [])]
-    _need(all(_is_num(a) and a >= 1 for a in args[:2]), f"{where}: rijen en kolommen kloppen niet")
+    _need(all(_is_num(a) and a >= 1 for a in args[:2]), f"{where}: rows and columns are invalid")
     rows, cols = ([int(a) for a in args[:2]] if len(args) > 1 else (1, int(args[0])) if args else (1, 4))
     count, gap = rows * cols, 8
-    _need(count <= MAXCH, f"{where}: te veel cellen")
+    _need(count <= MAXCH, f"{where}: too many cells")
     w, h = size
     nodes, links, outlets = [], [], []
     for k in range(count):
@@ -311,16 +311,16 @@ class _Decoder:
 
     def graph(self, g, where):
         _need(isinstance(g, dict) and isinstance(g.get("nodes"), list) and isinstance(g.get("wires"), list),
-              f"{where}: \"nodes\" of \"wires\" ontbreekt")
+              f"{where}: \"nodes\" or \"wires\" is missing")
         nodes = [self.node(n, where) for n in g["nodes"]]
         ids = {n["uid"] for n in nodes}
-        _need(len(ids) == len(nodes), f"{where}: twee boxes hebben hetzelfde id")
+        _need(len(ids) == len(nodes), f"{where}: two boxes have the same id")
         out = {"version": 2, "nodes": nodes, "links": [], "outlets": [], "fixed_delays": [], "block_delays": []}
         for w in g["wires"]:
             _need(isinstance(w, list) and len(w) in (4, 5) and all(_is_id(v) and v >= 0 for v in w[:4]) and
-                  (len(w) == 4 or isinstance(w[4], str) and w[4] in DELAYS), f"{where}: draad {w!r} klopt niet")
+                  (len(w) == 4 or isinstance(w[4], str) and w[4] in DELAYS), f"{where}: wire {w!r} is invalid")
             s, o, d, slot = w[:4]
-            _need(s in ids and d in ids, f"{where}: draad {w!r} gaat naar een box die er niet is")
+            _need(s in ids and d in ids, f"{where}: wire {w!r} goes to a box that is not there")
             out["links"].append([s, d, slot])
             if o:
                 out["outlets"].append([s, d, slot, o])
@@ -334,7 +334,7 @@ class _Decoder:
 
     def node(self, n, where):
         _need(isinstance(n, dict) and _is_id(n.get("id")) and n["id"] > 0 and isinstance(n.get("type"), str),
-              f"{where}: een box zonder \"id\" of \"type\"")
+              f"{where}: a box without \"id\" or \"type\"")
         where = f"{where}, box {n['id']} ({n['type']})"
         if n["type"].lower() in OLD_GRIDS:
             sub, name = old_grid(n, where)
@@ -343,30 +343,30 @@ class _Decoder:
             _set_own(out, _own(n, where))
             return out
         spec = LOOKUP.get(n["type"].lower())
-        _need(spec is not None and not spec.get("internal"), f"{where}: deze node bestaat niet")
+        _need(spec is not None and not spec.get("internal"), f"{where}: this node does not exist")
         args, pos = n.get("args", []), n.get("pos", [0, 0])
-        _need(isinstance(args, list), f"{where}: \"args\" is geen lijst")
-        _need(isinstance(pos, list) and len(pos) == 2 and all(map(_is_num, pos)), f"{where}: \"pos\" klopt niet")
+        _need(isinstance(args, list), f"{where}: \"args\" is not a list")
+        _need(isinstance(pos, list) and len(pos) == 2 and all(map(_is_num, pos)), f"{where}: \"pos\" is invalid")
         out = {"uid": n["id"], "type": n["type"], "args": [_arg(a, where) for a in args], "pos": [float(v) for v in pos]}
         for k in ("w", "h"):
             if n.get(k) is not None:
-                _need(_is_num(n[k]) and n[k] > 0, f"{where}: \"{k}\" klopt niet")
+                _need(_is_num(n[k]) and n[k] > 0, f"{where}: \"{k}\" is invalid")
                 out[k] = float(n[k])
         if n.get("flip") is not None:
-            _need(isinstance(n["flip"], bool), f"{where}: \"flip\" is true of false")
+            _need(isinstance(n["flip"], bool), f"{where}: \"flip\" is true or false")
             out["flip"] = n["flip"]
         out.update(_own(n, where))
         if n.get("rate") is not None:
-            _need(n["rate"] in RATES, f"{where}: \"rate\" is block of sample")
+            _need(n["rate"] in RATES, f"{where}: \"rate\" is block or sample")
             out["rate"] = n["rate"]
         if n.get("params"):
-            _need(isinstance(n["params"], dict), f"{where}: \"params\" klopt niet")
+            _need(isinstance(n["params"], dict), f"{where}: \"params\" is invalid")
             out["params"] = {k: _arg(v, where) for k, v in n["params"].items()}
         if n.get("synced") is not None:
-            _need(isinstance(n["synced"], str), f"{where}: \"synced\" klopt niet")
+            _need(isinstance(n["synced"], str), f"{where}: \"synced\" is invalid")
             out["synced"] = n["synced"]
         if "sub" in n or spec["kind"] in HAS_SUB:
-            _need(spec["kind"] in HAS_SUB, f"{where}: deze box heeft geen inhoud")
+            _need(spec["kind"] in HAS_SUB, f"{where}: this box cannot have contents")
             out["sub"] = self.body(n, spec["kind"], args, where)
         return out
 
@@ -375,39 +375,39 @@ class _Decoder:
             return self.graph(n["sub"], where)
         if kind == "expr":
             body = _expr_body(args[0]) if args and isinstance(args[0], str) else None
-            _need(body is not None, f"{where}: de expressie is niet te lezen")
+            _need(body is not None, f"{where}: the expression cannot be read")
             return copy.deepcopy(body)
         name = next((a for a in args if isinstance(a, str)), None)
-        _need(kind == "sub" and name in self.subs, f"{where}: de inhoud ontbreekt")
-        _need(name not in self.open, f"subpatch {name} bevat zichzelf")
+        _need(kind == "sub" and name in self.subs, f"{where}: the contents are missing")
+        _need(name not in self.open, f"module {name} contains itself")
         self.open.append(name)
-        body = self.graph(self.subs[name], f"subpatch {name}")
+        body = self.graph(self.subs[name], f"module {name}")
         self.open.pop()
         state = n.get("state", {})
-        _need(isinstance(state, dict), f"{where}: \"state\" klopt niet")
+        _need(isinstance(state, dict), f"{where}: \"state\" is invalid")
         for path, own in state.items():
             g, box = body, None
             for i in path.split("/"):                          # een pad naar een box die er niet meer is telt niet
                 box = next((b for b in (g or {}).get("nodes", []) if str(b["uid"]) == i), None)
                 g = box and box.get("sub")
             if box is not None:
-                _need(isinstance(own, dict), f"{where}: \"state\" klopt niet")
+                _need(isinstance(own, dict), f"{where}: \"state\" is invalid")
                 _set_own(box, _own(own, where))
         return body
 
 
 def decode(f):
     """De dict van een bestand -> een dict zoals Graph.from_dict hem leest (met update_hz als die erin staat)."""
-    _need(isinstance(f, dict) and f.get("format") == FORMAT and _is_id(f.get("version")), "geen Direk-patch")
-    _need(f["version"] <= VERSION, f"gemaakt met een nieuwere Direk (bestandsversie {f['version']}, deze editor kent {VERSION})")
-    _need(f["version"] != 5, "een patch van voor de MIDI-kanalen 1 t/m 16: zet hem om met tools/convert_patches.py")
-    _need(f["version"] in (6, VERSION), f"onbekende bestandsversie {f['version']}")
+    _need(isinstance(f, dict) and f.get("format") == FORMAT and _is_id(f.get("version")), "not a Direk patch")
+    _need(f["version"] <= VERSION, f"made with a newer Direk (file version {f['version']}, this editor knows {VERSION})")
+    _need(f["version"] != 5, "a patch from before MIDI channels 1 to 16: convert it with tools/convert_patches.py")
+    _need(f["version"] in (6, VERSION), f"unknown file version {f['version']}")
     subs = f.get("subs", {})
-    _need(isinstance(subs, dict), "\"subs\" klopt niet")
+    _need(isinstance(subs, dict), "\"subs\" is invalid")
     try:
-        out = _Decoder(subs).graph(f, "de patch")
+        out = _Decoder(subs).graph(f, "the patch")
     except RecursionError:
-        raise PatchFileError("de patch is te diep genest")
+        raise PatchFileError("the patch is nested too deeply")
     if isinstance(f.get("board"), str) and f["board"]:
         out["board"] = f["board"]
     for k in SETTINGS:
@@ -424,15 +424,15 @@ def is_patch_text(text):
 def loads(text):
     """De tekst van een bestand -> een dict zoals Graph.from_dict hem leest. Gooit PatchFileError."""
     if text.lstrip().startswith("#N canvas"):
-        raise PatchFileError("een oude .pd-patch: zet hem om met tools/convert_patches.py")
+        raise PatchFileError("an old .pd patch: convert it with tools/convert_patches.py")
     try:
         f = json.loads(text)
     except ValueError as e:
-        raise PatchFileError(f"geen Direk-patch ({e})")
+        raise PatchFileError(f"not a Direk patch ({e})")
     except RecursionError:
-        raise PatchFileError("de patch is te diep genest")
+        raise PatchFileError("the patch is nested too deeply")
     if isinstance(f, dict) and "format" not in f and "nodes" in f:
-        raise PatchFileError("een oude .json-patch: zet hem om met tools/convert_patches.py")
+        raise PatchFileError("an old .json patch: convert it with tools/convert_patches.py")
     return decode(f)
 
 
@@ -442,4 +442,4 @@ def read(path):
         try:
             return loads(f.read())
         except UnicodeDecodeError:
-            raise PatchFileError("geen Direk-patch (geen tekst)")
+            raise PatchFileError("not a Direk patch (not text)")

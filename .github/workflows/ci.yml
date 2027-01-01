@@ -130,8 +130,11 @@ jobs:
       - name: De pagina
         working-directory: Direk
         run: |
+          git submodule update --init --depth 1 third_party/DaisySP
+          pip install --break-system-packages ziglang==0.17.1
+          python3 tools/build_pc.py build/pc.wasm
           (cd web && npm ci --ignore-scripts)
-          python3 tools/build_web.py --site ../uit --firmware ../firmware/seed.bin --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
+          python3 tools/build_web.py --site ../uit --pc build/pc.wasm --firmware ../firmware/seed.bin --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
       - uses: actions/upload-artifact@v7
         with: { name: website, path: uit }
       - uses: actions/checkout@v7

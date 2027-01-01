@@ -160,18 +160,18 @@ def err(text):
 
 base = '{"format": "direk", "version": 6, "nodes": [%s], "wires": [%s]}'
 A, B = '{"id": 1, "type": "adc"}', '{"id": 2, "type": "dac"}'
-for text_, want in (("", "geen Direk-patch"), ("[]", "geen Direk-patch"), ("{}", "geen Direk-patch"),
+for text_, want in (("", "not a Direk patch"), ("[]", "not a Direk patch"), ("{}", "not a Direk patch"),
                     ("#N canvas 0 50 450 300 12;", "convert_patches"), ('{"version": 2, "nodes": []}', "convert_patches"),
-                    ('{"format": "direk", "version": 8}', "nieuwere Direk"), ('{"format": "direk", "version": 5}', "convert_patches"), ('{"format": "direk", "version": 6}', "ontbreekt"),
-                    (base % ('{"id": 1, "type": "bestaatniet"}', ""), "bestaat niet"), (base % (A + "," + A, ""), "hetzelfde id"),
-                    (base % (A, "[1, 0, 9, 0]"), "die er niet is"), (base % (A + "," + B, '[1, 0, 2]'), "klopt niet"),
-                    (base % (A + "," + B, '[1, 0, 2, 0, "later"]'), "klopt niet"),
+                    ('{"format": "direk", "version": 8}', "newer Direk"), ('{"format": "direk", "version": 5}', "convert_patches"), ('{"format": "direk", "version": 6}', "is missing"),
+                    (base % ('{"id": 1, "type": "bestaatniet"}', ""), "does not exist"), (base % (A + "," + A, ""), "the same id"),
+                    (base % (A, "[1, 0, 9, 0]"), "that is not there"), (base % (A + "," + B, '[1, 0, 2]'), "is invalid"),
+                    (base % (A + "," + B, '[1, 0, 2, 0, "later"]'), "is invalid"),
                     (base % ('{"id": 1, "type": "adc", "pos": [1, "x"]}', ""), "pos"), (base % ('{"id": 1, "type": "adc", "args": [true]}', ""), "argument"),
                     (base % ('{"id": 1, "type": "adc", "args": [NaN]}', ""), "argument"),
-                    (base % ('{"id": 1, "type": "patcher", "args": ["weg"]}', ""), "inhoud ontbreekt"),
-                    (base % ('{"id": 1, "type": "expr", "args": ["wrap("]}', ""), "niet te lezen"),
+                    (base % ('{"id": 1, "type": "patcher", "args": ["weg"]}', ""), "contents are missing"),
+                    (base % ('{"id": 1, "type": "expr", "args": ["wrap("]}', ""), "cannot be read"),
                     ((base % ('{"id": 1, "type": "patcher", "args": ["s"]}', ""))[:-1]
-                     + ', "subs": {"s": {"nodes": [{"id": 1, "type": "patcher", "args": ["s"]}], "wires": []}}}', "bevat zichzelf")):
+                     + ', "subs": {"s": {"nodes": [{"id": 1, "type": "patcher", "args": ["s"]}], "wires": []}}}', "contains itself")):
     e = err(text_)
     check(f"fout: {want}: {text_[:70]}", e is not None and want in e, e)
 other = 0

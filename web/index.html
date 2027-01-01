@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
@@ -43,10 +43,10 @@ canvas { display: block; position: absolute; top: 34px; left: 0; width: 100%; he
 </head>
 <body>
 <div id="bar">
-  <button id="connect">Verbinden</button><button id="pc" title="speel deze patch op deze computer, zonder Daisy" hidden>Deze computer</button><span id="aan" hidden>Verbonden</span><button id="file" class="uitklap">Bestand</button><button id="examples" class="uitklap">Voorbeelden</button><button id="edit" class="uitklap">Bewerken</button><button id="settings" title="bord, samplerate, blokgrootte, USB-audio, bewaren">Daisy</button>
-  <button id="fit" title="alles in beeld (F)">Passend</button><button id="send" title="zet deze patch op de Daisy; daarna gaat elke wijziging er meteen heen" hidden>Naar de Daisy</button>
-  <button id="daisy" title="laat weer zien wat er op de Daisy draait" hidden>Terug naar de Daisy</button>
-  <button id="help" title="F1">Hulp</button><button id="install" title="Direk als app op deze computer: eigen venster, opent ook zonder internet" hidden>Installeren</button><button id="firmware" title="in deze versie van Direk zit nieuwere firmware dan op je Daisy staat" hidden>Installeer nieuwe firmware</button><button id="update" title="er is een nieuwe versie van Direk opgehaald: klik om de pagina te verversen" hidden>Installeer nieuwe app-versie</button><button id="usbuit" title="er zit USB-audio in deze patch, maar de Daisy is nog geen geluidskaart: klik om dat aan te zetten" hidden>USB-audio aanzetten</button><span id="path"></span><span id="status"></span><span id="nieuw" title="nieuwe fouten: klik op de melding" hidden></span><button id="leave" title="de verbinding met de Daisy verbreken" hidden>Verbreken</button>
+  <button id="connect" class="uitklap">Connect</button><span id="aan" hidden></span><button id="file" class="uitklap">File</button><button id="examples" class="uitklap">Examples</button><button id="edit" class="uitklap">Edit</button><button id="settings" title="board, sample rate, block size, audio, saving">Device</button>
+  <button id="fit" title="zoom to fit (F)">Fit</button><button id="send" title="put this patch on the device; after that every change goes there right away" hidden>Send to device</button>
+  <button id="daisy" title="show what is running on the device again" hidden>Back to device</button>
+  <button id="help" title="F1">Help</button><button id="install" title="Direk as an app on this computer: its own window, also opens without internet" hidden>Install</button><button id="firmware" title="this version of Direk contains newer firmware than your Daisy has" hidden>Install new firmware</button><button id="update" title="a new version of Direk has been downloaded: click to refresh the page" hidden>Install new app version</button><button id="usbuit" title="this patch uses USB audio, but the Daisy is not an audio interface yet: click to turn that on" hidden>Turn on USB audio</button><span id="path"></span><span id="status"></span><span id="nieuw" title="new errors: click the message" hidden></span><button id="leave" title="disconnect from the device" hidden>Disconnect</button>
 </div>
 <canvas id="c"></canvas>
 <textarea id="tekst" spellcheck="false" autocomplete="off" hidden></textarea>

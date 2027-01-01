@@ -14,30 +14,44 @@ const SINE = { format: "direk", version: 7, samplerate: 96000, blocksize: 32, no
   { id: 1, type: "knob", args: [0, 1], pos: [40, 40], val: 0.5 }, { id: 2, type: "dsy.osc", args: [440, 0.5], pos: [200, 40] }, { id: 3, type: "*", pos: [200, 200] }, { id: 4, type: "audio.out", args: [0], pos: [200, 300] }],
 wires: [[2, 0, 3, 0], [1, 0, 3, 1], [3, 0, 4, 0]] };
 
+/** audio.in 0 naar buiten; midi.note speelt een toon op kanaal 1, en elke noot gaat naar midi.noteout op kanaal 2. */
+const IN = { format: "direk", version: 7, nodes: [{ id: 1, type: "audio.in", args: [0], pos: [40, 40] }, { id: 2, type: "audio.out", args: [0], pos: [40, 200] }], wires: [[1, 0, 2, 0]] };
+const MIDI = { format: "direk", version: 7, nodes: [
+  { id: 1, type: "midi.note", args: [1], pos: [40, 40] }, { id: 2, type: "midi.noteout", args: [2], pos: [300, 200] }, { id: 3, type: "mtof", pos: [40, 140] }, { id: 4, type: "dsy.osc", args: [null, 0.5], pos: [40, 240] },
+  { id: 5, type: "audio.out", args: [0], pos: [40, 340] }],
+wires: [[1, 1, 3, 0], [3, 0, 4, 0], [4, 0, 5, 0], [1, 1, 2, 0], [1, 0, 2, 1]] };
+/** Nagemaakte MIDI-poorten; midiSent is wat eruit ging. */
+const FAKE = `window.midiSent = []; window.midiAsked = []; window.midiPort = { id: "in1", name: "Toetsen", onmidimessage: null };
+  navigator.requestMIDIAccess = async (o) => { midiAsked.push(!!o.sysex); return { inputs: new Map([["in1", midiPort]]), outputs: new Map(["a", "b"].map((id) => [id, { id, name: "Uit " + id, send: (d) => midiSent.push(id + ":" + [...d]) }])), onstatechange: null }; };
+  window.midiIn = (...d) => midiPort.onmidimessage?.({ data: Uint8Array.from(d) });`;
+
 async function main(page: string, shots?: string) {
-  const b = await Chrome.start(pathToFileURL(resolve(page)).href), js = b.js.bind(b), until = b.until.bind(b);
+  const b = await Chrome.start(pathToFileURL(resolve(page)).href, FAKE, undefined, true, ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]), js = b.js.bind(b), until = b.until.bind(b);
   const status = () => js<string>("document.getElementById('status').textContent"), seen = (id: string) => js<boolean>(`!document.getElementById("${id}").hidden`);
   const open = (text: string, name: string) => js(`direk.openText(${JSON.stringify(text)}, ${JSON.stringify(name)})`);
   const at = (id: string) => js<[number, number]>(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   const click = async (x: number, y: number) => { await b.mouse("Pressed", x, y); await b.mouse("Released", x, y); };      // echt: anders mag er geen geluid
   /** Piek, en toonhoogte (nuldoorgangen), van wat er links uit kwam in de laatste 0,17 s. */
   const hear = async () => {
+    await until("!direk.session.busy && direk.pc.node && direk.pc.ctx.sampleRate === (direk.session.settings.samplerate ?? 48000)");
+    await js("(() => { const { ctx, node } = direk.pc; if (window.aan === node) return; window.aan = node; window.oor = ctx.createAnalyser(); oor.fftSize = 8192; const s = ctx.createChannelSplitter(2); node.connect(s); s.connect(oor, 0); })()");
     await new Promise((r) => setTimeout(r, 400));
     return js<[number, number]>(`(() => { const a = window.oor, v = new Float32Array(8192); a.getFloatTimeDomainData(v); let up = 0; for (let i = 1; i < v.length; i++) up += v[i - 1] < 0 && v[i] >= 0;
-      return [Math.max(...v.map(Math.abs)), (up * 48000) / v.length]; })()`);
+      return [Math.max(...v.map(Math.abs)), (up * direk.pc.ctx.sampleRate) / v.length]; })()`);
   };
   const connect = async () => {
-    await click(...(await at("pc")));
-    const ok = await until("direk.session.live", 10000);
-    await js("(() => { const { ctx, node } = direk.pc; window.oor = ctx.createAnalyser(); oor.fftSize = 8192; const s = ctx.createChannelSplitter(2); node.connect(s); s.connect(oor, 0); })()");
-    return ok;
+    await click(...(await at("connect")));
+    await click(...(await js<[number, number]>(`(() => { const r = document.querySelector('#menu [data-what="target:pc"]').getBoundingClientRect(); return [r.x + 20, r.y + r.height / 2]; })()`)));
+    return until("direk.session.live", 10000);
   };
   try {
-    check("knop Deze computer", await seen("pc"));
+    await click(...(await at("connect")));
+    check("Connect: een lijst van targets", (await js("[...document.querySelectorAll('#menu button')].map((b) => b.textContent + (b.disabled ? ' uit' : '')).join()")) === "DaisyUSB,This computerno hardware needed", await js("document.getElementById('menu').textContent"));
+    await click(...(await at("connect")));
     await open(JSON.stringify(SINE), "toon.direk");
     check("een klik en hij speelt", await connect(), await status());
-    check("de balk zegt het", (await js("document.getElementById('aan').textContent")) === "Speelt op deze computer" && !(await seen("pc")) && !(await seen("connect")), await status());
-    check("48 kHz, wat de patch ook zegt", await js("direk.session.can.rates.join() === '48000' && direk.pc.ctx.sampleRate === 48000"));
+    check("de balk zegt het", (await js("document.getElementById('aan').textContent")) === "This computer" && !(await seen("connect")), await status());
+    check("de samplerate van de patch: 96 kHz", await until("direk.pc.ctx?.sampleRate === 96000 && direk.pc.node"), await js("direk.pc.ctx?.sampleRate"));
     let [peak, hz] = await hear();
     check("een toon van 440 Hz, half volume", Math.abs(peak - 0.25) < 0.01 && Math.abs(hz - 440) < 8, [peak, hz]);
 
@@ -49,22 +63,48 @@ async function main(page: string, shots?: string) {
     [peak] = await hear();
     check("knop dicht: stil", peak < 0.001, [peak, await js("direk.cv.root.nodes.get(1).val")]);
 
+    // ---- een andere samplerate terwijl hij speelt: de stand van de knop blijft ----
+    await js("direk.session.set({ samplerate: 32000 })");
+    check("naar 32 kHz", await until("direk.pc.ctx?.sampleRate === 32000 && direk.pc.node && !direk.session.busy"));
+    [peak] = await hear();
+    check("de kern ging verder waar hij was", peak < 0.001, peak);
+
     // ---- een ander bestand speelt meteen, niets om te bewaren ----
     await open(JSON.stringify({ ...SINE, nodes: SINE.nodes.map((n) => (n.id === 2 ? { ...n, args: [880, 0.5] } : n)) }), "hoger.direk");
     check("ander bestand speelt meteen", await until("direk.session.live"), await status());
     [peak, hz] = await hear();
     check("880 Hz", Math.abs(peak - 0.25) < 0.01 && Math.abs(hz - 880) < 12, [peak, hz]);
     check("niets te bewaren op de computer", await js("direk.session.saved && !direk.session.waiting"));
-    if (shots) writeFileSync(`${shots}/pc.png`, await b.shot());
 
     // ---- verbreken en weer verbinden ----
     await js("window.oudectx = direk.pc.ctx");
     await click(...(await at("leave")));
     check("verbreken: het geluid stopt", await until("oudectx.state === 'closed' && !direk.link.connected && !direk.pc"), await status());
-    check("de knop is terug", await seen("pc"));
+    check("de knop is terug", await seen("connect"));
     check("opnieuw verbinden", await connect(), await status());
     [peak, hz] = await hear();
     check("en hij speelt weer", Math.abs(peak - 0.25) < 0.01 && Math.abs(hz - 880) < 12, [peak, hz]);
+    // ---- audio-ingang en MIDI: pas vragen als de patch ze gebruikt ----
+    check("nog niets gevraagd", (await js("midiAsked.length")) === 0 && !(await js("!!direk.pc.mic")));
+    await open(JSON.stringify(IN), "ingang.direk");
+    check("audio.in: de ingang staat aan", await until("direk.pc.mic"), await status());
+    let most = 0;                                      // (de nagemaakte microfoon piept elke seconde even)
+    for (let k = 0; k < 8 && most < 0.01; k++) most = Math.max(most, (await hear())[0]);
+    check("en is te horen", most > 0.01, most);
+    await open(JSON.stringify(MIDI), "midi.direk");
+    check("midi.note: MIDI staat aan, zonder sysex", (await until("midiPort.onmidimessage")) && (await js("midiAsked.join()")) === "false", await js("midiAsked.join()"));
+    await until("direk.session.live && !direk.session.busy");
+    await js("midiSent.length = 0, midiIn(0x90, 81, 100)");
+    [peak, hz] = await hear();
+    check("noot 81 klinkt als 880 Hz", Math.abs(hz - 880) < 15, [peak, hz]);
+    check("en gaat naar alle MIDI-uitgangen", (await js("midiSent.join(' ')")) === "a:145,81,127 b:145,81,127", await js("midiSent.join(' ')"));
+    await click(...(await at("settings")));
+    const row = (label: string) => `[...document.querySelectorAll("#instellingen label")].find((l) => l.textContent.startsWith("${label}"))`;
+    check("apparaten te kiezen", await until(`!${row("MIDI out")}.hidden && ${row("MIDI out")}.textContent === "MIDI outallnoneUit aUit b" && ${row("Audio in")}.querySelectorAll("option").length > 2`), await js(`${row("MIDI out")}.textContent + ${row("Audio in")}.textContent`));
+    await js(`(() => { const s = ${row("MIDI out")}.querySelector("select"); s.value = "b"; s.onchange(); midiSent.length = 0; midiIn(0x80, 81, 0); midiIn(0x90, 69, 1); })()`);
+    [, hz] = await hear();
+    check("alleen naar de gekozen uitgang", /^b:\S+ b:\S+$/.test(await js("midiSent.join(' ')")) && Math.abs(hz - 440) < 10, [await js("midiSent.join(' ')"), hz]);
+    if (shots) writeFileSync(`${shots}/pc.png`, await b.shot());
     check("geen fouten in de pagina", b.errors.length === 0, b.errors[0]);
   } finally { await b.stop(); }
 }

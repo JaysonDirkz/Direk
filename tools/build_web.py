@@ -91,7 +91,7 @@ def site(out, page):
 
     page = once(page, "worker-src blob:", "worker-src blob: 'self'; manifest-src 'self'; img-src 'self'")
     page = once(page, "<title>", '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><title>')
-    manifest = {"name": "Direk", "short_name": "Direk", "lang": "nl", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1d22",
+    manifest = {"name": "Direk", "short_name": "Direk", "lang": "en", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1d22",
                 "theme_color": "#272a31", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]}
     files = {"index.html": page, "manifest.webmanifest": json.dumps(manifest, indent=1)}
     for name in ("icon.svg", "sw.js"):

@@ -191,7 +191,7 @@ export class Canvas extends Changes {
     if (near || !h || (h.k !== end && h.k !== "box")) return near;
     if (h.k !== "box") return [h.uid, h.slot];
     const b = this.box(h.uid), pin = this.nearest(b, end === "inlet" ? b.ins : b.outs.entries(), px, py);
-    if (!pin && end === "inlet") this.msg = `'${textOf(b.n, b.spec)}' heeft geen ingang`;
+    if (!pin && end === "inlet") this.msg = `'${textOf(b.n, b.spec)}' has no input`;
     return pin && [h.uid, pin[1]];
   }
 
@@ -203,7 +203,7 @@ export class Canvas extends Changes {
     else if (to) {
       const [dst, first] = to, b = this.box(dst), pins = [...b.ins.keys()], after = pins.filter((p) => p >= first), order = sortBy(rw.keys(), (k) => [this.outletAt(rw[k].link[0], rw[k].out)[0], k]);
       order.forEach((k, i) => {
-        if (i >= after.length) { this.msg ||= `'${textOf(b.n, b.spec)}' heeft maar ${pins.length} ingang(en): ${rw.length - i} draad/draden terug`; return; }
+        if (i >= after.length) { this.msg ||= `'${textOf(b.n, b.spec)}' takes only ${pins.length} input(s): ${rw.length - i} wire(s) put back`; return; }
         this.join(rw[k].link[0], dst, after[i], rw[k].out);
         placed.set(k, [rw[k].link[0], dst, after[i]]);
       });
@@ -312,7 +312,7 @@ export class Canvas extends Changes {
     d.copied = true;
     for (const u of uids) this.put(u, ...d.orig.get(u)!);
     if (this.graph.nodes.size + uids.length > this.maxNodes) {
-      this.msg = `niet gekopieerd: maximaal ${this.maxNodes} nodes`;
+      this.msg = `not copied: at most ${this.maxNodes} nodes`;
       this.drag = null;
       return false;
     }
@@ -427,7 +427,7 @@ export class Canvas extends Changes {
         n = this.bridgeOut(uids);
         if (before.length !== this.graph.links.length || before.some((l, k) => cmpSeq(l, this.graph.links[k]))) this.restructure();
       }
-      if (!this.insertIntoLinks(uids) && n) this.msg = `${n} draad/draden doorverbonden`;
+      if (!this.insertIntoLinks(uids) && n) this.msg = `${n} wire(s) connected through`;
     }
     this.settle(uids);                                 // niet op een andere box
   }

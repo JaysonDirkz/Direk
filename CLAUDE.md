@@ -11,6 +11,6 @@ bytecode/protocol en versiebeleid. Wijkt een wijziging daarvan af, werk `DESIGN.
   (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`). Bewerk die twee nooit met de hand.
 - Test lokaal alleen wat je nodig hebt om te weten of je wijziging werkt; CI draait alles bij elke push naar een branch met een pull request (`DESIGN.md`, sectie 6).
 - Werk is pas af als CI slaagt. Voor het flashen: lokaal bouwen, en bij een wijziging in de kern eerst de tests van de kern.
-- Commentaar en meldingen in het Nederlands, commitberichten in het Engels.
+- Alles wat de gebruiker in de app ziet is Engels (ook `shared/nodes.json`, foutmeldingen en voorbeelden); commentaar en documentatie in het Nederlands, commitberichten in het Engels.
 - Commit en push zonder te vragen, op een eigen branch. Nooit rechtstreeks naar `main`, en nooit met force.
 - Samenvoegen met `main` (alleen met een geslaagde CI), flashen en SAVE op de Daisy: eerst vragen.
