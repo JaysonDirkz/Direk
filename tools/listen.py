@@ -428,7 +428,7 @@ class Board:
                     if p:
                         return p
                     self.l.close()
-                except RuntimeError as e:
+                except Exception as e:                                 # de poort komt en gaat nog
                     why = e
             time.sleep(0.3)
         raise RuntimeError(f"de Daisy komt niet terug: {why}")
@@ -587,7 +587,7 @@ def play_daisy(data, sig, out, port, trim=True):
             while pos[0] < len(rec) and s.active and time.monotonic() < end:
                 b.wait("stats", 0.3, seen)
         if pos[0] < len(play):
-            raise RuntimeError(f"de opname stopte na {pos[0] / SR:.1f} s")
+            raise RuntimeError(f"de opname stopte na {pos[0] / SR:.1f} s {flags}; ziet Windows deze geluidskaart voor het eerst, probeer het dan nog eens")
         stats = [e[1] for e in seen if e[0] == "stats"]
         info = {"cpu_procent": round(100 * max([s["max_load_us"] * SR / s["blocksize"] / 1e6 for s in stats] or [0]), 1), "te_laat": sum(s["overruns"] for s in stats),
                 "fouten": [e[1:] for e in seen if e[0] in ("error", "fault")], "opname_haperde": flags}
