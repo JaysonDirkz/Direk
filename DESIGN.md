@@ -421,7 +421,22 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
 - **Limieten** (`limits` in `nodes.json`): 4096 cellen waarvan 2048 boxcellen, programma 16384 bytes, meta 24576 bytes (posities en mc-tabel
   tot byte 8192, daarna de complete patch), 16 buffers.
 
-## 6. Tests (moeten allemaal slagen voor een commit)
+## 6. Tests
+
+Voor een commit draai je wat bij de wijziging hoort. Naar `main` gaat alleen een pull request waarin alles op GitHub slaagt.
+Waarom niet altijd alles: GitHub doet dat al bij elke pull request, en lokaal duurt het ruim tien minuten.
+
+| wat er verandert | wat je draait |
+|---|---|
+| alleen tekst (`.md`) | niets |
+| firmware of bouwregels (`targets/`) | beide borden bouwen (`make libs`, `make`) en `tools/check_memory.py`; bij USB-audio ook `test_usb_audio.py`. Geen test kijkt naar `firmware.mk`: alleen bouwen laat zien of het klopt |
+| alleen de webpagina (`web/`, buiten `web/src/core`) | `test_web.py pagina` |
+| voorbeelden (`examples/`) | `test_examples.py` |
+| kern, compiler (`editor/`, `web/src/core`), protocol of `shared/nodes.json` | alles |
+| meer soorten tegelijk | alles wat erbij hoort |
+| twijfel, of iets wat hier niet staat | alles |
+
+Alle tests:
 
 ```sh
 python3 test/test_daisy.py        # kern tegen float-referenties, protocol, hot-patch, opslaan, dump/adopt (g++ voor de PC)
