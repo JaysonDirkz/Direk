@@ -591,8 +591,8 @@ Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (on
 Het geluid van een patch nakijken, met `pip install numpy sounddevice pyserial`:
 ```sh
 python3 tools/listen.py pc "examples/10 Filters.direk"                       # de kern op de pc: .wav, .png en .json in build/geluid
-python3 tools/listen.py daisy "examples/10 Filters.direk" --in sweep         # de Daisy via USB-audio, vergeleken met de pc
-python3 tools/listen.py kabel                                                # de echte uitgangen: kabels van audio.out 0 en 1 naar audio.in 0 en 1
+python3 tools/listen.py daisy "examples/10 Filters.direk" --poort COM7       # de Daisy via USB-audio, vergeleken met de pc
+python3 tools/listen.py kabel --poort COM7                                   # de echte uitgangen: kabels van audio.out 0 en 1 naar audio.in 0 en 1
 ```
 
 ## Een nodetype toevoegen

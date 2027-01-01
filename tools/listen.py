@@ -7,6 +7,7 @@
     listen.py meet <opname.wav>       alleen meten
     listen.py vergelijk <a> <b>       twee opnames (.wav) op elkaar leggen en het verschil meten
 
+    --poort COM7           voor `daisy` en `kabel`, verplicht: welke Daisy; andere blijven met rust
     --sec 5                hoe lang
     --in sinus:220         signaal op alle ingangen: stil, sinus[:Hz], sweep, ruis, of een .wav (48 kHz)
     --stand volume=0.3     zet een knop of slider (label of nummer van de box); mag vaker
@@ -375,17 +376,23 @@ def used_outputs(data):
 class Board:
     """De verbinding met de Daisy, met een reservekopie van wat er draaide."""
 
-    def __init__(self):
+    def __init__(self, port):
         import link
         self.link = link
-        found = self.ports()
-        if len(found) != 1:
-            raise SystemExit(f"verwacht een Daisy, gevonden: {found or 'geen'}")
-        self.l = link.SerialLink(found[0])
+        found = {p.device: where for p, where in self.daisies()}
+        if port not in found:
+            raise SystemExit(f"geen Daisy op {port}; gevonden: {', '.join(found) or 'geen'}")
+        self.where = found[port]
+        self.l = link.SerialLink(port)
+
+    def daisies(self):
+        """[(poort, USB-aansluiting)]. Niet op serienummer: met USB-audio geeft Windows er soms een verzonnen nummer aan (gezien 2027-01-01). De
+        aansluiting blijft gelijk als de COM-poort na opnieuw aanmelden een ander nummer krijgt."""
+        return [(p, (p.location or "").split(":")[0]) for p in self.link.list_ports.comports() if (p.vid, p.pid) == (0x0483, 0x5740)]
 
     def ports(self):
-        """De poorten van een Daisy. Niet op serienummer: met USB-audio geeft Windows er soms een verzonnen nummer aan (gezien 2027-01-01)."""
-        return [p.device for p in self.link.list_ports.comports() if (p.vid, p.pid) == (0x0483, 0x5740)]
+        """De poort van deze Daisy; een andere, waar misschien iemand mee bezig is, telt niet mee."""
+        return [p.device for p, where in self.daisies() if where and where == self.where]
 
     def wait(self, kind, t=2.0, seen=None):
         end = time.monotonic() + t
@@ -513,6 +520,8 @@ def sound_card(sd, t=12):
         devs = [(k, d) for k, d in enumerate(sd.query_devices()) if d["hostapi"] == api and "Direk" in d["name"]]
         i = [k for k, d in devs if d["max_input_channels"] == USB]
         o = [k for k, d in devs if d["max_output_channels"] == USB]
+        if len(i) > 1 or len(o) > 1:
+            raise RuntimeError("er is meer dan een Daisy met USB-audio; zet die van de andere uit")
         if i and o:
             return i[0], o[0]
         if time.monotonic() > end:
@@ -520,13 +529,13 @@ def sound_card(sd, t=12):
         time.sleep(0.5)
 
 
-def play_daisy(data, sig, out, trim=True):
+def play_daisy(data, sig, out, port, trim=True):
     """Speelt sig (een kanaal voor alles, of 4 naast elkaar) naar de Daisy, zet tijdens de opname de patch erop, en neemt op.
     trim: laat de opname beginnen bij het eerste geluid. -> (4 kanalen, gegevens voor het verslag)"""
     import sounddevice as sd
     graph = Graph.from_dict(data)
     Device().compile(graph)                                            # een fout in de patch: voordat er iets met de Daisy gebeurt
-    b = Board()
+    b = Board(port)
     was, info = None, {}
     try:
         was = b.dump()
@@ -689,9 +698,9 @@ def cable_report(rec, sig, where):
     return out
 
 
-def cable(pair, out):
+def cable(pair, out, port):
     sig, where = cable_signal()
-    rec, info = play_daisy(cable_patch(pair), sig, out, trim=False)
+    rec, info = play_daisy(cable_patch(pair), sig, out, port, trim=False)
     name = f"kabel {pair[0]} {pair[1]}"
     write_wav(out / f"{name} ruw.wav", rec)                            # eerst bewaren: dan is een fout in het meten geen verloren opname
     res = cable_report(rec, sig, where)
@@ -712,6 +721,7 @@ def main():
     ap.add_argument("wat", choices=("pc", "daisy", "kabel", "meet", "vergelijk"))
     ap.add_argument("bestand", nargs="*")
     ap.add_argument("--kanalen", default="0,1")
+    ap.add_argument("--poort")
     ap.add_argument("--sec", type=float, default=5)
     ap.add_argument("--in", dest="signal", default="sinus:220")
     ap.add_argument("--stand", action="append", default=[])
@@ -719,12 +729,14 @@ def main():
     a = ap.parse_args()
     if len(a.bestand) != {"vergelijk": 2, "kabel": 0}.get(a.wat, 1):
         ap.error("vergelijk heeft twee bestanden nodig, kabel geen, de rest een")
+    if a.wat in ("daisy", "kabel") and not a.poort:
+        ap.error("--poort is nodig (bijvoorbeeld COM7): zo raakt hij nooit een Daisy aan waar iemand anders mee bezig is")
     if a.wat == "kabel":
         pair = [int(x) for x in a.kanalen.split(",")]
         if len(pair) != 2 or pair[0] == pair[1]:
             ap.error("--kanalen: twee verschillende nummers, bijvoorbeeld 0,1")
         a.uit.mkdir(parents=True, exist_ok=True)
-        cable(pair, a.uit)
+        cable(pair, a.uit, a.poort)
         return
     if a.wat == "meet":
         for k, c in enumerate(read_wav(a.bestand[0])):
@@ -749,7 +761,7 @@ def main():
     print("kanalen:", ", ".join(f"{k} = {t}" for k, t in enumerate(names.values())))
     got = play_pc(data, sig)
     want = [got[10 + c] for c in names]
-    rec, info = play_daisy(data, sig, a.uit)
+    rec, info = play_daisy(data, sig, a.uit, a.poort)
     rec = [rec[c] for c in names]
     report(f"{name} pc", want, a.uit)
     d = compare([np.clip(w, -1, 32767 / 32768) for w in want], rec)

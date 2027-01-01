@@ -3,6 +3,7 @@
 import json
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import numpy as np
@@ -93,6 +94,14 @@ def main():
     none = listen.cable_report([rec[0], rec[1] * 0, rec[2], rec[3]], sig, where)["kanalen"]
     check("kabel: een kabel los", none[1].get("geen_signaal") and "geen_signaal" not in none[0], none)
     listen.Device().compile(listen.Graph.from_dict(listen.cable_patch((0, 1))))
+
+    port = lambda dev, where, vid=0x0483: types.SimpleNamespace(device=dev, location=where, vid=vid, pid=0x5740)      # noqa: E731
+    b = object.__new__(listen.Board)
+    b.where, seen = "1-4", [port("COM6", "1-1"), port("COM31", "1-4:x.0"), port("COM9", "1-4", 1)]
+    b.link = types.SimpleNamespace(list_ports=types.SimpleNamespace(comports=lambda: seen))
+    check("alleen de gekozen Daisy, ook op een nieuw poortnummer", b.ports() == ["COM31"], b.ports())
+    seen = seen[:1]
+    check("is hij weg, dan niet de andere", b.ports() == [], b.ports())
 
     for f in sorted((ROOT / "examples").glob("*.direk")):
         data = listen.load_patch(f)
