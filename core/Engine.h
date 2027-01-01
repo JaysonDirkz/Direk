@@ -225,7 +225,7 @@ class Engine {
   // Wat een instructie in blokmodus nodig heeft, een keer per stuk uit het programma gehaald (runGen): ingangen (pointer en masker:
   // 0 = vast, ~0 = per sample), uitgangscel, tijdelijke uitgangsbuffer, toestand, extra en de imm-bytes
   struct Hoist { const float* P[9]; uint32_t M[9]; float* D; float* O; float* S; uintptr_t X; uint8_t I[4]; };
-  template <bool B, int V = -1> inline float step(uint8_t op, const DWord* w, uint32_t s, const float* const* in, float* const* out,
+  template <bool B, int V = -1, bool C = false> inline float step(uint8_t op, const DWord* w, uint32_t s, const float* const* in, float* const* out,
                                     const Hoist* H = nullptr);
   template <uint8_t OP, int V> inline void runTiny(float* __restrict o, const DWord* w, uint32_t n, const float* const* in,
                                                    float* const* out, const Hoist* h);

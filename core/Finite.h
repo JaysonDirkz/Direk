@@ -1,25 +1,42 @@
-// Direk: NaN en oneindig niet onthouden. Alleen wat een box bewaart wordt nagekeken, bij elke sample.
+// Direk: NaN en oneindig niet onthouden. Het resultaat is altijd dat van een controle per sample. Een blokkernel bekijkt eerst in een
+// keer zijn hele ingang (finiteAll); is alles goed, dan hoeft zijn lus per sample niets meer na te kijken.
 #pragma once
-#include <float.h>
-#include <math.h>
+#include <stdint.h>
+#include <string.h>
 
-// PROEF: NaN en oneindig nooit onthouden. 0 = geen controle, 1 = naar 0, 2 = phasor, lfo en slide houden hun vorige waarde (z en delay: 0)
+// PROEF: 1 = phasor, lfo en slide houden hun vorige waarde, z, een draad met blokvertraging en delay onthouden 0; 0 = geen controle
 #ifndef DIREK_GUARD
-#define DIREK_GUARD 2
+#define DIREK_GUARD 1
 #endif
 
 namespace direk {
 
+static inline uint32_t floatBits(float x) { uint32_t b; memcpy(&b, &x, 4); return b; }
+static inline bool isFinite(float x) { return (floatBits(x) << 1) < 0xFF000000u; }
 // x, of `other` als x NaN of oneindig is
-static inline float finiteOr(float x, float other) { return fabsf(x) <= FLT_MAX ? x : other; }
-// wat een z, een draad met blokvertraging of een delay onthoudt
-static inline float stored(float x) { return DIREK_GUARD ? finiteOr(x, 0.0f) : x; }
-// De fase (al tussen 0 en 1) en de correctie na een stap: is de stap NaN of oneindig, dan is de fase NaN
-static inline void keepPhase(float& t, float& c, float ph, float c0) {
-  if (DIREK_GUARD == 0) return;
-  const bool good = t <= 1.0f;
-  t = good ? t : (DIREK_GUARD == 2 ? ph : 0.0f);
-  c = good ? c : (DIREK_GUARD == 2 ? c0 : 0.0f);
+static inline float finiteOr(float x, float other) { return !DIREK_GUARD || isFinite(x) ? x : other; }
+
+// Alle n samples onder de grens: kFinite = niet NaN of oneindig, kModest = bovendien |x| < 2^126 (dan is ook het verschil van twee
+// samples eindig). De optelling zet bit 31 zodra de exponent te groot is.
+static constexpr uint32_t kFinite = 0x00800000u, kModest = 0x01000000u;
+#if defined(__GNUC__)
+__attribute__((noinline))                            // een keer in het geheugen; een aanroep per blok is goedkoop
+#endif
+inline bool finiteAll(const float* p, uint32_t n, uint32_t limit = kFinite) {
+  uint32_t bad = 0, s = 0;
+  for (; s + 4 <= n; s += 4) {                       // met de hand uitgerold: gcc doet het hier niet
+    const uint32_t a = floatBits(p[s]), b = floatBits(p[s + 1]), c = floatBits(p[s + 2]), d = floatBits(p[s + 3]);
+    bad |= ((a & 0x7FFFFFFFu) + limit) | ((b & 0x7FFFFFFFu) + limit) | ((c & 0x7FFFFFFFu) + limit) | ((d & 0x7FFFFFFFu) + limit);
+  }
+  for (; s < n; s++) bad |= (floatBits(p[s]) & 0x7FFFFFFFu) + limit;
+  return (bad >> 31) == 0;
+}
+static inline bool isModest(float x) { return (floatBits(x) << 1) < 0xFE000000u; }
+// p zelf als alles eindig is, anders een kopie in tmp met 0 op de foute plekken
+inline const float* finiteIn(const float* p, uint32_t n, float* tmp) {
+  if (!DIREK_GUARD || (n == 1 ? isFinite(*p) : finiteAll(p, n))) return p;
+  for (uint32_t s = 0; s < n; s++) tmp[s] = finiteOr(p[s], 0.0f);
+  return tmp;
 }
 
 }  // namespace direk

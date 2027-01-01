@@ -229,7 +229,7 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
 
 ## Proef: NaN en oneindig niet onthouden
 
-- **Kosten per sample (2027-01-01):** `dxc-mother`, 48 kHz, blok 48, `max_load_us`, mediaan van 6 STATS. `DIREK_GUARD` in `core/Finite.h`: 0 = geen controle, 1 = naar 0, 2 = `phasor`,
+- **Kosten per sample (2027-01-01):** `dxc-mother`, 48 kHz, blok 48, `max_load_us`, mediaan van 6 STATS. `DIREK_GUARD` in `core/Finite.h` (zoals in commit d363748): 0 = geen controle, 1 = naar 0, 2 = `phasor`,
   `lfo` en `slide` houden hun vorige waarde (`z`, draad met blokvertraging en `delay`: altijd 0). Cycli: extra per sample per box tegenover 0.
 
   | patch | firmware 12 | 0 | 1 | 2 | cycli 1 | cycli 2 |
@@ -249,3 +249,7 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
 
   Geen te late blokken. SRAM: 410468 (0), 411580 (1) en 411484 (2) bytes. Firmware 12 en 0 rekenen hetzelfde; hun verschil (hooguit 2 us) is de ruis. De controle is nog niet
   op snelheid geschreven, en de andere boxen met een geheugen (`acc`, de meeste DaisySP-boxen) zitten niet in de proef.
+
+- **Snellere controle (nog niet op de Daisy gemeten):** `DIREK_GUARD` is nu 0 of 1 (1 = `phasor`, `lfo` en `slide` houden hun vorige waarde, de rest 0). De blokkernels kijken eerst
+  hun hele ingang na op de bits (`finiteAll`, 19 instructies per 4 samples) en draaien dan de lus zonder controle; `delay` kijkt achteraf na wat hij schreef als hij dat in dit blok
+  niet terugleest. Het resultaat is dat van een controle per sample. SRAM op `dxc-mother`: 410684 (0) en 412284 (1) bytes.

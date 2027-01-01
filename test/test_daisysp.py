@@ -2,6 +2,7 @@
 Draaien:  python3 test/test_daisysp.py   (DaisySP: $DAISYSP_DIR of de submodule in third_party/)
 """
 import math
+import random
 import struct
 import sys
 import threading
@@ -1186,6 +1187,22 @@ def test_delay_recover(h):
             ok(f"delay, {bad}, lus {lus}: nooit in de lijn, en daarna hersteld", finite(y) and abs(y[-1] - 1) < 1e-4 and not h.errors(), str((y[-1], h.errors())))
 
 
+def test_delay_bad_diff(h):
+    """delay met NaN, oneindig en heel grote getallen op zijn ingang: per blok hetzelfde als sample voor sample, bij elke lengte."""
+    rng = random.Random(7)
+    for time in (1, 20, 47.5, 48, 49, 100):
+        g = Graph(); a = g.add_node("adc", [0]); d = g.add_node("delay", [time, 1.5])
+        g.connect(a, d, 0); g.connect(d, g.add_node("dac", [0]), 0)
+        x = [rng.choice((math.nan, math.inf, -math.inf, 3e38)) if rng.random() < 0.1 else rng.uniform(-1, 1) for _ in range(480)]
+        res = []
+        for step in (48, 1):
+            load(h, Graph()); load(h, g); y = []
+            for i in range(0, len(x), step):
+                h.adc(0, x[i:i + step]); y += h.run(step)[0]
+            res.append(y)
+        ok(f"delay {time} met foute ingang: blok == per sample", all(p == q or (p != p and q != q) for p, q in zip(*res)), str([i for i, (p, q) in enumerate(zip(*res)) if p != q][:5]))
+
+
 def test_varshape_nan():
     """NaN en oneindig op syncfreq van varshape: geen oneindige lus (die zou de Daisy laten hangen), en daarna weer de gewone toon."""
     def patch(h, freq, kind):
@@ -1248,7 +1265,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover):
+        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover, test_delay_bad_diff):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

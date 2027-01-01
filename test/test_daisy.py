@@ -3168,10 +3168,10 @@ def test_rate_force():
        {TYPES[fl.nodes[u]["type"]]["name"] for u in c.ctrl if u in fl.nodes} >= {"phasor", "*"}, str(c.ctrl))
 
 
-def test_block_diff(n_graphs=40):
+def test_block_diff(n_graphs=40, bad=()):
     """Blokuitvoering moet sample voor sample hetzelfde geven als alles per sample (de compiler zonder tmp-ops = een groot
     eiland, zoals voor stap 2). Willekeurige patches met lussen, z, toestand en een buffer die beschreven en gelezen wordt;
-    geen noise (die hangt van de plek in het programma af)."""
+    geen noise (die hangt van de plek in het programma af). bad: waarden die af en toe op de ingangen staan."""
     from compiler import n_inputs_of
     rng = random.Random(1234)
     ops = ["+", "-", "*", "min", "max", "abs", "neg", "slide", "z", "z", "counter", "sah", "wrap", "clip", "phasor", "latch", "read", "write"]
@@ -3200,7 +3200,7 @@ def test_block_diff(n_graphs=40):
         for ch in range(3):
             g.connect(rng.choice(boxes), g.add_node("dac", [ch]), 0)
         outs, progs = [], []
-        adc_vals = [[rng.uniform(-1, 1) for _ in range(5 + ch)] for ch in range(3)]
+        adc_vals = [[rng.choice(bad) if bad and rng.random() < 0.15 else rng.uniform(-1, 1) for _ in range(5 + ch)] for ch in range(3)]
         try:
             for blocks in (True, False):
                 h = Harness7()
@@ -3229,7 +3229,7 @@ def test_block_diff(n_graphs=40):
         same += eq
         if not eq or outs[0][1] or outs[1][1]:
             ok(f"blok == per sample, patch {gi}", False, str((outs[0][1], outs[1][1], [n["type"] for n in g.nodes.values()], g.links, c1.program.hex())))
-    ok(f"blok == per sample: {same} willekeurige patches gelijk ({mixed} met blokken)", same > 0 and mixed > n_graphs // 3, str((same, mixed)))
+    ok(f"blok == per sample{' met ' + str(bad) if bad else ''}: {same} willekeurige patches gelijk ({mixed} met blokken)", same > 0 and mixed > n_graphs // 3, str((same, mixed)))
 
 
 def test_recover(defs=()):
@@ -3284,6 +3284,11 @@ def test_recover(defs=()):
                 ok(f"lus met z, {bad}: herstelt", abs(y[-1] - 1.0) < 1e-5, str(y[-3:]))
             if name == "phasor":
                 ok(f"phasor, {bad}: reset werkt daarna", near(r, still_r, 1e-5, True) and abs(r[0] - good_freq / SR) < 1e-5, str((r[:3], still_r[:3])))
+
+
+def test_block_diff_bad():
+    """Als test_block_diff, met NaN, oneindig en heel grote getallen op de ingangen."""
+    test_block_diff(40, (math.nan, math.inf, -math.inf, 3e38, -3e38))
 
 
 def test_update():
@@ -3378,7 +3383,7 @@ def test_update():
 
 
 def main():
-    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff, test_recover):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff, test_block_diff_bad, test_recover):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001
