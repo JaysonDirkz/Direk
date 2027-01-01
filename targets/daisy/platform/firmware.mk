@@ -49,8 +49,10 @@ include $(SYSTEM_FILES_DIR)/Makefile
 include $(DIREK_DAISY)/flash.mk
 
 # libDaisy zelf kiest -O3; -O2 scheelt 14 kB SRAM (de code draait daar). Eerst schoon: make ziet niet dat alleen de optie anders is.
+# Alleen audio.cpp blijft -O3: die zet elk blok de samples van alle kanalen om, en gcc rolt de lus over de kanalen pas bij -O3 uit.
 .PHONY: libs
 libs:
 	$(MAKE) -C $(LIBDAISY_DIR) clean
+	$(MAKE) -C $(LIBDAISY_DIR) OPT=-O3 build/audio.o
 	$(MAKE) -C $(LIBDAISY_DIR) OPT=-O2
 	$(MAKE) -C $(DAISYSP_DIR)

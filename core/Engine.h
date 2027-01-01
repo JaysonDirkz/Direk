@@ -84,7 +84,7 @@ struct Stats {
 
 class Engine {
  public:
-  union DWord { uintptr_t u; float* p; const uint8_t* b; void* v; };   // een woord van het voorbereide programma (intern; publiek voor de blokkernels)
+  union DWord { uintptr_t u; float* p; void* v; };   // een woord van het voorbereide programma (intern; publiek voor de blokkernels)
   Engine();
 
   // Ook als de samplerate verandert (met de audio stil): buffers worden leeg en de DaisySP-boxen beginnen opnieuw.

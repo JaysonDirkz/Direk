@@ -1313,9 +1313,9 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
 #define IN(k) (B ? (V < 0 ? H->P[k][s & H->M[k]] : (((V >> (k)) & 1) ? H->P[k][s] : H->P[k][0])) : *w[3 + (k)].p)
 #define INP(k) ((float*)(INA(k) & ~(uintptr_t)1))
 #define ST(k) ((B ? H->S : w[-1].p)[k])
-#define EXTRA (w[-2])                                                           // imm-bytes in de bytecode, of het DaisySP-object
+#define EXTRA (w[-2])                                                           // de eerste vier imm-bytes, of het DaisySP-object
 #define XU (B ? H->X : EXTRA.u)
-#define IMM (B ? H->I : EXTRA.b)
+#define IMM (B ? H->I : (const uint8_t*)&EXTRA)
     float v = 0.0f;
     switch (op) {
       case DIREK_ADD: v = IN(0) + IN(1); break;
@@ -1918,7 +1918,7 @@ inline void Engine::runGen(const DWord* w, uint32_t head, uint32_t n, const floa
   h.S = st;
   const bool extra = DIREK_ILEN[OP] > immAt(OP) || OP == DIREK_NOISE;
   if (extra) h.X = w[-2].u;
-  if (extra && OP != DIREK_NOISE) for (uint8_t k = 0; k < 4 && k < DIREK_ILEN[OP] - immAt(OP); k++) h.I[k] = w[-2].b[k];
+  if (extra && OP != DIREK_NOISE) for (uint8_t k = 0; k < 4 && k < DIREK_ILEN[OP] - immAt(OP); k++) h.I[k] = ((const uint8_t*)&w[-2])[k];
   // alleen de laatste sample: een zuiver type dat niemand per sample leest; een write op een vaste plek zonder tijdelijke
   // uitgangsbuffer (in een blok ziet niemand de tussenwaarden: de volgende instructie draait pas na alle samples); midi.sysexoutbuf
   // verandering (doet alleen iets bij de laatste sample)
@@ -2131,7 +2131,7 @@ void Engine::runIsland(const DWord* w, const DWord* const end, const float* cons
 // Zet de (gevalideerde) bytecode van programma `slot` om naar DWords, zodat process() geen adressen meer hoeft uit te rekenen:
 // [extra?][toestand?][kop: op | nummer << 8 | stap << 22 | ob << 30 | eiland << 31][dst][ob][ingang...]. Met extra staat er altijd een
 // toestandsplek (eventueel leeg), zodat extra steeds op w[-2] en toestand op w[-1] staat. Een celadres wordt een float*, de bytes na de
-// celadressen een pointer erheen (imm, buffer-id), en een DaisySP-object een pointer naar het object in de pool.
+// celadressen (imm, buffer-id) staan er zelf in (hooguit vier), en een DaisySP-object een pointer naar het object in de pool.
 // validate() heeft al nageteld dat het in kDecWords past.
 void Engine::decode(uint8_t slot) {
   const uint8_t* p = prog_[slot];
@@ -2162,7 +2162,9 @@ void Engine::decode(uint8_t slot) {
     const uint8_t ob = q[3], obuf = ob & DIREK_OB_NONE;
     DWord* d = w + h;
     if (extra) {
-      d[-2].b = q + immAt(op);
+      // de eerste vier imm-bytes zelf, geen pointer: de bytecode staat in de SDRAM en daar moet de audio niet op wachten
+      d[-2].u = 0;
+      for (uint8_t k = 0; k < 4 && k < DIREK_ILEN[op] - immAt(op); k++) ((uint8_t*)&d[-2])[k] = q[immAt(op) + k];
 #ifdef DIREK_DAISYSP
       if (isDsp(op) || op == DIREK_DELAY_WR) d[-2].v = word(rd24(q + immAt(op)));
 #endif

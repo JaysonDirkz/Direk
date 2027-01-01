@@ -159,3 +159,23 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   Block-rate in sectie 4). Met de echte compiler (protocol 26, bench-modus `forced`: de metro-module met de hand op block-rate,
   verder ongewijzigd): 76692 -> 44007 cycli per blok, 15,9 -> 9,1 % cpu; de metro zelf kost in het blokdeel vrijwel niets (de
   nagebootste versie zonder metro: 44021). Een lege `process()` (uitgangen op 0 en de piekmeters) kost al 12417 cycli (2,5 %).
+
+## Geheugen verplaatst
+
+- **Firmware 7 tegen 9 van de `dxc-mother` (2026-12-31):** bytecode en sectorbuffers in de SDRAM, buffers van USB en editor in RAM_D2, libDaisy met `-O2`.
+  SRAM 487232 -> 408148 bytes (gcc 10.2.1). Gemeten op de Daisy, 48 kHz, blok 48, mediaan van `max_load_us` over 20 s (een blok duurt 1000 us):
+
+  | voorbeeld | 7 | 9 |
+  |---|--:|--:|
+  | 04 Synth | 155 | 164,5 |
+  | 06 Meerstemmig | 459 | 469 |
+  | 07 Drums en sequencer | 201 | 210 |
+  | 09 Effecten | 338,5 | 345 |
+  | 10 Filters | 256 | 266 |
+  | 12 Snaren en ruis | 256,5 | 251 |
+
+  Geen te late blokken, ook niet in 30 minuten of bij 16 t/m 96 kHz met blok 8, 48 en 128 (hoogstens 70 %). Opslaan, 200 patchwissels, MIDI en USB-audio
+  (digitaal heen en terug) gingen goed. De `seed` is niet getest.
+- **Firmware 10:** het verschil is meestal ongeveer even groot, hoe zwaar de patch ook is, dus waarschijnlijk vaste kosten per blok. Twee dingen hersteld:
+  `audio.cpp` van libDaisy weer met `-O3`, en de imm-bytes (buffer, modus) staan nu in `dec_` in plaats van een pointer naar de bytecode, waarvoor de audio
+  op de SDRAM wachtte. Het effect is nog niet op de Daisy gemeten.

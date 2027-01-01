@@ -39,7 +39,7 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     (`DIREK_SDRAM_RESERVE`) min het opslagbeeld, de meta en de bytecode.
 - **Grote tabellen buiten het `Engine`-object** (statisch in `Engine.cpp`, dus een `Engine` per firmware): het voorbereide programma (`dec_`)
   staat met `-DDIREK_DTCM` in het DTCM (`.dtcmram_bss`, niet gewist bij het opstarten; de stack staat daar ook),
-  de meta en de ontvangen bytecode (`prog_`, twee keer 16 kB) met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt ze, de audio leest `dec_`;
+  de meta en de ontvangen bytecode (`prog_`, twee keer 16 kB) met `-DDIREK_POOL_SDRAM` in de SDRAM (alleen de hoofdlus gebruikt ze, de audio leest `dec_`, ook de imm-bytes;
   `init()` wist ze, niet de constructor). Waarom: het SRAM
   zat bijna vol. Gelinkt (`targets/daisy/boards/seed` met DaisySP): SRAM 436648 -> 382248 bytes, DTCM 1572 -> 39804 (met een programma van 4096 bytes). Gemeten op de Daisy (2026-12-25, bs48): echte patches en `phasor` even snel (binnen 1 %), lange ketens van `+` 4 a 5 % trager
   (`add500` 130456 -> 136418 cycli per blok; oorzaak niet uitgezocht). `add1000` kost 53 % cpu: het programma raakt eerder vol dan de cpu.
@@ -47,14 +47,15 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   profilertellers zijn `u16` in het gewone SRAM. `validate()` telt de woorden na (`TOO_BIG`), de compiler ook (`prep_cap`). Gelinkt (`targets/daisy/boards/seed`):
   SRAM 419132, DTCM 91672 bytes, dus 39 kB voor de stack; zonder `-DDIREK_DTCM` past het niet meer in het SRAM. Gemeten: even snel als met 8 kB
   (`add1000` 253902 -> 253006, sequencer 66526 -> 66488 cycli per blok, zelfde uitvoer); `add2000` kost 101 % cpu, dus nu is de cpu de grens.
-  De bytecode naar de SDRAM (2026-12-30) scheelt 33 kB. Gelinkt (gcc 13.2): SRAM `seed` 478800 -> 445648 bytes (91 %), `dxc-mother` 455392 (93 %). Nog niet op de Daisy gemeten.
+  De bytecode naar de SDRAM (2026-12-30) scheelt 33 kB. Gelinkt (gcc 13.2): SRAM `seed` 478800 -> 445648 bytes (91 %), `dxc-mother` 455392 (93 %). Gemeten op de Daisy: zie "Geheugen verplaatst" in `METINGEN.md`.
 - **RAM_D2** (256 kB, `DIREK_D2_BSS` in `targets/daisy/platform/DaisyMemory.h`): buffers van USB-audio en van de editor (`HostBuffers`, en die van
   libDaisy's seriele poort via het linkerscript), die niet elke sample nodig zijn. Wordt bij het opstarten niet gewist, dus alleen
   voor bytes die eerst geschreven worden; tellers en vlaggen blijven in het SRAM.
 - **Sectorbuffers** van `FlashStore` en `Updater` (elk 4 kB) geeft de firmware mee; `DaisyApp` zet ze in de SDRAM. Niet samenvoegen: `FlashStore` bewaart er
   tussen wissen en schrijven iets in, en een update kan daartussen komen.
-- **Bibliotheken:** `make libs` in de map van het bord bouwt libDaisy met `-O2`, niet met zijn eigen `-O3`: de code draait uit het SRAM en is zo 14 kB kleiner
-  (`-Os` scheelt 24 kB, maar dan wordt ook het omzetten van de samples trager gebouwd).
+- **Bibliotheken:** `make libs` in de map van het bord bouwt libDaisy met `-O2`, niet met zijn eigen `-O3`: de code draait uit het SRAM en is zo ruim 10 kB kleiner
+  (`-Os` scheelt meer, maar is trager). Alleen `audio.cpp` blijft `-O3`: die zet elk blok de samples van alle kanalen om, en gcc rolt die lus bij `-O2`
+  niet uit (480 in plaats van 3244 bytes code op de `dxc-mother`).
 - **Adressen:** cellen `u16`; pool-adressen (objecten, buffers) `u24` in woorden. Objecten staan op een even woordadres (8 bytes uitgelijnd).
 - **Budgetten** (afgedwongen door `test/test_daisysp.py`, met `arm-none-eabi-g++`):
   - snel deel van de pool + `sizeof(direk::Engine)` < 128 kB SRAM (gebouwd met `-DDIREK_DTCM`);
