@@ -469,6 +469,8 @@ libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, of er nog 
 een fout, of toeval: `noise` en `dsy.maytrig` loten op de Daisy anders.
 - De kern op de pc moet in blokken van de patch draaien (`RUN 48`, niet 480): het block-rate deel tikt een keer per aanroep van `process()`.
 - De opname gaat via `usb.out`, dus zonder de codec en de echte uitgangen. USB-audio kost zelf ook cpu en geheugen.
+- `kabel` meet de codec wel, met kabels van twee uitgangen naar twee ingangen: sterkte, overspraak, ruis, vervorming, frequentieverloop en vertraging, uitgang en ingang
+  samen. Het signaal dat de Daisy in kwam gaat digitaal mee terug; daaraan is te zien waar de meting zelf ophoudt (ruis -97 dB: 16 bits over USB).
 - Hij stuurt geen SAVE en zet na afloop terug wat er draaide, ook na een fout.
 
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem

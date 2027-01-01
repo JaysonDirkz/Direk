@@ -76,6 +76,24 @@ def main():
         check("wav heen en terug", len(back) == 2 and np.abs(back[0] - sine(440)).max() < 1 / 32768, len(back))
         check("plaatje en metingen", (Path(tmp) / "proef.png").read_bytes()[:4] == b"\x89PNG" and len(json.loads((Path(tmp) / "proef.json").read_text(encoding="utf-8"))["kanalen"]) == 2)
 
+    # kabelproef met een nagemaakte codec: 3 dB zachter, 50 samples later, rechts omgekeerd, overspraak, vervorming, ruis, en laag en DC eruit
+    sig, where = listen.cable_signal()
+    rng = np.random.default_rng(5)
+    wire = lambda x, g: np.roll(g * (x + 0.001 * x ** 2), 50) + rng.normal(0, 1e-4, len(x)) + 0.002      # noqa: E731
+    left, right = sig[:, 0], sig[:, 1]
+    rec = [wire(left + 0.001 * right, 0.7079), wire(right, -0.7079), left, right]
+    rec = [np.concatenate((np.zeros(5000), c, np.zeros(3000))) for c in rec]
+    a, b = listen.cable_report(rec, sig, where)["kanalen"]
+    check("kabel: sterkte, vertraging en richting", abs(a["sterkte_db"] + 3) < 0.05 and abs(a["vertraging_samples"] - 50) < 0.1 and not a["omgekeerd"] and b["omgekeerd"], (a, b))
+    check("kabel: overspraak, ruis en gelijkspanning", abs(a["overspraak_db"] + 60) < 1 and abs(a["ruis_db"] + 80) < 0.5 and abs(a["dc"] - 0.002) < 1e-4, a)
+    check("kabel: vervorming", abs(a["toon"]["-1"]["vervorming_db"] + 67) < 1 and abs(a["toon"]["-6"]["vervorming_db"] + 72) < 1, a["toon"])
+    check("kabel: recht verloop, geen klikken", max(map(abs, a["verloop_db"].values())) < 0.1 and not a["klikken"] and not a["gaten"], a)
+    swap = listen.cable_report([rec[1], rec[0], rec[2], rec[3]], sig, where)["kanalen"]
+    check("kabel: verwisseld", [k["komt_van"] for k in swap] == [1, 0], swap)
+    none = listen.cable_report([rec[0], rec[1] * 0, rec[2], rec[3]], sig, where)["kanalen"]
+    check("kabel: een kabel los", none[1].get("geen_signaal") and "geen_signaal" not in none[0], none)
+    listen.Device().compile(listen.Graph.from_dict(listen.cable_patch((0, 1))))
+
     for f in sorted((ROOT / "examples").glob("*.direk")):
         data = listen.load_patch(f)
         if any(n["type"].startswith("bus.audio") for n in listen.every(data)) or not any(n["type"] in ("audio.out", "usb.out") for n in listen.every(data)):

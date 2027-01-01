@@ -3,16 +3,18 @@
 
     listen.py pc <patch>              de echte kern op de pc (g++ voor de pc; geen Daisy nodig)
     listen.py daisy <patch>           de Daisy, digitaal via USB-audio, en daarna vergelijken met de kern op de pc
+    listen.py kabel                   de echte uitgangen: kabels van audio.out 0 en 1 naar audio.in 0 en 1 van dezelfde Daisy
     listen.py meet <opname.wav>       alleen meten
     listen.py vergelijk <a> <b>       twee opnames (.wav) op elkaar leggen en het verschil meten
 
     --sec 5                hoe lang
     --in sinus:220         signaal op alle ingangen: stil, sinus[:Hz], sweep, ruis, of een .wav (48 kHz)
     --stand volume=0.3     zet een knop of slider (label of nummer van de box); mag vaker
+    --kanalen 0,1          voor `kabel`: welke twee kanalen (uitgang n zit aan ingang n)
     --uit <map>            waar de .wav, .png en .json komen (gewoon build/geluid)
 
 Nodig: numpy, en voor de Daisy ook sounddevice en pyserial. Alleen patches op 48 kHz.
-Op de Daisy worden audio.in en audio.out vervangen door usb.in en usb.out (hooguit 4 om 4): uit de echte uitgangen komt dus niets. Hij stuurt geen
+Op de Daisy worden audio.in en audio.out vervangen door usb.in en usb.out (hooguit 4 om 4): uit de echte uitgangen komt dus niets (bij `kabel` wel: toon en sweep tot -1 dB, dus geen luidsprekers aansluiten). Hij stuurt geen
 SAVE. Toevalsboxen (noise, dsy.maytrig, ...) loten op de Daisy anders dan op de pc; die patches zijn dus nooit helemaal gelijk. Vooraf komt er een reservekopie van wat er draait in de uitvoermap; na afloop start de Daisy opnieuw en gaat terug wat er dan anders is."""
 import argparse
 import hashlib
@@ -518,8 +520,9 @@ def sound_card(sd, t=12):
         time.sleep(0.5)
 
 
-def play_daisy(data, sig, out):
-    """Speelt sig naar de Daisy, zet tijdens de opname de patch erop, en neemt op. -> (4 kanalen, gegevens voor het verslag)"""
+def play_daisy(data, sig, out, trim=True):
+    """Speelt sig (een kanaal voor alles, of 4 naast elkaar) naar de Daisy, zet tijdens de opname de patch erop, en neemt op.
+    trim: laat de opname beginnen bij het eerste geluid. -> (4 kanalen, gegevens voor het verslag)"""
     import sounddevice as sd
     graph = Graph.from_dict(data)
     Device().compile(graph)                                            # een fout in de patch: voordat er iets met de Daisy gebeurt
@@ -538,7 +541,7 @@ def play_daisy(data, sig, out):
         dev_in, dev_out = sound_card(sd)
         lead = SR
         play = np.zeros((lead + len(sig) + SR, USB), np.int16)
-        play[lead:lead + len(sig)] = np.round(sig * 32768).clip(-32768, 32767).astype(np.int16)[:, None]
+        play[lead:lead + len(sig)] = np.round(sig * 32768).clip(-32768, 32767).astype(np.int16).reshape(len(sig), -1)
         rec, pos, sent, flags = np.zeros_like(play), [0], [0], []
 
         def take(data, n, _time, status):
@@ -579,6 +582,8 @@ def play_daisy(data, sig, out):
         stats = [e[1] for e in seen if e[0] == "stats"]
         info = {"cpu_procent": round(100 * max([s["max_load_us"] * SR / s["blocksize"] / 1e6 for s in stats] or [0]), 1), "te_laat": sum(s["overruns"] for s in stats),
                 "fouten": [e[1:] for e in seen if e[0] in ("error", "fault")], "opname_haperde": flags}
+        if not trim:
+            return [c / 32768 for c in rec[started:].T.astype(float)], info
         loud = np.flatnonzero((np.abs(rec[started:].astype(int)) > 4).any(1))      # Windows doet er ruis van een paar stapjes bij
         at = started + (max(0, int(loud[0]) - 48) if len(loud) else 0)
         return [c / 32768 for c in rec[at:at + len(sig)].T.astype(float)], info
@@ -591,18 +596,136 @@ def play_daisy(data, sig, out):
         b.l.close()
 
 
+# ---- laag 3: de echte uitgangen, met een kabel terug naar de ingangen ----------------------------------------------------
+HZ, PART = 997, 48000                                                  # toon van de proef; samples per stuk, met 0,25 s stilte ertussen
+PARTS = ("stil", "links", "rechts", "-20", "-6", "-1", "sweep")
+
+
+def cable_patch(pair):
+    """USB naar de twee uitgangen, de twee ingangen terug, en op usb.out 2 en 3 wat er de Daisy in kwam (de digitale kopie)."""
+    a, b = pair
+    boxes = [("usb.in", 0), ("usb.in", 1), ("audio.out", a), ("audio.out", b), ("audio.in", a), ("audio.in", b), *(("usb.out", k) for k in range(4))]
+    return dict({"version": 2, "nodes": [{"uid": k + 1, "type": t, "args": [c]} for k, (t, c) in enumerate(boxes)],
+                 "links": [[1, 3, 0], [2, 4, 0], [5, 7, 0], [6, 8, 0], [1, 9, 0], [2, 10, 0]]}, **STANDARD)
+
+
+def cable_signal():
+    """-> (signaal van 4 kanalen, {stuk: (begin, lengte)})"""
+    t, rows, where, at = np.arange(PART) / SR, [], {}, 0
+    edge = np.minimum(1, np.minimum(np.arange(PART), np.arange(PART)[::-1]) / 480)       # 10 ms in en uit, anders klikt het
+    tone_, no = np.sin(2 * np.pi * HZ * t) * edge, np.zeros(PART)
+    for name in PARTS:
+        x = {"links": (0.5 * tone_, no), "rechts": (no, 0.5 * tone_), "stil": (no, no)}.get(name)
+        if name == "sweep":
+            x = (test_signal("sweep", 3 * PART) * np.interp(np.arange(3 * PART), [0, 480, 3 * PART - 240, 3 * PART - 1], [0, 1, 1, 0]),) * 2
+        elif x is None:
+            x = (10 ** (float(name) / 20) * tone_,) * 2
+        where[name] = (at, len(x[0]))
+        rows.append(np.pad(np.stack([*x, no[:1].repeat(len(x[0])), no[:1].repeat(len(x[0]))], 1), ((0, SR // 4), (0, 0))))
+        at += len(rows[-1])
+    return np.concatenate(rows), where
+
+
+def sine_quality(x):
+    """(sterkte in dB, vervorming in dB, ruis in dB) van de toon van HZ in het midden van x; vervorming (2e t/m 10e boventoon) en ruis
+    (de rest, 20 Hz tot 20 kHz) tegenover de toon."""
+    n = 32768
+    s = x[(len(x) - n) // 2:][:n]
+    w = 2 * np.pi * np.arange(n) / n
+    w = 0.35875 - 0.48829 * np.cos(w) + 0.14128 * np.cos(2 * w) - 0.01168 * np.cos(3 * w)
+    p = np.abs(np.fft.rfft((s - s.mean()) * w)) ** 2 / (n * np.sum(w * w) / 2)          # opgeteld: het vermogen
+    f = np.arange(len(p)) * SR / n
+    p[(f < 20) | (f > 20000)] = 0
+    near = lambda h: np.abs(f - h * HZ) < 9                            # noqa: E731
+    base, harm = p[near(1)].sum(), sum(p[near(h)].sum() for h in range(2, 11))
+    ratio = lambda v: round(10 * math.log10(max(v / max(base, 1e-20), 1e-14)), 1)       # noqa: E731
+    return round(10 * math.log10(max(2 * base, 1e-14)), 2), ratio(harm), ratio(p.sum() - base - harm)
+
+
+def shift_of(x, y):
+    """Hoeveel samples y later is dan x, op een fractie van een sample, en of hij omgekeerd is (-1)."""
+    n = 1 << (len(x) + len(y)).bit_length()
+    c = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n)
+    k = int(np.abs(c).argmax())
+    a, b, d = (abs(c[(k + j) % n]) for j in (-1, 0, 1))
+    return round((k if k < n // 2 else k - n) + 0.5 * (a - d) / (a - 2 * b + d), 2), int(np.sign(c[k]))
+
+
+def response(x, y):
+    """Frequentieverloop van y tegenover x in dB, ten opzichte van 1 kHz."""
+    n = 1 << len(x).bit_length()
+    f, px, py = np.arange(n // 2 + 1) * SR / n, np.abs(np.fft.rfft(x, n)) ** 2, np.abs(np.fft.rfft(y, n)) ** 2
+    out = {}
+    for hz in (1000, 30, 50, 100, 300, 3000, 10000, 15000, 19000):
+        m = np.abs(np.log2(np.maximum(f, 1e-9) / hz)) < 1 / 12
+        out[hz] = 10 * math.log10(max(py[m].sum(), 1e-20) / px[m].sum())
+    return {str(hz): round(out[hz] - out[1000], 2) for hz in sorted(out)}
+
+
+def cable_report(rec, sig, where):
+    """Alle metingen van de kabelproef uit de 4 opgenomen kanalen."""
+    lag = compare([sig[:, 0]], [rec[2]])["verschoven_samples"]
+    if lag < 0:
+        raise RuntimeError("het begin van de proef ontbreekt in de opname")
+    rec = [np.pad(c[lag:lag + len(sig)], (0, max(0, len(sig) - len(c) + lag))) for c in rec]
+    part = lambda c, name, more=0: rec[c][where[name][0]:where[name][0] + where[name][1] + more]       # noqa: E731
+    solo = [[sine_quality(part(c, name))[0] for name in ("links", "rechts")] for c in (0, 1)]
+    out = {"kanalen": [], "digitaal": {"ruis_db": db(np.std(part(2, "stil"))), "toon": sine_quality(part(2, "-1"))}}
+    for c in (0, 1):
+        src = int(solo[c][1] > solo[c][0])
+        if solo[c][src] < -60:
+            out["kanalen"].append({"geen_signaal": True, "hoogste_db": solo[c][src]})
+            continue
+        silent = part(c, "stil")[4800:]
+        late, sign = shift_of(part(2 + src, "sweep", 4800), part(c, "sweep", 4800))
+        tones = {n: sine_quality(part(c, n)) for n in ("-20", "-6", "-1")}
+        m = [measure(part(c, n)[4800:-4800]) for n in ("-20", "-6", "-1")]
+        out["kanalen"].append({
+            "komt_van": src, "sterkte_db": round(tones["-20"][0] + 20, 2), "omgekeerd": sign < 0, "vertraging_samples": late, "vertraging_ms": round(late / SR * 1000, 3),
+            "overspraak_db": round(solo[c][1 - src] - solo[c][src], 1), "ruis_db": db(np.std(silent)), "dc": round(float(silent.mean()), 5),
+            "toon": {n: {"sterkte_db": q[0], "vervorming_db": q[1], "ruis_db": q[2]} for n, q in tones.items()},
+            "verloop_db": response(part(2 + src, "sweep", 4800), part(c, "sweep", 4800)), "klikken": sum(x["klikken"] for x in m), "gaten": sum(x["gaten"] for x in m),
+            "vastgelopen": sum(x["vastgelopen"] for x in m)})
+    return out
+
+
+def cable(pair, out):
+    sig, where = cable_signal()
+    rec, info = play_daisy(cable_patch(pair), sig, out, trim=False)
+    name = f"kabel {pair[0]} {pair[1]}"
+    write_wav(out / f"{name} ruw.wav", rec)                            # eerst bewaren: dan is een fout in het meten geen verloren opname
+    res = cable_report(rec, sig, where)
+    picture(out / f"{name}.png", rec[:3])
+    (out / f"{name}.json").write_text(json.dumps({**res, **info}, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"{out / name}.png/.json; de digitale kopie zelf: ruis {res['digitaal']['ruis_db']} dB, toon -1 dB (sterkte, vervorming, ruis) {res['digitaal']['toon']}")
+    for c, k in enumerate(res["kanalen"]):
+        print(f"audio.in {pair[c]}:" + (f" geen signaal (hoogste {k['hoogste_db']} dB)" if "geen_signaal" in k else f" komt van audio.out {pair[k['komt_van']]}"))
+        for what, v in k.items():
+            if what not in ("komt_van", "geen_signaal", "hoogste_db"):
+                print(f"   {what}: {v}")
+    print(f"Daisy: cpu {info['cpu_procent']}%, te laat {info['te_laat']}, fouten {info['fouten']}, opname haperde {len(info['opname_haperde'])} keer")
+
+
 # ---- opdrachten ----------------------------------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("wat", choices=("pc", "daisy", "meet", "vergelijk"))
-    ap.add_argument("bestand", nargs="+")
+    ap.add_argument("wat", choices=("pc", "daisy", "kabel", "meet", "vergelijk"))
+    ap.add_argument("bestand", nargs="*")
+    ap.add_argument("--kanalen", default="0,1")
     ap.add_argument("--sec", type=float, default=5)
     ap.add_argument("--in", dest="signal", default="sinus:220")
     ap.add_argument("--stand", action="append", default=[])
     ap.add_argument("--uit", type=Path, default=ROOT / "build" / "geluid")
     a = ap.parse_args()
-    if len(a.bestand) != (2 if a.wat == "vergelijk" else 1):
-        ap.error("vergelijk heeft twee bestanden nodig, de rest een")
+    if len(a.bestand) != {"vergelijk": 2, "kabel": 0}.get(a.wat, 1):
+        ap.error("vergelijk heeft twee bestanden nodig, kabel geen, de rest een")
+    if a.wat == "kabel":
+        pair = [int(x) for x in a.kanalen.split(",")]
+        if len(pair) != 2 or pair[0] == pair[1]:
+            ap.error("--kanalen: twee verschillende nummers, bijvoorbeeld 0,1")
+        a.uit.mkdir(parents=True, exist_ok=True)
+        cable(pair, a.uit)
+        return
     if a.wat == "meet":
         for k, c in enumerate(read_wav(a.bestand[0])):
             show(k, measure(c))
