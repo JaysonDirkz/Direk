@@ -600,7 +600,7 @@ python3 tools/listen.py kabel --poort COM7                                   # d
 ## Een nodetype toevoegen
 1. Regel in `shared/nodes.json` (naam, aliassen, ingangen met standaardwaarde en `arg`, `state`, `imm`, `"targets": ["daisy"]`)
 2. `python3 tools/gen_header.py` en `python3 tools/gen_docs.py`
-3. `case` in `runSample()` in `core/Engine.cpp` en `ref_op7()` in `test/sim7.py`
+3. `case` in `step()` in `core/Engine.cpp` en `ref_op7()` in `test/sim7.py`
 4. Een nieuw nodetype dat geen DaisySP-node is, komt vóór de DaisySP-nodes (die moeten het laatste blok zijn); de nummers erna schuiven op. Patchbestanden
    gebruiken namen, dus die blijven werken, maar het is een protocolwijziging (versie ophogen).
 De editor en de tests pakken het nieuwe type automatisch op.

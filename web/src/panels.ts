@@ -1,7 +1,7 @@
 /** De vensters over de patch: instellingen van de Daisy, de meldingen en de hulp. */
 import type { Pick } from "./pc/port";
 import { argNames, BANK, BOARD, BOARDS, IF, LOOKUP_NODE, SPEC, SYSEX_TEXT, type Spec } from "./core";
-import { DEFAULTS, type Session, type Settings } from "./session";
+import { DEFAULTS, type Session } from "./session";
 
 const BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB: [number, number][] = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
 const OVERLOAD = ["keep computing, with crackles", "silence"], LOG_MAX = 300;
@@ -48,7 +48,7 @@ export interface Computer { can: boolean; on(): boolean; options(what: Pick): [s
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, from: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement, connect?: { parts: HTMLElement[]; can: () => boolean }][], computer: Computer, more: Node[] = []) {
+  constructor(box: HTMLElement, from: HTMLElement, session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement, connect?: { parts: HTMLElement[]; can: () => boolean }][], computer: Computer, more: Node[] = []) {
     super(box, "Device", from, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);

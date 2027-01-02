@@ -7,7 +7,7 @@
 
 namespace direk {
 
-constexpr uint32_t kUsbAudioCh = 8;              // kanalen samen (in + uit): meer past er niet op 48 kHz naast de rest
+constexpr uint32_t kUsbAudioCh = 8;              // kanalen samen (in + uit): meer past er niet op 48 kHz naast de rest. Alleen even aantallen (Windows weigert oneven): usbOk() in core/Engine.h
 
 // Een ring van int16-frames. Een kant schrijft (alleen w), de andere leest (alleen r); w en r tellen door. De lezer begint pas als er
 // `target` frames liggen en houdt het daar in de buurt; na een gat begint hij opnieuw.
@@ -93,9 +93,6 @@ struct UsbClock {
   }
   static float lim(float x) { return x > kMaxPpm ? kMaxPpm : x < -kMaxPpm ? -kMaxPpm : x; }
 };
-
-// Welke indelingen er kunnen: samen precies 8, even aantallen (Windows weigert oneven), of niets
-inline bool usbLayoutOk(uint32_t in, uint32_t out) { return (!in && !out) || (in + out == kUsbAudioCh && !(in & 1)); }
 
 // De interfaces voor audio, vanaf nummer `itf`: besturing, dan per richting een met de stroom. Geeft het aantal bytes (hooguit
 // kUsbAudioDesc); *n = aantal interfaces. ep: het nummer van de endpoints (OUT ep en IN 0x80 | ep). str: naam (string-index).

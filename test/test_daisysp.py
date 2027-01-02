@@ -950,7 +950,6 @@ def test_block_wire(h):
     a = g.add_node("adc", [0]); d = g.add_node("dac", [0]); g.connect(a, d, 0)
     g.toggle_block_delay((a, d, 0))
     dev, c = load(h, g)
-    r1 = dict(dev._s.bw)
     ok("blokdraad uit: melding", g.toggle_block_delay((a, d, 0)) == "block delay off")
     h.send_all(dev.frames(dev.compile(g)))
     ok("blokdraad uit: geen ring meer", not dev._s.bw and not any(n == ZB_WORDS for _a, n in dev.regions()), str(dev.regions()))

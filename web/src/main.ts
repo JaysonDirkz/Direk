@@ -7,7 +7,7 @@ import { Footer } from "./footer";
 import { Hands } from "./hands";
 import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
-import { choice, contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
+import { contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
 import { DaisyPanel, el, Help, Log, usbFor, usbText } from "./panels";
 import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
 import { targetMenu, type Target } from "./targets";
