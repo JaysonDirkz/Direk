@@ -15,5 +15,5 @@ Zoek gericht in `DESIGN.md` en `README.md` (bedieningshulp en de geschiedenis va
 - Test lokaal alleen wat je nodig hebt om te weten of je wijziging werkt; CI draait alles bij elke push naar een branch met een pull request (`DESIGN.md`, sectie 6).
 - Werk is pas af als CI slaagt. Voor het flashen: lokaal bouwen, en bij een wijziging in de kern eerst de tests van de kern.
 - Alles wat de gebruiker in de app ziet is Engels (ook `shared/nodes.json`, foutmeldingen en voorbeelden); commentaar en documentatie in het Nederlands, commitberichten in het Engels.
-- Commit, push en maak een pull request zonder te vragen, op een eigen branch. Nooit rechtstreeks naar `main`, en nooit met force.
-- Samenvoegen met `main` (alleen met een geslaagde CI), flashen en SAVE op de Daisy: eerst vragen.
+- Commit, push, maak een pull request en voeg hem samen zonder te vragen, op een eigen branch en alleen met een geslaagde CI. Nooit rechtstreeks naar `main`, en nooit met force.
+- Flashen, herstarten en SAVE op de Daisy mogen zonder te vragen. Vraag wel eerst wat er op de in- en uitgangen zit, en zet de patch van de gebruiker daarna terug.

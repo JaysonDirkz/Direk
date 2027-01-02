@@ -258,6 +258,24 @@ Gemeten op 2027-01-02 met `tools/listen.py kabel` (digitale kopie via `usb.out`,
 
 Met CRS blijft de afwijking onder 0,03%. `seed` 8 en 9 zijn gebouwd, niet op een Daisy getest.
 
+## Foute bits op de ingangen van de Mother
+
+- **Firmware 18 tegen 19 van de `dxc-mother` (2027-01-02).** Op `audio.in` 2 t/m 9 kwamen losse foute samples binnen, ongeveer een per seconde over de 8 ingangen samen: steeds
+  een bit die 0 was in plaats van 1. Geteld op de Daisy: sprongen boven 0,02 (een foute sample telt meestal als 2), met een toon van 100 Hz op de uitgangen. Opzettelijke tikken telden allemaal mee.
+
+  | stand | 18 | 19 |
+  |---|--:|--:|
+  | 48 kHz, direct na het opstarten | 0 | 0 |
+  | 48 kHz, na een andere samplerate of blokgrootte en terug | 6 tot 16 per 5 s | 0 in 42 s |
+  | 96 kHz | 8 tot 16 per 5 s | 0 in 42 s |
+
+  Er waren twee oorzaken, allebei in de libDaisy-fork. De golfvormen komen van de chip zelf: hij las zijn pinnen 400.000 keer, gevouwen op een frame.
+  - Een SAI die uit en weer aan gaat houdt zijn klokdelers vast. MCLK kwam daarna 20 ns na de dalende flank van SCK op, en na het opstarten 39 ns. De ADC's schuiven hun data mee, tot op het
+    moment van inlezen. De registers van de chip en de codecs waren in beide standen gelijk, en een reset van de ADC's hielp niet. Nu reset `StopDmaTransfer()` het SAI-blok.
+  - Op 96 kHz is er hoe dan ook weinig ruimte: de ADC's laten een bit al een paar ns voor die flank los, ook tussen twee enen. Met snellere flanken op SCK gaat het goed.
+
+  `make` linkt niet opnieuw als alleen de library anders is: gooi na een wijziging in libDaisy `build/main.elf` weg, anders meet je het oude beeld.
+
 ## Proef: NaN en oneindig niet onthouden
 
 - **Kosten per sample (2027-01-01):** `dxc-mother`, 48 kHz, blok 48, `max_load_us`, mediaan van 6 STATS. `DIREK_GUARD` in `core/Finite.h` (zoals in commit d363748): 0 = geen controle, 1 = naar 0, 2 = `phasor`,
