@@ -1258,7 +1258,7 @@ def test_oscbank_pitch():
     fork_ok("oscbank: toonhoogte blijft gelijk aan freq", got and all(y is not None and abs(y - f) <= 6 for f, y in got), str(got))
 
 
-BAD = [math.inf, -math.inf, math.nan]
+BAD = [math.inf, -math.inf, math.nan, 1e38, -1e38, 2.0 ** 24, -2.0 ** 24, 1e7, -48000.0]
 
 
 def run_single(h, x):
