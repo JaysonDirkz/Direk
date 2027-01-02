@@ -48,7 +48,7 @@ export interface Computer { can: boolean; on(): boolean; options(what: Pick): [s
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, from: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement][], computer: Computer, more: Node[] = []) {
+  constructor(box: HTMLElement, from: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement, connect?: { parts: HTMLElement[]; can: () => boolean }][], computer: Computer, more: Node[] = []) {
     super(box, "Device", from, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);
@@ -92,10 +92,10 @@ export class DaisyPanel extends Panel {
     const pcRows = [...box.children].slice(own) as HTMLElement[];
     this.rows.push(() => { for (const r of pcRows) r.hidden = !computer.on(); for (const r of only) r.hidden = computer.on(); });
     head("Versions");
-    for (const [label, title, text, install] of versions) {            // is er een nieuwere, dan staat hier dezelfde knop als in de balk
+    for (const [label, title, text, install, connect] of versions) {            // is er een nieuwere, dan staat hier dezelfde knop als in de balk
       const said = el("span"), bar = install(), b = el("button", { textContent: bar.textContent!, title: bar.title, onclick: () => bar.click() }), both = el("span", { className: "versie" });
-      both.append(said, b);
-      const line = this.row(label, title, both, () => { said.textContent = text(); b.hidden = bar.hidden; });
+      both.append(said, ...(connect?.parts ?? []), b);
+      const line = this.row(label, title, both, () => { said.textContent = text(); b.hidden = bar.hidden; for (const x of connect?.parts ?? []) x.hidden = !connect!.can(); });
       if (label === "Firmware") only.push(line);
     }
     box.append(...more);
