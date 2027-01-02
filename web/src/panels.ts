@@ -53,8 +53,8 @@ export class DaisyPanel extends Panel {
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);
     head("This patch");
-    this.select("Board", "the board this patch is for: it determines the audio channels and pins. This computer plays at once; choosing another board disconnects the device",
-      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard);
+    const board = this.select("Board", "the board this patch is for: it determines the audio channels and pins. Choosing another board than the connected one disconnects it",
+      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).filter((b) => b.id !== "pc" || b === BOARD).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard);
     this.select("Sample rate", "the audio stops for a moment; a higher sample rate costs proportionally more cpu", () => {
       const r = session.can?.rates ?? BOARD.audio.rates; // (wat er al staat blijft te zien, ook als dit bord het niet kan)
       return sorted([...r, now().samplerate]).map((v) => [String(v), `${v / 1000} kHz`]);
@@ -63,7 +63,7 @@ export class DaisyPanel extends Panel {
       const [lo, hi] = session.can?.blocks ?? BOARD.audio.blocks;
       return sorted([...(session.can && !session.can.rates.length ? [] : BLOCKS.filter((b) => b >= lo && b <= hi)), now().blocksize]).map((v) => [String(v), `${v} samples`]);
     }, () => String(now().blocksize), (v) => session.set({ blocksize: Number(v) }));
-    this.select("USB audio", "the Daisy as an audio interface for the computer; it disconnects for a moment when you change this", () => {
+    const usb = this.select("USB audio", "the Daisy as an audio interface for the computer; it disconnects for a moment when you change this", () => {
       const s = now(), some = (session.can ? session.can.flags & 16 : BOARD.features.includes("usb_audio")) ? USB : [[0, 0]];
       const all = some.some(([i, o]) => i === s.usb_in && o === s.usb_out) ? some : [...some, [s.usb_in, s.usb_out]];
       return all.map(([i, o]) => [`${i} ${o}`, usbText(i, o)]);
@@ -71,16 +71,17 @@ export class DaisyPanel extends Panel {
     const hz = el("input", { type: "number", min: "1", max: "100", step: "1" });
     hz.onchange = () => session.set({ update_hz: Math.max(1, Math.min(100, Math.round(Number(hz.value) || DEFAULTS.update_hz))) });
     this.row("Values per second", "how often the device sends the values of meters and number boxes", hz, () => { if (document.activeElement !== hz) hz.value = String(now().update_hz); });
+    this.check("Cpu per box", "how many percent of a block each box costs, shown above the box; measured by sampling, so it varies a little", () => session.profiling, (on) => session.setProfile(on));
+    const device = box.childElementCount;
     head("On the device");
     this.select("When it is too heavy", "what the audio does when a block takes longer to compute than it lasts", () => [...(session.overload === null ? [["", "?"] as [string, string]] : []), ...OVERLOAD.map((t, k): [string, string] => [String(k), t])],
       () => String(session.overload ?? ""), (v) => { if (v) session.setOverload(Number(v)); });
     this.check("Save automatically", "saves the patch on the device when nothing changes for 10 seconds", () => session.autosave, (on) => { session.autosave = on; onAutosave(on); });
-    this.check("Cpu per box", "how many percent of a block each box costs, shown above the box; measured by sampling, so it varies a little", () => session.profiling, (on) => session.setProfile(on));
     const save = el("button", { textContent: "Save now", id: "bewaar", onclick: () => void session.save() });
     this.rows.push(() => { save.disabled = !session.live || !session.keeps || session.isSaving; });
     box.append(save);
-    const own = box.childElementCount;
-    head("On this computer");
+    const own = box.childElementCount, only = [board, usb, ...([...box.children].slice(device) as HTMLElement[])];      // zegt alleen iets van een echt bord
+    head("In the app");
     for (const [what, label, title] of [["audioIn", "Audio in", "the sound for audio.in; the browser asks for permission when a patch uses it"], ["audioOut", "Audio out", "where audio.out goes"],
       ["midiIn", "MIDI in", "the browser asks for permission when a patch uses MIDI"], ["midiOut", "MIDI out", "where the MIDI of the patch goes"]] as [Pick, string, string][]) {
       this.select(label, title, () => {                // een gekozen apparaat dat er nu niet is blijft gekozen
@@ -89,24 +90,28 @@ export class DaisyPanel extends Panel {
       }, () => computer.value(what), (v) => computer.set(what, v));
     }
     const pcRows = [...box.children].slice(own) as HTMLElement[];
-    this.rows.push(() => { for (const r of pcRows) r.hidden = !computer.on(); });
+    this.rows.push(() => { for (const r of pcRows) r.hidden = !computer.on(); for (const r of only) r.hidden = computer.on(); });
     head("Versions");
     for (const [label, title, text, install] of versions) {            // is er een nieuwere, dan staat hier dezelfde knop als in de balk
       const said = el("span"), bar = install(), b = el("button", { textContent: bar.textContent!, title: bar.title, onclick: () => bar.click() }), both = el("span", { className: "versie" });
       both.append(said, b);
-      this.row(label, title, both, () => { said.textContent = text(); b.hidden = bar.hidden; });
+      const line = this.row(label, title, both, () => { said.textContent = text(); b.hidden = bar.hidden; });
+      if (label === "Firmware") only.push(line);
     }
     box.append(...more);
+    only.push(...(more as HTMLElement[]));
   }
-  private row(label: string, title: string, input: HTMLElement, update: () => void) {
-    this.box.append(el("label", { title }, label, input));
+  private row(label: string, title: string, input: HTMLElement, update: () => void): HTMLElement {
+    const line = el("label", { title }, label, input);
+    this.box.append(line);
     this.rows.push(update);
+    return line;
   }
-  private select(label: string, title: string, options: () => [string, string][], value: () => string, set: (v: string) => void) {
+  private select(label: string, title: string, options: () => [string, string][], value: () => string, set: (v: string) => void): HTMLElement {
     const s = el("select");
     let shown = "";
     s.onchange = () => { set(s.value); this.update(); };
-    this.row(label, title, s, () => {
+    return this.row(label, title, s, () => {
       const all = options(), key = JSON.stringify(all);
       if (key !== shown) s.replaceChildren(...all.map(([v, text]) => el("option", { value: v, textContent: text })));
       shown = key;

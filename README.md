@@ -38,7 +38,7 @@ Gebruik je Direk in een eigen project, dan levert dat project libDaisy (en event
 
 ## Starten
 1. Bouw en flash een firmware die `core/` gebruikt (bijv. `targets/daisy/boards/seed/`, of je eigen project)
-2. Open https://jaysondirkz.github.io/direk/ of een eigen `Direk.html` in Chrome, Edge, Brave of een andere browser op basis van Chromium, en klik op Connect. Zonder Daisy kan het ook: kies daar This computer
+2. Open https://jaysondirkz.github.io/direk/ of een eigen `Direk.html` in Chrome, Edge, Brave of een andere browser op basis van Chromium, en klik op Connect. Zonder Daisy kan het ook: kies daar In app
 3. **N** maakt een box; elke wijziging gaat meteen live naar de MCU (zie Bediening).
 
 **Zelf bouwen:** `py -3 tools/build_web.py` maakt `dist/Direk.html`, een enkel bestand dat zonder internet en zonder installeren werkt (nodig: Node, en een
@@ -177,13 +177,13 @@ ingedrukt altijd de draden).
   plek in de module zelf verandert; alle boxen met dezelfde module krijgen die indeling. Rechtsklik > Place controls automatically again haalt dat weer weg. Ctrl+klik
   opent de module. Bij een loop bedien je de box die voor alle kopieen geldt.
 - **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Fit zet alles in beeld.
-- **Connect** is een lijst met alles waar een patch op kan spelen: een Daisy, of deze computer. De knop wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
+- **Connect** is een lijst met alles waar een patch op kan spelen: een Daisy, of de app zelf (In app). De knop wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
   de naam van het bord, met dezelfde lijst eronder: zo wissel je zonder eerst te verbreken. **Disconnect** is een kleine knop helemaal rechts.
 - **De balk bovenin:** **Connect**, **File** (openen, opslaan), **Examples** en **Edit** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Device** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
   bewaren) en **Help** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
   bent: in een module staat er een knop **Back**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
-- **Het bord:** in het venster Device staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Je kunt ook zelf kiezen: **This computer** speelt dan meteen,
-  zonder Connect (ook als je de app de volgende keer opent, vanaf je eerste klik), en met een ander bord dan wat eraan zit gaat de Daisy los; de lijsten met kanalen, pinnen en samplerates laten dan
+- **Het bord:** in het venster Device staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Kies je een ander bord dan wat eraan zit, dan gaat de Daisy los.
+  Speelt de patch **In app**, dan is er geen bord om te kiezen, en staan er geen instellingen die alleen over een bord gaan. Koos je dat het laatst, dan speelt de app de volgende keer vanaf je eerste klik, zonder Connect. De lijsten met kanalen, pinnen en samplerates laten dan
   alleen zien wat dat bord heeft, en een pin die er niet is of bezet is geeft een fout bij de box. De patch onthoudt zijn bord: openen zonder Daisy kiest het weer.
 - **De balk onderin:** peilmeters voor alle audio-ingangen en -uitgangen, lampjes voor MIDI, het laatst ontvangen en verzonden bericht, de belasting en de ruimte op de MCU.
 - **Uitlijnen en verdelen:** rechtsklik op een groep geselecteerde boxes. Sneltoetsen: **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** =

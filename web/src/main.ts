@@ -75,7 +75,7 @@ const session = new Session(() => link, {
     const was = BOARD;
     useBoard(b);
     $("aan").textContent = BOARD.name;
-    if (b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${was.name}): that board is connected`);
+    if (!pc && b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${was.name}): that board is connected`);
   },
   problem(e) {
     hand.bad = new Set(e ? cv.scene().boxes.filter((b) => b.fid === (e.innerUid ?? e.uid) || (!cv.path.length && b.uid === e.uid)).map((b) => b.uid) : []);
@@ -89,7 +89,7 @@ const session = new Session(() => link, {
   live(on) {
     if (on && fresh) markSaved();
     pcUses();
-    if (on && pc) status(cv.root.nodes.size ? `${name} plays on this computer; you hear every change right away` : "connected: open an example or make a patch, and it plays right away");
+    if (on && pc) status(cv.root.nodes.size ? `${name} plays in the app; you hear every change right away` : "connected: open an example or make a patch, and it plays right away");
     buttons();
   },
   values: redraw, status,
@@ -498,15 +498,15 @@ if (serial || wasm) {
       session.opened();
     },
     frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
-    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or on this computer"; },
+    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or in the app"; },
   }, !here);
-  status(here ? "ready: this computer plays what you open or make" : "looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
+  status(here ? "ready: what you open or make plays in the app" : "looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
   online(false);
 }
 if (!serial) {
   $("connect").disabled = !wasm;
-  status(`This browser cannot talk to a Daisy: use Chrome, Edge or Brave${wasm ? ". Playing on this computer does work" : ""}`, true);
+  status(`This browser cannot talk to a Daisy: use Chrome, Edge or Brave${wasm ? ". Playing in the app does work" : ""}`, true);
 }
 
 // ---- bestanden ----------------------------------------------------------------------------------------------------------------
@@ -516,7 +516,7 @@ function openText(text: string, file: string) {
   let note = "";
   if (want && want !== BOARD.id) {                     // een aangesloten apparaat bepaalt het bord, anders het bestand
     if (known && !session.can) { setBoard(known); remember("bord", known.id); }
-    else note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
+    else if (!pc) note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
   }
   own = true;
   show(g, file);
@@ -694,13 +694,10 @@ const playHere = async () => { if (playsHere() && !stopped && !link!.connected) 
 for (const what of ["pointerup", "keydown"]) addEventListener(what, () => void attempt(playHere), { once: true });      // (eerder laat de browser geen geluid toe)
 /** Een bord uit het venster Device. Zit er iets anders aan, dan gaat dat los. */
 async function pickBoard(b: Board) {
-  const was = pc ? "pc" : link?.connected ? BOARD.name : null;
+  const was = link?.connected ? BOARD.name : null;
   await leave();
   useBoard(b, true);
-  stopped = false;
-  if (playsHere()) return playHere();
-  if (was === "pc") await link!.resume();              // misschien zit er een Daisy aan
-  else if (was) status(`${was} disconnected: ${name} is now for ${b.name}`);
+  if (was) status(`${was} disconnected: ${name} is now for ${b.name}`);
 }
 button("leave", () => { stopped = true; return leave(); });
 button("send", () => {

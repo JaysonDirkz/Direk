@@ -62,7 +62,7 @@ Een doel zonder vaste kanalen, zoals later de browser-host, stuurt zijn beschrij
   kunt kiezen zijn dan die van het bord; een andere waarde die al in de patch staat blijft staan.
 - **Wel aangesloten:** het apparaat bepaalt het bord, ook voor de patch op het scherm (met een melding als die voor een ander bord was). Kies je in het venster Device toch een ander bord,
   dan gaat het apparaat los en is de patch voor dat bord.
-- **Deze computer:** is dat het bord, dan speelt de patch daar zonder verbinden. Van deze computer naar een Daisy-bord: zit er een bekende Daisy aan, dan neemt die het over.
+- **In app** (`targets/pc`) heeft intern ook een beschrijving, maar is voor de gebruiker geen bord: je kiest het onder Connect, en zolang de patch daar speelt toont het venster Device niets wat alleen over een bord gaat.
 - **De patch onthoudt zijn bord** (`"board": "dxc-mother"` in het bestand). Openen zonder apparaat kiest dat bord. In het bestand verandert het pas als je opslaat.
 - **Geen bord in het bestand, of een dat de app niet kent:** het gekozen bord blijft, bij een onbekend bord met een melding.
 - **De keuzelijst** toont alleen kanalen en pinnen die er zijn, met hun label: `audio.in 2` "Mother 1".

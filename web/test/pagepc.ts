@@ -47,11 +47,11 @@ async function main(page: string, script: string, shots?: string) {
   };
   try {
     await click(...(await at("connect")));
-    check("Connect: een lijst van targets", (await js("[...document.querySelectorAll('#menu button')].map((b) => b.textContent + (b.disabled ? ' uit' : '')).join()")) === "DaisyUSB,This computerno hardware needed", await js("document.getElementById('menu').textContent"));
+    check("Connect: een lijst van targets", (await js("[...document.querySelectorAll('#menu button')].map((b) => b.textContent + (b.disabled ? ' uit' : '')).join()")) === "DaisyUSB,In appno hardware needed", await js("document.getElementById('menu').textContent"));
     await click(...(await at("connect")));
     await open(JSON.stringify(SINE), "toon.direk");
     check("een klik en hij speelt", await connect(), await status());
-    check("de balk zegt het", (await js("document.getElementById('aan').textContent")) === "This computer" && !(await seen("connect")), await status());
+    check("de balk zegt het", (await js("document.getElementById('aan').textContent")) === "In app" && !(await seen("connect")), await status());
     check("de samplerate van de patch: 96 kHz", await until("direk.pc.ctx?.sampleRate === 96000 && direk.pc.node"), await js("direk.pc.ctx?.sampleRate"));
     let [peak, hz] = await hear();
     check("een toon van 440 Hz, half volume", Math.abs(peak - 0.25) < 0.01 && Math.abs(hz - 440) < 8, [peak, hz]);
@@ -135,17 +135,22 @@ async function main(page: string, script: string, shots?: string) {
     check("het menu zegt waar je bent", (await js<string>("document.getElementById('menu').textContent")).startsWith("Daisyconnected"), await js("document.getElementById('menu').textContent"));
     await click(...(await at("aan")));
     await menu("aan", "pc");
-    check("en weer terug: de patch speelt meteen", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "This computer", [await shown(), await status()]);
+    check("en weer terug: de patch speelt meteen", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "In app", [await shown(), await status()]);
     await js("document.getElementById('settings').click()");
-    await board("seed");
-    check("een Daisy-bord kiezen: de Daisy die eraan zit neemt het over", await until("direk.link.connected && !direk.pc && direk.session.ready"), await status());
+    const rows = () => js<string>("[...document.querySelectorAll('#instellingen label, #instellingen h3, #instellingen > button')].filter((e) => e.offsetParent).map((e) => e.firstChild.textContent).join()");
+    check("in de app: niets wat alleen over een bord gaat", (await rows()) === "This patch,Sample rate,Block size,Values per second,Cpu per box,In the app,Audio in,Audio out,MIDI in,MIDI out,Versions,App", await rows());
+    await menu("aan", "daisy");
+    await js("document.getElementById('settings').click()");
+    check("naar de Daisy: daar wel", await until("direk.link.connected && !direk.pc && direk.session.ready"), await status());
+    await until("direk.session.live || direk.session.ready");
+    check("met een keuze van echte borden", (await rows()).startsWith("This patch,Board,Sample rate") && !(await js<string>(`${row("Board")}.textContent`)).includes("In app"), await rows());
     const here = await js<string>("localStorage.getItem('direk.bord')"), other = here === "seed" ? "dxc-mother" : "seed";
     await board(other);
     check("een ander bord dan de Daisy: die gaat los, en de patch is voor dat bord", (await until("!direk.link.connected")) && (await until(`localStorage.getItem('direk.bord') === '${other}'`)), await status());
     await new Promise((r) => setTimeout(r, 2500));      // (elke 2 s kijkt hij of er een Daisy is)
     check("en blijft los", !(await js("direk.link.connected")), await status());
-    await board("pc");
-    check("deze computer kiezen: hij speelt, zonder Connect", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "This computer", await status());
+    await menu("connect", "pc");
+    check("en weer in de app", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "In app", await status());
 
     // ---- de volgende keer ----
     await js("onbeforeunload = null, direk.cv.edited, window.oud = 1, direk.openText('{\"format\": \"direk\", \"version\": 7, \"nodes\": [], \"wires\": []}', 'leeg.direk')");

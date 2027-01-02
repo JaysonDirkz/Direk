@@ -31,7 +31,7 @@ async function main(page: string, script: string, shots?: string) {
     const bars = () => js<string>("[...document.querySelectorAll('#onder canvas')].map((c) => c.width / 7).join()"), star = () => js<boolean>("document.getElementById('path').textContent.endsWith('*')");
     const field = (label: string) => `[...document.querySelectorAll("#instellingen label")].find((l) => l.textContent.startsWith("${label}")).lastChild`, options = (label: string) => js<string>(`[...${field(label)}.options].map((o) => o.value).join()`);
     await click("settings");
-    check("de eerste keer: een Daisy Seed", (await get("Board")) === "seed" && (await options("Board")) === "dxc-mother,seed,pc" && (await bars()) === "2,2", [await get("Board"), await bars()]);
+    check("de eerste keer: een Daisy Seed", (await get("Board")) === "seed" && (await options("Board")) === "dxc-mother,seed" && (await bars()) === "2,2", [await get("Board"), await bars()]);
     check("Seed: wat hij kan, uit zijn beschrijving", (await options("Sample rate")) === "16000,32000,48000,96000" && (await options("Block size")).startsWith("8,") && (await options("Block size")).endsWith(",128") && (await options("USB audio")).includes("4 4"), [await options("Sample rate"), await options("Block size"), await options("USB audio")]);
     await shot("bord-seed");
     await set("Board", "dxc-mother");
