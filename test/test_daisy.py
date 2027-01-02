@@ -1363,6 +1363,68 @@ def test_patching():
     h.close()
 
 
+def test_broken_transfer():
+    """Een overdracht die halverwege stopt (kabel eruit) of een bericht kwijtraakt: nooit een mengsel van twee programma's, en SAVE blijft werken."""
+    def outs(shift):
+        g = Graph()
+        for k in range(40):
+            g.connect(g.add_node("const", [float(k)]), g.add_node("dac", [(k + shift) % 8]), 0)
+        return g
+
+    def prog_of(h):
+        d = get_dump(h)
+        return bytes(d["prog"][:d["plen"]])
+    def writes(dev, c):
+        fr = dev.frames(c)
+        cmd = [proto.FrameParser().feed(f)[0][0] for f in fr]
+        return fr, [i for i, x in enumerate(cmd) if x == proto.CMD["PROG_WRITE"]]
+    other = Graph()
+    for k in range(40):
+        other.connect(other.add_node("phasor", [float(k)]), other.add_node("dac", [k % 8]), 0)
+    # de kabel eruit na een paar stukken; daarna verbindt de app opnieuw en stuurt alleen de verschillen met wat er draait
+    h, dev, c = setup(outs(0))
+    old = prog_of(h)
+    fr, w = writes(dev, dev.compile(other))
+    ok("onderbroken overdracht: het gaat in meer stukken", len(w) > 4, str(len(w)))
+    h.send_all(fr[w[0]:w[3] + 1]); h.send(fr[w[4]][:20])                     # de laatste half
+    h.events.clear()
+    h.send(proto.msg_ping()); h.send(proto.msg_ping())                       # de eerste plakt aan het halve bericht; de app vraagt het nog eens
+    ok("opnieuw verbonden: antwoord, en het oude programma draait", bool(h.of("PONG")) and prog_of(h) == old)
+    h.events.clear()
+    at = (len(old) - 1) // proto.PROG_CHUNK * proto.PROG_CHUNK
+    want = old[:-1] + bytes([(old[-1] + 1) % 8])                             # audio.out op een ander kanaal
+    h.send(proto.msg_prog_write(at, want[at:])); h.send(proto.msg_prog_commit(len(want), c.watch_n, c.ctrl_len))
+    errs, done = h.errors(), h.of("COMMITTED")
+    ok("daarna een klein verschil: precies het oude programma met dat verschil", bool(done) and not errs and prog_of(h) == want, str(errs))
+    h.send_all(fr[w[0]:w[2]])
+    h.send(proto.msg_ping()); h.events.clear()
+    h.send(proto.msg_save()); h.cmd("POLL 5000"); h.cmd("POLL 5001")
+    ok("na een onderbroken overdracht kan SAVE weer", bool(h.of("SAVED")), str(h.events))
+    h.close()
+    # een SAVE die nog op de halve overdracht wachtte gaat niet door: de cellen en de meta zijn misschien al van de nieuwe patch
+    h, dev, c = setup(outs(0))
+    fr, w = writes(dev, dev.compile(other))
+    h.send_all(fr[w[0]:w[2]]); h.events.clear()
+    h.send(proto.msg_save()); h.cmd("POLL 5000"); h.send(proto.msg_ping()); h.cmd("POLL 5001"); h.cmd("POLL 5002")
+    ok("een SAVE van voor de onderbreking vervalt", not h.of("SAVED"), str(h.events))
+    h.close()
+    # een beschadigd bericht, ook het eerste: het programma wordt geweigerd, en RESET met alles erna werkt
+    for k in (0, 2):
+        h, dev, c = setup(outs(0))
+        old = prog_of(h)
+        fr, w = writes(dev, dev.compile(outs(3)))                            # elk stuk anders, en ook een mengsel is een geldig programma
+        bad = bytearray(fr[w[k]]); bad[10] = bad[10] % 255 + 1 if bad[10] % 255 + 1 != bad[10] else 7
+        h.events.clear()
+        h.send_all(fr[:w[k]] + [bytes(bad)] + fr[w[k] + 1:])
+        errs, done = h.errors(), h.of("COMMITTED")
+        ok(f"stuk {k} beschadigd: geen mengsel, het oude programma draait door", prog_of(h) == old and not done and bool(errs), str(errs))
+        h.events.clear()
+        dev.reset(); c2 = dev.compile(outs(3)); h.send_all(dev.frames(c2))
+        errs, done = h.errors(), h.of("COMMITTED")
+        ok("... en daarna alles opnieuw: goed", bool(done) and not errs and prog_of(h) == c2.program, str(errs))
+        h.close()
+
+
 def test_big_program():
     """Veel meer dan 255 bytes aan programma (16-bit offsets) en bijna alle boxcellen."""
     g = Graph()
@@ -3413,7 +3475,7 @@ def test_update():
 
 
 def main():
-    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff, test_block_diff_bad, test_recover):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff, test_block_diff_bad, test_recover, test_broken_transfer):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

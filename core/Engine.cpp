@@ -293,7 +293,7 @@ void Engine::reset() {
   plen_[other] = 0; dlen_[other] = 0;
   memset(bufs_[other], 0, sizeof bufs_[other]);
   active_ = other;                         // de audio draait vanaf het volgende blok een lege graph
-  patching_ = false;
+  patching_ = lost_ = false;
   watch_ = 0;
   sweep_ = 0;
   setPins(nullptr, 0);
@@ -307,7 +307,7 @@ void Engine::feed(uint8_t b) {
     if (rxLen_ < sizeof rx_) rx_[rxLen_++] = b; else rxOverflow_ = true;
     return;
   }
-  if (rxOverflow_) sendError(DIREK_ERR_BAD_LEN, 0);
+  if (rxOverflow_) { lost_ = true; sendError(DIREK_ERR_BAD_LEN, 0); }
   else if (rxLen_ > 0) handleFrame(rx_, rxLen_);
   rxLen_ = 0;
   rxOverflow_ = false;
@@ -319,12 +319,16 @@ void Engine::feed(const uint8_t* data, size_t len) {
 
 void Engine::handleFrame(uint8_t* data, size_t len) {
   size_t n = cobsDecode(data, len);
-  if (n < 2) { sendError(DIREK_ERR_BAD_LEN, 0); return; }
-  if (crc8(data, n - 1) != data[n - 1]) { sendError(DIREK_ERR_BAD_CRC, 0); return; }
+  if (n < 2) { lost_ = true; sendError(DIREK_ERR_BAD_LEN, 0); return; }
+  if (crc8(data, n - 1) != data[n - 1]) { lost_ = true; sendError(DIREK_ERR_BAD_CRC, 0); return; }
   const uint8_t* p = data + 1;
   size_t plen = n - 2;
   switch (data[0]) {
-    case DIREK_CMD_PING:        cmdPing(); break;
+    case DIREK_CMD_PING:                        // het begin van een verbinding: een overdracht die nog half openstond komt niet meer af,
+      if (patching_) saveReq_ = false;          // en een SAVE die daarop wachtte zou cellen en meta van de ene patch bij het programma van de andere zetten
+      patching_ = lost_ = false;
+      cmdPing();
+      break;
     case DIREK_CMD_RESET:       reset(); break;
     case DIREK_CMD_MEM_WRITE:   cmdMemWrite(p, plen); break;
     case DIREK_CMD_PROG_WRITE:  cmdProgWrite(p, plen); break;
@@ -646,6 +650,11 @@ void Engine::cmdProgCommit(const uint8_t* p, size_t len) {
   uint16_t ctl = len == 6 ? rd16(p + 4) : 0;
   if (n > DIREK_MAX_PROG) { sendError(DIREK_ERR_TOO_BIG, 0); return; }
   if (watch > DIREK_OUT_CELLS) { sendError(DIREK_ERR_BAD_ADDR, watch); return; }
+  if (lost_) {                                           // er mist misschien een stuk: niet installeren, de editor stuurt na een fout alles opnieuw
+    patching_ = lost_ = false;
+    sendError(DIREK_ERR_BAD_CRC, 0);
+    return;
+  }
   uint8_t other = active_ ^ 1;
   if (!patching_) {                                      // alleen de lengte/watch is veranderd (of niets): kopieer de draaiende
     memcpy(prog_[other], prog_[active_], DIREK_MAX_PROG);
@@ -726,6 +735,7 @@ bool Engine::sendStats() {
 void Engine::cmdDump(const uint8_t* p, size_t len) {
   if (len != 5) { sendError(DIREK_ERR_BAD_LEN, 0); return; }
   if (p[0] > 3) { sendError(DIREK_ERR_BAD_VALUE, p[0]); return; }
+  if (p[0] == 0 && !patching_) lost_ = false;            // de editor leest alles opnieuw: wat hij daarna stuurt is weer heel
   const uint32_t size[4] = {0, plen_[active_], 4 * DIREK_MAX_CELLS, DIREK_META_BYTES};
   dumpKind_ = p[0];
   uint32_t first = rd16(p + 1), end = first + rd16(p + 3);
