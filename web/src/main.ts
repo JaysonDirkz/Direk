@@ -108,9 +108,12 @@ let pageState = "loose file: the latest is on the website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
+let nearby = false;                                    // er zit een Daisy aan die we kennen (een onbekende laat de browser niet zien)
+const daisyOn = () => !!link?.connected && !pc;
 const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => void attempt(() => pickBoard(boardOf(id) ?? BOARD)), (on) => remember("bewaren", on ? "ja" : "nee"), [
   ["App", "the app looks for a new version by itself when you open it, and when you open this window", () => $("update").hidden ? pageState : "a new version is available", () => $("update")],
-  ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => firmware.about, () => $("firmware")],
+  ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => daisyOn() ? firmware.about : !serial ? "needs Chrome, Edge or Brave" : nearby ? "device found:" : "no device connected:", () => $("firmware"),
+    { parts: [el("button", { textContent: "Connect", id: "verbinddaisy", title: "choose the Daisy; the browser asks this once for every new Daisy", onclick: () => { if (!daisyOn()) void attempt(() => targets[0].connect()); } }), el("span", { textContent: "to see firmware" })], can: () => !!serial && !daisyOn() }],
 ], { can: !!$("pcwasm").textContent!.trim(), on: () => !!pc, options: (w) => lists[w], value: (w) => picks[w], set(w, v) { picks[w] = v; remember("apparaten", JSON.stringify(picks)); void attempt(() => pc?.picked(w)); } }, setup ? [el("button", { textContent: "Set up a new Daisy", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
 $("firmware").onclick = () => void updateDaisy();
 /** Eerst kijken of deze pagina zelf de nieuwste is, dan bewaren, en dan de Daisy. */
@@ -498,7 +501,7 @@ if (serial || wasm) {
       session.opened();
     },
     frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
-    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or in the app"; },
+    near: (yes) => { if (yes !== nearby) { nearby = yes; panel.update(); } $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or in the app"; },
   }, !here);
   status(here ? "ready: what you open or make plays in the app" : "looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
