@@ -14,7 +14,7 @@ import { nameArg, State, type Edit, type Ref } from "./state";
 
 export const ALIGN = ["links", "rechts", "boven", "onder", "midden horizontaal", "midden verticaal", "verdeel horizontaal", "verdeel verticaal"] as const;
 export type AlignMode = (typeof ALIGN)[number];
-const RATE_LABEL = { auto: "automatisch", block: "block-rate", sample: "sample-rate" };
+const RATE_LABEL = { auto: "automatic", block: "block-rate", sample: "sample-rate" };
 type Params = Record<string, Arg>;
 /** Wat er in een box getypt is; sub: de inhoud als het een (andere) module wordt. */
 interface Typed { spec: Spec; args: Arg[]; label?: string | null; sub: Graph | null; params: Params; named: boolean }
@@ -65,7 +65,7 @@ export class Changes extends State {
     const todo = this.insertPreview(uids);
     for (const [u, link] of todo) this.insert(u, link);
     if (todo.size) {
-      this.msg = `${many(todo.size, "box", "boxen")} in een draad geplaatst`;
+      this.msg = `${many(todo.size, "box", "boxes")} placed on a wire`;
       this.restructure();
     }
     return todo.size;
@@ -112,9 +112,9 @@ export class Changes extends State {
   toggleBlockDelay() {
     this.action(() => {
       const g = this.graph, links = [...this.selLinks].filter((l) => this.hasLink(l));
-      if (!links.length) { this.msg = "selecteer een draad voor blokvertraging (B)"; return; }
+      if (!links.length) { this.msg = "select a wire for block delay (B)"; return; }
       const on = !links.every((l) => g.blockDelays.has(l)), said = links.filter((l) => g.blockDelays.has(l) !== on).map((l) => g.toggleBlockDelay(l)), bad = said.filter((m) => !/^blokvertraging (aan|uit)/.test(m));
-      this.msg = bad.length ? bad[0] : said.length === 1 ? said[0] : `blokvertraging ${on ? "aan" : "uit"} op ${said.length} draden`;
+      this.msg = bad.length ? bad[0] : said.length === 1 ? said[0] : `block delay ${on ? "on" : "off"} on ${said.length} wires`;
       this.changed();
       if (bad.length < said.length) this.restructure();
     });
@@ -129,11 +129,11 @@ export class Changes extends State {
     this.action(() => {
       const uids = this.exists(this.sel), ok = uids.filter((u) => this.rateOk(u, rate)), label = RATE_LABEL[rate ?? "auto"], skip = uids.length - ok.length;
       if (!ok.length) {
-        this.msg = uids.length ? `deze box kan niet naar ${label} (MIDI is altijd block-rate; DaisySP en adc/dac altijd sample-rate)` : "selecteer een box om zijn rate te forceren (R)";
+        this.msg = uids.length ? `this box cannot run at ${label} (MIDI is always block-rate; DaisySP and adc/dac always sample-rate)` : "select a box to force its rate (R)";
         return;
       }
       for (const u of ok) if (rate) this.graph.node(u).rate = rate; else delete this.graph.node(u).rate;
-      this.msg = `rate: ${label}${ok.length > 1 ? ` (${ok.length} boxen)` : ""}${skip && rate ? `, ${skip} overgeslagen (kan niet)` : ""}`;
+      this.msg = `rate: ${label}${ok.length > 1 ? ` (${ok.length} boxes)` : ""}${skip && rate ? `, ${skip} skipped (not possible)` : ""}`;
       this.changed();
       this.restructure();
     });
@@ -149,7 +149,7 @@ export class Changes extends State {
   flip() {
     this.action(() => {
       const uids = sorted(this.exists(this.sel)).filter((u) => this.box(u).ins.size || this.box(u).outs.length);
-      if (!uids.length) { this.msg = "selecteer een box met in- of uitgangen om ze te draaien (T)"; return; }
+      if (!uids.length) { this.msg = "select a box with inputs or outputs to turn them (T)"; return; }
       const on = !uids.every((u) => this.box(u).flip);
       for (const u of uids) if (on) this.graph.node(u).flip = true; else delete this.graph.node(u).flip;
       this.changed();
@@ -210,10 +210,10 @@ export class Changes extends State {
   // ---- kopieren en plakken ----------------------------------------------------------------------------------------------------------
   /** De selectie als tekst voor het klembord, of null als er niets geselecteerd is. */
   copy(): string | null {
-    if (!this.sel.size) { this.msg = "niets geselecteerd om te kopieren"; return null; }
+    if (!this.sel.size) { this.msg = "nothing selected to copy"; return null; }
     this.clipboard = snapshot(this.graph, sorted(this.sel));
     this.pastes = 0;
-    this.msg = `${many(this.sel.size, "box", "boxen")} gekopieerd`;
+    this.msg = `${many(this.sel.size, "box", "boxes")} copied`;
     return toClipboard(this.clipboard);
   }
   /** Plakt `text` (van het klembord; is dat iets anders, dan wat hier het laatst gekopieerd is). at: waar de linkerbovenhoek komt; zonder
@@ -221,8 +221,8 @@ export class Changes extends State {
   paste(text: string | null, at: Point | null): boolean {
     return this.action(() => {
       const cb = (text && fromClipboard(text)) || this.clipboard;
-      if (!cb) { this.msg = "klembord is leeg"; return false; }
-      if (this.graph.nodes.size + cb.nodes.length > this.maxNodes) { this.msg = `niet geplakt: maximaal ${this.maxNodes} nodes`; return false; }
+      if (!cb) { this.msg = "the clipboard is empty"; return false; }
+      if (this.graph.nodes.size + cb.nodes.length > this.maxNodes) { this.msg = `not pasted: at most ${this.maxNodes} nodes`; return false; }
       const [x, y] = [0, 1].map((k) => Math.min(...cb.nodes.map((n) => n.pos[k])));
       const [dx, dy] = at ? [at[0] - x, at[1] - y] : [20 * ++this.pastes, 20 * this.pastes];
       this.sel = new Set(this.make(cb, dx, dy));
@@ -246,13 +246,13 @@ export class Changes extends State {
   encapsulate(cond = false): boolean {
     return this.action(() => {
       const g = this.graph, uids = this.movable();
-      if (!uids.length) { this.msg = "niets geselecteerd om samen te nemen"; return false; }
+      if (!uids.length) { this.msg = "nothing selected to group"; return false; }
       const rects = uids.map((u) => this.rect(u)), [x, y, , h] = around(rects), name = this.freeName();
       const P = cond ? g.addNode("if", [], [x, y]) : g.addNode("module", [name], [x, y]);
       if (cond) g.node(P).sub!.node(1).pos = [0, 10];
       this.takeIn(P, uids, { dx: 20 - x + (cond ? 60 : 0), dy: 50 - y, low: h + 90 });
-      this.msg = cond ? `${many(uids.length, "box", "boxen")} in een if gezet: sluit de voorwaarde aan op de eerste ingang (tot dan staat hij uit)`
-        : `${many(uids.length, "box", "boxen")} samengenomen in '${name}' (Ctrl+klik opent de module, dubbelklik geeft hem een andere naam)`;
+      this.msg = cond ? `${many(uids.length, "box", "boxes")} put in an if: connect the condition to the first input (until then it is off)`
+        : `${many(uids.length, "box", "boxes")} grouped into '${name}' (Ctrl+click opens the module, double-click renames it)`;
       return true;
     });
   }
@@ -260,15 +260,15 @@ export class Changes extends State {
   private movable(from: Iterable<Uid> = this.sel): Uid[] { return sorted(this.exists(from).filter((u) => kindOf(this.graph.node(u)) !== "port")); }
   /** Is dit de enige box met deze module erin? */
   private unique(n: GNode): boolean { const name = kindOf(n) === "sub" ? subName(n) : null; return !name || this.patcherNodes().filter((m) => subName(m) === name).length < 2; }
-  private titleOf(n: GNode): string { return kindOf(n) === "sub" ? `'${subName(n)}'` : `de ${kindOf(n) === "if" ? "if" : "loop"}`; }
+  private titleOf(n: GNode): string { return kindOf(n) === "sub" ? `'${subName(n)}'` : `the ${kindOf(n) === "if" ? "if" : "loop"}`; }
   private movedNote(n: GNode, { unblocked, spare }: Moved): string {
-    return `${this.unique(n) ? "" : `; ook in de andere boxen van ${this.titleOf(n)}`}${spare ? ` (${many(spare, "aansluiting", "aansluitingen")} blijft leeg staan)` : ""}${unblocked ? `; ${many(unblocked, "draad", "draden")} zonder blokvertraging: die kan niet over de rand van een module` : ""}`;
+    return `${this.unique(n) ? "" : `; also in the other boxes of ${this.titleOf(n)}`}${spare ? ` (${many(spare, "connection", "connections")} left unused)` : ""}${unblocked ? `; ${many(unblocked, "wire", "wires")} without block delay: it cannot cross the edge of a module` : ""}`;
   }
 
   /** Zet boxen in module, if of loop P; alle verbindingen blijven bestaan. */
   moveInto(P: Uid, from: Iterable<Uid> = this.sel): boolean { return this.action(() => this.putInto(P, from)); }
   protected putInto(P: Uid, from: Iterable<Uid>): boolean {
-    const g = this.graph, uids = this.movable(from).filter((u) => u !== P), n = g.node(P), why = uids.length ? whyNotIn(g, P, uids) : "in- en uitgangen horen bij de module waar ze in staan";
+    const g = this.graph, uids = this.movable(from).filter((u) => u !== P), n = g.node(P), why = uids.length ? whyNotIn(g, P, uids) : "inputs and outputs belong to the module they are in";
     if (why) { this.msg = why; return false; }
     const [x, y, , h] = around(uids.map((u) => this.rect(u)));
     const S = new Set(uids), feeds = g.links.some((l) => S.has(l[0]) && l[1] === P) && !g.links.some((l) => l[0] === P && S.has(l[1]));
@@ -280,7 +280,7 @@ export class Changes extends State {
       return [[left, feeds ? top : top + high + 24], top + high + by + 40];
     });
     const got = this.takeIn(P, uids, { dx: at[0] - x, dy: at[1] - y, low });
-    this.msg = `${many(uids.length, "box", "boxen")} in ${this.titleOf(n)} gezet${this.movedNote(n, got)}`;
+    this.msg = `${many(uids.length, "box", "boxes")} put in ${this.titleOf(n)}${this.movedNote(n, got)}`;
     return true;
   }
   private takeIn(P: Uid, uids: Uid[], shift: Shift): Moved {
@@ -307,14 +307,14 @@ export class Changes extends State {
   moveOut(): boolean {
     return this.action(() => {
       const P = this.path.at(-1), uids = this.movable();
-      if (P === undefined) { this.msg = "deze boxen zitten niet in een module"; return false; }
-      if (!uids.length) { this.msg = "selecteer boxen om uit de module te halen (in- en uitgangen blijven erin)"; return false; }
+      if (P === undefined) { this.msg = "these boxes are not in a module"; return false; }
+      if (!uids.length) { this.msg = "select boxes to take out of the module (inputs and outputs stay inside)"; return false; }
       const up = this.path.slice(0, -1), [x, y] = around(uids.map((u) => this.rect(u))), low = Math.max(...this.uids().map((u) => this.rect(u)[1])) + 40, now = this.graph;
       const n = up.reduce((g, u) => g.node(u).sub!, this.root).node(P);
-      if (kindOf(n) === "loop") { this.msg = "uit een loop halen kan niet: de boxen erin bestaan een keer per kopie"; return false; }
+      if (kindOf(n) === "loop") { this.msg = "taking boxes out of a loop is not possible: they exist once per copy"; return false; }
       this.path = up;
       this.changed();
-      if (this.graph.nodes.size + uids.length > this.maxNodes) { this.path = [...up, P]; this.changed(); this.msg = `niet verplaatst: maximaal ${this.maxNodes} nodes`; return false; }
+      if (this.graph.nodes.size + uids.length > this.maxNodes) { this.path = [...up, P]; this.changed(); this.msg = `not moved: at most ${this.maxNodes} nodes`; return false; }
       const [bx, by, bw] = this.rect(P), got = moveOut(this.graph, P, uids, { dx: bx + bw + 30 - x, dy: by - y, low }, this.unique(n));
       this.edits.push([...up, P]);
       this.only(got.uids);
@@ -322,7 +322,7 @@ export class Changes extends State {
       if (now.nodes.size) this.within([...up, P], () => this.fitIn({ ...got, uids: [] }));
       this.settle(got.uids);
       this.restructure();
-      this.msg = `${many(uids.length, "box", "boxen")} uit ${this.titleOf(n)} gehaald${this.movedNote(n, got)}`;
+      this.msg = `${many(uids.length, "box", "boxes")} taken out of ${this.titleOf(n)}${this.movedNote(n, got)}`;
       return true;
     });
   }
@@ -348,7 +348,7 @@ export class Changes extends State {
   }
   private namePort({ of, kind, nr }: NonNullable<Edit["port"]>, text: string): boolean {
     const names = words(text);
-    if (names.length > 1 || (names.length && !/^[\p{L}_]/u.test(names[0]))) { this.msg = "de naam van een aansluiting is een woord dat met een letter begint, bijv. mix"; return false; }
+    if (names.length > 1 || (names.length && !/^[\p{L}_]/u.test(names[0]))) { this.msg = "the name of a connection is a word that starts with a letter, e.g. mix"; return false; }
     return this.action(() => {
       const n = this.graph.node(of), port = n.sub!.node(portsOf(n.sub!, kind)[nr]);
       port.args = [...names, nr];
@@ -378,14 +378,14 @@ export class Changes extends State {
   /** Alle boxen van deze module krijgen de inhoud uit het bestand (Ctrl+Z zet terug). */
   protected reloadFile(): boolean {
     const n = this.oneSub(), name = n && subName(n)!, file = name ? this.fileOf(name) : null;
-    if (!file) { this.msg = `geen bestand voor '${name}' in ${this.files?.dir}`; return false; }
+    if (!file) { this.msg = `no file for '${name}' in ${this.files?.dir}`; return false; }
     return this.action(() => {
       reloadSub(this.root, name!, file);
       this.graph.pruneLinks();
       this.changed();
       this.restructure();
       this.settle([...this.sel]);
-      this.msg = `'${name}' opnieuw geladen uit ${this.files?.dir}`;
+      this.msg = `'${name}' reloaded from ${this.files?.dir}`;
       return true;
     });
   }
@@ -415,9 +415,9 @@ export class Changes extends State {
   explode(): boolean {
     return this.action(() => {
       const g = this.graph, [P] = this.sel, n = this.sel.size === 1 ? g.nodes.get(P) : undefined;
-      if (!n || !["sub", "if"].includes(kindOf(n))) { this.msg = "selecteer een module om uit te klappen"; return false; }
+      if (!n || !["sub", "if"].includes(kindOf(n))) { this.msg = "select a module to unpack"; return false; }
       const sub = n.sub!, real = sorted(sub.nodes.keys()).filter((u) => kindOf(sub.node(u)) !== "port");
-      if (g.nodes.size - 1 + real.length > this.maxNodes) { this.msg = `niet uitgeklapt: maximaal ${this.maxNodes} nodes`; return false; }
+      if (g.nodes.size - 1 + real.length > this.maxNodes) { this.msg = `not unpacked: at most ${this.maxNodes} nodes`; return false; }
       const ins = portsOf(sub, "inlet"), outs = portsOf(sub, "outlet"), feeds = new Map(g.links.filter((l) => l[1] === P).map((l) => [l[2], [l[0], g.outletOf(l)] as const]));
       const reads = g.links.filter((l) => l[0] === P).map((l) => ({ k: g.outletOf(l), to: l[1], slot: l[2] })), [px, py] = n.pos!;
       const at = (k: 0 | 1) => (real.length ? Math.min(...real.map((u) => sub.node(u).pos![k])) : 0), mx = at(0), my = at(1), vals = new Map(Object.entries(n.params ?? {})) as Map<string, number | Expr>, now = new Map<Uid, Uid>();
@@ -457,7 +457,7 @@ export class Changes extends State {
       this.changed();
       this.settle(this.sel);
       this.restructure();
-      this.msg = `${kindOf(n) === "if" ? "if" : `module '${n.args.filter((a) => typeof a === "string").join(" ")}'`} uitgeklapt: ${many(now.size, "box", "boxen")}`;
+      this.msg = `${kindOf(n) === "if" ? "if" : `module '${n.args.filter((a) => typeof a === "string").join(" ")}'`} unpacked: ${many(now.size, "box", "boxes")}`;
       return true;
     });
   }
@@ -507,7 +507,7 @@ export class Changes extends State {
           for (const u of this.uids()) if (opens(this.graph.node(u))) todo.push([...path, u]);
         });
       }
-      if (n) this.msg = `${many(n, "overlappende box", "overlappende boxen")} uit elkaar gezet (Ctrl+Z zet ze terug)`;
+      if (n) this.msg = `${many(n, "overlapping box", "overlapping boxes")} moved apart (Ctrl+Z puts them back)`;
       return n;
     });
   }
@@ -525,7 +525,7 @@ export class Changes extends State {
   align(mode: AlignMode): boolean {
     return this.action(() => {
       const us = this.exists(this.sel), dist = mode.startsWith("verdeel"), need = dist ? 3 : 2, k = ["links", "rechts", "midden horizontaal", "verdeel horizontaal"].includes(mode) ? 0 : 1;
-      if (us.length < need) { this.msg = `selecteer minstens ${need} boxen om te ${dist ? "verdelen" : "uitlijnen"}`; return false; }
+      if (us.length < need) { this.msg = `select at least ${need} boxes to ${dist ? "distribute" : "align"}`; return false; }
       const all = us.map((u) => ({ u, at: this.rect(u)[k], size: this.rect(u)[k + 2] })), lo = Math.min(...all.map((b) => b.at)), hi = Math.max(...all.map((b) => b.at + b.size));
       const set = (u: Uid, v: number) => { const p: [number, number] = [...this.graph.node(u).pos!]; p[k] = v; this.put(u, Math.max(0, p[0]), Math.max(0, p[1])); };
       if (dist) {
@@ -541,7 +541,7 @@ export class Changes extends State {
   // ---- de tekst van een box ------------------------------------------------------------------------------------------------------------
   /** Begint een nieuwe box; is er een draad geselecteerd, dan midden op die draad. */
   newBox(x: number, y: number): boolean {
-    if (this.graph.nodes.size >= this.maxNodes) { this.msg = `maximaal ${this.maxNodes} nodes`; return false; }
+    if (this.graph.nodes.size >= this.maxNodes) { this.msg = `at most ${this.maxNodes} nodes`; return false; }
     const one = this.selLink, link = one && this.hasLink(one) ? one : null;
     if (link) { const [mx, my] = midpoint(this.points(link)); [x, y] = [mx - 10, my - BOX_H / 2]; }
     this.only([]);
@@ -653,7 +653,7 @@ export class Changes extends State {
     if (wasParam !== null && spec.kind === "param" && args[0] !== wasParam) {      // een parameter hernoemd: waar hij gebruikt wordt ook
       const keep = new Set(this.patcherNodes().filter((m) => Object.hasOwn(m.params ?? {}, wasParam)).map((m) => subName(m) ?? "")), k = renameName(g, wasParam, args[0] as string, keep);
       if (k) {
-        this.msg = `'${wasParam}' heet nu '${args[0]}' (ook op ${many(k, "plek", "plekken")} waar hij gebruikt wordt)`;
+        this.msg = `'${wasParam}' is now called '${args[0]}' (also in ${many(k, "place", "places")} where it is used)`;
         this.restructure();
       }
     }
@@ -681,7 +681,7 @@ export class Changes extends State {
     if (ed.insert && this.hasLink(ed.insert)) {
       const b = this.box(uid);
       if (b.ins.size && b.outs.length) this.insert(uid, ed.insert);
-      else this.msg = `'${spec.name}' heeft geen ${b.ins.size ? "uitgang" : "ingang"}: niet in de draad geplaatst`;
+      else this.msg = `'${spec.name}' has no ${b.ins.size ? "output" : "input"}: not placed on the wire`;
     }
     this.restructure();
     return uid;
@@ -727,7 +727,7 @@ export class Changes extends State {
       if (m === n) continue;
       m.params = m.params && a in m.params ? Object.fromEntries(Object.entries(m.params).map(([k, v]) => [k === a ? b : k, v])) : { ...m.params, [b]: { expr: a } };     // (die gebruikte hem van buiten: blijft zo)
     }
-    this.msg = `'${a}' heet nu '${b}' in module ${name}`;
+    this.msg = `'${a}' is now called '${b}' in module ${name}`;
     this.restructure();
   }
 
@@ -741,13 +741,13 @@ export class Changes extends State {
     const sub = (args: Arg[], body: Graph | null, params: Params = {}): Typed => ({ spec: named("module"), args, sub: body, params, named: true });
     const pairs = paramPairs(rest), value = paramValue(rest);
     if (pairs) {                                       // [echo time_ms=6 fb=0.5]
-      if (!have && !isSub) throw new BoxTextError(`'${word}' bestaat niet: maak eerst de module (module ${word}, of ${word} met code)`);
+      if (!have && !isSub) throw new BoxTextError(`'${word}' does not exist: first make the module (module ${word}, or ${word} with code)`);
       return sub([word], same || !have ? null : have.sub!, pairs);
     }
     if (value !== null) {                              // [fb 0.5]
-      if (have || this.fileOf(word)) throw new BoxTextError(`'${word}' is al een module: kies een andere naam voor de parameter`);
+      if (have || this.fileOf(word)) throw new BoxTextError(`'${word}' is already a module: choose another name for the parameter`);
       const is = (n: GNode | undefined) => kindOf(n) === "param" && n!.args[0] === word;
-      if (!is(node) && [...this.graph.nodes.values()].some(is)) throw new BoxTextError(`parameter '${word}' bestaat hier al`);
+      if (!is(node) && [...this.graph.nodes.values()].some(is)) throw new BoxTextError(`parameter '${word}' already exists here`);
       return { spec: PARAM, args: [word, value], sub: null, params: {}, named: true };
     }
     if (!rest) {
@@ -757,13 +757,13 @@ export class Changes extends State {
       if (file) return sub([word], file);              // een module die als bestand in het project staat
       if (isSub) return sub([word], null);             // hernoemen
       try { parseBoxText(text, this.names(text)); } catch (e) {
-        if (e instanceof BoxTextError) throw new BoxTextError(`${e.message}; een nieuwe module: module ${word}`);
+        if (e instanceof BoxTextError) throw new BoxTextError(`${e.message}; for a new module: module ${word}`);
         throw e;
       }
       return null;
     }
-    if (have) throw new BoxTextError(`'${word}' bestaat al: typ ${word} voor nog een box van deze module, of kies een andere naam`);
-    if (this.fileOf(word)) throw new BoxTextError(`'${word}' bestaat al als bestand in ${this.files?.dir}: typ ${word} om hem te gebruiken, of kies een andere naam`);
+    if (have) throw new BoxTextError(`'${word}' already exists: type ${word} for another box of this module, or choose another name`);
+    if (this.fileOf(word)) throw new BoxTextError(`'${word}' already exists as a file in ${this.files?.dir}: type ${word} to use it, or choose another name`);
     return sub([word], codeModule(rest, this.names(rest, true)));
   }
 }

@@ -54,6 +54,7 @@ class DaisyUsb {
     static const uint16_t tx[] = {0x20, 0x80, 0x10, 0x10, 0x100};
     for (uint8_t k = 0; k < 5; k++) HAL_PCDEx_SetTxFiFo(&hpcd_USB_OTG_FS, k, tx[k]);
     s.running = true;
+    followHost();
     start();
     HAL_PWREx_EnableUSBVoltageDetector();
     return true;
@@ -90,6 +91,20 @@ class DaisyUsb {
   }
 
  private:
+  // USB loopt op de interne oscillator HSI48. Die wijkt per chip af (gemeten: 0,49% te snel), en USB staat 0,25% toe: dan raken pakketten
+  // beschadigd. Gewone gegevens gaan opnieuw, USB-audio is ze kwijt. De CRS van de chip stelt hem bij op het ms-signaal van de computer; is dat
+  // er niet, dan blijft de laatste stand staan.
+  static void followHost() {
+    __HAL_RCC_CRS_CLK_ENABLE();
+    RCC_CRSInitTypeDef c = {};
+    c.Prescaler = RCC_CRS_SYNC_DIV1;
+    c.Source = RCC_CRS_SYNC_SOURCE_USB2;                                         // OTG_FS, de USB-connector van de Seed
+    c.Polarity = RCC_CRS_SYNC_POLARITY_RISING;
+    c.ReloadValue = __HAL_RCC_CRS_RELOADVALUE_CALCULATE(48000000, 1000);
+    c.ErrorLimitValue = RCC_CRS_ERRORLIMIT_DEFAULT;
+    c.HSI48CalibrationValue = RCC_CRS_HSI48CALIBRATION_DEFAULT;
+    HAL_RCCEx_CRSConfig(&c);
+  }
   struct IrqOff {
     const bool on = NVIC_GetEnableIRQ(OTG_FS_IRQn) != 0;
     IrqOff() { NVIC_DisableIRQ(OTG_FS_IRQn); __DSB(); __ISB(); }

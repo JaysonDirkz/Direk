@@ -18,8 +18,9 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
   `DaisyUsb.h`, de USB-poort als seriele poort en geluidskaart (`DaisyUsbAudio.h`) tegelijk, `DaisyQspiPause.h`, de flash veilig schrijven,
   `DaisyMemory.h`, buffers in RAM_D2, `DaisyFirmware.h`, de kleine stukken die elke firmware nodig heeft, en `DaisyApp.h`, dat alles samen een hele firmware maakt. `firmware.mk` is de Makefile van elk bord
 - `targets/daisy/boards/dxc-mother/`: de firmware voor de DXC Mother (10 in, 10 uit, UART-MIDI, USB-audio), met een eigen libDaisy; zie [CLAUDE.md](targets/daisy/boards/dxc-mother/CLAUDE.md)
-- `examples/`: de voorbeeldpatches uit het menu Voorbeelden
+- `examples/`: de voorbeeldpatches uit het menu Examples
 - `targets/daisy/boards/seed/`: de firmware voor een losse Daisy Seed (2 in, 2 uit, UART-MIDI, USB-audio) met de gewone libDaisy; ook het voorbeeld voor een eigen bord
+- `targets/pc/`: proef: dezelfde kern als WebAssembly in de webpagina, om zonder Daisy te spelen (`tools/build_pc.py`, en dan `tools/build_web.py --pc build/pc.wasm`)
 - `shared/nodes.json`: de enige definitie van nodetypes, protocol-ID's, limieten, aantal I/O en foutcodes
 - `tools/gen_board.py`: maakt van elke `targets/*/boards/<bord>/board.json` een `board.h` voor de firmware, en `shared/boards.json` voor de app (zie [BORDEN.md](BORDEN.md))
 - `tools/gen_header.py`: maakt `core/direk_types.h` uit nodes.json (opnieuw draaien na elke wijziging); `tools/gen_docs.py`: maakt `NODES.md`
@@ -27,6 +28,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
   testen; boxen in en uit een module: `modules.ts`), `src/view/` tekent, en daaromheen de verbinding, bestanden en vensters
 - `editor/`: de compiler en het bestandsformaat in Python. Dat is geen programma meer, maar de referentie waar de tests de kern en de webpagina mee
   vergelijken. De oude Python-editor met vensters staat in de branch `python-editor`
+- `tools/listen.py`: luistert naar een patch, op de pc of op de Daisy: opname, metingen en spectrogram (zie [Tests](#tests))
 - `tools/convert_patches.py`: zet oude patches (`.pd`, `.json`, `.direk` versie 5) om naar de nieuwste `.direk`
 - `pd/`: een prototype van een Pd-external; ligt stil, zie [pd/README.md](pd/README.md)
 - `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)
@@ -37,7 +39,7 @@ Gebruik je Direk in een eigen project, dan levert dat project libDaisy (en event
 
 ## Starten
 1. Bouw en flash een firmware die `core/` gebruikt (bijv. `targets/daisy/boards/seed/`, of je eigen project)
-2. Open https://jaysondirkz.github.io/direk/ of een eigen `Direk.html` in Chrome, Edge, Brave of een andere browser op basis van Chromium, en klik op Verbinden
+2. Open https://jaysondirkz.github.io/direk/ of een eigen `Direk.html` in Chrome, Edge, Brave of een andere browser op basis van Chromium, en klik op Connect. Zonder Daisy kan het ook: kies daar In app
 3. **N** maakt een box; elke wijziging gaat meteen live naar de MCU (zie Bediening).
 
 **Zelf bouwen:** `py -3 tools/build_web.py` maakt `dist/Direk.html`, een enkel bestand dat zonder internet en zonder installeren werkt (nodig: Node, en een
@@ -45,8 +47,8 @@ keer `npm ci --ignore-scripts` in `web/`).
 
 **Op een website:** `py -3 tools/build_web.py --site` maakt de map `dist/website`; zet de inhoud in een eigen map op je website, bijvoorbeeld
 `https://jouwsite.nl/direk/`. Direk zelf staat op https://jaysondirkz.github.io/direk/ (map `direk` in de repository `jaysondirkz.github.io`). De verbinding met de Daisy werkt alleen op `https`. De browser onthoudt daar de Daisy, en na het eerste bezoek
-opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Installeer nieuwe app-versie. In Chrome, Edge en
-Brave verschijnt een knop Installeren: dan is het een app met een eigen venster en pictogram. Zet het adres van je website in `web/index.html`
+opent de pagina ook zonder internet. Een nieuwe versie zet je er gewoon overheen: de pagina haalt hem zelf op en toont dan een knop Install new app version. In Chrome, Edge en
+Brave verschijnt een knop Install: dan is het een app met een eigen venster en pictogram. Zet het adres van je website in `web/index.html`
 (`<meta name="website">`), dan heeft het losse `Direk.html` ook zo'n knop, die naar je website gaat. In een andere pagina tonen kan met `<iframe src="/direk/" allow="serial">`.
 
 **Vanzelf bijwerken:** na elke wijziging op `main` draait GitHub de tests (`.github/workflows/ci.yml`). Slagen ze allemaal, dan bouwt hij de website met de
@@ -65,16 +67,16 @@ De webpagina kan firmware meenemen en die op de Daisy zetten:
     py -3 tools/build_web.py --firmware targets/daisy/boards/seed/build/main.bin --firmware targets/daisy/boards/dxc-mother/build/main.bin --bootloader third_party/libDaisy-dxc/core/dsy_bootloader_v6_4-intdfu-2000ms.bin
 
 (met `--site` erbij voor de website; `--firmware` een keer per bord). Heeft de Daisy een lagere versie van hetzelfde bord, dan verschijnt de knop
-Installeer nieuwe firmware. In het venster Daisy staat bij Versies of alles bij is. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
+Install new firmware. In het venster Device staat bij Versions of alles bij is. Is er een nieuwere pagina, dan gaat die eerst. Het gaat over de gewone verbinding, zonder driver of knoppen: de Daisy
 controleert het beeld voordat hij iets wist, en je patch blijft staan.
 - **Een uitgave maken:** verhoog de versie in `FirmwareId` (in de `main.cpp` van het bord, bij een wijziging in `core/` of `targets/daisy/platform/` in allebei), bouw de firmware en dan de pagina.
 - **In je eigen firmware:** `core/Update.h` (uitleg bovenin). De app moet uit het RAM draaien (`APP_TYPE = BOOT_SRAM`).
-- **De eerste keer** moet er firmware op staan die dit al kan. Op een lege Daisy zet je bootloader en firmware met Daisy > Nieuwe Daisy inrichten
+- **De eerste keer** moet er firmware op staan die dit al kan. Op een lege Daisy zet je bootloader en firmware met Device > Set up a new Daisy
   (BOOT en RESET, via WebUSB). Windows heeft daarvoor soms de driver WinUSB nodig (Zadig), Linux een udev-regel voor 0483:df11.
-- Valt de stroom weg tijdens het schrijven, dan start de firmware niet meer; met Nieuwe Daisy inrichten zet je hem er weer op.
+- Valt de stroom weg tijdens het schrijven, dan start de firmware niet meer; met Set up a new Daisy zet je hem er weer op.
 
 ### USB-audio
-Firmware met `targets/daisy/platform/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies in het venster Daisy hoe die verdeeld zijn:
+Firmware met `targets/daisy/platform/DaisyUsb.h` is ook een geluidskaart van 16 bits met 8 kanalen, zonder driver. Kies in het venster Device hoe die verdeeld zijn:
 8, 6, 4, 2 of 0 kanalen van de computer naar de patch, en de rest terug; gewoon staat het uit. De keuze hoort bij de patch.
 - `usb.in 0` t/m `usb.in 7`: van de computer; `usb.out 0` t/m `usb.out 7`: naar de computer. Een kanaal dat er in de gekozen verdeling niet is, geeft
   stilte of doet niets. Staat er zo'n box in de patch terwijl USB-audio uit staat, dan verschijnt er bovenin een knop om het aan te zetten.
@@ -87,7 +89,7 @@ Firmware met `targets/daisy/platform/DaisyUsb.h` is ook een geluidskaart van 16 
 
 ## Bediening
 **F1** opent in de editor een lijst met alle toetsen en alle nodes, doorzoekbaar. Kort: **Ctrl+Z / Ctrl+Y** (ongedaan maken, 100 stappen; een schuifstand telt niet mee), **Ctrl+A**,
-pijltjestoetsen (Shift = 10), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden (kort; de hele tekst staat in Hulp). Tijdens het typen in een box staan zijn argumenten eronder, met uitleg bij dat waar de cursor staat. Een selectiekader kiest boxes en, als er geen box in zit, de draden erdoor (met **Alt**
+pijltjestoetsen (Shift = 10), **F** = alles in beeld, uitleg bij een box na 0,7 s stilhouden (kort; de hele tekst staat in Help). Tijdens het typen in een box staan zijn argumenten eronder, met uitleg bij dat waar de cursor staat. Een selectiekader kiest boxes en, als er geen box in zit, de draden erdoor (met **Alt**
 ingedrukt altijd de draden).
 - **N**: nieuwe box op de muispositie (is een draad geselecteerd, dan komt de box midden op die draad en wordt erin geplaatst). Typ de naam en eventueel
   argumenten, bijvoorbeeld `0.8` (een los getal is een constante), `clip 0 0.5`, `+ 3`, `scale 0 1 -1 1`, `audio.in 1`, `slider 0 10`, `num`. Tab bevestigt, Esc
@@ -141,8 +143,8 @@ ingedrukt altijd de draden).
 - **Getalbox** (`num`, of `num min max` met grenzen): zonder draad op zijn ingang stel je er een getal mee in: sleep verticaal over een cijfer, of typ een getal zoals in Max/Pd: kies de box, typ cijfers (`.`, `-` vooraan) en druk Enter; de waarde wordt begrensd op de grenzen, Esc of een klik elders annuleert. De linker- en bovenrand slepen de box, en Ctrl+slepen overal.
   **Het cijfer dat je vastpakt bepaalt de stap:** bij `123.45` telt het meest linkse cijfer in stappen van 100 en het meest rechtse in stappen van 0,01 (2 px per stap; Shift = tien keer zo fijn). Een streepje onder het cijfer laat zien welk je pakt. Rechts van het laatste cijfer telt het gewoon door: daar staan de nullen die niet getekend worden, dus ook bij `0` kies je zo tienden, honderdsten, enz.
   De breedte van de box bepaalt hoeveel cijfers je ziet (hoogstens 7, meer heeft een float32 niet); nullen aan het eind worden niet getekend. Past het deel voor de punt niet, dan staat er bijv. `1.2e6`.
-  Met een draad op zijn ingang toont hij de waarde die binnenkomt en geeft hij die ongewijzigd door; er is dan niets in te vullen. Alleen cellen met een getalbox worden teruggestuurd; hoe vaak staat bij *values/s* in het venster **Daisy**. De oude naam `numbox` werkt nog en wordt `num`. Een box wordt 3 s rood bij een foutmelding.
-- **Slider** (`slider lo hi kromme stap`): schuif met eigen grenzen: een balk die de box vult tot de stand. Is de box breder dan hoog, dan is hij horizontaal (schalen, of rechtsklik > Schuif liggend / staand). Hij is een echt nodetype met de stand in zijn eigen cel: een constante die je met de muis instelt (verslepen stuurt alleen die waarde). Tijdens het slepen staat de waarde ernaast. Stand en grenzen worden bewaard en komen terug bij laden uit de MCU. De linker- en bovenrand slepen de box zelf, en Ctrl+slepen overal.
+  Met een draad op zijn ingang toont hij de waarde die binnenkomt en geeft hij die ongewijzigd door; er is dan niets in te vullen. Alleen cellen met een getalbox worden teruggestuurd; hoe vaak staat bij *Values per second* in het venster **Device**. De oude naam `numbox` werkt nog en wordt `num`. Een box wordt 3 s rood bij een foutmelding.
+- **Slider** (`slider lo hi kromme stap`): schuif met eigen grenzen: een balk die de box vult tot de stand. Is de box breder dan hoog, dan is hij horizontaal (schalen, of rechtsklik > Slider horizontal / vertical). Hij is een echt nodetype met de stand in zijn eigen cel: een constante die je met de muis instelt (verslepen stuurt alleen die waarde). Tijdens het slepen staat de waarde ernaast. Stand en grenzen worden bewaard en komen terug bij laden uit de MCU. De linker- en bovenrand slepen de box zelf, en Ctrl+slepen overal.
   Met een draad op zijn ingang is hij een **statusbalk**: hij toont de waarde die binnenkomt binnen zijn eigen bereik, in dezelfde kleur. Het signaal komt er ongewijzigd uit; met de muis bedienen en MIDI-learn kan dan niet. (Voor een piekmeter in dB is er `meter`.)
   **Kromme en stapgrootte** (ook bij `knob`, `sliders` en `knobs`): het derde argument is de kromme, 1 is recht, groter is fijner aan de onderkant (`knob 20 20000 3` voor een
   frequentie) en tussen 0 en 1 fijner aan de bovenkant: `waarde = lo + plek ^ kromme * (hi - lo)`. Het vierde is de stapgrootte, 0 is traploos: `slider 0 10 1 0.5` geeft 0, 0.5, 1, ...
@@ -156,39 +158,40 @@ ingedrukt altijd de draden).
 - **Toggle met standen** (`toggle 5 10`, `toggle 0 5 7`): de argumenten zijn de waarden die hij geeft. Met twee blijft het een knop: uit is de eerste waarde, aan de tweede. Met drie of meer (hoogstens 64) wordt het een **schuifregelaar** met een vak per stand, de eerste onderaan (of links, als de box breder is dan hoog); klik of sleep naar een stand.
   Hij heeft dan twee ingangen. **in**: elke stijgende flank geeft de volgende stand, en na de laatste weer de eerste. **index**: een *verandering* van dit signaal kiest de stand, vanaf 0 (naar beneden afgerond, begrensd); bij het laden verandert er niets, en met de muis bedienen blijft kunnen.
 - **VU-meter** (`meter`, ook `vu`): verticale balk met de piek van het aangesloten signaal, van -60 dB (leeg) tot 0 dB (vol), rood vanaf 0 dB. De MCU houdt de piek bij en laat hem
-  in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *values/s* in het venster **Daisy**).
+  in ongeveer 0,3 s terugvallen; de editor leest hem net als een getalbox (zo vaak als *Values per second* in het venster **Device**).
 - De stand van slider, knob, toggle en num wordt bewaard (in het patchbestand en in de Daisy) en komt terug bij laden uit de MCU; een trigger en een momentary hebben niets om te bewaren.
 - **Matrix van bediening** (`sliders`, `knobs`, `nums`, `toggles`, `triggers`, `momentaries` of kort `moms`): de argumenten zijn rijen en kolommen, en bij de eerste drie dan min en max. `sliders 3 4 0 10` is een veld van 3 rijen en 4 kolommen schuiven van 0 t/m 10; met een enkel getal is het een rij (`toggles 8`). Hoogstens 64 cellen.
-  Er zijn vier in- en uitgangen: **row**, **col**, **waarde** en **index** (row, col en index tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
+  Er zijn vier in- en uitgangen: **row**, **col**, **value** en **index** (row, col en index tellen vanaf 0). De uitgangen geven de gekozen cel en zijn stand. Een ingang zonder draad verandert niets:
   - index met een draad kiest de cel op nummer, in plaats van row en col (niet samen). De box zegt hoe er geteld wordt: `knobs row 4 2` rij voor rij (standaard),
     `knobs col 4 2` kolom voor kolom omlaag. Verander je dat, dan houdt elke knop zijn stand.
   - met een naam vooraan (`toggles steps col 4 2 0 1 2`) leest `read steps` de cellen op index, ook cellen die nooit gekozen zijn en meteen na het opstarten; een aparte
-    `buffer` is niet nodig. De naam staat boven de cellen in de box. `write steps` zet ze, alleen als index of waarde verandert. Dat kan niet als er een draad op waarde of stand van de matrix zit.
+    `buffer` is niet nodig. De naam staat boven de cellen in de box. `write steps` zet ze, alleen als index of value verandert. Dat kan niet als er een draad op value of state van de matrix zit.
   - row en col met een draad: die cel is gekozen (naar beneden afgerond, buiten het veld de laatste). Zonder draad: de cel die je het laatst aanraakte, met de muis of via MIDI. Je kunt ook maar een van de twee aansluiten.
-  - waarde met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
-    Bij `momentaries` is de gekozen knop ingedrukt zolang waarde boven 0 is; kies je intussen een andere, dan gaat de vorige los. Loslaten kiest niets. Met een naam (`moms pads 4 4`) leest `read pads` elke knop, ook als je er meer tegelijk indrukt.
-  - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op waarde de volgende stand van de gekozen cel, en is er een vijfde ingang **stand** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
+  - value met een draad: een *verandering* van dat signaal zet de gekozen cel. Een andere cel kiezen schrijft dus niets, en je kunt de cellen gewoon blijven bedienen. Bij `toggles` is meer dan 0 aan, bij `triggers` geeft een flank een puls.
+    Bij `momentaries` is de gekozen knop ingedrukt zolang value boven 0 is; kies je intussen een andere, dan gaat de vorige los. Loslaten kiest niets. Met een naam (`moms pads 4 4`) leest `read pads` elke knop, ook als je er meer tegelijk indrukt.
+  - `toggles` met standen: `toggles 4 2 10 20 30` is een veld van 4 rijen en 2 kolommen schuiven met de standen 10, 20 en 30, voor elke cel dezelfde. Vanaf drie standen geeft een flank op value de volgende stand van de gekozen cel, en is er een vijfde ingang **state** die bij een verandering zijn stand kiest. `toggles 4 2 5 10` blijft een veld knoppen.
 
   De gekozen cel heeft een blauwe rand (als er iets op de box is aangesloten). Een matrix rekent block-rate. Elke cel bedien je zoals de losse box, zonder label in de cel (te klein): een geleerde cel is oranje (bij de beeldschermen: een stipje), en de uitleg bij de muis noemt de koppeling. De rand of Ctrl+slepen versleept het geheel; aan de rechter- en onderrand schaal je het.
   Oude patches met `bus.slider`, `bus.knob`, `bus.toggle`, `bus.trigger`, `bus.num` of `bus.meter` blijven werken: zo'n box wordt bij het laden een module met losse bediening en een bus.
 - **Bediening in een module** is altijd zichtbaar in de box van die module (ook die van een module daar weer in, een if of een loop), en je bedient hem daar direct.
   Gewoon staat alles op dezelfde plek ten opzichte van elkaar als erin, zonder lege ruimte. **Ctrl+slepen** aan een stuk bediening verzet hem in die box, zonder dat de
-  plek in de module zelf verandert; alle boxen met dezelfde module krijgen die indeling. Rechtsklik > Bediening weer vanzelf plaatsen haalt dat weer weg. Ctrl+klik
+  plek in de module zelf verandert; alle boxen met dezelfde module krijgen die indeling. Rechtsklik > Place controls automatically again haalt dat weer weg. Ctrl+klik
   opent de module. Bij een loop bedien je de box die voor alle kopieen geldt.
-- **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Passend zet alles in beeld.
-- **Verbinden** wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
-  "Verbonden"; **Verbreken** is een kleine knop helemaal rechts.
-- **De balk bovenin:** Verbinden, **Bestand** (openen, opslaan), **Voorbeelden** en **Bewerken** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Daisy** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
-  bewaren) en **Hulp** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
-  bent: in een module staat er een knop **Terug**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
-- **Het bord:** in het venster Daisy staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Zonder Daisy kies je het zelf; de lijsten met kanalen, pinnen en samplerates laten dan
+- **Schuiven en zoomen:** het scrollwiel zoomt rond de muis, slepen met de middelste of rechter knop schuift; **F** of Fit zet alles in beeld.
+- **Connect** is een lijst met alles waar een patch op kan spelen: een Daisy, of de app zelf (In app). De knop wordt groen zodra er een Daisy aangesloten is die je al eens gekozen hebt (een nieuwe kan de browser pas zien als je hem kiest). Eenmaal verbonden staat daar
+  de naam van het bord, met dezelfde lijst eronder: zo wissel je zonder eerst te verbreken. **Disconnect** is een kleine knop helemaal rechts.
+- **De balk bovenin:** **Connect**, **File** (openen, opslaan), **Examples** en **Edit** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Device** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
+  bewaren) en **Help** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
+  bent: in een module staat er een knop **Back**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
+- **Het bord:** in het venster Device staat bij **Choose target** voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Kies je een ander bord dan wat eraan zit, dan gaat de Daisy los.
+  Kies je daar **In app**, dan speelt de patch meteen, zonder Connect, en staan er geen instellingen die alleen over een bord gaan. Koos je dat het laatst, dan speelt de app de volgende keer vanaf je eerste klik, zonder Connect. De lijsten met kanalen, pinnen en samplerates laten dan
   alleen zien wat dat bord heeft, en een pin die er niet is of bezet is geeft een fout bij de box. De patch onthoudt zijn bord: openen zonder Daisy kiest het weer.
 - **De balk onderin:** peilmeters voor alle audio-ingangen en -uitgangen, lampjes voor MIDI, het laatst ontvangen en verzonden bericht, de belasting en de ruimte op de MCU.
 - **Uitlijnen en verdelen:** rechtsklik op een groep geselecteerde boxes. Sneltoetsen: **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** =
   midden horizontaal / verticaal; **Alt+Shift+H** / **Alt+Shift+V** = horizontaal / verticaal verdelen (vanaf drie boxes).
 - **Voorbeelden:** patches met uitleg erin, van een eerste toon tot synth, drums, effecten, sampler en MIDI. Je opent een kopie zonder bestand; hij gaat pas
-  naar de Daisy als je op **Naar de Daisy** klikt. Voorbeelden met de naam van een bord erachter werken alleen op dat bord.
-- **Projecten:** een patch staat in een projectmap: `delay/delay.direk` met de map `delay/modules/` ernaast. **Bestand > Opslaan als project** vraagt een map en een
+  naar de Daisy als je op **Send to device** klikt. Voorbeelden met de naam van een bord erachter werken alleen op dat bord.
+- **Projecten:** een patch staat in een projectmap: `delay/delay.direk` met de map `delay/modules/` ernaast. **File > Save as project** vraagt een map en een
   naam (`delay`) en maakt dat aan. Kies je een bestaande projectmap, dan komt de patch daarin (een project kan meer patches hebben). Een ouder project met
   een map `subpatchers/` blijft die gebruiken. **Projectmap openen** opent patch en modules; een los bestand kan ook.
 - **Bestandsformaat:** een patch is een `.direk`-bestand: JSON met een box en een draad per regel, dus goed te lezen en met git te
@@ -205,7 +208,7 @@ ingedrukt altijd de draden).
 - **Modules als bestanden:** in een project schrijft de editor bij elke keer opslaan elke module van de patch als `modules/<naam>.direk` (nieuwe, en die je in deze
   patch veranderd hebt). `[naam]` typen haalt een module uit die map als hij nog niet in de patch zit; de namen staan ook in de keuzelijst. Een patch houdt zijn
   eigen kopie. Is het bestand intussen veranderd (door een andere patch), dan wordt het niet overschreven: de box krijgt een oranje hoekje, de uitleg en de melding zeggen
-  wat er is ("het bestand is nieuwer" of "allebei veranderd"), en rechtsklik geeft *Opnieuw laden uit bestand* of *Opslaan naar bestand*. Standen van knoppen en
+  wat er is ("the file is newer" of "have both changed"), en rechtsklik geeft *Reload from file* of *Save to file*. Standen van knoppen en
   MIDI-learn in een module horen bij de box en tellen niet als verandering.
 - **Slepen:** sleep een `.direk`-patch of een projectmap uit de Verkenner op de pagina om hem te openen.
 - **Herverbinden:** geselecteerde draden hebben een handvat aan beide
@@ -225,17 +228,17 @@ ingedrukt altijd de draden).
   dunne grijze stippellijn laat zien waarop.
 - **Klembord:** Ctrl+C zet de selectie als JSON-tekst op het systeemklembord; Ctrl+V plakt die weer, ook in een andere geopende editor. Je kunt ook de complete inhoud van een patchbestand (bijv. `patch.direk`) kopieren en met Ctrl+V plakken: de boxes komen dan bij wat er al staat, in de weergave waar je bent (Ctrl+Z maakt het ongedaan). MIDI-learn-koppelingen gaan mee.
 - **Module (Ctrl+E):** de selectie wordt een module: een box met een naam (`module1`, `module2`, ...; dubbelklik bewerkt hem). Elke draad die de selectie in- of uitgaat wordt een
-  `[in n]` of `[out n]`. **Ctrl+klik** opent de module; de knop **Terug**, **Esc** (zonder selectie) of Backspace gaat terug. (Eerder heette dit een subpatch.)
+  `[in n]` of `[out n]`. **Ctrl+klik** opent de module; de knop **Back**, **Esc** (zonder selectie) of Backspace gaat terug. (Eerder heette dit een subpatch.)
 - **Boxen erin en eruit:** sleep een of meer boxen op een module, if of loop en laat los: ze gaan erin, met alle verbindingen. Tijdens het slepen krijgt de module een groene rand. In een
   module haalt **U** (of rechtsklik) de selectie eruit: die komt ernaast te staan, ook met alle verbindingen. Aansluitingen komen erbij, worden hergebruikt of
   verdwijnen vanzelf. Een box die de voorwaarde van een if maakt kan er niet in, en uit een loop halen kan niet (daar bestaat de box een keer per kopie). Een
   blokvertraging kan niet over de rand van een module: die vervalt, met een melding. Komt de module vaker voor, dan verandert hij overal en blijven lege aansluitingen staan.
-- **Aansluitingen een naam geven:** dubbelklik op een in- of uitgang van een module-box (of rechtsklik > Naam geven), of typ de naam in de module: `[in 0 geluid]`. De namen
+- **Aansluitingen een naam geven:** dubbelklik op een in- of uitgang van een module-box (of rechtsklik > Name), of typ de naam in de module: `[in 0 geluid]`. De namen
   staan klein in de box naast de aansluitingen, en in de uitleg bij de muis.
-- **Bediening in een module aanpassen:** dubbelklik erop in de box van de module (bij een schuif of knop: op zijn naam mag ook), of rechtsklik > Deze bediening aanpassen. Je wijzigt zijn tekst
+- **Bediening in een module aanpassen:** dubbelklik erop in de box van de module (bij een schuif of knop: op zijn naam mag ook), of rechtsklik > Edit this control. Je wijzigt zijn tekst
   (bereik, naam) zonder de module te openen; het geldt voor elke module met die naam. **Naam geven** in hetzelfde menu wijzigt alleen de naam, ook bij een losse box.
 - **If-box (`[if]` of `[if naam]`):** een module die alleen rekent als zijn eerste ingang niet 0 is. Typ `if`, of zet een selectie erin
-  met Ctrl+Shift+E (of sleep er boxen op); Ctrl+klik opent hem, rechtsklik > Uitklappen haalt de if weer weg.
+  met Ctrl+Shift+E (of sleep er boxen op); Ctrl+klik opent hem, rechtsklik > Unpack haalt de if weer weg.
   - Uit kost de inhoud geen cpu (een test per stuk programma). De uitgangen houden hun laatste waarde, ook audio, en de toestand
     (fase, teller, filter, delay) staat stil tot hij weer aan gaat. Een `audio.out` *in* een if zwijgt als hij uit is (hij schrijft dan niet);
     een `trigger` erin gaat pas af als de if weer aan is, en `midi.in` erin mist de berichten van die tijd.
@@ -275,7 +278,7 @@ ingedrukt altijd de draden).
   `CC74 k3`, `N60 k1` (noot), `PB k2` (pitch bend), `AT k1` (aftertouch), `PC k1` (program change), `NRPN1000 k5`; k = kanaal 1..16
   zoals op apparaten. De box wordt daarvoor iets hoger (of breder) en schuift opzij als hij dan een andere box raakt. De uitleg bij
   de box (muis stilhouden) noemt de koppeling voluit.
-- **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI-learn: wacht op een regelaar (CC)...` erboven en de melding bovenin zegt waar hij op wacht. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer), te zien in zijn tekst. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
+- **MIDI-learn (L):** de geselecteerde midi-box knippert met `MIDI learn: waiting for a controller (CC)...` erboven en de melding bovenin zegt waar hij op wacht. Speel een noot of beweeg een regelaar: de box krijgt kanaal (en cc-nummer), te zien in zijn tekst. Een noot voor een cc-box wordt genegeerd en learn blijft wachten. Nog eens **L** of **Esc** stopt. Ctrl+Z maakt een learn ongedaan; verander je de argumenten zelf, dan is de box niet meer 'geleerd'.
 - **Een reeks inleren:** selecteer meer boxen en druk een keer op **L**: ze komen een voor een langs in leesvolgorde (rij voor rij, van links naar rechts), ook alle cellen van een matrix en de bediening in een module. Na elk bericht knippert de volgende en de melding telt mee (`3 van 12`). Een regelaar die in de reeks al gebruikt is telt niet nog een keer, dus je kunt gerust doordraaien. **L** of **Esc** stopt; wat al geleerd is blijft.
   Rechtsklik op een cel of op bediening in een module: MIDI-learn (of loskoppelen) van alleen dat onderdeel.
 - **MIDI-learn op bedieningsboxen (L):** selecteer een box en druk op **L**. Bij een **toggle** of **trigger** wacht hij op een noot: elke aanslag zet de toggle om of geeft een puls. Een **momentary** geeft 1 zolang de noot ingedrukt is.
@@ -297,9 +300,9 @@ ingedrukt altijd de draden).
   (behalve met een lege plek: `if(, , 5)`).
 - **sysex uit:** `midi.sysexout("abc", , 65, )` stuurt `F0 'a' 'b' 'c' <in1> 65 <in2> F7` zodra een ingang verandert (en bij het
   laden). Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een ingang wordt een byte (afgerond, begrensd op
-  0..127). `[midi.sysexoutbuf naam]` stuurt buffer `naam` als sysex als gate stijgt (`midi.sysexoutbuf naam steeds`: zolang gate
+  0..127). `[midi.sysexoutbuf naam]` stuurt buffer `naam` als sysex als gate stijgt (`midi.sysexoutbuf naam always`: zolang gate
   > 0), elk element een byte tot de eerste negatieve waarde. midi.sysexout klapt open tot een eigen buffer met
-  `midi.sysexoutbuf ... steeds`; de firmware haalt de berichten op met `sysexOut()` (zie `core/README.md`). Een bericht gaat
+  `midi.sysexoutbuf ... always`; de firmware haalt de berichten op met `sysexOut()` (zie `core/README.md`). Een bericht gaat
   nooit half: past het niet meer in de wachtrij (1 kB), dan wacht de box. Hoogstens 254 bytes tussen F0 en F7.
 - **midi.clock:** `[midi.clock 6]` heeft vier uitgangen: clock (hier een puls per zes clock-berichten, dus zestienden; 24 = kwartnoten), run
   (1 na start of continue, 0 na stop), start en continue (elk een puls). De clock telt vanaf start; continue gaat verder waar stop het liet, of
@@ -585,6 +588,14 @@ Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (on
 - `python3 test/test_patchstore.py` (zonder C++): `midi.in` met vier uitgangen (cellen, draden, adopt) en de complete patch in de meta: inpakken, terughalen met modules/namen/formaten/learn/buffernamen, zelfde programma en toestandscellen, weigeren bij een oudere patch.
 - `python3 test/test_web.py`: de webpagina. De TypeScript-compiler tegen de Python-referentie (elke aanroep moet dezelfde bytes geven), bewerken zonder scherm (`web/test/edit.ts`: elke
   handeling, en willekeurige reeksen waarbij de patch na boxen in of uit een module hetzelfde moet blijven rekenen), en de pagina in een echte browser met een nagemaakte Daisy
+- `python3 test/test_listen.py` (zonder C++, met `numpy`): vindt `tools/listen.py` klikken, gaten, aliasing en verschillen die er zeker in zitten, en zwijgt het bij goed geluid
+
+Het geluid van een patch nakijken, met `pip install numpy sounddevice pyserial`:
+```sh
+python3 tools/listen.py pc "examples/10 Filters.direk"                       # de kern op de pc: .wav, .png en .json in build/geluid
+python3 tools/listen.py daisy "examples/10 Filters.direk" --poort COM7       # de Daisy via USB-audio, vergeleken met de pc
+python3 tools/listen.py kabel --poort COM7                                   # de echte uitgangen: kabels van audio.out 0 en 1 naar audio.in 0 en 1
+```
 
 ## Een nodetype toevoegen
 1. Regel in `shared/nodes.json` (naam, aliassen, ingangen met standaardwaarde en `arg`, `state`, `imm`, `"targets": ["daisy"]`)

@@ -352,7 +352,7 @@ def test_errors():
     f, s = new_if(g, g.add_node("adc", [0]))
     box(s, "outlet", box(s, "abs"), args=[0.0])
     e = err(g)
-    ok("voorwaarde op audio: duidelijke melding", e is not None and "block-rate" in e and "voorwaarde" in e, e)
+    ok("voorwaarde op audio: duidelijke melding", e is not None and "block-rate" in e and "condition" in e, e)
     try:
         Device().compile(g)
     except GraphError as x:
@@ -363,7 +363,7 @@ def test_errors():
     n = box(g, "==", f, args=[0.0])
     g.connect(n, f, 0)
     e = err(g)
-    ok("voorwaarde uit de eigen inhoud, zonder vertraging: melding", e is not None and "voorwaarde" in e, e)
+    ok("voorwaarde uit de eigen inhoud, zonder vertraging: melding", e is not None and "condition" in e, e)
     g = Graph()
     f, s = new_if(g, None)
     for u in list(s.nodes):
@@ -484,7 +484,7 @@ def test_diff(n_graphs=80):
                         holds += op == IF_HOLD["id"]
                         islands += op == IF_SKIP["id"] and bool(ob & 0x80)
         except GraphError as e:
-            ok(f"patch {gi}: alleen een nette weigering", "if" in str(e) or "lus" in str(e), str(e))
+            ok(f"patch {gi}: alleen een nette weigering", "if" in str(e) or "loop" in str(e), str(e))
             continue
         eq = repr(outs[0][0]) == repr(outs[1][0])
         same += eq

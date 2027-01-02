@@ -193,11 +193,11 @@ export class Compilation {
     const { g, dev } = this;
     for (const [u, n] of this.nodes) {
       const sp = this.spec(u), id = sp.kind === "mc" ? named(sp.mc!.base).id : n.type;
-      if (dev.supported && sp.kind !== "virtual" && !dev.supported.has(id)) throw new GraphError(`de MCU-firmware kent '${sp.name}' niet`, u);
+      if (dev.supported && sp.kind !== "virtual" && !dev.supported.has(id)) throw new GraphError(`the device firmware does not know '${sp.name}'`, u);
       const err = mcArgsError(sp, n.args);
       if (err) throw new GraphError(err, u);
     }
-    for (const l of g.links) if (this.spec(l[0]).viewer) throw new GraphError("een meter heeft geen uitgang", l[0]);
+    for (const l of g.links) if (this.spec(l[0]).viewer) throw new GraphError("a meter has no output", l[0]);
     this.virtual = new Set([...this.nodes.keys()].filter((u) => this.spec(u).kind === "virtual"));
     this.real = sorted([...this.nodes.keys()].filter((u) => !this.virtual.has(u)));
     let total = g.blockDelays.size;                    // een draad met blokvertraging telt als een box (een uitgangscel)
@@ -206,10 +206,10 @@ export class Compilation {
       this.nch.set(u, k);
       total += k;
     }
-    if (total > dev.outCells) throw new GraphError(`te veel nodes: ${total} (max ${dev.outCells})`);
+    if (total > dev.outCells) throw new GraphError(`too many nodes: ${total} (max ${dev.outCells})`);
     for (const u of this.real) this.resolved.set(u, g.resolveArgs(u));
     checkPins(this.real.map((u) => [u, this.node(u), this.resolved.get(u)![1] ?? 0]), dev.gpio);
-    if (this.gates.size && !this.knows(IF_SKIP, IF_HOLD)) throw new GraphError("de MCU-firmware kent de if-box niet (firmware bijwerken)", sorted(this.gates.keys())[0]);
+    if (this.gates.size && !this.knows(IF_SKIP, IF_HOLD)) throw new GraphError("the device firmware does not know the if box (update the firmware)", sorted(this.gates.keys())[0]);
   }
 
   /** Buffers en DaisySP-objecten in de pool. Wat het draaiende programma gebruikt blijft bezet tot de wissel, dus geheugen dat nu vrijkomt
@@ -233,7 +233,7 @@ export class Compilation {
 
   private bufIdOf(name: string, u: Uid): number {
     const id = this.bufid.get(name);
-    if (id === undefined) throw new GraphError(`buffer '${name}' bestaat niet: maak hem met 'buffer ${name} grootte'`, u);
+    if (id === undefined) throw new GraphError(`buffer '${name}' does not exist: create it with 'buffer ${name} size'`, u);
     return id;
   }
   /** De buffer van een DaisySP-box (looper, granular), of null. */
@@ -293,7 +293,7 @@ export class Compilation {
     this.late = new LinkSet([...eg.blockDelays].filter((l) => ctrl.has(l[0]) && ctrl.has(l[1])));
     eg.blockDelays = new LinkSet([...eg.blockDelays].filter((l) => !ctrl.has(l[1])));
     if (eg.blockDelays.size && !this.knows(ZB_RD, ZB_WR))
-      throw new GraphError("de MCU-firmware kent blokvertraging op een draad niet (firmware bijwerken)", [...eg.blockDelays].sort(cmpSeq)[0][1]);
+      throw new GraphError("the device firmware does not know block delay on a wire (update the firmware)", [...eg.blockDelays].sort(cmpSeq)[0][1]);
   }
 
   /** Matrices met een naam (knobs steps 4 2) en de read- en writeboxen erop. */
@@ -302,20 +302,20 @@ export class Compilation {
     for (const u of this.real) {
       const sp = this.spec(u);
       if (!sp.grid) continue;
-      if (this.wireTo(u, 3) && (this.wireTo(u, 0) || this.wireTo(u, 1))) throw new GraphError(`${sp.name}: kies een cel met index, of met row en col, niet met allebei`, u);
+      if (this.wireTo(u, 3) && (this.wireTo(u, 0) || this.wireTo(u, 1))) throw new GraphError(`${sp.name}: choose a cell with index, or with row and col, not with both`, u);
       const name = gridWords(this.node(u))[0];
       if (name === null) continue;
-      if (names.has(name) || this.bufid.has(name)) throw new GraphError(`de naam '${name}' is al van een andere ${names.has(name) ? "matrix" : "buffer"}`, u);
+      if (names.has(name) || this.bufid.has(name)) throw new GraphError(`the name '${name}' already belongs to another ${names.has(name) ? "matrix" : "buffer"}`, u);
       names.set(name, u);
     }
     for (const u of this.real) {
       const what = this.unitSpec(u).name, m = what === "read" || what === "write" ? names.get(bufName(this.node(u))) : undefined;
       if (m === undefined) continue;
-      if (this.spec(m).grid === "trigger") throw new GraphError(`${what}: triggers hebben geen stand om te lezen of te schrijven`, u);
-      if (!this.knows(GRID_READ, GRID_WRITE)) throw new GraphError(`de MCU-firmware kent ${what} op een matrix niet (firmware bijwerken)`, u);
+      if (this.spec(m).grid === "trigger") throw new GraphError(`${what}: triggers have no state to read or write`, u);
+      if (!this.knows(GRID_READ, GRID_WRITE)) throw new GraphError(`the device firmware does not know ${what} on a matrix (update the firmware)`, u);
       if (what === "write") {
         if (this.wireTo(m, 2) || this.wireTo(m, 4))
-          throw new GraphError(`write: er zit een draad op ${this.wireTo(m, 2) ? "waarde" : "stand"} van '${this.spec(m).name} ${gridWords(this.node(m))[0]}'; die schrijft al in de cellen`, u);
+          throw new GraphError(`write: there is a wire on ${this.wireTo(m, 2) ? "value" : "state"} of '${this.spec(m).name} ${gridWords(this.node(m))[0]}'; it already writes to the cells`, u);
         this.gridWritten.add(m);
       }
       this.gridOf.set(u, m);
@@ -337,14 +337,14 @@ export class Compilation {
   }
   private lowestCell(what: string, u: Uid): number {
     const cell = this.findCells(1, false, this.dev.outCells);
-    if (cell === null) throw new GraphError(`geen vrije cel voor ${what}`, u);
+    if (cell === null) throw new GraphError(`no free cell for ${what}`, u);
     this.takeCell(cell);
     return cell;
   }
   /** n toestandscellen voor box u. */
   private takeState(u: Uid, n: number) {
     const base = this.findCells(n, true);
-    if (base === null) throw new GraphError("geheugen voor toestand is vol", u);
+    if (base === null) throw new GraphError("the memory for state is full", u);
     for (let k = 0; k < n; k++) this.takeCell(base + k);
     this.s.blocks.set(u, [base, n]);
   }
@@ -374,13 +374,13 @@ export class Compilation {
       let cells: number[] = [];
       if (spec.outs.length || statesOf(n, spec).length) {   // meerdere uitgangen (of standen): aaneengesloten (de MCU schrijft dst, dst+1, ...)
         const base = this.findCells(k, false, dev.outCells - k + 1);
-        if (base === null) throw new GraphError("geen vrije cellen voor een box", u);
+        if (base === null) throw new GraphError("no free cells for a box", u);
         cells = Array.from({ length: k }, (_, i) => base + i);
         for (const c of cells) this.takeCell(c);
       } else {
         for (let i = 0; i < k; i++) {
           const c = this.findCells(1, false, dev.outCells);
-          if (c === null) throw new GraphError("geen vrije cel voor een box", u);
+          if (c === null) throw new GraphError("no free cell for a box", u);
           this.takeCell(c, spec.kind !== "const");
           cells.push(c);
         }
@@ -401,8 +401,8 @@ export class Compilation {
     }
     delays.forEach((l, k) => {
       if (!s.bw.has(l)) {
-        const cell = this.lowestCell("een draad met blokvertraging", l[1]);
-        s.bw.set(l, { cell, at: this.dev.alloc(this.busy, ZB_WORDS, true, "blokvertraging", l[1]) });
+        const cell = this.lowestCell("a wire with block delay", l[1]);
+        s.bw.set(l, { cell, at: this.dev.alloc(this.busy, ZB_WORDS, true, "block delay", l[1]) });
       }
       const rd = -(ZB_IDS + 2 * k), wr = rd - 1;
       this.bwId.set(l, [rd, wr]);
@@ -430,7 +430,7 @@ export class Compilation {
       }
       const b = midiBind(n, spec);
       if (!b) continue;
-      if (!this.knows(BIND)) throw new GraphError("de MCU-firmware kent MIDI-learn op bedieningsboxen niet (firmware bijwerken)", u);
+      if (!this.knows(BIND)) throw new GraphError("the device firmware does not know MIDI learn on controls (update the firmware)", u);
       binds.set(u, [...b.map(toRaw), spec.widget === "trigger" ? s.blocks.get(u)![0] : this.valueCell(u)]);
       this.bindBox.set(u, u);
     }
@@ -440,7 +440,7 @@ export class Compilation {
       s.pend.add(b.cell);
       s.binds.delete(u);
     }
-    for (const u of sorted(binds.keys())) if (!s.binds.has(u)) s.binds.set(u, { cell: this.lowestCell("MIDI-learn", u), key: binds.get(u)! });
+    for (const u of sorted(binds.keys())) if (!s.binds.has(u)) s.binds.set(u, { cell: this.lowestCell("MIDI learn", u), key: binds.get(u)! });
   }
 
   /** De cel met de stand van een bedieningsbox: zijn uitgang, of bij een toggle met standen de cel erachter. */
@@ -553,7 +553,7 @@ export class Compilation {
       const late = eg.links.filter((l) => l[1] === u && DELAY_LATE.includes(l[2]) && sset.has(l[0]) && !eg.blockDelays.has(l)).map((l) => l[0]);
       const lateNz = late.filter((x) => this.spec(x).kind !== "delay");   // een z rekent per sample als laatste: die telt niet voor de plek
       if (!lateNz.some((x) => at(x) >= at(u)) && !late.some((x) => compOf.get(x) === compOf.get(u))) continue;
-      if (!this.knows(DELAY_RD, DELAY_WR)) throw new GraphError("de MCU-firmware kent een delay in een lus niet (firmware bijwerken)", u);
+      if (!this.knows(DELAY_RD, DELAY_WR)) throw new GraphError("the device firmware does not know a delay in a loop (update the firmware)", u);
       split.set(u, [...lateNz, u].reduce((a, b) => (at(b) > at(a) ? b : a)));
     }
     const x = this.sampleX, behind = new Map<Uid, Uid[]>();
@@ -586,8 +586,8 @@ export class Compilation {
     if (!this.gates.size && !this.late.size && !eg.links.some((l) => zs.has(l[0]) && ctrl.has(l[1]))) return;
     for (const u of sorted(this.gates.keys()))
       if (!ctrl.has(u))
-        throw new GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
-          + "box die hem levert op block-rate (selecteer hem en druk R)", u);
+        throw new GraphError("if: the condition (first input) must be block-rate, because the if decides once per tick. Set the "
+          + "box that supplies it to block-rate (select it and press R)", u);
     const edges = new EdgeSet(), last = new Map<string, Uid>();
     for (const l of eg.links) {
       const [a, b] = l;
@@ -610,10 +610,10 @@ export class Compilation {
     };
     const order = plan([...own, ...rev]), plain = order ?? (rev.length ? plan(own) : null);
     if (!order && plain)
-      throw new GraphError("blokvertraging: deze box rekent block-rate en krijgt de bron ook zonder vertraging binnen "
-        + "(rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z]", [...this.late].sort(cmpSeq)[0][1]);
+      throw new GraphError("block delay: this box runs at block-rate and also gets the source without delay "
+        + "(directly or through other boxes); use a [z] for the delayed wire", [...this.late].sort(cmpSeq)[0][1]);
     if (!order)                                        // een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
-      throw new GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)", sorted(this.gates.keys())[0]);
+      throw new GraphError("if: the condition depends on the contents of the if itself; put a [z] in between (then the previous tick counts)", sorted(this.gates.keys())[0]);
     this.ctrlOrder = order;
   }
 
@@ -650,7 +650,7 @@ export class Compilation {
     return c !== null;
   }
   /** midi.sysexoutbuf in modus verandering kijkt alleen naar het eind van het blok: zijn buffer en hijzelf hoeven niet per sample. */
-  private sxChange(u: Uid): boolean { return this.unitSpec(u).name === "midi.sysexoutbuf" && splitArgs(this.node(u).args)[0][1] === "verandering"; }
+  private sxChange(u: Uid): boolean { return this.unitSpec(u).name === "midi.sysexoutbuf" && splitArgs(this.node(u).args)[0][1] === "change"; }
 
   /** Maakt de volgorde tussen de writes v niet uit: een write, of elke write op een eigen vaste plek. */
   private orderFree(v: Uid[]): boolean {
@@ -715,9 +715,9 @@ export class Compilation {
       pos += encLen(x.b);
       words += prepWords(typeAt(x));
     }
-    if (pos > this.dev.progBytes) throw new GraphError(`programma te groot: ${pos} bytes (max ${this.dev.progBytes})`);
+    if (pos > this.dev.progBytes) throw new GraphError(`program too large: ${pos} bytes (max ${this.dev.progBytes})`);
     const cap = prepCap(this.dev.progBytes);
-    if (words > cap) throw new GraphError(`programma te groot: voorbereid ${4 * words} bytes op de MCU (max ${4 * cap})`);
+    if (words > cap) throw new GraphError(`program too large: prepared ${4 * words} bytes on the device (max ${4 * cap})`);
     this.plan = plan;
     this.ctrlLen = ctrl < 0 ? pos : ctrl;
   }
@@ -767,7 +767,7 @@ export class Compilation {
         for (const k of inPos(x)) { const a = x.b[k]; if (isRef(a) && a.t === "a" && a.v === cell) readers.push([x, k]); }
       }
       if (!readers.length) continue;
-      if (!s.holds.has(z.uid)) s.holds.set(z.uid, this.lowestCell("een z in een if", z.uid));
+      if (!s.holds.has(z.uid)) s.holds.set(z.uid, this.lowestCell("a z in an if", z.uid));
       held.add(z.uid);
       const c = A(s.holds.get(z.uid)!);                // uitgang en toestand in een: daaraan herkent recall hem
       for (const [x, k] of readers) x.b[k] = c;
@@ -898,7 +898,7 @@ export class Compilation {
     for (const raw of needed.values()) {
       if (s.consts.has(raw)) continue;
       const cell = this.findCells(1, true);
-      if (cell === null) throw new GraphError("geheugen voor constanten is vol");
+      if (cell === null) throw new GraphError("the memory for constants is full");
       this.takeCell(cell, false);
       s.consts.set(raw, { cell, raw });
     }

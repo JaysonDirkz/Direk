@@ -11,7 +11,7 @@ import { dumps } from "./patchfile";
 /** De map met de modules van een project; de tweede is van oudere projecten en blijft daar in gebruik. */
 export const SUB_DIRS = ["modules", "subpatchers"];
 export type SubState = "nieuw" | "ok" | "lokaal" | "nieuwer" | "beide";
-export const SUB_TEXT: Partial<Record<SubState, string>> = { nieuwer: "het bestand is nieuwer", beide: "de patch en het bestand zijn allebei veranderd" };
+export const SUB_TEXT: Partial<Record<SubState, string>> = { nieuwer: "the file is newer", beide: "the patch and the file have both changed" };
 /** De bestanden van een project, zoals ze nu op schijf staan. */
 export interface SubFiles { read(name: string): Graph | null; names(): string[]; dir: string;
   /** De hash van wat we zelf in dit bestand schreven: staat dat er nog, dan is het niet van een ander (na Ctrl+Z klopt `synced` niet meer). */

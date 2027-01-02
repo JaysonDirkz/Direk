@@ -27,11 +27,11 @@ export class Link {
   private port: SerialPortLike | null = null;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  private wanted = true;                               // false na Verbreken
   private said: string | null = null;
   badFrames = 0;
 
-  constructor(private serial: SerialLike, private on: LinkEvents) {
+  /** wanted: vanzelf verbinden met een poort die we kennen; niet meer na Verbreken. */
+  constructor(private serial: SerialLike, private on: LinkEvents, private wanted = true) {
     for (const what of ["connect", "disconnect"]) serial.addEventListener(what, () => void this.look());
     setInterval(() => void this.look(), RETRY_MS);     // een poort die bezet was, of waar geen gebeurtenis van kwam
   }
@@ -47,11 +47,27 @@ export class Link {
     else this.tell("", false);
   }
 
-  /** De gebruiker een poort laten kiezen. */
-  async choose() {
+  /** Weer vanzelf verbinden, na Verbreken. */
+  async resume() {
+    this.wanted = true;
+    await this.look();
+  }
+
+  /** De gebruiker een poort laten kiezen; before: voordat een andere verbinding daarvoor weg gaat. */
+  async choose(before: () => Promise<unknown>) {
     const p = await this.serial.requestPort({ filters: [FILTER] });
     this.wanted = true;
-    if (this.port !== p) await this.stop();
+    if (this.port && this.port !== p) {
+      await before();
+      await this.stop();
+    }
+    await this.open(p);
+  }
+
+  /** Met deze poort verbinden, zonder te kiezen (de computer zelf, zie pc/port.ts). */
+  async attach(p: SerialPortLike) {
+    this.wanted = true;
+    await this.stop();
     await this.open(p);
   }
 
@@ -78,7 +94,7 @@ export class Link {
     this.port = p;
     try { await p.open({ baudRate: SPEC.baud, bufferSize: 65536 }); } catch (e) {
       this.port = null;
-      return this.tell(`de poort gaat niet open (is hij in gebruik door een ander programma of tabblad?): ${(e as Error).message}`, true);
+      return this.tell(`the port does not open (is another program or tab using it?): ${(e as Error).message}`, true);
     }
     void this.run(p);
   }
@@ -107,9 +123,9 @@ export class Link {
     await writer?.abort().catch(() => {});             // (bij een poort die weg is, is dit al gebeurd)
     writer?.releaseLock();
     reader?.releaseLock();
-    await p.close().catch((e: Error) => { why ||= `de poort gaat niet dicht: ${e.message}`; });
+    await p.close().catch((e: Error) => { why ||= `the port does not close: ${e.message}`; });
     this.port = null;
-    this.tell(why || "verbroken", this.wanted);
+    this.tell(why || "disconnected", this.wanted);
   }
 
   /** Versturen; klaar als de browser alles heeft doorgegeven. */

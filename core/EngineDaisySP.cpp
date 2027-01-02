@@ -58,6 +58,9 @@ struct Edge {                                        // stijgende flank
 };
 
 // ---- synthese ----------------------------------------------------------------------------------------------------
+// Een sinus zonder keuze van de golfvorm: in onze fork staat die in de header, zodat hij in de bloklus past. De gewone DaisySP heeft hem niet
+template <class O> inline auto sineOf(O& o, int) -> decltype(o.ProcessSine()) { return o.ProcessSine(); }
+template <class O> inline float sineOf(O& o, long) { return o.Process(); }
 struct WOsc : Cache<4> {
   Oscillator o; Edge e;
   static const uint32_t kRate = 1u << 0;
@@ -71,7 +74,7 @@ struct WOsc : Cache<4> {
   }
   void tick(const float* in, float* out) {
     if (e.rise(in[4])) o.Reset();
-    out[0] = o.Process();
+    out[0] = c[2] >= 0.5f ? o.Process() : sineOf(o, 0);          // c[2]: wave, zoals toInt() in set() hem leest (NaN is ook sine)
   }
 };
 
@@ -993,7 +996,7 @@ template <class W> void tickW(W& w, const float* in, float* out, long) { w.run(i
 template <int NOUT> inline void keep(const float* out, float* ob, uint32_t s) {
   if (ob) for (int k = 0; k < NOUT; k++) ob[k * DIREK_BLOCK_MAX + s] = out[k];
 }
-// De rest van een blok (vanaf sample 1) met een instelling die beweegt: een lus voor alle typen, want hier telt vooral het rekenen zelf.
+// De rest van een blok (vanaf sample 1) met een instelling die beweegt: een lus voor alle typen (behalve ownMove), want hier telt vooral het rekenen zelf.
 void blockRun(void (*run)(void*, const float*, float*), void* p, int nin, int nout, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
   const float* q[DIREK_DSP_MAXIN];
   float x[DIREK_DSP_MAXIN];
@@ -1004,6 +1007,10 @@ void blockRun(void (*run)(void*, const float*, float*), void* p, int nin, int no
     if (ob) for (int k = 0; k < nout; k++) ob[k * DIREK_BLOCK_MAX + s] = out[k];
   }
 }
+// Typen die met een bewegende instelling hun eigen lus krijgen in plaats van blockRun(). Alleen osc: via blockRun() liep elke sample door drie losse
+// stukken code, en hing de snelheid af van hun plek in het geheugen (zie METINGEN.md)
+template <class W> constexpr bool ownMove() { return false; }
+template <> constexpr bool ownMove<WOsc>() { return true; }
 template <class W, int NIN, int NOUT>
 void blockT(void* p, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
   float x[NIN + 1];
@@ -1011,6 +1018,16 @@ void blockT(void* p, const float* const* in, const uint32_t* step, float* out, f
   for (int k = 0; k < NIN; k++) { x[k] = *in[k]; if (step[k] && (settings<W>(0) >> k & 1)) moving = true; }
   runT<W>(p, x, out);
   keep<NOUT>(out, ob, 0);
+  if (moving && ownMove<W>()) {
+    const float* q[NIN + 1];
+    for (int k = 0; k < NIN; k++) q[k] = in[k];
+    for (uint32_t s = 1; s < n; s++) {
+      for (int k = 0; k < NIN; k++) { q[k] += step[k]; x[k] = *q[k]; }
+      runW(*static_cast<W*>(p), x, out, 0);
+      keep<NOUT>(out, ob, s);
+    }
+    return;
+  }
   if (moving) return blockRun(&runT<W>, p, NIN, NOUT, in, step, out, ob, n);
   for (uint32_t s = 1; s < n; s++) {
     for (int k = 0; k < NIN; k++) if (!(settings<W>(0) >> k & 1)) x[k] = in[k][s * step[k]];

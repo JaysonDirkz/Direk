@@ -84,11 +84,11 @@ class DeviceAdopt:
                 f, cl = int(key), [int(x) for x in cl]
                 n = flat.nodes.get(f)
                 if n is None or not cl:
-                    raise GraphError("opgeslagen patch klopt niet met zichzelf")
+                    raise GraphError("the saved patch contradicts itself")
                 au = cell2au.get(cl[0])
                 if au is not None:                          # deze box staat in het programma (of is een gebruikte constante)
                     if a.out[au][1] != n["type"] or list(a.chs.get(au, [cl[0]])) != cl:
-                        raise GraphError("opgeslagen patch klopt niet met het programma op de MCU")
+                        raise GraphError("the saved patch does not match the program on the device")
                     if au in a.blocks:
                         s.blocks[f] = a.blocks[au]
                     if au in a.dsp:
@@ -105,7 +105,7 @@ class DeviceAdopt:
                     # die waarde al een cel had). Hij hoort bij de box: een andere waarde in de box mag geen andere ingang raken.
                     owned = {v: k for k, v in s.consts.items()}
                     if any(c not in s.free and c not in s.pend and c not in owned for c in cl) or not holds_value(n, TYPES[n["type"]]):
-                        raise GraphError("opgeslagen patch klopt niet met het programma op de MCU")
+                        raise GraphError("the saved patch does not match the program on the device")
                     for c in cl:
                         if c in owned:                      # een andere cel met dezelfde waarde (uit pend) wordt de anonieme constante
                             raw = owned[c]
@@ -123,7 +123,7 @@ class DeviceAdopt:
                 used.add(copy)
                 s.holds[au2f[z]] = c
             if set(a.out) - used:
-                raise GraphError("op de MCU staan boxes die niet in de opgeslagen patch zitten")
+                raise GraphError("the device has boxes that are not in the saved patch")
             s.bw = {(au2f[src], au2f[dst], slot): v for (src, dst, slot), v in a.bw.items()}   # blokdraden: zelfde cel en ring
             for f, n in walk_fids(g):                       # bedieningsboxen: de stand op de MCU telt
                 if TYPES[n["type"]].get("grid") in VALUE_WIDGETS and f in s.out:
@@ -134,11 +134,11 @@ class DeviceAdopt:
             self._s = s
             c = self.compile(g, dry=True)
             if c.program != bytes(prog):
-                raise GraphError("opgeslagen patch is ouder dan het programma op de MCU (niet bewaard na de laatste wijziging)")
+                raise GraphError("the saved patch is older than the program on the device (not saved after the last change)")
             return g
         except (KeyError, ValueError, TypeError, IndexError, AttributeError) as e:
             self._s = a
-            raise GraphError(f"opgeslagen patch onleesbaar: {e}") from e
+            raise GraphError(f"the saved patch is unreadable: {e}") from e
         except GraphError:
             self._s = a
             raise
@@ -178,17 +178,17 @@ class _Adoption:
         while pc < len(prog):
             spec = TYPES.get(prog[pc])
             if spec is None or spec["kind"] in ("const", "mc", "virtual"):
-                raise GraphError("onbekend nodetype in het programma op de MCU")
+                raise GraphError("unknown node type in the program on the device")
             nin = len(spec["inputs"])
             ib = 4 + (2 if spec["state"] else 0)
             ia = ib + 2 * nin                         # na de celadressen (u16)
             il = ia + (1 if spec["imm"] else 0) + spec["immlen"]
             if pc + il > len(prog):
-                raise GraphError("programma op de MCU is afgebroken")
+                raise GraphError("the program on the device is cut off")
             u = lambda i: prog[i] | (prog[i + 1] << 8)  # noqa: E731
             ins = [u(pc + ib + 2 * k) for k in range(nin)]
             if any(a >= TMP_ADDR and a - TMP_ADDR not in tmp_cell for a in ins):
-                raise GraphError("tijdelijke buffer zonder bron in het programma op de MCU")
+                raise GraphError("temporary buffer without a source in the program on the device")
             ins = [tmp_cell[a - TMP_ADDR] if a >= TMP_ADDR else a for a in ins]
             obuf = prog[pc + 3] & OB_NONE
             if spec is TMP_GET or spec is TMP_PUT:    # alleen vervoer tussen blokken en eilanden, geen box
@@ -216,7 +216,7 @@ class _Adoption:
             if spec is DELAY_WR:                      # schrijfdeel van een delay in een lus: in en feedback horen bij de delay
                 r = rd_at.get(bytes(prog[pc + ia:pc + ia + 3]))
                 if r is None:
-                    raise GraphError("delay.wr zonder delay.rd in het programma op de MCU")
+                    raise GraphError("delay.wr without delay.rd in the program on the device")
                 r["ins"][0], r["ins"][2] = ins[0], ins[1]
                 pc += il
                 continue
@@ -240,9 +240,9 @@ class _Adoption:
                 rd_at[bytes(prog[pc + ia:pc + ia + 3])] = instrs[-1]
             pc += il
         if any(c is None for i in instrs for c in i["ins"]):
-            raise GraphError("dsy.delay.rd zonder delay.wr in het programma op de MCU")
+            raise GraphError("dsy.delay.rd without delay.wr in the program on the device")
         if set(zb_rd) != set(zb_wr):
-            raise GraphError("zb.rd zonder zb.wr (of omgekeerd) in het programma op de MCU")
+            raise GraphError("zb.rd without zb.wr (or the other way round) in the program on the device")
         self.zb_src = {zb_rd[b]: (zb_wr[b], b) for b in zb_rd}   # cel van zb.rd -> (bronscel, adres van de ring)
         self.zb_links = {}                            # (bron, lezer, ingang) -> (cel van zb.rd, adres van de ring)
         self.bind_ins = [i for i in instrs if i["spec"] is BIND or i["spec"] is BINDC]     # MIDI-learn: horen bij een bedieningsbox, zijn geen eigen box
@@ -261,7 +261,7 @@ class _Adoption:
             base = LOOKUP[mspec["mc"]["base"]]
             members = [by_dst_i.get(c) for c in ccells]
             if mspec["kind"] != "mc" or not ccells or any(m is None or m["spec"] is not base for m in members):
-                raise GraphError("mc-tabel klopt niet met het programma")
+                raise GraphError("the mc table does not match the program")
             first = min(instrs.index(m) for m in members)
             merged = {"spec": mspec, "mc_cells": ccells, "members": members, "dst": ccells[0], "st": None, "ins": [], "imm": None}
             ids = {id(m) for m in members}
@@ -279,7 +279,7 @@ class _Adoption:
             if "mc_cells" not in ins and self.n_cells(ins) > 1:
                 ccells = list(range(ins["dst"], ins["dst"] + self.n_cells(ins)))
             if any(c in by_cell for c in ccells):
-                raise GraphError("twee nodes op de MCU delen een uitgangscel")
+                raise GraphError("two nodes on the device share an output cell")
             args = [float(count_max(ins["spec"]))] if ins["spec"]["count"] else None
             if ins["spec"]["states"]:                     # (nu al: het aantal standen bepaalt de ingangen)
                 args = (self.grid_head(ins) if ins["spec"].get("grid") else []) + self.states(ins)
@@ -292,7 +292,7 @@ class _Adoption:
         self.vref = {}
         for vi, (ty, args, x, y) in enumerate(self.vboxes):
             if TYPES[ty]["kind"] != "virtual":
-                raise GraphError("mc-tabel klopt niet met het programma")
+                raise GraphError("the mc table does not match the program")
             uid = g.add_node(TYPES[ty]["name"], args, (x * 16.0, y * 16.0))
             self.vref[VREF + vi] = uid
             index[uid] = -1
@@ -333,10 +333,10 @@ class _Adoption:
     def box_at(self, c):
         """Box met uitgangscel c; een uitgangscel zonder instructie is een const-box."""
         if c >= self.dev.cells:
-            raise GraphError("adres buiten het geheugen")
+            raise GraphError("address outside the memory")
         if c not in self.by_cell:
             if not self.is_box(c):
-                raise GraphError("verwijzing naar een onbekende box")
+                raise GraphError("reference to an unknown box")
             uid = self.g.add_node("const", [from_raw(self.cells[c])])
             self.by_cell[c] = uid
             self.first_cell[uid] = c
@@ -411,14 +411,14 @@ class _Adoption:
             if c in self.zb_src:                      # leest een blokdraad: de draad komt van de bron van zb.wr
                 c_rd, (c, b) = c, self.zb_src[c]
                 if c >= self.dev.cells or not (by_cell.get(c) is not None or is_box(c)):
-                    raise GraphError("blokdraad zonder bronbox in het programma op de MCU")
+                    raise GraphError("block wire without a source box in the program on the device")
                 src = box_at(c)
                 links.append((src, ins["uid"], slot, c - self.first_cell[src] if TYPES[g.nodes[src]["type"]]["outs"] else 0))
                 vals.append(None)
                 self.zb_links[(src, ins["uid"], slot)] = (c_rd, b)
                 continue
             if c >= self.dev.cells:
-                raise GraphError("adres buiten het geheugen")
+                raise GraphError("address outside the memory")
             w = edge_in.get((ins["dst"], slot))
             if w is not None:
                 links.append((self.ref_uid(w[0]), ins["uid"], slot, w[1]))
@@ -477,7 +477,7 @@ class _Adoption:
                 out.append(float(int.from_bytes(bytes(raw[4:7]), "big")))
             elif len(raw) > 1 and raw[1]:
                 if raw[1] >= len(spec["strs"][1]["choices"]):
-                    raise GraphError(f"{spec['name']}: onbekende modus in het programma op de MCU")
+                    raise GraphError(f"{spec['name']}: unknown mode in the program on the device")
                 out.append(spec["strs"][1]["choices"][raw[1]])
         return out
 
@@ -514,7 +514,7 @@ class _Adoption:
                 s.chs[uid] = list(range(c, c + self.n_cells(ins_)))
                 s.free -= set(s.chs[uid])
             if max(s.chs.get(uid, [c])) >= self.dev.out_cells:
-                raise GraphError("adres buiten het geheugen")
+                raise GraphError("address outside the memory")
             if TYPES[n["type"]].get("grid"):
                 for k, cell in enumerate(grid_cells(n)):
                     if TYPES[cell["type"]]["widget"] in VALUE_WIDGETS:
@@ -543,7 +543,7 @@ class _Adoption:
             if ins["st"] is not None:
                 n = ins["nst"]                        # z.blk: een z met een toestandscel
                 if ins["st"] + n > self.dev.cells:
-                    raise GraphError("toestandscellen buiten het geheugen")
+                    raise GraphError("state cells outside the memory")
                 s.blocks[ins["uid"]] = (ins["st"], n)
                 s.free -= set(range(ins["st"], ins["st"] + n))
         by_dst = {ins["dst"]: ins["uid"] for ins in instrs}
@@ -559,19 +559,19 @@ class _Adoption:
         for ins in self.bind_ins:
             cl = ins["ins"]
             if ins["dst"] >= self.dev.out_cells or any(c >= self.dev.cells for c in cl):
-                raise GraphError("adres buiten het geheugen")
+                raise GraphError("address outside the memory")
             t = cl[7]
             uid = self.by_cell.get(t)
             if ins["spec"] is BINDC:                                  # een cel van een matrix
                 k = t - self.first_cell[uid] - GRID_OUT if uid is not None and TYPES[g.nodes[uid]["type"]].get("grid") else -1
                 if k < 0 or s.blocks[uid][0] + 2 != cl[8]:
-                    raise GraphError("MIDI-learn zonder matrix in het programma op de MCU")
+                    raise GraphError("MIDI learn without a matrix in the program on the device")
                 self.take_bind(s, ins, grid_cells(g.nodes[uid])[k], cell_fid(uid, k))
                 continue
             if uid is None:                                           # trigger: het doel is zijn eerste toestandscel
                 uid = next((u for u, (b, _n) in s.blocks.items() if b == t), None)
             if uid is None or TYPES[g.nodes[uid]["type"]].get("widget") not in LEARN_WIDGETS:
-                raise GraphError("MIDI-learn zonder bedieningsbox in het programma op de MCU")
+                raise GraphError("MIDI learn without a control in the program on the device")
             raw = self.take_bind(s, ins, g.nodes[uid], uid)
             if TYPES[g.nodes[uid]["type"]].get("widget") == "num" and int(raw[2]) >> 3 == 0:
                 g.nodes[uid]["args"] = [from_raw(raw[3]), from_raw(raw[4])]   # de grenzen staan alleen hier in het programma
@@ -582,7 +582,7 @@ class _Adoption:
         raw = [cells[c] for c in cl[:7]]
         kind = {**{v: k for k, v in BIND_SRC.items()}, 3: "note"}.get(int(raw[2]) & 7)
         if kind is None:
-            raise GraphError("onbekende MIDI-learn in het programma op de MCU")
+            raise GraphError("unknown MIDI learn in the program on the device")
         node["learn"] = {"kind": kind, "ch": int(raw[0]), "num": int(raw[1])}
         s.binds[key] = (ins["dst"], tuple(raw) + tuple(cl[7:]))
         s.free.discard(ins["dst"])

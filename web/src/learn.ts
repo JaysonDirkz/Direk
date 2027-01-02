@@ -1,4 +1,4 @@
-/** MIDI-learn: de geselecteerde bediening en midi-boxen koppelen, een voor een in leesvolgorde. Wat knippert is aan de beurt
+/** MIDI learn: de geselecteerde bediening en midi-boxen koppelen, een voor een in leesvolgorde. Wat knippert is aan de beurt
  *  en wacht op een bericht van de Daisy. */
 import type { Uid } from "./core";
 import { canUnlearn, learnMode } from "./edit/learnable";
@@ -9,15 +9,15 @@ import type { Session } from "./session";
 import type { Box, Part } from "./view/layout";
 import { textOf } from "./view/text";
 
-const NAMES = ["controller (CC)", "noot", "pitch bend", "NRPN", "kanaal-aftertouch", "polyfone aftertouch", "program change"], KEYS = ["cc", "note", "bend", "nrpn", "at", "pat", "prog"];
+const NAMES = ["controller (CC)", "note", "pitch bend", "NRPN", "channel aftertouch", "polyphonic aftertouch", "program change"], KEYS = ["cc", "note", "bend", "nrpn", "at", "pat", "prog"];
 
-const waits = (p: Part): string => (p.stepped ? "wacht op een regelaar (CC/NRPN), pitch bend, aftertouch, program change of noot (volgende stand)"
-  : { cc: "wacht op een regelaar (CC)", nrpn: "wacht op een NRPN (CC 99/98 + 6)", gate: "wacht op een noot", ch: "wacht op een noot, regelaar of pitch bend",
-    value: "wacht op een regelaar (CC/NRPN), pitch bend, aftertouch, program change of noot (velocity)" }[learnMode(p)!]);
+const waits = (p: Part): string => (p.stepped ? "waiting for a controller (CC/NRPN), pitch bend, aftertouch, program change or note (next step)"
+  : { cc: "waiting for a controller (CC)", nrpn: "waiting for an NRPN (CC 99/98 + 6)", gate: "waiting for a note", ch: "waiting for a note, controller or pitch bend",
+    value: "waiting for a controller (CC/NRPN), pitch bend, aftertouch, program change or note (velocity)" }[learnMode(p)!]);
 /** Kort, voor bij de box zelf; de volledige tekst staat in de melding. */
-const SHORT = { cc: "wacht op een CC", nrpn: "wacht op een NRPN", gate: "wacht op een noot", ch: "wacht op een noot of regelaar", value: "wacht op een regelaar of noot" };
+const SHORT = { cc: "waiting for a CC", nrpn: "waiting for an NRPN", gate: "waiting for a note", ch: "waiting for a note or controller", value: "waiting for a controller or note" };
 /** Hoe een box of onderdeel in een melding heet, bijvoorbeeld 'knobs 3 4, cel 5'. */
-export const partName = (p: Part): string => (p.grid ? `${textOf(p.grid.n, p.grid.spec)}, cel ${p.cell + 1}` : textOf(p.n, p.spec));
+export const partName = (p: Part): string => (p.grid ? `${textOf(p.grid.n, p.grid.spec)}, cell ${p.cell + 1}` : textOf(p.n, p.spec));
 
 export class Learn {
   private todo: { path: Uid[]; ref: Ref }[] = [];
@@ -32,13 +32,13 @@ export class Learn {
     return part && learnMode(part) ? { part, text: SHORT[learnMode(part)!] } : null;
   }
 
-  /** De selectie, of alleen dit onderdeel. Loopt er al een MIDI-learn, dan stopt die. */
+  /** De selectie, of alleen dit onderdeel. Loopt er al een MIDI learn, dan stopt die. */
   start(only: Ref | null = null) {
     const { cv, session } = this;
-    if (this.on) return this.stop("MIDI-learn gestopt");
+    if (this.on) return this.stop("MIDI learn stopped");
     const refs = only ? [only] : cv.reading(cv.sel, (p) => learnMode(p) !== null);
-    if (!refs.length) return this.say("MIDI-learn: selecteer eerst bediening (slider, knob, num, toggle, trigger, momentary of een matrix) of een midi-box, en druk op L", true);
-    if (!session.live) return this.say(session.ready ? "MIDI-learn werkt alleen als deze patch op de Daisy staat" : "MIDI-learn werkt alleen met een verbonden Daisy", true);
+    if (!refs.length) return this.say("MIDI learn: first select controls (slider, knob, num, toggle, trigger, momentary or a matrix) or a midi box, and press L", true);
+    if (!session.live) return this.say(session.ready ? "MIDI learn only works when this patch runs on the device" : "MIDI learn only works with a connected device", true);
     this.todo = refs.map((ref) => ({ path: [...cv.path], ref }));
     this.count = refs.length;
     this.used.clear();
@@ -60,10 +60,10 @@ export class Learn {
   /** Zet de Daisy klaar voor het volgende onderdeel. said: wat er net geleerd is. */
   private next(said = "") {
     for (; this.todo.length; this.todo.shift()) {      // wat er niet meer is, valt weg
-      const text = this.there((p) => { this.arm(p); return `'${partName(p)}'${this.count > 1 ? ` (${this.count - this.todo.length + 1} van ${this.count})` : ""} ${waits(p)}`; });
-      if (text) return this.say(`${said ? `${said}; nu ` : "MIDI-learn: "}${text} (L of Esc stopt)`);
+      const text = this.there((p) => { this.arm(p); return `'${partName(p)}'${this.count > 1 ? ` (${this.count - this.todo.length + 1} of ${this.count})` : ""} ${waits(p)}`; });
+      if (text) return this.say(`${said ? `${said}; now ` : "MIDI learn: "}${text} (L or Esc stops)`);
     }
-    this.say((said || "MIDI-learn: de box bestaat niet meer") + (said && this.count > 1 ? `; klaar (${this.count})` : ""));
+    this.say((said || "MIDI learn: the box no longer exists") + (said && this.count > 1 ? `; done (${this.count})` : ""));
   }
 
   /** Een bericht van de Daisy; ch telt vanaf 0. */
@@ -74,21 +74,21 @@ export class Learn {
       const wrong = this.there((p) => {
         const mode = learnMode(p)!;
         if (this.used.has(key)) return "";             // dezelfde regelaar stuurt nog
-        if (mode === "gate" && kind !== 1) return `dat was een ${NAMES[kind]}; druk een toets (noot) voor deze box`;
-        if (mode === "cc" && kind !== 0) return `dat was een ${NAMES[kind]}, geen ${NAMES[0]}; beweeg een regelaar (CC) voor deze box`;
-        if (mode === "nrpn" && kind !== 3) return `dat was een ${NAMES[kind]}, geen ${NAMES[3]}; beweeg een NRPN-regelaar voor deze box`;
+        if (mode === "gate" && kind !== 1) return `that was a ${NAMES[kind]}; press a key (note) for this box`;
+        if (mode === "cc" && kind !== 0) return `that was a ${NAMES[kind]}, not a ${NAMES[0]}; move a controller (CC) for this box`;
+        if (mode === "nrpn" && kind !== 3) return `that was a ${NAMES[kind]}, not a ${NAMES[3]}; move an NRPN controller for this box`;
         return null;
       });
       if (wrong !== null) {                            // blijf wachten: de Daisy stopt na elk bericht met luisteren
         this.there((p) => this.arm(p));
-        if (wrong) this.say(`MIDI-learn: ${wrong}`, true);
+        if (wrong) this.say(`MIDI learn: ${wrong}`, true);
         return;
       }
       const said = this.there((p, box) => {
         const learn = { kind: KEYS[kind], ch: ch + 1, num }, mode = learnMode(p)!, { args } = p.n;
         if (mode === "gate" || mode === "value") this.cv.setLearn(box.uid, p.n, learn);
         else this.cv.setArgs(box.uid, mode === "ch" ? [ch + 1, ...args.slice(1)] : [ch + 1, num, ...(mode === "nrpn" ? args.slice(2) : [])], learn);      // (nrpn: het aantal bits blijft)
-        return `MIDI-learn: '${partName(p)}' ${partMidiText(p.n, p.spec) || boxMidiText(this.cv.graph, box.uid)}`;
+        return `MIDI learn: '${partName(p)}' ${partMidiText(p.n, p.spec) || boxMidiText(this.cv.graph, box.uid)}`;
       });
       if (this.todo[0].path.length > this.cv.path.length) this.cv.fixOverlaps();        // het label maakt de bediening groter, en zo ook de box van de module
       if (said) this.used.add(key);
@@ -100,8 +100,8 @@ export class Learn {
   /** De koppeling weghalen van de geselecteerde bediening, of alleen van dit onderdeel. */
   clear(only: Ref | null = null) {
     const { cv } = this, refs = only ? [only] : cv.reading(cv.sel, canUnlearn);
-    if (!refs.length) return this.say("MIDI-learn loskoppelen: selecteer gekoppelde bediening en druk op Shift+L", true);
+    if (!refs.length) return this.say("remove MIDI learn: select learned controls and press Shift+L", true);
     cv.clearLearn(refs);
-    this.say(`MIDI-learn losgekoppeld (${refs.length}x)`);
+    this.say(`MIDI learn removed (${refs.length}x)`);
   }
 }

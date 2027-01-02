@@ -41,7 +41,7 @@ class TextError(Exception):
         self.line, self.unknown = line, unknown
 
     def __str__(self):
-        return f"regel {self.line}: {self.args[0]}" if self.line else self.args[0]
+        return f"line {self.line}: {self.args[0]}" if self.line else self.args[0]
 
 
 def text_name(spec):
@@ -52,7 +52,7 @@ def text_name(spec):
     for a in spec["aliases"]:                          # + -> add
         if DOTTED.match(a):
             return a
-    raise ValueError(f"geen tekstnaam voor {spec['name']}")
+    raise ValueError(f"no text name for {spec['name']}")
 
 
 FUNCS = {k: sp for k, sp in LOOKUP.items() if DOTTED.match(k)}       # functienaam (kleine letters) -> node-spec
@@ -132,7 +132,7 @@ def tokenize(text):
     while pos < len(text):
         m = TOKEN.match(text, pos)
         if not m:
-            raise TextError(f"onbekend teken '{text[pos]}'", line)
+            raise TextError(f"unknown character '{text[pos]}'", line)
         pos = m.end()
         kind, val = m.lastgroup, m.group()
         if kind == "nl":
@@ -168,7 +168,7 @@ class Parser:
     def expect(self, val):
         t = self.next()
         if not (t[0] == "op" and t[1] == val):
-            raise TextError(f"'{val}' verwacht, niet '{t[1].strip() or 'einde van de regel'}'", t[2])
+            raise TextError(f"'{val}' expected, not '{t[1].strip() or 'end of the line'}'", t[2])
         return t
 
     def expr(self):
@@ -215,13 +215,13 @@ class Parser:
                 self.next()
                 n = self.next()
                 if n[0] != "name" or "." in n[1]:
-                    raise TextError("naam van een uitgang verwacht na de punt", n[2])
+                    raise TextError("name of an output expected after the dot", n[2])
                 e = Member(e, n[1], t[2])
             elif t[0] == "op" and t[1] == "[":
                 self.next()
                 n = self.next()
                 if n[0] != "num" or float(n[1]) != int(float(n[1])):
-                    raise TextError("nummer van een uitgang verwacht tussen [ ]", n[2])
+                    raise TextError("number of an output expected between [ ]", n[2])
                 self.expect("]")
                 e = Member(e, int(float(n[1])), t[2])
             else:
@@ -248,7 +248,7 @@ class Parser:
                     e = Member(e, p, line)
                 return e
             return Name(val, line)
-        raise TextError(f"onverwacht '{val.strip() or 'einde van de regel'}'", line)
+        raise TextError(f"unexpected '{val.strip() or 'end of the line'}'", line)
 
     def call(self, fn, line):
         self.expect("(")
@@ -263,11 +263,11 @@ class Parser:
                 n = self.next()[1]
                 self.next()
                 if n in named:
-                    raise TextError(f"'{n}' staat er twee keer", line)
+                    raise TextError(f"'{n}' appears twice", line)
                 named[n] = self.expr()
             else:
                 if named:
-                    raise TextError("na een ingang bij naam (naam: waarde) komen alleen nog ingangen bij naam", line)
+                    raise TextError("after a named input (name: value) only named inputs can follow", line)
                 args.append(self.expr())
             if self.at(","):
                 self.next()
@@ -383,15 +383,15 @@ class _Builder:
             b = self.value(e.base)
             if b[0] == "pend":
                 if b[2] is not None:
-                    raise TextError("een uitgang van een uitgang kan niet", e.line)
+                    raise TextError("an output of an output is not possible", e.line)
                 return ("pend", b[1], e.attr)
             if b[0] != "node":
-                raise TextError("alleen een box met meerdere uitgangen heeft .naam of [nummer]", e.line)
+                raise TextError("only a box with several outputs has .name or [number]", e.line)
             return ("out", b[1], self.outlet(b[1], e.attr, e.line))
         if isinstance(e, Call):
             if e.fn.lower() == "in":
                 if not self.ports:
-                    raise TextError("in(n) kan alleen in een box met meerdere nodes of de code van een subpatch", e.line)
+                    raise TextError("in(n) only works in a box with several nodes or in the code of a module", e.line)
                 return ("node", self.inlet(int(e.args[0].v), e.line))
             return ("node", self.call(e))
         if isinstance(e, Op):
@@ -400,14 +400,14 @@ class _Builder:
                 try:
                     r = FOLD[e.op](vals[0][1], vals[1][1])
                 except (ZeroDivisionError, ValueError):
-                    raise TextError("delen door 0", e.line)
+                    raise TextError("division by 0", e.line)
                 return ("lit", r)
             if all(v[0] in ("lit", "sym") for v in vals) and (e.op in SYMOPS or e.op == "u-"):
                 return ("sym", Op(e.op, [Num(v[1]) if v[0] == "lit" else v[1] for v in vals]))   # rekenen met i: argument
             name = "?" if e.op == "?:" else (e.op if e.op in BINARY else UNARY[e.op[1]])
             spec = LOOKUP[name]
             return ("node", self.node_from(spec, [(o, v) for o, v in zip(e.operands, vals)], {}, e))
-        raise TextError("onbekende expressie", e.line)
+        raise TextError("unknown expression", e.line)
 
     @staticmethod
     def num(v):
@@ -420,12 +420,12 @@ class _Builder:
         k = n_outlets_of(n, spec)
         if isinstance(attr, int):
             if not 0 <= attr < k:
-                raise TextError(f"{self.fn_name(n)} heeft {k} uitgang(en)", line)
+                raise TextError(f"{self.fn_name(n)} has {k} output(s)", line)
             return attr
         names = [o["name"] for o in spec["outs"]]
         if attr not in names:
             known = [x for x in names if x]
-            raise TextError(f"{self.fn_name(n)} heeft geen uitgang '{attr}'" + (f" (wel: {', '.join(known)})" if known else ""), line)
+            raise TextError(f"{self.fn_name(n)} has no output '{attr}'" + (f" (it has: {', '.join(known)})" if known else ""), line)
         return names.index(attr)
 
     @staticmethod
@@ -435,10 +435,10 @@ class _Builder:
     def call(self, e):
         fn = e.fn.lower()
         if fn in ("in", "out", "blk"):
-            raise TextError(f"{fn}(...) kan hier niet", e.line)
+            raise TextError(f"{fn}(...) cannot be used here", e.line)
         spec = FUNCS.get(fn)
         if spec is None:
-            raise TextError(f"onbekende functie '{e.fn}'", e.line)
+            raise TextError(f"unknown function '{e.fn}'", e.line)
         pairs = [(a, None if a is None else self.value(a)) for a in e.args]
         named = {k: (v, self.value(v)) for k, v in e.named.items()}
         return self.node_from(spec, pairs, named, e)
@@ -447,7 +447,7 @@ class _Builder:
         """midi.sysexout("abc", , 65, x): tekst, vaste bytes en ingangen door elkaar."""
         line = e.line
         if named:
-            raise TextError("midi.sysexout: geen ingangen bij naam", line)
+            raise TextError("midi.sysexout: no named inputs", line)
         args, wires = [], []
         for ex, v in pairs:
             if v is not None and v[0] == "str":
@@ -471,31 +471,31 @@ class _Builder:
         kind, role = spec["kind"], mc_role(spec)
         tn = text_name(spec)
         if kind in ("sub", "port"):
-            raise TextError(f"{tn} kan niet in een expressie", line)
+            raise TextError(f"{tn} cannot be used in an expression", line)
         if spec is SYSEX_TEXT:
             return self.sysex_node(spec, pairs, named, e)
         strs = []
         while pairs and pairs[0][1] is not None and pairs[0][1][0] == "str":
             strs.append(pairs.pop(0)[1][1])
         if strs and not spec["strs"]:
-            raise TextError(f"{tn} heeft geen tekstargumenten", line)
+            raise TextError(f"{tn} has no text arguments", line)
         if any(v is not None and v[0] == "str" for _, v in pairs):
-            raise TextError(f"{tn}: tekst (\"...\") alleen vooraan", line)
+            raise TextError(f"{tn}: text (\"...\") only at the start", line)
         inputs = spec["inputs"]
         if spec is BANK:                                   # bank("seq", 8, a, b): grootte, dan de ingangen (de rest open)
             if named:
-                raise TextError("bank: geen ingangen bij naam", line)
+                raise TextError("bank: no named inputs", line)
             size = pairs[0][1] if pairs else None
             if size is None or size[0] != "lit" or size[1] != int(size[1]) or not 1 <= size[1] <= BANK_MAX:
-                raise TextError(f"bank: eerst de naam en de grootte (1 t/m {BANK_MAX}), bijv. bank(\"seq\", 8, a, b)", line)
+                raise TextError(f"bank: first the name and the size (1 to {BANK_MAX}), e.g. bank(\"seq\", 8, a, b)", line)
             n_in = int(size[1])
             if len(pairs) - 1 > n_in:
-                raise TextError(f"bank: {n_in} plekken, maar {len(pairs) - 1} ingangen", line)
+                raise TextError(f"bank: {n_in} slots, but {len(pairs) - 1} inputs", line)
             ins, rest = pairs[1:], []
         elif role == "combine":
             n_in = len(pairs)
             if not 1 <= n_in <= 16:
-                raise TextError(f"bus.join: 1 t/m {MAXCH} ingangen", line)
+                raise TextError(f"bus.join: 1 to {MAXCH} inputs", line)
             ins, rest = pairs, []
         else:
             n_in = len(inputs)
@@ -504,14 +504,14 @@ class _Builder:
         for k, (ex, v) in named.items():                   # ingangen bij naam
             idx = next((i for i, inp in enumerate(inputs) if inp["name"] == k), None) if role != "combine" else None
             if idx is None:
-                raise TextError(f"{tn} heeft geen ingang '{k}'", line)
+                raise TextError(f"{tn} has no input '{k}'", line)
             if ins[idx][1] is not None:
-                raise TextError(f"ingang '{k}' staat er twee keer", line)
+                raise TextError(f"input '{k}' appears twice", line)
             ins[idx] = (ex, v)
         nums = []                                          # getallen achter de ingangen: imm en nums, of de kanalen
         for ex, v in rest:
             if v is None or v[0] not in ("lit", "sym"):
-                raise TextError(f"{tn} heeft {n_in} ingang(en); daarna komen alleen getallen", line)
+                raise TextError(f"{tn} has {n_in} input(s); after those only numbers", line)
             nums.append(self.num(v))
         args = list(strs)
         lits, consts = {}, []
@@ -524,11 +524,11 @@ class _Builder:
                 elif not spec.get("hidden_inputs"):
                     consts.append((i, ex, self.num(v)))             # een getal op een ingang zonder argument: een const-box
             elif spec.get("hidden_inputs"):
-                raise TextError(f"{tn}: {inputs[i]['name']} moet een getal zijn", line)
+                raise TextError(f"{tn}: {inputs[i]['name']} must be a number", line)
         if role == "combine":
             args = [float(n_in)]
             if nums:
-                raise TextError("bus.join: alleen ingangen", line)
+                raise TextError("bus.join: only inputs", line)
         elif spec is BANK:
             args += [float(n_in)]
         elif spec is LOOKUP_NODE:                          # lookup(idx, 4, 5, 8, 3): de waarden achter de ingang
@@ -545,7 +545,7 @@ class _Builder:
                 args.append(lits.get(i))                   # None: een lege plek (de ingang houdt zijn pin)
             n_tail = (1 if spec["imm"] else 0) + len(spec["nums"])
             if len(nums) > n_tail:
-                raise TextError(f"{tn}: te veel argumenten", line)
+                raise TextError(f"{tn}: too many arguments", line)
             args += nums
         uid = self.make(spec, args, line)
         n = self.g.nodes[uid]
@@ -571,10 +571,10 @@ class _Builder:
         while v[0] == "pend":
             name, attr = v[1], v[2]
             if name in seen:
-                raise TextError(f"'{name}' verwijst naar zichzelf zonder box ertussen", line)
+                raise TextError(f"'{name}' refers to itself without a box in between", line)
             seen = seen + (name,)
             if name not in self.env:
-                raise TextError(f"'{name}' bestaat niet", line)
+                raise TextError(f"'{name}' does not exist", line)
             fwd = True
             b = self.env[name]
             if attr is not None:
@@ -583,12 +583,12 @@ class _Builder:
                 elif b[0] == "pend" and b[2] is None:
                     b = ("pend", b[1], attr)
                 else:
-                    raise TextError(f"'{name}' heeft geen uitgang '{attr}'", line)
+                    raise TextError(f"'{name}' has no output '{attr}'", line)
             v = b
         if v[0] == "node":
             n = self.g.nodes[v[1]]
             if n_outlets_of(n, TYPES[n["type"]]) == 0:
-                raise TextError(f"{self.fn_name(n)} heeft geen uitgang", line)
+                raise TextError(f"{self.fn_name(n)} has no output", line)
             return v[1], 0, fwd
         return v[1], v[2], fwd
 
@@ -611,7 +611,7 @@ class _Builder:
             if set(g.analyze().broken) != want:
                 g.fixed_delays = set(want)
                 if set(g.analyze().broken) != want:
-                    raise TextError("de volgorde van de regels geeft een lus die niet klopt")
+                    raise TextError("the order of the lines gives an invalid loop")
         except GraphError as e:
             raise TextError(str(e), self.lines.get(e.uid))
         g.fixed_delays |= edge                              # de analyse van de platte graph ziet ze (flatten)
@@ -644,48 +644,48 @@ def _box_program(t, loopvars):
             v = p.expr()
             if isinstance(e, Name) and "." not in e.name:
                 if e.name in KEYWORDS or e.name in PREFIXES or e.name in loopvars:
-                    raise TextError(f"'{e.name}' kan geen naam zijn", line)
+                    raise TextError(f"'{e.name}' cannot be a name", line)
                 prog.append(("name", e.name, v))
             elif isinstance(e, Call) and e.fn.lower() == "out" and len(e.args) == 1 and isinstance(e.args[0], Num) \
                     and e.args[0].v == int(e.args[0].v) and e.args[0].v >= 0 and not e.named:
                 prog.append(("out", int(e.args[0].v), v))
             else:
-                raise TextError("links van = staat een naam of out(n)", line)
+                raise TextError("left of = goes a name or out(n)", line)
         else:
             prog.append(("bare", None, e))
         if p.peek()[0] not in ("nl", "end"):
             if len(prog) == 1 and prog[0][0] == "bare" and isinstance(e, Name):
-                raise TextError(f"schrijf de argumenten tussen haakjes met komma's, bijv. {e.name}(, 0, 1)", line)
-            raise TextError(f"na de expressie staat nog '{p.peek()[1]}'", line)
+                raise TextError(f"write the arguments between brackets with commas, e.g. {e.name}(, 0, 1)", line)
+            raise TextError(f"the expression is followed by '{p.peek()[1]}'", line)
     if not prog:
-        raise TextError("lege tekst", 1)
+        raise TextError("empty text", 1)
     if len(prog) == 1 and prog[0][0] == "bare" and isinstance(prog[0][2], Name) and prog[0][2].name not in loopvars:
         nm = prog[0][2].name
         close = difflib.get_close_matches(nm.lower(), [k for k in LOOKUP if k.isidentifier() or "." in k], n=3, cutoff=0.5)
-        raise TextError(f"onbekende node '{nm}'" + (f" - bedoel je: {', '.join(close)}?" if close else ""), 1)
+        raise TextError(f"unknown node '{nm}'" + (f" - did you mean: {', '.join(close)}?" if close else ""), 1)
     names = {tg for kind, tg, _e in prog if kind == "name"}
     seen = [n for kind, n, _e in prog if kind == "name"]
     dup = next((n for n in seen if seen.count(n) > 1), None)
     if dup is not None:
-        raise TextError(f"'{dup}' krijgt twee keer een waarde", 1)
+        raise TextError(f"'{dup}' gets a value twice", 1)
 
     def calls(x):
         if isinstance(x, Name) and (x.name in loopvars or x.name in names):
             return x
         if isinstance(x, Call) and x.fn.lower() == "in":             # in(n): deze plek is ingang n (een lege plek telt door)
             if len(x.args) != 1 or not isinstance(x.args[0], Num) or x.args[0].v != int(x.args[0].v) or x.args[0].v < 0 or x.named:
-                raise TextError("in(n): n is het nummer van de ingang (0, 1, ...)", x.line)
+                raise TextError("in(n): n is the number of the input (0, 1, ...)", x.line)
             return x
         if isinstance(x, Call) and x.fn.lower() == "out":            # out(n) lezen: wat er naar uitgang n gaat
             if len(x.args) != 1 or not isinstance(x.args[0], Num) or x.args[0].v != int(x.args[0].v) or x.args[0].v < 0 or x.named:
-                raise TextError("out(n): n is het nummer van de uitgang (0, 1, ...)", x.line)
+                raise TextError("out(n): n is the number of the output (0, 1, ...)", x.line)
             return Name(f"out({int(x.args[0].v)})", x.line)
         if isinstance(x, Name) and x.name.lower() in FUNCS:
             return Call(x.name, [], {}, x.line)
         if isinstance(x, Name):
             if loopvars:
-                raise TextError(f"'{x.name}' is geen getal (namen hier: {', '.join(loopvars)})", x.line, x.name)
-            raise TextError(f"'{x.name}': geen namen van buiten in een box; laat de plek leeg, dan komt er een pin voor een draad",
+                raise TextError(f"'{x.name}' is not a number (names here: {', '.join(loopvars)})", x.line, x.name)
+            raise TextError(f"'{x.name}': no outside names in a box; leave the slot empty and it becomes a pin for a wire",
                             x.line, x.name)
         if isinstance(x, Call):
             return Call(x.fn, [None if a is None else calls(a) for a in x.args], {k: calls(v) for k, v in x.named.items()}, x.line)
@@ -712,7 +712,7 @@ def box_from_text(text, loopvars=()):
     deze plek (in een loop-box). Gooit TextError."""
     t = text.strip()
     if not t:
-        raise TextError("lege tekst", 1)
+        raise TextError("empty text", 1)
     sp = LOOKUP.get(t.lower())
     if sp is not None and not sp.get("internal") and sp["kind"] != "expr":   # een naam zonder haakjes: alle ingangen open
         return sp, []
@@ -789,12 +789,12 @@ def expr_graph(text, loopvars=()):
             if fn == "in":
                 return x
             if fn in ("out", "blk"):
-                raise TextError(f"{fn}(...) kan niet in een box", x.line)
+                raise TextError(f"{fn}(...) cannot be used in a box", x.line)
             spec = FUNCS.get(fn)
             if spec is None:
-                raise TextError(f"onbekende functie '{x.fn}'", x.line)
+                raise TextError(f"unknown function '{x.fn}'", x.line)
             if not expr_ok(spec):
-                raise TextError(f"{text_name(spec)} kan niet in een box met meerdere nodes", x.line)
+                raise TextError(f"{text_name(spec)} cannot be used in a box with several nodes", x.line)
             args, pins = _pin_args(x, spec)
             new = []
             for i, a in enumerate(args):
@@ -821,14 +821,14 @@ def expr_graph(text, loopvars=()):
         if v[0] in ("lit", "sym"):
             v = ("node", b.make(LOOKUP["const"], [b.num(v)], line))
         elif v[0] == "pend":
-            raise TextError(f"'{v[1]}' heeft hier (nog) geen waarde: geef het een waarde voor je het leest", line)
+            raise TextError(f"'{v[1]}' has no value here (yet): give it a value before you read it", line)
         elif v[0] not in ("node", "out"):
-            raise TextError("geen geldige expressie voor een box", line)
+            raise TextError("not a valid expression for a box", line)
         return v
 
     def put(j, v, line):
         if j in outs:
-            raise TextError(f"uitgang {j} krijgt twee keer een waarde", line)
+            raise TextError(f"output {j} gets a value twice", line)
         outs[j] = v
         b.env[f"out({j})"] = v
     for kind, tg, e in prog:
@@ -846,10 +846,10 @@ def expr_graph(text, loopvars=()):
                     nxt[0] += 1
                 put(nxt[0], vj, line)
     if not outs:
-        raise TextError("de box heeft geen uitgang: schrijf een regel zonder = of out(n) = ...", 1)
+        raise TextError("the box has no output: write a line without = or out(n) = ...", 1)
     missing = [j for j in range(max(outs) + 1) if j not in outs]
     if missing:
-        raise TextError(f"uitgang {missing[0]} heeft geen waarde", 1)
+        raise TextError(f"output {missing[0]} has no value", 1)
     for j in sorted(outs):
         b.wires.append((outs[j], b.outlet_port(j, 1), 0, 1))
     g = b.finish()

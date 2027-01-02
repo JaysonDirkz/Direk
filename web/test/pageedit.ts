@@ -97,7 +97,7 @@ async function main(page: string, script: string, shots?: string) {
 
     // ---- naar de Daisy ----
     await js("ready.then(() => fake.plug())");
-    check("de Daisy heeft een andere patch: het scherm blijft", await b.until("direk.session.ready && !direk.session.live && document.getElementById('status').textContent.includes('andere patch')"), await status());
+    check("de Daisy heeft een andere patch: het scherm blijft", await b.until("direk.session.ready && !direk.session.live && document.getElementById('status').textContent.includes('not the one on the screen')"), await status());
     check("knoppen", (await seen("send")) && (await seen("daisy")) && (await js("direk.patchText()")) === built);
     check("er is nog niets gestuurd", (await js<number>("fake.wipes")) === 0);
     await click("send");
@@ -110,7 +110,7 @@ async function main(page: string, script: string, shots?: string) {
     await js("fake.unplug()");
     await b.until("!direk.session.live");
     await js("fake.plug()");
-    check("kabel eruit en erin: verder met dezelfde patch", (await b.until("direk.session.live")) && (await status()).includes("verder met deze patch"), await status());
+    check("kabel eruit en erin: verder met dezelfde patch", (await b.until("direk.session.live")) && (await status()).includes("continuing with this patch"), await status());
     check("ook de tekening is dezelfde", (await js("direk.patchText()")) === built);
 
     // ---- live bewerken ----
@@ -139,7 +139,7 @@ async function main(page: string, script: string, shots?: string) {
     // ---- een fout: de vorige versie blijft spelen ----
     const len = await js<number>("fake.plen"), wrong = await make("peek bestaatniet", 400, 80);
     check("een fout in de patch", await b.until(`direk.view.hand.bad.has(${wrong})`), await status());
-    check("de vorige blijft spelen", (await js<number>("fake.plen")) === len && (await status()).includes("blijft spelen"), await status());
+    check("de vorige blijft spelen", (await js<number>("fake.plen")) === len && (await status()).includes("keeps playing"), await status());
     await shot("bew-fout");
     await key("Delete");
     check("weer goed", await b.until("!direk.view.hand.bad.size"));
@@ -150,7 +150,7 @@ async function main(page: string, script: string, shots?: string) {
     await key("Delete");
     await b.until(`!direk.cv.graph.nodes.has(${gone})`);
     await quiet();
-    check("een box weghalen waar de muis op staat", !b.errors.length && !(await status()).includes("interne fout"), [await status(), b.errors]);
+    check("een box weghalen waar de muis op staat", !b.errors.length && !(await status()).includes("internal error"), [await status(), b.errors]);
     await synced("na het weghalen");
 
     // ---- tekst wijzigen, menu, klembord ----
@@ -272,7 +272,7 @@ async function main(page: string, script: string, shots?: string) {
     check("en daarna weer weg", !(await turned()));
     await key("m");
     const tagged = await boxOf(0);
-    check("M toont hem", tagged.tag === "NRPN5 k1" && tagged.at[3] === looks[0].at[3] + 17 && (await status()).includes("zichtbaar"), [tagged, await status()]);
+    check("M toont hem", tagged.tag === "NRPN5 k1" && tagged.at[3] === looks[0].at[3] + 17 && (await status()).includes("visible"), [tagged, await status()]);
     check("ook dan kloppen de tegels", (diff = await js<number[]>(REDRAWN))[0] < 40, diff);
     await shot("bew-namen-midi");
     await key("m");

@@ -35,7 +35,7 @@ function pinsOf({ name }: Spec): [nr: number, pin: number][] {
 function legRanges(): string {
   const runs: [number, number][] = [];
   for (const l of [...pins().legs].sort((a, b) => a - b)) { const r = runs.at(-1); if (r && l === r[1] + 1) r[1] = l; else runs.push([l, l]); }
-  return runs.map(([a, b]) => (a === b ? `P${a}` : `P${a} t/m P${b}`)).join(" en ");
+  return runs.map(([a, b]) => (a === b ? `P${a}` : `P${a} to P${b}`)).join(" and ");
 }
 /** Past f toe op elke pin (en pull) in de tekst van een box of expressie. */
 const eachPin = (text: string, f: (spec: Spec, pin: string, pull: string | undefined) => [string, string | undefined]): string => {
@@ -56,7 +56,7 @@ export const pinsToNumbers = (text: string, known: readonly string[] = []): stri
   let nr = pin;
   if (at !== null) {
     const found = pinsOf(spec).find(([, p]) => p === at), all = pinsOf(spec).map(([, p]) => label(p));
-    if (!found) throw new TextError(`${spec.name} kan niet op ${kind === "D" || kind === "A" ? pin.toUpperCase() : `P${k}`}; wel op ${spec.name.startsWith("digital") ? legRanges() || "geen enkele pin van dit bord" : all.join(", ") || "geen enkele pin van dit bord"}`);
+    if (!found) throw new TextError(`${spec.name} cannot use ${kind === "D" || kind === "A" ? pin.toUpperCase() : `P${k}`}; it can use ${spec.name.startsWith("digital") ? legRanges() || "no pin of this board" : all.join(", ") || "no pin of this board"}`);
     nr = String(found[0]);
   }
   const p = pull?.toLowerCase();
@@ -79,13 +79,13 @@ export function pinChoices(text: string, used: Map<number, string>, free: Gpio |
   const [, node, word, more, pull] = m, w = word.toLowerCase();
   if (more !== undefined) {
     if (spec.name !== "digital.in" || !/^(?:[dap]|pin)?\d+$/.test(w)) return [];
-    const doc: Record<string, string> = { up: "pull-up: los is 1, een knop naar massa geeft 0", down: "pull-down: los is 0, een knop naar 3,3 V geeft 1", none: "geen pull: voor een signaal dat zelf hoog en laag wordt" };
+    const doc: Record<string, string> = { up: "pull-up: open is 1, a button to ground gives 0", down: "pull-down: open is 0, a button to 3.3 V gives 1", none: "no pull: for a signal that drives high and low itself" };
     return Object.keys(PULLS).filter((k) => k.startsWith(pull.toLowerCase())).map((k) => [`${node} ${word} ${k}`, doc[k]]);
   }
   const names = (p: number) => [`P${leg(p)}`, `pin${leg(p)}`, String(leg(p)), `D${p}`, ...alias(p)].map((x) => x.toLowerCase());
   const found = pinsOf(spec).filter(([nr, p]) => (!free || (free[mask[spec.name]] >> nr) & 1) && names(p).some((x) => x.startsWith(w)));
   const rank = ([, p]: [number, number]) => (names(p).includes(w) ? 0 : used.has(p) ? 2 : 1);      // wat precies klopt eerst, wat al bezet is als laatste
-  return found.sort((a, b) => rank(a) - rank(b) || a[1] - b[1]).map(([, p]) => [`${node} P${leg(p)}`, [`D${p}`, ...alias(p), ...(used.has(p) ? [`al gebruikt door ${used.get(p)}`] : [])].join(", ")]);
+  return found.sort((a, b) => rank(a) - rank(b) || a[1] - b[1]).map(([, p]) => [`${node} P${leg(p)}`, [`D${p}`, ...alias(p), ...(used.has(p) ? [`already used by ${used.get(p)}`] : [])].join(", ")]);
 }
 /** Welke pin een box gebruikt, of null. */
 export function pinNumber(n: GNode): number | null { const nr = immOf(n); return nr === null ? null : pinOf[typeOf(n).name]?.(nr) ?? null; }
@@ -109,10 +109,10 @@ export function checkPins(nodes: Iterable<[Uid, GNode, number]>, free: Gpio | nu
     const spec = typeOf(n);
     if (!isPin(spec)) continue;
     const pin = pinOf[spec.name](imm);
-    if (pin === undefined || pins().legs[pin] === undefined) throw new GraphError(`${spec.name} ${imm}: die pin heeft ${BOARD.name} niet`, u);
+    if (pin === undefined || pins().legs[pin] === undefined) throw new GraphError(`${spec.name} ${imm}: that pin does not exist on ${BOARD.name}`, u);
     const text = `${spec.name} P${leg(pin)}`, pull = spec.name === "digital.in" ? n.args[1] ?? spec.nums[0].default : "", role = `${spec.name} ${pull}`, was = used.get(pin);
-    if (free && !((free[mask[spec.name]] >> imm) & 1)) throw new GraphError(`${text}: ${pinName(n, imm)} is niet vrij op ${BOARD.name}: ${reservedFor(pin) ? `gebruikt voor ${reservedFor(pin)}` : "de firmware gebruikt hem zelf"}`, u);
-    if (was && was.role !== role) throw new GraphError(`${text}: ${pinName(n, imm)} is al in gebruik door ${was.name}${was.name === text ? " met een andere pull" : ""}`, u);
+    if (free && !((free[mask[spec.name]] >> imm) & 1)) throw new GraphError(`${text}: ${pinName(n, imm)} is not free on ${BOARD.name}: ${reservedFor(pin) ? `used for ${reservedFor(pin)}` : "the firmware uses it itself"}`, u);
+    if (was && was.role !== role) throw new GraphError(`${text}: ${pinName(n, imm)} is already in use by ${was.name}${was.name === text ? " with a different pull" : ""}`, u);
     used.set(pin, { role, name: text });
   }
 }

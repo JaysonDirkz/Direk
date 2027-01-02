@@ -81,15 +81,15 @@ def cobs_decode(data: bytes) -> bytes:
     out = bytearray()
     r, n = 0, len(data)
     if n == 0:
-        raise ValueError("leeg COBS-frame")
+        raise ValueError("empty COBS frame")
     while r < n:
         code = data[r]
         r += 1
         if code == 0:
-            raise ValueError("nul in COBS-frame")
+            raise ValueError("zero in COBS frame")
         k = code - 1
         if r + k > n:
-            raise ValueError("COBS-frame te kort")
+            raise ValueError("COBS frame too short")
         out += data[r:r + k]
         r += k
         if code != 0xFF and r < n:
@@ -231,7 +231,7 @@ def decode_activity(payload: bytes):
     nin, at = payload[0], 2 + payload[0] + payload[1]
     m = payload[at:]
     if len(m) < 10:
-        raise ValueError("ACTIVITY te kort")
+        raise ValueError("ACTIVITY too short")
     return {"in": list(payload[2:2 + nin]), "out": list(payload[2 + nin:at]), "midi_in": m[0], "midi_out": m[1],
             "last": tuple(m[2:5]), "last_seq": m[5], "last_out": tuple(m[6:9]), "last_out_seq": m[9]}
 
@@ -326,4 +326,4 @@ def decode_dump(payload: bytes):
         return kind, (u16_at(payload, 1), bytes(payload[3:]))
     if kind == DUMP_END:
         return kind, struct.unpack_from("<BHHI", payload, 1)
-    raise ValueError(f"onbekende dump-soort {kind}")
+    raise ValueError(f"unknown dump kind {kind}")

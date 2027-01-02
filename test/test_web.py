@@ -125,7 +125,15 @@ def main():
         todo.append(built)
     site_js, *built = bundle("pagesite")
     todo.append(built)
-    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--firmware", fw2, "--bootloader", boot])
+    pc, no_pc = ROOT / "build" / "pc.wasm", None             # de kern voor de computer zelf
+    code, text = run([sys.executable, ROOT / "tools" / "build_pc.py", pc], cwd=ROOT)
+    if code:
+        no_pc = text if os.environ.get("CI") else ""          # op GitHub hoort Zig er te zijn
+    else:
+        js_, *built = bundle("pagepc")
+        pages["pagepc"] = js_, fake
+        todo.append(built)
+    pages["built"] = steps(*todo, [sys.executable, ROOT / "tools" / "build_web.py", ROOT / "build" / "Direk-test.html", "--firmware", fw, "--firmware", fw2, "--bootloader", boot, *([] if code else ["--pc", pc])])
     with ThreadPoolExecutor(max(2, min(8, (os.cpu_count() or 4) // 2))) as pool:
         others = [("typecontrole", pool.submit(tool, "typescript/bin/tsc", "-p", ".")), ("bewerken zonder venster", pool.submit(script, "edit")),
                   ("alleen een stand sturen", pool.submit(script, "turn")), ("bedienen in een browser", pool.submit(page, "page")),
@@ -133,6 +141,12 @@ def main():
                   ("bewaren, instellingen en MIDI-learn in een browser", pool.submit(page, "pagedaisy")), ("bestanden en projectmap in een browser", pool.submit(page, "pagefiles")),
                   ("firmware bijwerken en een nieuwe Daisy", pool.submit(page, "pageupdate")),
                   ("de bewaarde patch uit de flash van de kern", pool.submit(stored))]
+        if no_pc is None:
+            others.append(("spelen op de computer zelf", pool.submit(page, "pagepc")))
+        elif no_pc:
+            check("spelen op de computer zelf", 1, no_pc)
+        else:
+            print("     overgeslagen: spelen op de computer zelf (Zig ontbreekt, zie tools/build_pc.py)")
         if "compiler" in parts:
             compiler(pool)
         for name, x in others:

@@ -88,7 +88,7 @@ def check_pins(g, boxes):
         was = used.setdefault(pin, (name, pull, f"{name} P{leg}"))
         if was[:2] != (name, pull):
             label = f"P{leg} (D{pin}" + (f", A{analog.index(pin)})" if pin in analog else ")")
-            raise GraphError(f"{name} P{leg}: {label} is al in gebruik door {was[2]}{' met een andere pull' if was[2] == f'{name} P{leg}' else ''}", uid)
+            raise GraphError(f"{name} P{leg}: {label} is already in use by {was[2]}{' with a different pull' if was[2] == f'{name} P{leg}' else ''}", uid)
 
 
 class Compilation:
@@ -132,23 +132,23 @@ class Compilation:
             sp = spec_of[uid]
             tid = LOOKUP[sp["mc"]["base"]]["id"] if sp["kind"] == "mc" else n["type"]
             if dev.supported is not None and sp["kind"] != "virtual" and tid not in dev.supported:
-                raise GraphError(f"de MCU-firmware kent '{spec_of[uid]['name']}' niet", uid)
+                raise GraphError(f"the device firmware does not know '{spec_of[uid]['name']}'", uid)
             err = mc_args_error(spec_of[uid], n["args"])
             if err:
                 raise GraphError(err, uid)
         for src, dst, slot in g.links:
             if spec_of[src].get("viewer"):
-                raise GraphError("een meter heeft geen uitgang", src)
+                raise GraphError("a meter has no output", src)
         virtual = self.virtual = {u for u, sp in spec_of.items() if sp["kind"] == "virtual"}
         real = self.real = sorted(u for u in nodes if u not in virtual)
         nch = self.nch = {u: (len(mc_channels(nodes[u], spec_of[u])) if mc_role(spec_of[u]) == "chan" else box_cells(nodes[u], spec_of[u]))
                           for u in real}
         if sum(nch.values()) + len(g.block_delays) > dev.out_cells:   # een draad met blokvertraging telt als een box (een uitgangscel)
-            raise GraphError(f"te veel nodes: {sum(nch.values()) + len(g.block_delays)} (max {dev.out_cells})")
+            raise GraphError(f"too many nodes: {sum(nch.values()) + len(g.block_delays)} (max {dev.out_cells})")
         self.resolved = {uid: g.resolve_args(uid) for uid in real}
         check_pins(g, [(uid, self.resolved[uid][1] or 0) for uid in real])
         if self.gates and dev.supported is not None and not {IF_SKIP["id"], IF_HOLD["id"]} <= dev.supported:
-            raise GraphError("de MCU-firmware kent de if-box niet (firmware bijwerken)", min(self.gates))
+            raise GraphError("the device firmware does not know the if box (update the firmware)", min(self.gates))
 
     def place_pool(self):
         """Buffers en DaisySP-objecten in de pool."""
@@ -177,7 +177,7 @@ class Compilation:
             return None
         name = split_args(self.nodes[uid]["args"])[0][0]
         if name not in self.bufid:
-            raise GraphError(f"buffer '{name}' bestaat niet: maak hem met 'buffer {name} grootte'", uid)
+            raise GraphError(f"buffer '{name}' does not exist: create it with 'buffer {name} size'", uid)
         return tuple(self.bufs[name])
 
     def bufbytes(self, uid):
@@ -191,7 +191,7 @@ class Compilation:
             off, size = self.bufs[name]
             return [bufid[name]] + list(off.to_bytes(3, "big")) + list(size.to_bytes(3, "big"))
         if name not in bufid:
-            raise GraphError(f"buffer '{name}' bestaat niet: maak hem met 'buffer {name} grootte'", uid)
+            raise GraphError(f"buffer '{name}' does not exist: create it with 'buffer {name} size'", uid)
         return [bufid[name], buf_mode(sp, strs)]
 
     # ---- de graph van de echte boxes ------------------------------------------------
@@ -222,7 +222,7 @@ class Compilation:
         self.late = {l for l in eg.block_delays if l[0] in self.ctrl and l[1] in self.ctrl}
         eg.block_delays = {l for l in eg.block_delays if l[1] not in self.ctrl}
         if eg.block_delays and dev.supported is not None and not {ZB_RD["id"], ZB_WR["id"]} <= dev.supported:
-            raise GraphError("de MCU-firmware kent blokvertraging op een draad niet (firmware bijwerken)", min(eg.block_delays)[1])
+            raise GraphError("the device firmware does not know block delay on a wire (update the firmware)", min(eg.block_delays)[1])
 
     def real_sources(self, u, seen):
         if u not in self.virtual:
@@ -244,12 +244,12 @@ class Compilation:
             if not spec_of[u].get("grid"):
                 continue
             if (u, 3) in by_dst and ((u, 0) in by_dst or (u, 1) in by_dst):
-                raise GraphError(f"{spec_of[u]['name']}: kies een cel met index, of met row en col, niet met allebei", u)
+                raise GraphError(f"{spec_of[u]['name']}: choose a cell with index, or with row and col, not with both", u)
             name = grid_words(nodes[u])[0]
             if name is None:
                 continue
             if name in named or name in self.bufid:
-                raise GraphError(f"de naam '{name}' is al van een andere {'matrix' if name in named else 'buffer'}", u)
+                raise GraphError(f"the name '{name}' already belongs to another {'matrix' if name in named else 'buffer'}", u)
             named[name] = u
         for u in self.real:
             what = self.unit_spec(u)["name"]
@@ -258,13 +258,13 @@ class Compilation:
                 continue
             kind = spec_of[m]["name"]
             if spec_of[m]["grid"] == "trigger":
-                raise GraphError(f"{what}: triggers hebben geen stand om te lezen of te schrijven", u)
+                raise GraphError(f"{what}: triggers have no state to read or write", u)
             if dev.supported is not None and not {GRID_READ["id"], GRID_WRITE["id"]} <= dev.supported:
-                raise GraphError(f"de MCU-firmware kent {what} op een matrix niet (firmware bijwerken)", u)
+                raise GraphError(f"the device firmware does not know {what} on a matrix (update the firmware)", u)
             if what == "write":
                 if (m, 2) in by_dst or (m, 4) in by_dst:
-                    raise GraphError(f"write: er zit een draad op {'waarde' if (m, 2) in by_dst else 'stand'} van '{kind} "
-                                     f"{grid_words(nodes[m])[0]}'; die schrijft al in de cellen", u)
+                    raise GraphError(f"write: there is a wire on {'value' if (m, 2) in by_dst else 'state'} of '{kind} "
+                                     f"{grid_words(nodes[m])[0]}'; it already writes to the cells", u)
                 self.grid_written.add(m)
             self.grid_of[u] = m
 
@@ -280,7 +280,7 @@ class Compilation:
         """De laagste vrije uitgangscel, in gebruik genomen."""
         cell = self.dev._lowest(self.s.free, below=self.dev.out_cells)
         if cell is None:
-            raise GraphError(f"geen vrije cel voor {what}", uid)
+            raise GraphError(f"no free cell for {what}", uid)
         self.take_cell(cell)
         return cell
 
@@ -314,14 +314,14 @@ class Compilation:
             if multi:                                    # meerdere uitgangen (of standen): aaneengesloten cellen (de MCU schrijft dst, dst+1, ...)
                 base = dev._lowest(s.free, nch[uid], below=dev.out_cells - nch[uid] + 1)
                 if base is None:
-                    raise GraphError("geen vrije cellen voor een box", uid)
+                    raise GraphError("no free cells for a box", uid)
                 cells = list(range(base, base + nch[uid]))
                 for cell in cells:
                     self.take_cell(cell)
             for _ in range(0 if multi else nch[uid]):
                 cell = dev._lowest(s.free, below=dev.out_cells)
                 if cell is None:
-                    raise GraphError("geen vrije cel voor een box", uid)
+                    raise GraphError("no free cell for a box", uid)
                 self.take_cell(cell, spec["kind"] != "const")
                 cells.append(cell)
             s.out[uid] = (cells[0], nodes[uid]["type"])
@@ -329,7 +329,7 @@ class Compilation:
             if spec["state"]:
                 base = dev._highest(s.free, spec["state"])
                 if base is None:
-                    raise GraphError("geheugen voor toestand is vol", uid)
+                    raise GraphError("the memory for state is full", uid)
                 for k in range(spec["state"]):
                     self.take_cell(base + k)
                 s.blocks[uid] = (base, spec["state"])
@@ -344,8 +344,8 @@ class Compilation:
         for l in sorted(eg.block_delays):
             if l in s.bw:
                 continue
-            c = self.lowest_cell("een draad met blokvertraging", l[1])
-            s.bw[l] = (c, self.dev._alloc(self.busy, ZB_WORDS, True, "blokvertraging", l[1]))
+            c = self.lowest_cell("a wire with block delay", l[1])
+            s.bw[l] = (c, self.dev._alloc(self.busy, ZB_WORDS, True, "block delay", l[1]))
         self.bw_id = {}                                  # draad -> (nummer zb.rd, nummer zb.wr) in deze compilatie (negatief)
         self.bw_of = {}                                  # nummer -> (draad, 'rd'/'wr')
         for k, l in enumerate(sorted(eg.block_delays)):
@@ -373,7 +373,7 @@ class Compilation:
             if b is None:
                 continue
             if dev.supported is not None and BIND["id"] not in dev.supported:
-                raise GraphError("de MCU-firmware kent MIDI-learn op bedieningsboxen niet (firmware bijwerken)", uid)
+                raise GraphError("the device firmware does not know MIDI learn on controls (update the firmware)", uid)
             target = s.blocks[uid][0] if spec_of[uid]["widget"] == "trigger" else self.value_cell(uid)
             binds[uid] = tuple(to_raw(x) for x in b) + (target,)
             self.bind_box[uid] = uid
@@ -441,7 +441,7 @@ class Compilation:
         if uid not in s.blocks:
             st = self.dev._highest(s.free, n)
             if st is None:
-                raise GraphError("geheugen voor toestand is vol", uid)
+                raise GraphError("the memory for state is full", uid)
             for k in range(n):
                 self.take_cell(st + k)
             s.blocks[uid] = (st, n)
@@ -551,7 +551,7 @@ class Compilation:
             if not any(apos[x] >= apos[u] for x in late_nz) and not any(comp_of[x] == comp_of[u] for x in late):
                 continue
             if dev.supported is not None and not {DELAY_RD["id"], DELAY_WR["id"]} <= dev.supported:
-                raise GraphError("de MCU-firmware kent een delay in een lus niet (firmware bijwerken)", u)
+                raise GraphError("the device firmware does not know a delay in a loop (update the firmware)", u)
             split[u] = max(late_nz + [u], key=apos.get)  # delay.wr komt direct na deze box (voor de z's)
         # het sampledeel met de schrijfdelen erbij; blokdraden: zb.rd vooraan (voor alles, dus ook voor zijn zb.wr), zb.wr na de bron
         sample_x = self.sample_x = []
@@ -586,8 +586,8 @@ class Compilation:
             return
         for u in sorted(self.gates):
             if u not in ctrl:
-                raise GraphError("if: de voorwaarde (eerste ingang) moet block-rate zijn, want de if beslist een keer per tick. Zet de "
-                                 "box die hem levert op block-rate (selecteer hem en druk R)", u)
+                raise GraphError("if: the condition (first input) must be block-rate, because the if decides once per tick. Set the "
+                                 "box that supplies it to block-rate (select it and press R)", u)
         edges = {(l[0], l[1]) if apos[l[0]] < apos[l[1]] else (l[1], l[0]) for l in eg.links
                  if l[0] != l[1] and l[0] in ctrl and l[1] in ctrl and l not in self.late and l[0] not in zs and l[1] not in zs}
         last = {}
@@ -603,10 +603,10 @@ class Compilation:
         edges = self.order_z(base, edges, rev, zs)
         order = group_order(base, edges | rev, apos.get, cond.get)
         if order is None and group_order(base, edges, apos.get, cond.get) is not None:
-            raise GraphError("blokvertraging: deze box rekent block-rate en krijgt de bron ook zonder vertraging binnen"
-                             " (rechtstreeks of via andere boxen); gebruik voor de vertraagde draad een [z]", min(self.late)[1])
+            raise GraphError("block delay: this box runs at block-rate and also gets the source without delay"
+                             " (directly or through other boxes); use a [z] for the delayed wire", min(self.late)[1])
         if order is None:                                # een box in een if bepaalt (in dezelfde tick) de voorwaarde van die if
-            raise GraphError("if: de voorwaarde hangt af van de inhoud van de if zelf; zet er een [z] tussen (dan telt de vorige tick)",
+            raise GraphError("if: the condition depends on the contents of the if itself; put a [z] in between (then the previous tick counts)",
                              min(self.gates))
         self.ctrl_order = order
 
@@ -651,7 +651,7 @@ class Compilation:
     def sx_change(self, u):
         """midi.sysexoutbuf in modus verandering kijkt alleen naar het eind van het blok: zijn buffer en hijzelf hoeven niet
         per sample (geen eiland); de writes in die buffer komen in blokken voor hem."""
-        return self.unit_spec(u)["name"] == "midi.sysexoutbuf" and split_args(self.nodes[u]["args"])[0][1:2] == ["verandering"]
+        return self.unit_spec(u)["name"] == "midi.sysexoutbuf" and split_args(self.nodes[u]["args"])[0][1:2] == ["change"]
 
     def fixed_place(self, u):
         l = next((l for l in self.eg.links if l[1] == u and l[2] == 0), None)
@@ -734,10 +734,10 @@ class Compilation:
         if ctrl_len is None:
             ctrl_len = pos
         if pos > self.dev.prog_bytes:
-            raise GraphError(f"programma te groot: {pos} bytes (max {self.dev.prog_bytes})")
+            raise GraphError(f"program too large: {pos} bytes (max {self.dev.prog_bytes})")
         words, cap = sum(prep_words(TYPES[x["b"][0]]) for x in plan), prep_cap(self.dev.prog_bytes)
         if words > cap:                                    # zeldzaam: heel veel boxes met weinig ingangen (adc, read, ...)
-            raise GraphError(f"programma te groot: voorbereid {4 * words} bytes op de MCU (max {4 * cap})")
+            raise GraphError(f"program too large: prepared {4 * words} bytes on the device (max {4 * cap})")
         self.plan, self.offsets, self.ctrl_len = plan, offsets, ctrl_len
 
     def layout(self, segs):
@@ -782,7 +782,7 @@ class Compilation:
                 continue
             u = z["uid"]
             if u not in self.s.holds:
-                self.s.holds[u] = self.lowest_cell("een z in een if", u)
+                self.s.holds[u] = self.lowest_cell("a z in an if", u)
             held.add(u)
             c = ("a", self.s.holds[u])                   # uitgang en toestand in een: daaraan herkent recall hem
             for x, k in readers:
@@ -943,7 +943,7 @@ class Compilation:
             if raw not in s.consts:
                 cell = self.dev._highest(s.free)
                 if cell is None:
-                    raise GraphError("geheugen voor constanten is vol")
+                    raise GraphError("the memory for constants is full")
                 self.take_cell(cell, False)
                 s.consts[raw] = cell
         for raw, cell in s.consts.items():
@@ -961,7 +961,7 @@ class Compilation:
             elif holds_value(n, spec):
                 cell = self.value_cell(uid)
                 if spec["kind"] == "const" and len(n["args"]) > len(spec["args"]):
-                    raise GraphError(f"'{spec['name']}' heeft maar {len(spec['args'])} argument(en)", uid)
+                    raise GraphError(f"'{spec['name']}' takes only {len(spec['args'])} argument(s)", uid)
                 states = states_of(n, spec)
                 if states:                               # de uitgang zelf is van de MCU
                     s.shadow.pop(s.out[uid][0], None)

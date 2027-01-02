@@ -23,10 +23,10 @@ interface Ins {
   buf?: string; limits?: number[]; mcCells?: number[]; members?: Ins[]; uid: Uid;
 }
 
-const BROKEN = "opgeslagen patch klopt niet met het programma op de MCU";
+const BROKEN = "the saved patch does not match the program on the device";
 const range = (at: number, n: number): number[] => Array.from({ length: n }, (_, k) => at + k);
 const u24 = (b: number[], at: number): number => (b[at] << 16) | (b[at + 1] << 8) | b[at + 2];
-const int = (v: number): number => { if (!Number.isFinite(v)) throw new Error("geen heel getal"); return Math.trunc(v); };
+const int = (v: number): number => { if (!Number.isFinite(v)) throw new Error("not a whole number"); return Math.trunc(v); };
 
 /** Leest de mc-tabel achter de posities, of null als er niets of iets onbegrijpelijks staat. */
 function parseMcTable(meta: Uint8Array, outCells: number): McTable | null {
@@ -77,11 +77,11 @@ export abstract class DeviceAdopt {
       this.layout = this.renumber(rec, g, flat, cells);
       const now = this.compile(g, true).program;
       if (now.length !== prog.length || now.some((b, i) => b !== prog[i]))
-        throw new GraphError("opgeslagen patch is ouder dan het programma op de MCU (niet bewaard na de laatste wijziging)");
+        throw new GraphError("the saved patch is older than the program on the device (not saved after the last change)");
       return g;
     } catch (e) {
       this.layout = a;
-      throw e instanceof GraphError ? e : new GraphError(`opgeslagen patch onleesbaar: ${(e as Error).message}`);
+      throw e instanceof GraphError ? e : new GraphError(`the saved patch is unreadable: ${(e as Error).message}`);
     }
   }
 
@@ -94,7 +94,7 @@ export abstract class DeviceAdopt {
     const boxes = Object.entries(rec.cells).map(([f, cl]) => ({ f: toUid(f), cl: cl.map(int) })), boxCells = new Set(boxes.flatMap((b) => b.cl));
     for (const { f, cl } of boxes) {
       const n = flat.nodes.get(f), au = byCell.get(cl[0]);
-      if (!n || !cl.length) throw new GraphError("opgeslagen patch klopt niet met zichzelf");
+      if (!n || !cl.length) throw new GraphError("the saved patch contradicts itself");
       if (au !== undefined) {                          // deze box staat in het programma (of is een gebruikte constante)
         if (a.out.get(au)!.type !== n.type || String(a.chs.get(au) ?? [cl[0]]) !== String(cl)) throw new GraphError(BROKEN);
         if (a.blocks.has(au)) s.blocks.set(f, a.blocks.get(au)!);
@@ -131,7 +131,7 @@ export abstract class DeviceAdopt {
       used.add(h.copy);
       s.holds.set(must(toFlat.get(h.z)), h.cell);
     }
-    if ([...a.out.keys()].some((u) => !used.has(u))) throw new GraphError("op de MCU staan boxes die niet in de opgeslagen patch zitten");
+    if ([...a.out.keys()].some((u) => !used.has(u))) throw new GraphError("the device has boxes that are not in the saved patch");
     s.bw = new LinkMap([...a.bw].map(([l, v]) => [[must(toFlat.get(l[0])), must(toFlat.get(l[1])), l[2]] as Link, v] as const));   // zelfde cel en ring
     for (const [f, n] of walkFids(g)) {                // bedieningsboxen: de stand op de MCU telt
       const spec = typeOf(n), at = s.out.get(f)?.cell;
@@ -181,7 +181,7 @@ class Adoption {
     return this.g;
   }
 
-  private cell(c: number): number { return must(this.cells[c], "adres buiten het geheugen"); }
+  private cell(c: number): number { return must(this.cells[c], "address outside the memory"); }
 
   // ---- het programma lezen ------------------------------------------------------------------------------------------------
   /** De instructies als boxes: tijdelijke buffers vervangen door hun cel, delay.rd/delay.wr weer een delay, zb.rd/zb.wr weer een draad. */
@@ -192,13 +192,13 @@ class Adoption {
     const zbRd = new Map<number, number>(), zbWr = new Map<number, number>();   // adres van de ring -> cel van zb.rd / bronscel van zb.wr
     for (let pc = 0, len: number; pc < prog.length; pc += len) {
       const spec = TYPES.get(prog[pc]);
-      if (!spec || ["const", "mc", "virtual"].includes(spec.kind)) throw new GraphError("onbekend nodetype in het programma op de MCU");
+      if (!spec || ["const", "mc", "virtual"].includes(spec.kind)) throw new GraphError("unknown node type in the program on the device");
       const nin = spec.inputs.length, ib = 4 + (spec.state ? 2 : 0), ia = ib + 2 * nin;   // ia: na de celadressen
       len = ia + (spec.imm ? 1 : 0) + spec.immlen;
-      if (pc + len > prog.length) throw new GraphError("programma op de MCU is afgebroken");
+      if (pc + len > prog.length) throw new GraphError("the program on the device is cut off");
       const ins = range(0, nin).map((k) => {
         const a = u16(pc + ib + 2 * k), c = a >= TMP_ADDR ? tmp.get(a - TMP_ADDR) : a;
-        if (c === undefined) throw new GraphError("tijdelijke buffer zonder bron in het programma op de MCU");
+        if (c === undefined) throw new GraphError("temporary buffer without a source in the program on the device");
         return c;
       });
       const raw = [...prog.subarray(pc + ia, pc + len)], obuf = prog[pc + 3] & OB_NONE, dst = u16(pc + 1), st = spec.state ? u16(pc + 4) : null;
@@ -211,7 +211,7 @@ class Adoption {
       if (spec === ZB_WR) zbWr.set(u24(raw, 0), ins[0]);
       else if (spec === DELAY_WR) {                    // schrijfdeel van een delay in een lus: in en feedback horen bij de delay
         const d = delays.get(u24(raw, 0));
-        if (!d) throw new GraphError("delay.wr zonder delay.rd in het programma op de MCU");
+        if (!d) throw new GraphError("delay.wr without delay.rd in the program on the device");
         d.x.ins[0] = ins[0];
         d.x.ins[2] = ins[1];
         d.full = true;
@@ -235,8 +235,8 @@ class Adoption {
       }
       all.push(x);
     }
-    if ([...delays.values()].some((d) => !d.full)) throw new GraphError("dsy.delay.rd zonder delay.wr in het programma op de MCU");
-    if (zbRd.size !== zbWr.size || [...zbRd.keys()].some((b) => !zbWr.has(b))) throw new GraphError("zb.rd zonder zb.wr (of omgekeerd) in het programma op de MCU");
+    if ([...delays.values()].some((d) => !d.full)) throw new GraphError("dsy.delay.rd without delay.wr in the program on the device");
+    if (zbRd.size !== zbWr.size || [...zbRd.keys()].some((b) => !zbWr.has(b))) throw new GraphError("zb.rd without zb.wr (or the other way round) in the program on the device");
     for (const [at, c] of zbRd) this.zbSrc.set(c, { src: zbWr.get(at)!, at });
     const bind = (x: Ins) => x.spec === BIND || x.spec === BINDC;
     this.bindIns = all.filter(bind);
@@ -250,7 +250,7 @@ class Adoption {
     for (const { type, cells } of table.chans) {
       const spec = must(TYPES.get(type)), base = named(must(spec.mc).base), members = cells.map((c) => byDst.get(c));
       const at = Math.min(...members.map((m) => (m ? this.instrs.indexOf(m) : -1)));
-      if (spec.kind !== "mc" || !cells.length || members.some((m) => m?.spec !== base) || at < 0) throw new GraphError("mc-tabel klopt niet met het programma");
+      if (spec.kind !== "mc" || !cells.length || members.some((m) => m?.spec !== base) || at < 0) throw new GraphError("the mc table does not match the program");
       this.instrs[at] = { spec, mcCells: cells, members: members as Ins[], dst: cells[0], st: null, nst: 0, ins: [], imm: null, raw: [], uid: 0 };
       this.instrs = this.instrs.filter((x) => !members.includes(x));
     }
@@ -262,7 +262,7 @@ class Adoption {
     const { g } = this;
     this.instrs.forEach((x, k) => {
       const cells = x.mcCells ?? range(x.dst, this.nCells(x)), spec = x.spec;
-      if (cells.some((c) => this.byCell.has(c))) throw new GraphError("twee nodes op de MCU delen een uitgangscel");
+      if (cells.some((c) => this.byCell.has(c))) throw new GraphError("two nodes on the device share an output cell");
       // het aantal standen bepaalt de ingangen, dus die argumenten nu al
       const args: Arg[] = spec.states ? [...(spec.grid ? this.gridHead(x) : []), ...this.states(x)] : spec.count ? [countMax(spec)] : [];
       x.uid = g.addNode(spec.name, args);
@@ -272,7 +272,7 @@ class Adoption {
     });
     this.table.boxes.forEach((b, i) => {
       const spec = must(TYPES.get(b.type));
-      if (spec.kind !== "virtual") throw new GraphError("mc-tabel klopt niet met het programma");
+      if (spec.kind !== "virtual") throw new GraphError("the mc table does not match the program");
       const uid = g.addNode(spec.name, b.args, [b.x * 16, b.y * 16]);
       this.vref.set(VREF + i, uid);
       this.index.set(uid, -1);
@@ -301,10 +301,10 @@ class Adoption {
 
   /** Box met uitgangscel c; een uitgangscel zonder instructie is een const-box. */
   private boxAt(c: number): Uid {
-    if (c >= this.dev.cells) throw new GraphError("adres buiten het geheugen");
+    if (c >= this.dev.cells) throw new GraphError("address outside the memory");
     const have = this.byCell.get(c);
     if (have !== undefined) return have;
-    if (!this.isBox(c)) throw new GraphError("verwijzing naar een onbekende box");
+    if (!this.isBox(c)) throw new GraphError("reference to an unknown box");
     const uid = this.g.addNode("const", [this.cell(c)]);
     this.byCell.set(c, uid);
     this.first.set(uid, c);
@@ -363,13 +363,13 @@ class Adoption {
       const zb = this.zbSrc.get(c), e = zb ? undefined : edge(slot);
       vals.push(null);
       if (zb) {                                        // leest een blokdraad: de draad komt van de bron van zb.wr
-        if (zb.src >= this.dev.cells || !(this.byCell.has(zb.src) || this.isBox(zb.src))) throw new GraphError("blokdraad zonder bronbox in het programma op de MCU");
+        if (zb.src >= this.dev.cells || !(this.byCell.has(zb.src) || this.isBox(zb.src))) throw new GraphError("block wire without a source box in the program on the device");
         const src = this.boxAt(zb.src);
         links.push([src, slot, this.outletAt(src, zb.src)]);
         this.zbLinks.set([src, x.uid, slot], { cell: c, at: zb.at });
         return;
       }
-      if (c >= this.dev.cells) throw new GraphError("adres buiten het geheugen");
+      if (c >= this.dev.cells) throw new GraphError("address outside the memory");
       if (e) {
         links.push([this.refUid(e.src), slot, e.out]);
         if (!this.byCell.has(c) && !this.isBox(c) && !consts.has(c)) consts.set(c, this.cell(c));
@@ -411,7 +411,7 @@ class Adoption {
       if (virtual.has(uid)) continue;
       const c = this.first.get(uid)!, spec = typeOf(n), x = insOf.get(uid), all = x ? x.mcCells ?? range(c, this.nCells(x)) : [c];
       const keep = (at: number) => { const v = this.cell(at); s.shadow.set(at, v); return v; };
-      if (Math.max(...all) >= this.dev.outCells) throw new GraphError("adres buiten het geheugen");
+      if (Math.max(...all) >= this.dev.outCells) throw new GraphError("address outside the memory");
       s.out.set(uid, { cell: c, type: n.type });
       for (const y of all) s.free.delete(y);
       if (x?.mcCells || all.length > 1) s.chs.set(uid, all);
@@ -433,7 +433,7 @@ class Adoption {
       if (isDsp(x.spec)) s.dsp.set(x.uid, { type: x.spec.id, at: u24(x.raw, 0), buf: x.spec.strs.length ? bufs.get(x.raw[3]) ?? null : null });
       if (x.st === null) continue;
       const n = x.nst;                                 // (z.blk: een z met een toestandscel)
-      if (x.st + n > this.dev.cells) throw new GraphError("toestandscellen buiten het geheugen");
+      if (x.st + n > this.dev.cells) throw new GraphError("state cells outside the memory");
       s.blocks.set(x.uid, [x.st, n]);
       for (const c of range(x.st, n)) s.free.delete(c);
       const z = byDst.get(x.ins[1]);
@@ -449,18 +449,18 @@ class Adoption {
   private takeBinds() {
     const { g } = this, s = this.layout;
     for (const x of this.bindIns) {
-      if (x.dst >= this.dev.outCells || x.ins.some((c) => c >= this.dev.cells)) throw new GraphError("adres buiten het geheugen");
+      if (x.dst >= this.dev.outCells || x.ins.some((c) => c >= this.dev.cells)) throw new GraphError("address outside the memory");
       const t = x.ins[7];
       let uid = this.byCell.get(t);
       if (x.spec === BINDC) {                          // een cel van een matrix
         const k = uid !== undefined && g.spec(uid).grid ? t - this.first.get(uid)! - GRID_OUT : -1;
-        if (k < 0 || must(s.blocks.get(uid!))[0] + 2 !== x.ins[8]) throw new GraphError("MIDI-learn zonder matrix in het programma op de MCU");
+        if (k < 0 || must(s.blocks.get(uid!))[0] + 2 !== x.ins[8]) throw new GraphError("MIDI learn without a matrix in the program on the device");
         this.takeBind(x, must(gridCells(g.node(uid!))[k]), cellFid(uid!, k));
         continue;
       }
       uid ??= [...s.blocks].find(([, b]) => b[0] === t)?.[0];           // trigger: het doel is zijn eerste toestandscel
       const widget = uid !== undefined ? g.spec(uid).widget : undefined;
-      if (uid === undefined || !widget || !LEARN_WIDGETS.includes(widget)) throw new GraphError("MIDI-learn zonder bedieningsbox in het programma op de MCU");
+      if (uid === undefined || !widget || !LEARN_WIDGETS.includes(widget)) throw new GraphError("MIDI learn without a control in the program on the device");
       const raw = this.takeBind(x, g.node(uid), uid);
       if (widget === "num" && Math.floor(int(raw[2]) / 8) === 0) g.node(uid).args = [raw[3], raw[4]];   // de grenzen staan alleen hier
     }
@@ -470,7 +470,7 @@ class Adoption {
   private takeBind(x: Ins, node: Cell, key: Uid): BindKey {
     const raw = x.ins.slice(0, 7).map((c) => this.cell(c)), src = ((int(raw[2]) % 8) + 8) % 8;
     const kind = src === 3 ? "note" : Object.entries(BIND_SRC).find(([, v]) => v === src)?.[0];
-    if (kind === undefined) throw new GraphError("onbekende MIDI-learn in het programma op de MCU");
+    if (kind === undefined) throw new GraphError("unknown MIDI learn in the program on the device");
     node.learn = { kind, ch: int(raw[0]), num: int(raw[1]) };
     this.layout.binds.set(key, { cell: x.dst, key: [...raw, ...x.ins.slice(7)] });
     this.layout.free.delete(x.dst);
@@ -530,6 +530,6 @@ function boxArgs(x: Ins, vals: (number | null)[]): Arg[] {
   if (spec.name === "buffer") return [name, u24(raw, 4)];
   if (raw.length < 2 || !raw[1]) return [name];
   const mode = spec.strs[1].choices![raw[1]];
-  if (mode === undefined) throw new GraphError(`${spec.name}: onbekende modus in het programma op de MCU`);
+  if (mode === undefined) throw new GraphError(`${spec.name}: unknown mode in the program on the device`);
   return [name, mode];
 }

@@ -116,7 +116,7 @@ export const META_CHUNK = 64;              // bytes per META_WRITE-frame
 
 /** Gebruikerswaarde -> celwaarde: afgerond op float32 (wat de MCU er ook van maakt). */
 export function toRaw(v: number): number {
-  if (typeof v !== "number") throw new TypeError("geen getal");
+  if (typeof v !== "number") throw new TypeError("not a number");
   return Math.fround(Number.isNaN(v) ? 3.4e38 : Math.max(-3.4e38, Math.min(3.4e38, v)));
 }
 
@@ -181,7 +181,7 @@ export function decodeStats(p: Uint8Array) {
 /** Pieken (0..255) van de in- en uitgangen (hun aantal staat vooraan), het aantal MIDI-berichten, en het laatst ontvangen en verzonden bericht met een volgnummer. */
 export function decodeActivity(p: Uint8Array) {
   const nin = p[0], at = 2 + nin + p[1], [midi_in, midi_out, a, b, c, last_seq, d, e, f, last_out_seq] = p.subarray(at);
-  if (p.length < at + 10) throw new Error("ACTIVITY te kort");
+  if (p.length < at + 10) throw new Error("ACTIVITY too short");
   return { in: [...p.slice(2, 2 + nin)], out: [...p.slice(2 + nin, at)], midi_in, midi_out, last: [a, b, c], last_seq, last_out: [d, e, f], last_out_seq };
 }
 
@@ -237,5 +237,5 @@ export function decodeDump(p: Uint8Array): DumpMsg {
   if (kind === DUMP_HEAD) return { kind, head: [...u16s(v, 1, 3), p[7], v.getUint16(8, true), v.getUint32(10, true), v.getUint16(14, true), p[16], p[17]] };
   if (kind === DUMP_PROG || kind === DUMP_CELLS || kind === DUMP_META) return { kind, at: v.getUint16(1, true), bytes: p.slice(3) };
   if (kind === DUMP_END) return { kind, part: [p[1], v.getUint16(2, true), v.getUint16(4, true)], crc: v.getUint32(6, true) };
-  throw new Error(`onbekende dump-soort ${kind}`);
+  throw new Error(`unknown dump kind ${kind}`);
 }

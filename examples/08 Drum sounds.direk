@@ -2,23 +2,23 @@
  "nodes": [
   {"id": 1, "type": "knob", "args": [0.5, 8], "pos": [652, 188], "label": "tempo", "val": 2},
   {"id": 2, "type": "dsy.metro", "pos": [606, 341]},
-  {"id": 3, "type": "trigger", "pos": [701, 341], "label": "tik"},
+  {"id": 3, "type": "trigger", "pos": [701, 341], "label": "tick"},
   {"id": 4, "type": "||", "pos": [696, 408]},
-  {"id": 5, "type": "slider", "args": [0, 5, 1, 1], "pos": [594, 188], "label": "klank", "val": 0},
-  {"id": 6, "type": "knob", "args": [0, 1], "pos": [800, 408], "label": "toon", "val": 0.5},
-  {"id": 7, "type": "knob", "args": [0, 1], "pos": [874, 408], "label": "uitklinken", "val": 0.4},
+  {"id": 5, "type": "slider", "args": [0, 5, 1, 1], "pos": [594, 188], "label": "sound", "val": 0},
+  {"id": 6, "type": "knob", "args": [0, 1], "pos": [800, 408], "label": "tone", "val": 0.5},
+  {"id": 7, "type": "knob", "args": [0, 1], "pos": [874, 408], "label": "decay", "val": 0.4},
   {"id": 8, "type": "==", "args": [0], "pos": [425, 341]},
   {"id": 9, "type": "==", "args": [1], "pos": [486, 341]},
   {"id": 10, "type": "==", "args": [2], "pos": [546, 341]},
   {"id": 11, "type": "==", "args": [3], "pos": [748, 341]},
   {"id": 12, "type": "==", "args": [4], "pos": [808, 341]},
   {"id": 13, "type": "==", "args": [5], "pos": [868, 341]},
-  {"id": 14, "type": "if", "args": ["bas"], "pos": [40, 521], "sub": {
+  {"id": 14, "type": "if", "args": ["bass"], "pos": [40, 521], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [40, 40]},
-    {"id": 3, "type": "inlet", "args": ["tik", 1], "pos": [128, 40]},
-    {"id": 4, "type": "inlet", "args": ["toon", 2], "pos": [216, 40]},
-    {"id": 5, "type": "inlet", "args": ["uitklinken", 3], "pos": [311, 40]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [40, 40]},
+    {"id": 3, "type": "inlet", "args": ["tick", 1], "pos": [128, 40]},
+    {"id": 4, "type": "inlet", "args": ["tone", 2], "pos": [216, 40]},
+    {"id": 5, "type": "inlet", "args": ["decay", 3], "pos": [311, 40]},
     {"id": 6, "type": "dsy.bassdrum", "args": [50], "pos": [201, 90]},
     {"id": 7, "type": "outlet", "args": [0], "pos": [201, 140]}],
    "wires": [
@@ -26,12 +26,12 @@
     [4, 0, 6, 2],
     [5, 0, 6, 3],
     [6, 0, 7, 0]]}},
-  {"id": 15, "type": "if", "args": ["synthbas"], "pos": [287, 521], "sub": {
+  {"id": 15, "type": "if", "args": ["synthbass"], "pos": [287, 521], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [40, 40]},
-    {"id": 3, "type": "inlet", "args": ["tik", 1], "pos": [128, 40]},
-    {"id": 4, "type": "inlet", "args": ["toon", 2], "pos": [216, 40]},
-    {"id": 5, "type": "inlet", "args": ["uitklinken", 3], "pos": [311, 40]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [40, 40]},
+    {"id": 3, "type": "inlet", "args": ["tick", 1], "pos": [128, 40]},
+    {"id": 4, "type": "inlet", "args": ["tone", 2], "pos": [216, 40]},
+    {"id": 5, "type": "inlet", "args": ["decay", 3], "pos": [311, 40]},
     {"id": 6, "type": "dsy.synthbd", "args": [55], "pos": [204, 90]},
     {"id": 7, "type": "outlet", "args": [0], "pos": [204, 140]}],
    "wires": [
@@ -41,10 +41,10 @@
     [6, 0, 7, 0]]}},
   {"id": 16, "type": "if", "args": ["snare"], "pos": [533, 521], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [40, 40]},
-    {"id": 3, "type": "inlet", "args": ["tik", 1], "pos": [128, 40]},
-    {"id": 4, "type": "inlet", "args": ["toon", 2], "pos": [216, 40]},
-    {"id": 5, "type": "inlet", "args": ["uitklinken", 3], "pos": [311, 40]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [40, 40]},
+    {"id": 3, "type": "inlet", "args": ["tick", 1], "pos": [128, 40]},
+    {"id": 4, "type": "inlet", "args": ["tone", 2], "pos": [216, 40]},
+    {"id": 5, "type": "inlet", "args": ["decay", 3], "pos": [311, 40]},
     {"id": 6, "type": "dsy.snare", "args": [180], "pos": [200, 90]},
     {"id": 7, "type": "outlet", "args": [0], "pos": [200, 140]}],
    "wires": [
@@ -54,10 +54,10 @@
     [6, 0, 7, 0]]}},
   {"id": 17, "type": "if", "args": ["synthsnare"], "pos": [780, 521], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [40, 40]},
-    {"id": 3, "type": "inlet", "args": ["tik", 1], "pos": [128, 40]},
-    {"id": 4, "type": "inlet", "args": ["toon", 2], "pos": [216, 40]},
-    {"id": 5, "type": "inlet", "args": ["uitklinken", 3], "pos": [311, 40]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [40, 40]},
+    {"id": 3, "type": "inlet", "args": ["tick", 1], "pos": [128, 40]},
+    {"id": 4, "type": "inlet", "args": ["tone", 2], "pos": [216, 40]},
+    {"id": 5, "type": "inlet", "args": ["decay", 3], "pos": [311, 40]},
     {"id": 6, "type": "dsy.synthsd", "args": [180], "pos": [197, 90]},
     {"id": 7, "type": "outlet", "args": [0], "pos": [197, 140]}],
    "wires": [
@@ -67,10 +67,10 @@
     [6, 0, 7, 0]]}},
   {"id": 18, "type": "if", "args": ["hihat"], "pos": [1027, 521], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [40, 40]},
-    {"id": 3, "type": "inlet", "args": ["tik", 1], "pos": [128, 40]},
-    {"id": 4, "type": "inlet", "args": ["toon", 2], "pos": [216, 40]},
-    {"id": 5, "type": "inlet", "args": ["uitklinken", 3], "pos": [311, 40]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [40, 40]},
+    {"id": 3, "type": "inlet", "args": ["tick", 1], "pos": [128, 40]},
+    {"id": 4, "type": "inlet", "args": ["tone", 2], "pos": [216, 40]},
+    {"id": 5, "type": "inlet", "args": ["decay", 3], "pos": [311, 40]},
     {"id": 6, "type": "dsy.hihat", "args": [3000], "pos": [199, 90]},
     {"id": 7, "type": "outlet", "args": [0], "pos": [199, 140]}],
    "wires": [
@@ -80,10 +80,10 @@
     [6, 0, 7, 0]]}},
   {"id": 19, "type": "if", "args": ["ringhihat"], "pos": [1274, 521], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [40, 40]},
-    {"id": 3, "type": "inlet", "args": ["tik", 1], "pos": [128, 40]},
-    {"id": 4, "type": "inlet", "args": ["toon", 2], "pos": [216, 40]},
-    {"id": 5, "type": "inlet", "args": ["uitklinken", 3], "pos": [311, 40]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [40, 40]},
+    {"id": 3, "type": "inlet", "args": ["tick", 1], "pos": [128, 40]},
+    {"id": 4, "type": "inlet", "args": ["tone", 2], "pos": [216, 40]},
+    {"id": 5, "type": "inlet", "args": ["decay", 3], "pos": [311, 40]},
     {"id": 6, "type": "dsy.hihat.ring", "args": [3500], "pos": [192, 90]},
     {"id": 7, "type": "outlet", "args": [0], "pos": [192, 140]}],
    "wires": [
@@ -98,8 +98,8 @@
   {"id": 24, "type": "audio.out", "args": [0], "pos": [564, 835]},
   {"id": 25, "type": "audio.out", "args": [1], "pos": [673, 835]},
   {"id": 26, "type": "meter", "pos": [782, 835]},
-  {"id": 27, "type": "comment", "args": ["Drumklanken. De zes drums van DaisySP, een tegelijk."], "pos": [40, 40], "w": 620},
-  {"id": 28, "type": "comment", "args": ["Kies een klank: 0 bassdrum, 1 synthbd, 2 snare, 3 synthsd, 4 hihat, 5 hihat.ring. Elke drum zit in een if-box die alleen rekent als hij gekozen is. Ctrl+klik op een if-box laat zien wat erin zit."], "pos": [40, 108], "w": 460}],
+  {"id": 27, "type": "comment", "args": ["Drum sounds. The six drums of DaisySP, one at a time."], "pos": [40, 40], "w": 620},
+  {"id": 28, "type": "comment", "args": ["Choose a sound: 0 bassdrum, 1 synthbd, 2 snare, 3 synthsd, 4 hihat, 5 hihat.ring. Every drum is in an if box that only runs when it is chosen. Ctrl+click an if box to see what is inside."], "pos": [40, 108], "w": 460}],
  "wires": [
   [1, 0, 2, 0],
   [2, 0, 4, 0],

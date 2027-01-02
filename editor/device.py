@@ -110,8 +110,8 @@ class Device(DeviceAdopt):
         at = self._place(busy, n, fast_first)
         if at is None:
             used, cap = self.mem_usage()
-            raise GraphError(f"het geheugen van de MCU is vol: {what} ({_size_txt(4 * n)}) past niet "
-                             f"({_size_txt(used)} van {_size_txt(cap)} in gebruik)", uid)
+            raise GraphError(f"the memory of the device is full: {what} ({_size_txt(4 * n)}) does not fit "
+                             f"({_size_txt(used)} of {_size_txt(cap)} in use)", uid)
         busy.append((at, at + n))
         return at
 
@@ -124,11 +124,11 @@ class Device(DeviceAdopt):
                 continue
             name = g.nodes[u]["args"][0]
             if name in decl:
-                raise GraphError(f"buffer '{name}' is al gedeclareerd", u)
+                raise GraphError(f"buffer '{name}' is already declared", u)
             nums = split_args(g.nodes[u]["args"])[1]
             decl[name] = (u, int(nums[0]) if nums else int(spec_of[u]["nums"][0]["default"]))
         if len(decl) > NBUF:
-            raise GraphError(f"maximaal {NBUF} buffers")
+            raise GraphError(f"at most {NBUF} buffers")
         layout = {}
         for name, (u, size) in decl.items():
             prev = s.bufs.get(name)

@@ -43,12 +43,12 @@ export function splitLabel(text: string, known: readonly string[]): [text: strin
 export function parseBoxText(text: string, loopvars: readonly string[] = []): [Spec, Arg[]] {
   const st = text.trim(), w = words(st.replaceAll(",", ".")), first = (w[0] ?? "").toLowerCase();
   if (w.length === 2 && (first === "module" || first === "sub") && isIdent(w[1])) return [named("module"), [w[1]]];        // (sub of sub 3 blijft aftrekken)
-  if (first === "module") throw new BoxTextError("module: geef een naam, bijv. module echo");
+  if (first === "module") throw new BoxTextError("module: give a name, e.g. module echo");
   const port = own(PORT_WORDS, first);
   if (port && !st.includes("(")) {                     // [in 0], [in 0 naam], [out 1]
     const nrs = w.slice(1).map(pyParse).filter((v) => v !== null), names = w.slice(1).filter((x) => pyParse(x) === null);
     if (nrs.length > 1 || names.length > 1 || nrs.some((v) => !Number.isInteger(v) || v < 0))
-      throw new BoxTextError(`${w[0]}: een nummer (0, 1, ...) en eventueel een naam, bijv. ${w[0]} 0 mix`);
+      throw new BoxTextError(`${w[0]}: a number (0, 1, ...) and optionally a name, e.g. ${w[0]} 0 mix`);
     return [named(port), [...names, ...nrs]];
   }
   if (/[(\n]/.test(st) && !st.startsWith("//") && !["comment", "for", "loop"].includes(st.toLowerCase().split(" ")[0])) {
@@ -58,7 +58,7 @@ export function parseBoxText(text: string, loopvars: readonly string[] = []): [S
     }
   }
   const [spec, args] = parseOwn(text, loopvars);
-  if (spec.kind === "expr") throw new BoxTextError("typ een expressie met haakjes, bijv. wrap(audio.in(0) + 5)");
+  if (spec.kind === "expr") throw new BoxTextError("type an expression with brackets, e.g. wrap(audio.in(0) + 5)");
   return [spec, args];
 }
 
@@ -70,20 +70,20 @@ function parseOwn(text: string, loopvars: readonly string[]): [Spec, Arg[]] {
     return [COMMENT, rest ? [rest] : []];
   }
   const tokens = words(text.replaceAll(",", "."));     // decimale komma mag ook
-  if (!tokens.length) throw new BoxTextError("lege tekst");
+  if (!tokens.length) throw new BoxTextError("empty text");
   const num = number(tokens[0]);
   if (num !== null) {                                  // een los getal is een constante
-    if (tokens.length > 1) throw new BoxTextError(`na het getal ${tokens[0]} mag niets meer staan`);
+    if (tokens.length > 1) throw new BoxTextError(`nothing can follow the number ${tokens[0]}`);
     return [named("const"), [num]];
   }
   const spec = LOOKUP.get(tokens[0].toLowerCase());
   if (!spec) {
     const close = closeMatches(tokens[0].toLowerCase(), LOOKUP.keys());
-    throw new BoxTextError(`onbekende node '${tokens[0]}'${close.length ? ` - bedoel je: ${close.join(", ")}?` : ""}`);
+    throw new BoxTextError(`unknown node '${tokens[0]}'${close.length ? ` - did you mean: ${close.join(", ")}?` : ""}`);
   }
-  if (spec === SYSEX_TEXT) throw new BoxTextError('midi.sysexout: met haakjes, bijv. midi.sysexout("abc", , 65) (een lege plek is een ingang)');
+  if (spec === SYSEX_TEXT) throw new BoxTextError('midi.sysexout: with brackets, e.g. midi.sysexout("abc", , 65) (an empty slot is an input)');
   if (spec.kind === "if" && (tokens.length > 2 || tokens.slice(1).some((t) => number(t) !== null)))
-    throw new BoxTextError("if heeft alleen een naam (mag ook weg); de voorwaarde is zijn eerste ingang. Kiezen tussen twee waarden is ? a b");
+    throw new BoxTextError("if only takes a name (optional); the condition is its first input. To choose between two values use ? a b");
   const { name } = spec, args: Arg[] = [];
   let rest = tokens.slice(1);
   if (spec.strs.length) {                              // leidende woorden: buffernaam, modus
@@ -103,24 +103,24 @@ function parseOwn(text: string, loopvars: readonly string[]): [Spec, Arg[]] {
       args.push({ expr: t });
       continue;
     }
-    throw new BoxTextError(`'${t}' is geen getal${names.length && loopvars.length ? ` (namen hier: ${loopvars.join(", ")})` : ""}`);
+    throw new BoxTextError(`'${t}' is not a number${names.length && loopvars.length ? ` (names here: ${loopvars.join(", ")})` : ""}`);
   }
   const m = maxArgs(spec), slots = argSlots(spec), check = (err: string | null) => { if (err) throw new BoxTextError(err); };
   if (spec.strs.length) {
     const [given, nums] = splitArgs(args);
     if (given.length) check(strsError(spec, given));   // een ontbrekende naam meldt de compiler op de box zelf
-    if (nums.length > m - spec.strs.length) throw new BoxTextError(`${name}: te veel getallen`);
+    if (nums.length > m - spec.strs.length) throw new BoxTextError(`${name}: too many numbers`);
   }
   if (mcRole(spec)) check(mcArgsError(spec, args, true));
   check(countError(spec, args));
   if (spec.kind === "macro") check(macroError(spec, args, true));
   if (args.length > m) {
-    const extra = args[m], word = isExpr(extra) ? extra.expr : String(extra), why = `'${word}' is er een te veel${isExpr(extra) ? " (een parameter of loopvariabele met die naam telt als waarde)" : ""}`;
-    throw new BoxTextError(m ? `${name} heeft hoogstens ${m} argument${m === 1 ? "" : "en"}; ${why}` : `${name} heeft geen argumenten; ${why}`);
+    const extra = args[m], word = isExpr(extra) ? extra.expr : String(extra), why = `'${word}' is one too many${isExpr(extra) ? " (a parameter or loop variable with that name counts as a value)" : ""}`;
+    throw new BoxTextError(m ? `${name} takes at most ${m} argument${m === 1 ? "" : "s"}; ${why}` : `${name} takes no arguments; ${why}`);
   }
   if (spec.imm && args.length > slots.length && !isExpr(args[slots.length])) {
     const v = args[slots.length] as number, count = IO[spec.imm.io];
-    if (!Number.isInteger(v) || v < 0 || v >= count) throw new BoxTextError(`${name}: nummer moet 0 t/m ${count - 1} zijn`);
+    if (!Number.isInteger(v) || v < 0 || v >= count) throw new BoxTextError(`${name}: the number must be 0 to ${count - 1}`);
   }
   return [spec, args];
 }

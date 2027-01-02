@@ -1,5 +1,5 @@
 /** De webpagina van Direk: een patch bekijken, bedienen en bewerken, op de Daisy of uit een bestand. Alles zit in een HTML-bestand (tools/build_web.py). */
-import { BOARD, BOARDS, dumps, firstSubs, Graph, GraphError, LIM, loads, setBoard, SETTINGS, sortedJson, SUB_TEXT, subName, subStates, typeOf, type Board, type SubState, type Uid } from "./core";
+import { BOARD, BOARDS, dumps, firstSubs, Graph, GraphError, LIM, loads, midiBind, setBoard, SETTINGS, sortedJson, SUB_TEXT, subName, subStates, typeOf, type Board, type SubState, type Uid } from "./core";
 import { Canvas } from "./edit/mouse";
 import type { UsbLike } from "./dfu";
 import { Firmware, inflate, type Bundle } from "./firmware";
@@ -10,6 +10,8 @@ import { Link, type SerialLike } from "./link";
 import { choice, contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
 import { DaisyPanel, el, Help, Log, usbFor, usbText } from "./panels";
 import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
+import { targetMenu, type Target } from "./targets";
+import { PcPort, PICKS, type Pick, type Picks } from "./pc/port";
 import { countBoxes, DEFAULTS, Session, type Settings } from "./session";
 import { Setup } from "./setup";
 import { TextField } from "./textfield";
@@ -38,6 +40,8 @@ cv.files = project;
 let views: [number, number, number][] = [];            // hoe je in de patches daarboven keek
 let link: Link | null = null;
 
+let pc: PcPort | null = null;                          // de patch speelt op deze computer (of daar wordt mee verbonden)
+
 function status(text: string, bad = false) {
   $("status").textContent = $("status").title = text;
   $("status").className = bad ? "fout" : "";
@@ -59,6 +63,7 @@ function redraw() {
 
 const session = new Session(() => link, {
   patch(g, file) {
+    if (pc && !g) { own = false; mine = cv.root.nodes.size > 0; return cv.root; }       // die begint leeg: wat op het scherm staat speelt meteen
     if (own || (g && (cv.edited || mine))) return null;
     if (!g) return cv.root.nodes.size ? null : cv.root;
     project.loose();
@@ -69,12 +74,13 @@ const session = new Session(() => link, {
   board(b) {
     const was = BOARD;
     useBoard(b);
-    if (b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is nu voor ${b.name} (was ${was.name}): dat bord is aangesloten`);
+    $("aan").textContent = BOARD.name;
+    if (!pc && b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${was.name}): that board is connected`);
   },
   problem(e) {
     hand.bad = new Set(e ? cv.scene().boxes.filter((b) => b.fid === (e.innerUid ?? e.uid) || (!cv.path.length && b.uid === e.uid)).map((b) => b.uid) : []);
-    if (e) status(`${e.message}${session.live ? " (de vorige versie blijft spelen)" : ""}`, true);
-    else if (wrong) status(session.live ? "de patch klopt weer en draait op de Daisy" : "de patch klopt weer");
+    if (e) status(`${e.message}${session.live ? " (the previous version keeps playing)" : ""}`, true);
+    else if (wrong) status(session.live ? "the patch is valid again and runs on the device" : "the patch is valid again");
     wrong = !!e;
     footer.update();
     if (scene) view.show(scene);                       // de soort draden kan veranderd zijn
@@ -82,6 +88,8 @@ const session = new Session(() => link, {
   },
   live(on) {
     if (on && fresh) markSaved();
+    pcUses();
+    if (on && pc) status(cv.root.nodes.size ? `${name} plays in the app; you hear every change right away` : "connected: open an example or make a patch, and it plays right away");
     buttons();
   },
   values: redraw, status,
@@ -94,27 +102,27 @@ const session = new Session(() => link, {
   },
   stats: (s) => footer.stats(s), stored: () => firmware.stored(),
 });
-const learn = new Learn(cv, session, run, (text, bad) => { status(text, bad); redraw(); }), footer = new Footer($("onder"), session);
+const learn = new Learn(cv, session, run, (text, bad) => { status(text, bad); pcUses(); redraw(); }), footer = new Footer($("onder"), session);
 /** Wat er over de versie van de pagina zelf te zeggen valt (zie onderaan). */
-let pageState = "los bestand: de nieuwste staat op de website";
+let pageState = "loose file: the latest is on the website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
-const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => useBoard(boardOf(id) ?? BOARD, true), (on) => remember("bewaren", on ? "ja" : "nee"), [
-  ["App", "de app zoekt zelf naar een nieuwe versie als je hem opent, en als je dit venster opent", () => $("update").hidden ? pageState : "er is een nieuwe versie", () => $("update")],
-  ["Firmware", "de firmware op de Daisy; nieuwe firmware komt mee met een nieuwe versie van de app", () => firmware.about, () => $("firmware")],
-], setup ? [el("button", { textContent: "Nieuwe Daisy inrichten", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
+const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => void attempt(() => pickBoard(boardOf(id) ?? BOARD)), (on) => remember("bewaren", on ? "ja" : "nee"), [
+  ["App", "the app looks for a new version by itself when you open it, and when you open this window", () => $("update").hidden ? pageState : "a new version is available", () => $("update")],
+  ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => firmware.about, () => $("firmware")],
+], { can: !!$("pcwasm").textContent!.trim(), on: () => !!pc, options: (w) => lists[w], value: (w) => picks[w], set(w, v) { picks[w] = v; remember("apparaten", JSON.stringify(picks)); void attempt(() => pc?.picked(w)); } }, setup ? [el("button", { textContent: "Set up a new Daisy", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
 $("firmware").onclick = () => void updateDaisy();
 /** Eerst kijken of deze pagina zelf de nieuwste is, dan bewaren, en dan de Daisy. */
 async function updateDaisy() {
   const image = firmware.newer;
   if (!image || firmware.busy) return;
-  if (await pageIsOld()) return status("er is een nieuwere Direk: klik eerst op Installeer nieuwe app-versie, daarna pas op Installeer nieuwe firmware");
-  if (!confirm(`Firmware ${image.version} op de Daisy zetten, in plaats van ${firmware.info?.version}? Haal de kabel er niet uit tot hij klaar is. Je patch blijft bewaard; het geluid stopt even.`)) return;
+  if (await pageIsOld()) return status("there is a newer Direk: first click Install new app version, and only then Install new firmware");
+  if (!confirm(`Firmware ${image.version} on the Daisy, replacing ${firmware.info?.version}? Do not unplug the cable until it is done. Your patch is kept; the sound stops for a moment.`)) return;
   if (session.live && !session.saved && session.autosave) {      // (anders staat hij alleen op het scherm, en gaat hij daarna vandaar terug)
     await session.save();
     for (const end = performance.now() + 15000; !session.saved && performance.now() < end;) await new Promise((r) => setTimeout(r, 50));
-    if (!session.saved) return status("firmware niet bijgewerkt: de patch is eerst niet te bewaren op de Daisy", true);
+    if (!session.saved) return status("firmware not updated: the patch cannot be saved on the Daisy first", true);
   }
   session.quiet = true;
   try { await firmware.install(image); } catch (e) { status((e as Error).message, true); } finally { session.quiet = false; }
@@ -168,14 +176,14 @@ let polling = false;
 setInterval(async () => {                              // ook een ander programma kan een bestand veranderen
   if (!project.active || document.hidden || polling) return;
   polling = true;
-  try { await project.poll(); } catch (e) { status(`${project.dir} is niet te lezen: ${(e as Error).message}`, true); project.loose(project.file); }
+  try { await project.poll(); } catch (e) { status(`${project.dir} cannot be read: ${(e as Error).message}`, true); project.loose(project.file); }
   polling = false;
   if (!cv.drag) compare();
 }, 1000);
 /** Achter een melding: welke modules niet gelijk lopen met hun bestand. */
 const syncNote = (all: Map<string, SubState>): string => {
   const off = [...all].filter(([, s]) => SUB_TEXT[s]).sort();
-  return off.length ? `; niet gelijk: ${off.map(([k, s]) => `${k} (${SUB_TEXT[s]})`).join(", ")}: rechtsklik op de box` : "";
+  return off.length ? `; not in sync: ${off.map(([k, s]) => `${k} (${SUB_TEXT[s]})`).join(", ")}: right-click the box` : "";
 };
 
 /** Een andere patch op het scherm. Is het dezelfde als net (opnieuw verbonden), dan blijf je kijken waar je was. */
@@ -219,6 +227,28 @@ function buttons() {
   panel.update();
   usbHint();
 }
+/** De apparaten van deze computer, gekozen in het venster Device. */
+const picks: Picks = { ...PICKS, ...(JSON.parse(remembered("apparaten") ?? "{}") as Partial<Picks>) };
+const lists: Record<Pick, [string, string][]> = { audioIn: [], audioOut: [], midiIn: [], midiOut: [] };
+async function devices() {
+  for (const w of Object.keys(lists) as Pick[]) lists[w] = (await pc?.list(w)) ?? [];
+  panel.update();
+}
+/** Wat de patch op deze computer nodig heeft: dat vraagt toestemming, dus niet eerder. learn: MIDI-learn wacht op een bericht. */
+function pcUses() {
+  if (!pc) return;
+  const u = { audio: false, midi: learn.on, sysex: false }, walk = (g: Graph) => {
+    for (const n of g.nodes.values()) {
+      const spec = typeOf(n);
+      if (spec.name === "audio.in") u.audio = true;
+      if (spec.name.startsWith("midi.") || (spec.widget && midiBind(n, spec))) u.midi = true;
+      if (spec.name.startsWith("midi.sysex")) u.sysex = true;
+      if (n.sub) walk(n.sub);
+    }
+  };
+  walk(cv.root);
+  pc.use(u);
+}
 /** Staat er USB-audio in de patch terwijl die uit staat, dan is dat te zien, en met een klik aan te zetten. */
 let usbNeeds: [number, number] = [0, 0];
 function usbHint() {
@@ -237,7 +267,7 @@ function usbHint() {
 $("usbuit").onclick = () => {
   const [usb_in, usb_out] = usbFor(...usbNeeds);
   session.set({ usb_in, usb_out });
-  status(`USB-audio staat aan (${usbText(usb_in, usb_out)}): kies in de computer het geluidsapparaat Direk`);
+  status(`USB audio is on (${usbText(usb_in, usb_out)}): choose the audio device Direk on the computer`);
 };
 
 /** De kruimels en de tekening bijwerken na een wijziging. */
@@ -258,7 +288,7 @@ function refresh(all = false) {
     }
     shown.path = path;
   } else if (all || cv.version !== shown.version) view.show((scene = cv.scene()));
-  if (shown.version !== cv.version) { compareSoon(); usbHint(); }
+  if (shown.version !== cv.version) { compareSoon(); usbHint(); pcUses(); }
   shown.version = cv.version;
   crumbs();
   redraw();
@@ -277,8 +307,8 @@ function crumbs() {
   if (!cv.path.length) return;
   const back = document.createElement("button");       // uit de module, een stap terug
   back.id = "terug";
-  back.textContent = "\u2190 Terug";
-  back.title = "uit deze module (Esc of Backspace)";
+  back.textContent = "← Back";
+  back.title = "out of this module (Esc or Backspace)";
   back.onclick = () => run(() => cv.leave());
   $("path").prepend(back);
 }
@@ -316,6 +346,7 @@ function run(f: () => unknown) {
 /** Een keuze uit een menu of een sneltoets. */
 function choose(what: string) {
   if (what.startsWith("file_")) return void attempt(() => files(what));
+  if (what.startsWith("target:")) return void attempt(() => targets.find((t) => t.id === what.slice(7))!.connect());
   if (what.startsWith("voorbeeld:")) return void attempt(() => openExample(examples[Number(what.slice(10))]));
   if (what === "help") return help.toggle();
   if (what === "sub_tofile") return void attempt(subToFile);
@@ -328,11 +359,11 @@ function choose(what: string) {
     if (what === "show_midi") {
       shows.midi = !shows.midi;
       remember("midi", shows.midi ? "ja" : "nee");
-      cv.msg = `MIDI-koppeling bij de bediening: ${shows.midi ? "zichtbaar" : "verborgen"} (M)`;
+      cv.msg = `MIDI binding on the controls: ${shows.midi ? "visible" : "hidden"} (M)`;
       return cv.relayout();
     }
     if (what === "new") return cv.newBox(x, y);
-    if (what === "fix") return cv.fixOverlaps() || (cv.msg = "er overlappen geen boxen");
+    if (what === "fix") return cv.fixOverlaps() || (cv.msg = "no boxes overlap");
     if (what === "copy" || what === "cut") {
       const text = cv.copy();
       if (text) void navigator.clipboard?.writeText(text).catch(() => {});       // (zonder klembord blijft plakken in deze pagina werken)
@@ -346,7 +377,7 @@ function choose(what: string) {
 let menuAt: [number, number] | null = null;            // waar het menu geopend is: daar komt wat je plakt
 const hands = new Hands(view, cv, hand, {
   run, choose, redraw,
-  stop() { const { on } = learn; learn.stop("MIDI-learn gestopt"); return on; },
+  stop() { const { on } = learn; learn.stop("MIDI learn stopped"); return on; },
   menu(items, e) {
     menuAt = items.length ? null : view.world(e.offsetX, e.offsetY);
     menu.show(contextMenu(items), e.clientX, e.clientY);
@@ -431,22 +462,34 @@ function showTip() {
 
 // ---- verbinden ----------------------------------------------------------------------------------------------------------------
 /** Verbreken staat ergens anders dan Verbinden, zodat je er niet per ongeluk op klikt. */
-function online(on: boolean) { $("connect").hidden = on; $("aan").hidden = $("leave").hidden = !on; }
+function online(on: boolean) {
+  $("connect").hidden = on;
+  $("aan").hidden = $("leave").hidden = !on;
+  $("aan").textContent = pc ? BOARDS.pc.name : "Connected";        // (een Daisy vertelt zo welk bord hij is)
+}
+const wasm = $("pcwasm").textContent!.trim();
+/** Kan en moet deze computer spelen? */
+const playsHere = () => !!wasm && BOARD.id === "pc";
+let stopped = false;                                   // de gebruiker koos voor Verbreken
 let waiting = false;                                   // we waren verbonden en de gebruiker koos niet voor Verbreken
 function offline(why: string, known: boolean) {
+  if (pc?.broken && !stopped) setTimeout(() => void attempt(async () => { if (!link!.connected) await targets.find((t) => t.id === "pc")!.connect(); }), 300);
+  pc = null;
   online(false);
   learn.stop();
   firmware.closed();
   session.closed();
   buttons();
   redraw();
-  if (known && session.renamed) return status("de Daisy meldt zich even af voor de andere USB-indeling");
-  if (waiting && !known && session.renamed) return status("de Daisy is met deze USB-indeling een nieuw apparaat voor de browser: klik op Verbinden en kies hem", true);
-  const what = known ? "wacht op de Daisy" : waiting ? "wacht op de Daisy; komt hij niet vanzelf terug, klik dan op Verbinden" : "klik op Verbinden";
-  status(`niet verbonden${why ? ` (${why})` : ""}: ${what}`, !!why && why !== "verbroken");
+  if (known && session.renamed) return status("the device disconnects for a moment to switch the USB layout");
+  if (waiting && !known && session.renamed) return status("with this USB layout the Daisy is a new device to the browser: click Connect and choose it", true);
+  const what = known ? "waiting for the Daisy" : waiting ? "waiting for the Daisy; if it does not come back by itself, click Connect" : "click Connect";
+  status(`not connected${why ? ` (${why})` : ""}: ${what}`, !!why && why !== "disconnected");
 }
-if (serial) {
-  link = new Link(serial, {
+const none: SerialLike = Object.assign(new EventTarget(), { getPorts: () => Promise.resolve([]), requestPort: () => Promise.reject(new Error("this browser cannot talk to the Daisy")) });
+if (serial || wasm) {
+  const here = playsHere();                            // dan wacht hij niet op een Daisy
+  link = new Link(serial ?? none, {
     open() {
       waiting = true;
       online(true);
@@ -455,13 +498,15 @@ if (serial) {
       session.opened();
     },
     frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
-    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "er is een Daisy aangesloten" : "kies je Daisy"; },
-  });
-  status("seriële poorten zoeken…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
+    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or in the app"; },
+  }, !here);
+  status(here ? "ready: what you open or make plays in the app" : "looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
-} else {
-  $("connect").disabled = true;
-  status("Deze browser kan niet met de Daisy praten: gebruik Chrome, Edge of Brave", true);
+  online(false);
+}
+if (!serial) {
+  $("connect").disabled = !wasm;
+  status(`This browser cannot talk to a Daisy: use Chrome, Edge or Brave${wasm ? ". Playing in the app does work" : ""}`, true);
 }
 
 // ---- bestanden ----------------------------------------------------------------------------------------------------------------
@@ -471,15 +516,17 @@ function openText(text: string, file: string) {
   let note = "";
   if (want && want !== BOARD.id) {                     // een aangesloten apparaat bepaalt het bord, anders het bestand
     if (known && !session.can) { setBoard(known); remember("bord", known.id); }
-    else note = known ? `; hij was voor ${known.name}, nu voor ${BOARD.name}: dat bord is aangesloten` : `; hij was voor het bord "${want}", dat kent Direk niet: nu voor ${BOARD.name}`;
+    else if (!pc) note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
   }
   own = true;
   show(g, file);
   states = project.active ? subStates(cv.root, project) : new Map();
-  status(`${file} geopend: ${countBoxes(g)} boxen (staat niet op de Daisy)${note}${cv.msg ? `; ${cv.msg}` : ""}${syncNote(states)}`);
+  status(`${file} opened: ${countBoxes(g)} boxes (not on the device)${note}${cv.msg ? `; ${cv.msg}` : ""}${syncNote(states)}`);
   session.open(g, settings);
   markSaved();
   run(() => {});
+  if (pc && session.ready) $("send").click();          // (er staat daar niets dat weg kan raken)
+  else void attempt(playHere);
 }
 /** Een patch uit een projectmap. */
 async function openProject(dir: DirHandle, file: FileHandle) {
@@ -489,7 +536,7 @@ async function openProject(dir: DirHandle, file: FileHandle) {
   openText(text, file.name);
 }
 /** Mag wat er op het scherm staat weg? */
-const mayLose = () => !unsaved() || confirm(`${name} is niet opgeslagen. Toch verdergaan?`);
+const mayLose = () => !unsaved() || confirm(`${name} is not saved. Continue anyway?`);
 /** Zonder keuzevenster voor bestanden (Firefox, Safari): een gewone knop en een download. */
 function pickFile(): Promise<File> {
   return new Promise((ok) => {
@@ -508,7 +555,7 @@ const patchText = () => dumps({ ...cv.root.toDict(), board: BOARD.id, ...session
 let folder: { dir: DirHandle; files: FileHandle[] } | null = null;       // een map met meer patches: de keuze staat open
 async function openFolder(dir: DirHandle) {
   const files = await patchesIn(dir), same = files.find((f) => stem(f.name) === dir.name);
-  if (!files.length) return status(`in de map ${dir.name} staat geen ${EXT}-bestand`, true);
+  if (!files.length) return status(`the folder ${dir.name} has no ${EXT} file`, true);
   if (files.length === 1) return openProject(dir, files[0]);
   folder = { dir, files };
   const r = $("file").getBoundingClientRect();
@@ -520,8 +567,8 @@ async function openHandle(h: FileHandle) {
   project.loose(h);
   openText(text, h.name);
 }
-const askModules = (left: Map<string, SubState>) => confirm(`Deze modules zijn in de map ${project.dir} anders dan in deze patch:\n${[...left].map(([k, s]) => `- ${k}: ${SUB_TEXT[s]}`).join("\n")}\n\n`
-  + "Allemaal overschrijven met de versie uit deze patch? Daarna gaat dat bij opslaan vanzelf, tot een bestand buiten deze patch verandert.\nAnnuleren: de patch wordt opgeslagen, deze bestanden blijven zoals ze zijn.");
+const askModules = (left: Map<string, SubState>) => confirm(`In the folder ${project.dir} these modules are different from this patch:\n${[...left].map(([k, s]) => `- ${k}: ${SUB_TEXT[s]}`).join("\n")}\n\n`
+  + "Overwrite them all with the version from this patch? After that, saving does it by itself, until a file is changed outside this patch.\nCancel: the patch is saved, these files stay as they are.");
 /** Schrijft de patch, en in een project ook de modules die nieuw of hier veranderd zijn. all: ook de andere, zonder te vragen. */
 async function writePatch(h: FileHandle, all = false) {
   const left = await project.saveSubs(cv.root, all ? () => true : askModules);
@@ -533,7 +580,7 @@ async function writePatch(h: FileHandle, all = false) {
   statesFor = "";
   compare();
   refresh();
-  status(`${name} opgeslagen${project.active ? ` met ${project.dir}` : ""}${syncNote(left)}`, left.size > 0);
+  status(`${name} saved${project.active ? ` with ${project.dir}` : ""}${syncNote(left)}`, left.size > 0);
 }
 async function saveLoose() {
   if (!pickers.showSaveFilePicker) { download(patchText()); markSaved(); return refresh(); }
@@ -546,11 +593,11 @@ async function saveProject() {
   if (!pickers.showDirectoryPicker) return saveLoose();
   let dir = await pickers.showDirectoryPicker({ mode: "readwrite" });
   const inside = !!(await modulesIn(dir)), there = async (f: Promise<unknown>) => f.then(() => true, (e: Error) => { if (e.name === "NotFoundError") return false; throw e; });
-  const typed = prompt(inside ? `Naam van de patch in project ${dir.name} (modules met dezelfde naam worden daar overschreven):` : `Naam van de patch (er komt een map met die naam in ${dir.name}):`, stem(name))?.trim();
+  const typed = prompt(inside ? `Name of the patch in project ${dir.name} (modules with the same name are overwritten there):` : `Name of the patch (a folder with that name is made in ${dir.name}):`, stem(name))?.trim();
   if (!typed) return;
   const clean = stem(typed).replace(/[<>:"/\\|?*]/g, "_"), file = clean + EXT;
   if (!inside) dir = await dir.getDirectoryHandle(clean, { create: true });
-  if ((await there(dir.getFileHandle(file))) && !(await project.file?.isSameEntry?.(await dir.getFileHandle(file))) && !confirm(`${file} bestaat al in ${dir.name}. Overschrijven?`)) return;
+  if ((await there(dir.getFileHandle(file))) && !(await project.file?.isSameEntry?.(await dir.getFileHandle(file))) && !confirm(`${file} already exists in ${dir.name}. Overwrite?`)) return;
   const h = await dir.getFileHandle(file, { create: true });
   await project.open(dir, h, true);
   await writePatch(h, true);                           // (een map kiezen om in op te slaan is al een ja)
@@ -560,7 +607,7 @@ async function subToFile() {
   if (!sub || !firstSubs(cv.root).has(sub)) return;
   await project.saveOne(cv.root, sub);
   compare();
-  status(`'${sub}' opgeslagen in ${project.dir} (het bestand is overschreven)`);
+  status(`'${sub}' saved in ${project.dir} (the file is overwritten)`);
 }
 async function files(what: string) {
   if (cv.edit) run(() => cv.finishEdit(field.text));
@@ -578,7 +625,7 @@ async function files(what: string) {
     show(new Graph(), NEW);
     session.open(cv.root, {});
     markSaved();
-    status("nieuwe patch: N of rechtsklikken maakt een box");
+    status("new patch: N or right-click makes a box");
     return run(() => {});
   }
   if (what === "file_project" && pickers.showDirectoryPicker) return openFolder(await pickers.showDirectoryPicker({ mode: "readwrite" }));
@@ -598,7 +645,7 @@ addEventListener("drop", (e) => {
   void attempt(async () => {
     const h = await handle;
     if (h?.kind === "directory") return mayLose() && openFolder(h);
-    if (!file?.name.toLowerCase().endsWith(EXT)) return status(`dat is geen ${EXT}-bestand`, true);
+    if (!file?.name.toLowerCase().endsWith(EXT)) return status(`that is not a ${EXT} file`, true);
     if (!mayLose()) return;
     if (h) return openHandle(h);
     const text = await file.text();
@@ -609,28 +656,61 @@ addEventListener("drop", (e) => {
 });
 
 // Een fout van ons: melden en doorwerken (dezelfde fout achter elkaar staat een keer in de lijst).
-addEventListener("error", (e) => status(`interne fout: ${e.message}`, true));
-addEventListener("unhandledrejection", (e) => status(`interne fout: ${(e.reason as Error)?.message ?? e.reason}`, true));
+addEventListener("error", (e) => status(`internal error: ${e.message}`, true));
+addEventListener("unhandledrejection", (e) => status(`internal error: ${(e.reason as Error)?.message ?? e.reason}`, true));
 
 /** Annuleren in een keuzevenster is geen fout. */
 async function attempt(f: () => unknown) {
   try { await f(); } catch (e) { if ((e as Error).name !== "AbortError") status((e as Error).message, true); }
 }
 const button = (id: string, f: () => unknown) => { $(id).onclick = () => void attempt(f); };
-button("connect", () => link!.choose().catch((e: Error) => { if (e.name !== "NotFoundError") throw e; }));      // (niets gekozen)
-button("leave", async () => {
+const targets: Target[] = [
+  { id: "daisy", name: "Daisy", via: "USB", why: serial ? "" : "needs Chrome, Edge or Brave", connect: () => link!.choose(() => session.saveFirst()).catch((e: Error) => { if (e.name !== "NotFoundError") throw e; }) },      // (niets gekozen)
+  { id: "pc", name: BOARDS.pc.name, via: "no hardware needed", why: wasm ? "" : "not in this build", async connect() {
+    if (pc) return;
+    await leave();
+    stopped = false;
+    pc = new PcPort(wasm, $("pcworklet").textContent!, picks, status, () => void devices());
+    void devices();
+    await link!.attach(pc);
+    if (!link!.connected) pc = null;
+  } },
+];
+/** De lijst is er ook als je verbonden bent: dan wissel je. */
+for (const id of ["connect", "aan"]) $(id).onclick = () => {
+  if (menu.open) return menu.close();
+  const r = $(id).getBoundingClientRect(), { items, off } = targetMenu(targets, pc ? "pc" : link?.connected ? "daisy" : null);
+  menu.show(items, r.left, r.bottom + 4, off, $(id));
+};
+/** Verbreken; wat nog niet op de Daisy bewaard is gaat eerst. */
+async function leave() {
+  if (!link?.connected) return;
   await session.saveFirst();
   waiting = false;
-  await link!.leave();
-});
+  await link.leave();
+}
+/** Is de patch voor deze computer, dan speelt hij daar zonder verbinden; na Disconnect niet meer. */
+const playHere = async () => { if (playsHere() && !stopped && !link!.connected) await targets.find((t) => t.id === "pc")!.connect(); };
+for (const what of ["pointerup", "keydown"]) addEventListener(what, () => void attempt(playHere), { once: true });      // (eerder laat de browser geen geluid toe)
+/** Choose target in het venster Device. Zit er iets anders aan, dan gaat dat los. */
+async function pickBoard(b: Board) {
+  const was = pc ? "pc" : link?.connected ? BOARD.name : null;
+  await leave();
+  useBoard(b, true);
+  stopped = false;
+  if (playsHere()) return playHere();
+  if (was === "pc") await link?.resume();              // misschien zit er een Daisy aan
+  else if (was) status(`${was} disconnected: ${name} is now for ${b.name}`);
+}
+button("leave", () => { stopped = true; return leave(); });
 button("send", () => {
-  if (!session.ready) return status("de Daisy is nog niet klaar", true);
+  if (!session.ready) return status("the device is not ready yet", true);
   const said = $("status").textContent;
   if (!session.start(cv.root)) return;
   own = false;
   mine = true;
   session.file = name;
-  if ($("status").textContent === said) status(`${name} draait op de Daisy; wat je verandert gaat er meteen heen`);
+  if ($("status").textContent === said) status(`${name} runs on the device; every change goes there right away`);
 });
 button("daisy", () => {
   if (!mayLose()) return;
@@ -671,21 +751,21 @@ if (document.querySelector("link[rel=manifest]") && "serviceWorker" in navigator
   $("update").onclick = () => location.reload();
   const ready = sw.register("sw.js").catch(() => null);  // (zonder: dan alleen met internet)
   const say = (t: string) => { pageState = t; panel.update(); };
-  say("zoekt naar een nieuwe versie...");
+  say("looking for a new version...");
   pageIsOld = async () => {
     const reg = await ready, found = await Promise.race([reg?.update().then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 5000))]);
     for (const end = performance.now() + 15000; (reg?.installing || reg?.waiting) && $("update").hidden && performance.now() < end;) await new Promise((r) => setTimeout(r, 50));
-    say(found ? "de nieuwste" : "niet gecontroleerd: de website is niet bereikbaar");
+    say(found ? "the latest" : "not checked: the website cannot be reached");
     return !$("update").hidden;
   };
-  if (old) void pageIsOld(); else say("de nieuwste");   // (een eerste bezoek komt net van de website; de kopie wordt nu gemaakt)
+  if (old) void pageIsOld(); else say("the latest");   // (een eerste bezoek komt net van de website; de kopie wordt nu gemaakt)
   // De browser meldt zelf of installeren kan (niet als de app er al is); zijn vraag mag maar een keer gesteld worden.
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     $("install").hidden = false;
     $("install").onclick = () => { $("install").hidden = true; void (e as Event & { prompt(): Promise<unknown> }).prompt(); };
   });
-  addEventListener("appinstalled", () => { $("install").hidden = true; status("Direk is als app geïnstalleerd"); });
+  addEventListener("appinstalled", () => { $("install").hidden = true; status("Direk is installed as an app"); });
 } else {                                               // een los bestand kan niet geïnstalleerd worden, de website wel
   const site = document.querySelector<HTMLMetaElement>("meta[name=website]")!.content;
   $("install").hidden = !site;
@@ -695,4 +775,4 @@ session.root = cv.root;
 session.autosave = remembered("bewaren") !== "nee";
 markSaved();
 run(() => {});
-Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, firmware, get states() { return states; }, get link() { return link; }, get scene() { return scene; } } });      // voor de tests
+Object.assign(window, { direk: { session, view, cv, run, choose, openText, patchText, partInfo, project, learn, footer, firmware, get states() { return states; }, get link() { return link; }, get pc() { return pc; }, get scene() { return scene; } } });      // voor de tests

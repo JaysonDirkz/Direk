@@ -83,7 +83,7 @@ async function main(page: string, script: string) {
     check("dubbelklik op een schuif in een module: zijn tekst", (await text()) === `slider 0 1 ${first}`, await text());
     check("met uitleg, ook zonder typen", (await help()).startsWith("slider min=0 max=1"), await help());
     await field("slider 0 ");
-    check("en na een spatie: het argument van nu", (await help()).includes("max: bovenkant") && (await js("document.querySelector('#argumenten u').textContent")) === "max=1", await help());
+    check("en na een spatie: het argument van nu", (await help()).includes("max: top") && (await js("document.querySelector('#argumenten u').textContent")) === "max=1", await help());
     await field("slider 0 5 sterkte");
     await b.cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     check("de schuif in de module is veranderd", (await widgets(mod)).includes("0 5 sterkte") && !(await widgets(mod)).includes(first), [was, await widgets(mod)]);

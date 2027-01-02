@@ -51,7 +51,7 @@ def test_without_daisysp():
         dev.compile(g)
         ok("zonder DIREK_DAISYSP: editor weigert osc", False)
     except GraphError as e:
-        ok("zonder DIREK_DAISYSP: editor weigert osc", "kent 'dsy.osc' niet" in str(e), str(e))
+        ok("zonder DIREK_DAISYSP: editor weigert osc", "does not know 'dsy.osc'" in str(e), str(e))
     # een programma met een DaisySP-instructie (zoals een oude of verkeerde editor het zou sturen) wordt geweigerd
     dev.supported = None
     c = dev.compile(g)
@@ -242,7 +242,7 @@ def test_pool():
         dev.compile(g); err = None
     except GraphError as e:
         err = e
-    ok("pool: de vierde delay past niet: de editor meldt het bij die box", err is not None and err.uid == d4 and "past niet" in str(err), repr(err))
+    ok("pool: de vierde delay past niet: de editor meldt het bij die box", err is not None and err.uid == d4 and "does not fit" in str(err), repr(err))
     h.adc(0, [1.0]); y = h.run(1)[0]; h.adc(0, [0.0]); y += h.run(8)[0]
     ok("pool: het oude programma draait door (delay 3)", y[3] == 1.0, str(y))
     # twee delays houden; de eerste steeds vervangen: dat kost tijdelijk ruimte voor oud en nieuw, en mag niet lekken
@@ -358,7 +358,7 @@ def test_buffers(h):
         dev.compile(g2)
         ok("granular zonder buffer wordt geweigerd", False)
     except GraphError as e:
-        ok("granular zonder buffer wordt geweigerd", "bestaat niet" in str(e), str(e))
+        ok("granular zonder buffer wordt geweigerd", "does not exist" in str(e), str(e))
 
 
 # ---- bewaren, herstarten en terughalen uit de MCU ---------------------------------------------------------------
@@ -833,7 +833,7 @@ def test_bad_input(h):
         return "geen melding"
     for name, args in (("bus.==", [1.0, None]), ("bus.adc", [None]), ("bus.join", [None]), ("bus.split", [1.0, None])):
         g = Graph(); u = g.add_node("const", [1]); g.nodes[u]["type"], g.nodes[u]["args"] = LOOKUP[name]["id"], args
-        ok(f"{name} met een leeg argument", "vul elk argument in" in error(lambda: Device().compile(g)), error(lambda: Device().compile(g)))
+        ok(f"{name} met een leeg argument", "fill in every argument" in error(lambda: Device().compile(g)), error(lambda: Device().compile(g)))
     g = Graph(); a = g.add_node("adc", [0]); g.connect(a, g.add_node("dac", [0]), 0)
     dev, c = load(h, g)
     d = get_dump(h)
@@ -842,7 +842,7 @@ def test_bad_input(h):
         prog[off:off + 1] = b"\xff"; prog[2] = max(prog[2], 0x7f)
         dev2, _ = connect(h)
         got = error(lambda: dev2.adopt(d["plen"], d["watch"], bytes(prog), d["cells"], bytes(d["meta"]), d.get("ctrl", 0)))
-        ok("uitlezing met een cel buiten de uitgangen: melding", "buiten het geheugen" in got, got)
+        ok("uitlezing met een cel buiten de uitgangen: melding", "outside the memory" in got, got)
 
 
 def test_block_wire(h):
@@ -876,7 +876,7 @@ def test_block_wire(h):
     # een lus via een blokdraad: per blok, geen eiland, geen vertraagde draad; echo's om de 48 samples
     g = Graph()
     l, msg = _bw_loop(g)
-    ok("blokdraad: toggle meldt aan", msg.startswith("blokvertraging aan"), msg)
+    ok("blokdraad: toggle meldt aan", msg.startswith("block delay on"), msg)
     dev, c = load(h, g)
     ins = _instrs(c.program)
     ok("blokdraad-lus: geen vertraagde draad", not c.delays, str(c.delays))
@@ -952,7 +952,7 @@ def test_block_wire(h):
     g.toggle_block_delay((a, d, 0))
     dev, c = load(h, g)
     r1 = dict(dev._s.bw)
-    ok("blokdraad uit: melding", g.toggle_block_delay((a, d, 0)) == "blokvertraging uit")
+    ok("blokdraad uit: melding", g.toggle_block_delay((a, d, 0)) == "block delay off")
     h.send_all(dev.frames(dev.compile(g)))
     ok("blokdraad uit: geen ring meer", not dev._s.bw and not any(n == ZB_WORDS for _a, n in dev.regions()), str(dev.regions()))
     h.send_all(dev.frames(dev.compile(g)))
@@ -971,7 +971,7 @@ def test_block_wire(h):
     ok("blokdraad: weg met de draad", l not in g.block_delays, str(g.block_delays))
     g = Graph()
     s_ = g.add_node("svf"); d = g.add_node("dac", [0]); g.connect(s_, d, 0)
-    ok("blokdraad: niet uit een box met meer uitgangen", g.toggle_block_delay((s_, d, 0)).startswith("blokvertraging kan alleen"))
+    ok("blokdraad: niet uit een box met meer uitgangen", g.toggle_block_delay((s_, d, 0)).startswith("block delay only works"))
     ok("blokdraad: geweigerd = geen markering", not g.block_delays)
     dev, _ = connect(h)
     g = Graph()
@@ -981,13 +981,13 @@ def test_block_wire(h):
         dev.compile(g); err = ""
     except GraphError as e:
         err = str(e)
-    ok("precies genoeg nodes (geen telfout; het programma mag te groot zijn)", "te veel nodes" not in err, err)
+    ok("precies genoeg nodes (geen telfout; het programma mag te groot zijn)", "too many nodes" not in err, err)
     g.toggle_block_delay((us[0], d, 0))
     try:
         dev.compile(g); err = ""
     except GraphError as e:
         err = str(e)
-    ok("een blokdraad telt als een box", "te veel nodes" in err, err)
+    ok("een blokdraad telt als een box", "too many nodes" in err, err)
 
 
 def test_recall(h):
@@ -1258,6 +1258,32 @@ def test_oscbank_pitch():
     fork_ok("oscbank: toonhoogte blijft gelijk aan freq", got and all(y is not None and abs(y - f) <= 6 for f, y in got), str(got))
 
 
+def test_osc_moving(h):
+    """osc met freq, amp en reset die per sample bewegen: een heel blok geeft precies hetzelfde als sample voor sample, bij elke golfvorm."""
+    def rnd(seed):                                       # 0..1, steeds dezelfde reeks
+        while True:
+            seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+            yield seed / 0x7FFFFFFF
+    for wave in range(8):
+        g = Graph()
+        o = g.add_node("osc", [440, 0.5, wave])
+        for k, slot in enumerate((0, 1, 4)):
+            g.connect(g.add_node("adc", [k]), o, slot)
+        g.connect(o, g.add_node("dac", [0]), 0)
+        r = rnd(wave + 1)
+        x = [[next(r) * 9000 - 1000 for _ in range(240)], [next(r) * 2 - 1 for _ in range(240)], [float(next(r) < 0.05) for _ in range(240)]]
+        res = []
+        for step in (48, 1):
+            load(h, Graph()); load(h, g)
+            y = []
+            for s in range(0, 240, step):
+                for k in range(3):
+                    h.adc(k, x[k][s:s + step])
+                y += h.run(step)[0]
+            res.append(y)
+        ok(f"osc wave {wave}, bewegend: blok == per sample", res[0] == res[1] and max(map(abs, res[0])) > 0.1 and not h.errors(), str((res[0][:4], res[1][:4])))
+
+
 def main():
     if daisysp_dir() is None:
         print("DaisySP niet gevonden ($DAISYSP_DIR of third_party/DaisySP): alleen de test zonder DaisySP")
@@ -1265,7 +1291,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover, test_delay_bad_diff):
+        for t in (test_every_node, test_osc_moving, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover, test_delay_bad_diff):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

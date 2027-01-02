@@ -88,7 +88,7 @@ section("namen", () => {
   const cp = new Desk(); cp.put_("param bpm 120", 40, 40);
   const k = cp.put_("knob 10 400 2 0.1 bpm", 40, 140), kn = cp.graph.node(k);
   cp.type(cp.put_("clip 0 1", 300, 40), "clip 0 1 bpm");
-  check("te veel argumenten: de melding noemt welke", cp.msg.includes("clip heeft hoogstens 2 argumenten; 'bpm' is er een te veel (een parameter"), cp.msg);
+  check("te veel argumenten: de melding noemt welke", cp.msg.includes("clip takes at most 2 arguments; 'bpm' is one too many (a parameter"), cp.msg);
   cp.msg = "";
   same("naam gelijk aan een parameter", [kn.args, kn.label, cp.msg, cp.text(k)], [[10, 400, 2, 0.1], "bpm", "", "knob 10 400 2 0.1 bpm"]);
   check("strook met de naam", cv.box(u).title === "volume" && cv.box(u).strip > 0, cv.box(u).title);
@@ -112,11 +112,11 @@ section("namen", () => {
   const ex = new Desk(), e = ex.put_("digital.in(P8, down) + analog.in(A0)", 40, 40);
   same("pinnen in een expressie", [ex.graph.node(e).args[0], ex.text(e)], ["digital.in(7, -1) + analog.in(0)", "digital.in(P8, down) + analog.in(P22)"]);
   const wrong = (t: string) => { const c = new Desk(); c.newBox(40, 40); return [c.commitEdit(t), c.msg]; };
-  same("een pin die geen DAC heeft", wrong("analog.out P8"), [false, "analog.out kan niet op P8; wel op P30 (D23, A8), P29 (D22, A7)"]);
-  same("een pin voor audio of voeding", wrong("digital.in 20"), [false, "digital.in kan niet op P20; wel op P1 t/m P15 en P22 t/m P37"]);
+  same("een pin die geen DAC heeft", wrong("analog.out P8"), [false, "analog.out cannot use P8; it can use P30 (D23, A8), P29 (D22, A7)"]);
+  same("een pin voor audio of voeding", wrong("digital.in 20"), [false, "digital.in cannot use P20; it can use P1 to P15 and P22 to P37"]);
   const pick = (t: string, free: Gpio | null = null) => ex.pinChoices(t, free).map((x) => x.join(": "));
   same("lijst: de DAC-pinnen", pick("analog.out "), ["analog.out P29: D22, A7", "analog.out P30: D23, A8"]);
-  same("lijst: bezet staat achteraan", pick("analog.in P2").slice(0, 2).concat(pick("analog.in P2").at(-1)!), ["analog.in P23: D16, A1", "analog.in P24: D17, A2", "analog.in P22: D15, A0, al gebruikt door analog.in"]);
+  same("lijst: bezet staat achteraan", pick("analog.in P2").slice(0, 2).concat(pick("analog.in P2").at(-1)!), ["analog.in P23: D16, A1", "analog.in P24: D17, A2", "analog.in P22: D15, A0, already used by analog.in"]);
   same("lijst: alleen vrije pinnen", pick("digital.out ", { digital: 0b110, ain: 0, aout: 0 }), ["digital.out P2: D1", "digital.out P3: D2"]);
   same("lijst: zoeken", ["analog.out pin 29", "analog.out 29", "analog.out d22"].map((t) => pick(t)), Array(3).fill(["analog.out P29: D22, A7"]));
   same("lijst: pulls", ex.pinChoices("digital.in P9 ", null).map((x) => x[0]), ["digital.in P9 up", "digital.in P9 down", "digital.in P9 none"]);
@@ -132,19 +132,19 @@ section("namen", () => {
 // ---- borden ---------------------------------------------------------------------------------------------------------------------------------
 section("borden", () => {
   const cv = new Desk(), was = BOARD, list = (t: string) => channelChoices(t).map((x) => x.join(": ")), at = (t: string) => { const n = cv.graph.node(cv.put_(t, 40, 40)), x = typeOf(n).kind === "alias" ? unalias(n) : n; return [x.args.at(-1), silentChannels(n)]; };
-  same("DXC Mother: kanalen", [list("audio.in 2"), list("dc.out ").length, list("ac.out 2"), list("slider "), list("audio.in 1 bas")], [["audio.in 2: Mother 1, DC-gekoppeld"], 8, ["ac.out 2: Seed 2, AC-gekoppeld"], [], []]);
+  same("DXC Mother: kanalen", [list("audio.in 2"), list("dc.out ").length, list("ac.out 2"), list("slider "), list("audio.in 1 bas")], [["audio.in 2: Mother 1, DC-coupled"], 8, ["ac.out 2: Seed 2, AC-coupled"], [], []]);
   same("DXC Mother: wat er is", ["audio.in 9", "dc.in 8", "ac.out 2"].map(at), [[9, []], [9, []], [1, []]]);
   same("DXC Mother: wat er niet is", ["audio.in 10", "dc.in 9", "ac.out 3", "bus.audio.out 0 9 10 11"].map((t) => at(t)[1]), [[10], [9], [3], [10, 11]]);
   same("in een expressie", silentChannels(cv.graph.node(cv.put_("audio.in(1) + audio.in(12)", 40, 40))), [12]);
   setBoard(BOARDS.seed);
-  same("Seed: kanalen", [list("audio.out "), list("dc.in ")], [["audio.out 0: Seed 1, AC-gekoppeld", "audio.out 1: Seed 2, AC-gekoppeld"], []]);
+  same("Seed: kanalen", [list("audio.out "), list("dc.in ")], [["audio.out 0: Seed 1, AC-coupled", "audio.out 1: Seed 2, AC-coupled"], []]);
   same("Seed: wat er niet is, is stil", ["audio.in 1", "audio.in", "audio.out 2", "dc.in 1", "dc.in", "ac.in 2"].map(at), [[1, []], [undefined, []], [2, [2]], [31, [1]], [31, [1]], [1, []]]);
   const pinFault = (t: string) => { const c = new Desk(), d = new Device(); c.put_(t, 40, 40); d.gpio = freePins(); try { d.compile(c.root, true); return ""; } catch (e) { return (e as Error).message; } };
-  same("Seed: bezette pinnen, ook zonder apparaat", ["digital.in P14", "digital.in P15", "digital.in P6", "analog.in P22"].map(pinFault), ["digital.in P14: P14 (D13) is niet vrij op Daisy Seed: gebruikt voor MIDI", "digital.in P15: P15 (D14) is niet vrij op Daisy Seed: gebruikt voor MIDI", "", ""]);
+  same("Seed: bezette pinnen, ook zonder apparaat", ["digital.in P14", "digital.in P15", "digital.in P6", "analog.in P22"].map(pinFault), ["digital.in P14: P14 (D13) is not free on Daisy Seed: used for MIDI", "digital.in P15: P15 (D14) is not free on Daisy Seed: used for MIDI", "", ""]);
   const free = (t: string) => cv.pinChoices(t, freePins()).map((x) => x[0].split(" ")[1]);
   same("Seed: alleen vrije pinnen in de lijst", [free("digital.in ").length, free("digital.in ").includes("P14"), free("digital.in ").includes("P6"), free("analog.in ").length], [29, false, true, 12]);
   setBoard(BOARDS["dxc-mother"]);
-  same("DXC Mother: andere pinnen bezet", ["digital.in P14", "digital.in P6", "analog.in P35"].map(pinFault), ["", "digital.in P6: P6 (D5) is niet vrij op DXC Mother: gebruikt voor MIDI", "analog.in P35: P35 (D28, A11) is niet vrij op DXC Mother: gebruikt voor audio naar de codecs"]);
+  same("DXC Mother: andere pinnen bezet", ["digital.in P14", "digital.in P6", "analog.in P35"].map(pinFault), ["", "digital.in P6: P6 (D5) is not free on DXC Mother: used for MIDI", "analog.in P35: P35 (D28, A11) is not free on DXC Mother: used for audio naar de codecs"]);
   same("DXC Mother: alleen vrije pinnen in de lijst", [free("digital.in ").length, free("analog.in ").length, free("analog.out ").length], [22, 9, 2]);
   setBoard(BOARDS.seed);
   const empty: GraphDict = { version: 2, nodes: [], links: [], outlets: [], fixed_delays: [] };
@@ -158,9 +158,9 @@ section("borden", () => {
     [["digital.out P3", "digital.out P4", "digital.out P9"], ["analog.in P4: D1, A0"], []]);
   const gone = new Desk(), far = gone.put_("digital.in P3", 40, 40);
   gone.graph.node(far).args[0] = 7;                    // (gemaakt voor een bord met meer pinnen)
-  same("onbekend bord: een pin uit een patch voor een ander bord", (() => { const d = new Device(); d.gpio = freePins(); try { d.compile(gone.root, true); return ""; } catch (e) { return (e as Error).message; } })(), "digital.in 7: die pin heeft Eigen bord niet");
+  same("onbekend bord: een pin uit een patch voor een ander bord", (() => { const d = new Device(); d.gpio = freePins(); try { d.compile(gone.root, true); return ""; } catch (e) { return (e as Error).message; } })(), "digital.in 7: that pin does not exist on Eigen bord");
   const wrong = (t: string) => { const c = new Desk(); c.newBox(40, 40); return [c.commitEdit(t), c.msg]; };
-  same("onbekend bord: een pin die er niet is", wrong("digital.in P8"), [false, "digital.in kan niet op P8; wel op P3 t/m P4 en P9"]);
+  same("onbekend bord: een pin die er niet is", wrong("digital.in P8"), [false, "digital.in cannot use P8; it can use P3 to P4 and P9"]);
   for (const [name, part] of [["zonder audio", { audio: undefined }], ["een pin buiten de rij", { pins: { legs: [1], analog_in: [4], analog_out: [] } }], ["vreemde koppeling", { audio: { ...own.audio, in: [{ count: 1, coupling: "x", label: "a" }] } }]] as const) {
     let e = ""; try { parseBoard(JSON.stringify({ ...own, ...part })); } catch (x) { e = (x as Error).message; }
     check(`beschrijving ${name} wordt geweigerd`, e !== "");
@@ -185,7 +185,7 @@ section("kromme en stap", () => {
   check("knob in hele stappen", Number.isInteger(value(k)) && value(k)! > 0, value(k));
   cv.newBox(500, 500);
   cv.finishEdit("slider 0 1 0");
-  check("kromme 0 kan niet", cv.msg.includes("kromme"), cv.msg);
+  check("kromme 0 kan niet", cv.msg.includes("curve"), cv.msg);
 });
 
 // ---- modules ------------------------------------------------------------------------------------------------------------------------------
@@ -259,15 +259,15 @@ section("in en uit een module", () => {
   {
     const { cv, gain, P } = chain(), q = cv.put_("filter", 500, 240);
     cv.moveInto(P, [gain]);
-    check("de andere box met dezelfde naam verandert mee", cv.sub(q).nodes.size === cv.sub(P).nodes.size && cv.msg.includes("andere boxen"), cv.msg);
+    check("de andere box met dezelfde naam verandert mee", cv.sub(q).nodes.size === cv.sub(P).nodes.size && cv.msg.includes("other boxes"), cv.msg);
     cv.moveInto(P, [q]);
-    check("een module past niet in zichzelf", cv.graph.nodes.has(q) && cv.msg.includes("zichzelf"), cv.msg);
+    check("een module past niet in zichzelf", cv.graph.nodes.has(q) && cv.msg.includes("itself"), cv.msg);
   }
   {
     const cv = new Desk(), c = cv.put_("toggle", 40, 40), f = cv.put_("if", 40, 140), s = cv.put_("sin 3", 300, 40);
     cv.plug(c, f);
     cv.moveInto(f, [c]);
-    check("de voorwaarde blijft buiten de if", cv.graph.nodes.has(c) && cv.msg.includes("voorwaarde"), cv.msg);
+    check("de voorwaarde blijft buiten de if", cv.graph.nodes.has(c) && cv.msg.includes("condition"), cv.msg);
     cv.moveInto(f, [s]);
     check("een box in een if", !cv.graph.nodes.has(s) && cv.sub(f).nodes.size === 2, cv.msg);
     const l = cv.put_("for i 0 4", 300, 300);
@@ -302,7 +302,7 @@ section("namen van aansluitingen", () => {
   check("en ze raken elkaar niet", a.x + a.t.length * 5.7 < b.x);
   cv.editPort(P, "outlet", 0);
   cv.commitEdit("twee woorden");
-  check("een naam is een woord", cv.edit !== null && cv.msg.includes("woord"), cv.msg);
+  check("een naam is een woord", cv.edit !== null && cv.msg.includes("word"), cv.msg);
   cv.cancelEdit();
   cv.sel = new Set([P]);
   cv.flip();

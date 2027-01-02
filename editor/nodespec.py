@@ -24,8 +24,8 @@ for _n in SPEC["nodes"]:
 
 # commentaarbox: bestaat alleen in de editor (niet in nodes.json: dan veranderen de type-id's van de MCU niet)
 COMMENT = dict(next(iter(SPEC["nodes"])), id=-1, cname="COMMENT", name="comment", aliases=["//"], legacy=[], kind="comment",
-               inputs=[], outs=[], args=[], strs=[{"name": "tekst", "optional": True}], nums=[], imm=None, state=0, immlen=0,
-               targets=["pc"], doc="commentaar: tekst op het canvas (// tekst); gaat niet naar de MCU",
+               inputs=[], outs=[], args=[], strs=[{"name": "text", "optional": True}], nums=[], imm=None, state=0, immlen=0,
+               targets=["pc"], doc="comment: text on the canvas (// text); does not go to the device",
                out="")
 
 
@@ -41,9 +41,9 @@ LOOKUP["comment"] = LOOKUP["//"] = COMMENT
 
 # loop-box: ook alleen in de editor. Binnenin staat een kopie; de compiler rolt hem uit (for i 0 8: i = 0..7)
 LOOP = dict(COMMENT, id=-2, cname="LOOP", name="for", aliases=["loop"], kind="loop", strs=[{"name": "var"}],
-            nums=[{"name": "van", "default": 0}, {"name": "tot", "default": 4}],
-            doc="loop-box: for i 0 8 herhaalt de inhoud voor i = 0..7 (de compiler maakt 8 kopieen). Een argument mag i gebruiken "
-                "(dac i+2); een inlet en outlet met dezelfde naam geven hun waarde door aan de volgende kopie (mix = mix + ...)")
+            nums=[{"name": "of", "default": 0}, {"name": "to", "default": 4}],
+            doc="loop box: for i 0 8 repeats the contents for i = 0..7 (the compiler makes 8 copies). An argument may use i "
+                "(dac i+2); an inlet and outlet with the same name pass their value on to the next copy (mix = mix + ...)")
 
 
 TYPES[LOOP["id"]] = LOOP
@@ -55,8 +55,8 @@ LOOKUP["for"] = LOOKUP["loop"] = LOOP
 # expressiebox: meerdere nodes op een regel in een box, in tekst (zie boxtext.py; wrap(adc(0) + 5, change(), )). Bestaat
 # alleen in de editor: het tekstargument is de expressie, `sub` de nodes erin met een inlet per lege plek en een outlet per
 # uitgang. De compiler klapt hem open zoals een subpatch; hij deelt niets met andere boxes en je opent hem niet.
-EXPR = dict(COMMENT, id=-3, cname="EXPR", name="expr", aliases=[], kind="expr", strs=[{"name": "expressie"}],
-            doc="expressiebox: meerdere nodes op een regel: wrap(adc(0) + 5, change(), ). Een lege plek is een pin")
+EXPR = dict(COMMENT, id=-3, cname="EXPR", name="expr", aliases=[], kind="expr", strs=[{"name": "expression"}],
+            doc="expression box: several nodes on one line: wrap(adc(0) + 5, change(), ). An empty slot is a pin")
 
 
 TYPES[EXPR["id"]] = EXPR
@@ -65,10 +65,10 @@ TYPES[EXPR["id"]] = EXPR
 LOOKUP["expr"] = EXPR                              # alleen om een opgeslagen patch te laden; typen gaat met haakjes
 
 
-PARAM = dict(COMMENT, id=-4, cname="PARAM", name="param", aliases=[], kind="param", strs=[{"name": "naam"}],
-             nums=[{"name": "waarde", "default": 0}], out="de waarde van de parameter",
-             doc="parameter: [fb 0.5] of [n 5 * samplerate]; een vaste waarde (bij het compileren) die je overal met de naam "
-                 "gebruikt waar een getal mag ([* fb], wrap(, , fb)), ook in subpatches. Heeft een uitgang, zoals een constante")
+PARAM = dict(COMMENT, id=-4, cname="PARAM", name="param", aliases=[], kind="param", strs=[{"name": "name"}],
+             nums=[{"name": "value", "default": 0}], out="the value of the parameter",
+             doc="parameter: [fb 0.5] or [n 5 * samplerate]; a fixed value (at compile time) that you use by name wherever "
+                 "a number is allowed ([* fb], wrap(, , fb)), also in modules. Has an output, like a constant")
 
 
 TYPES[PARAM["id"]] = PARAM
@@ -87,11 +87,11 @@ BANK_MAX = 64                                      # hoogstens zoveel ingangen (
 
 LOOKUP_NODE = dict(COMMENT, id=-5, cname="LOOKUP", name="lookup", aliases=[], kind="macro", strs=[], nums=[],
                    inputs=[{"name": "idx", "default": 0, "arg": False,
-                            "doc": "plek in de tabel (afgerond naar beneden; buiten de tabel de eerste of laatste waarde)"}],
-                   outs=[{"name": "waarde", "doc": "de waarde op plek idx"}, {"name": "grootte", "doc": "het aantal waarden"}],
-                   doc="vaste tabel: lookup 4 5 8 3 geeft bij idx 0 de 4, bij idx 1 de 5, enz. De waarden mogen ook parameters en "
-                       "rekenen zijn (vast bij het compileren); idx wordt naar beneden afgerond, buiten de tabel de eerste of laatste waarde",
-                   out="de waarde op plek idx, en het aantal waarden")
+                            "doc": "position in the table (rounded down; outside the table the first or last value)"}],
+                   outs=[{"name": "value", "doc": "the value at position idx"}, {"name": "size", "doc": "the number of values"}],
+                   doc="fixed table: lookup 4 5 8 3 gives the 4 at idx 0, the 5 at idx 1, and so on. The values may also be parameters and "
+                       "calculations (fixed at compile time); idx is rounded down, outside the table you get the first or last value",
+                   out="the value at position idx, and the number of values")
 
 
 TYPES[LOOKUP_NODE["id"]] = LOOKUP_NODE
@@ -101,10 +101,10 @@ LOOKUP["lookup"] = LOOKUP_NODE
 
 
 BANK = dict(COMMENT, id=-6, cname="BANK", name="bank", aliases=[], kind="macro", inputs=[], outs=[],
-            strs=[{"name": "naam"}], nums=[{"name": "grootte", "default": 8}],
-            doc="buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op "
-                "plek k. Lees hem met read naam (of bus.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet",
-            out="de grootte van de buffer")
+            strs=[{"name": "name"}], nums=[{"name": "size", "default": 8}],
+            doc="buffer with an input per slot: bank name 8 makes buffer name with 8 slots and writes input k every sample to "
+                "slot k. Read it with read name (or bus.read, dsy.looper, ...); a separate buffer with the same name is not allowed",
+            out="the size of the buffer")
 
 
 TYPES[BANK["id"]] = BANK
@@ -186,10 +186,10 @@ def states_error(spec, states):
     """Melding als de standen van een toggle niet kunnen, anders None."""
     name = spec["name"]
     if any(a is None or isinstance(a, str) for a in states):
-        return f"{name}: de standen zijn getallen, bijv. {name} {'2 2 ' if spec.get('grid') else ''}0 5 7"
+        return f"{name}: the steps are numbers, e.g. {name} {'2 2 ' if spec.get('grid') else ''}0 5 7"
     if len(states) == 1:
-        return f"{name}: geef minstens twee standen, bijv. {name} {'2 2 ' if spec.get('grid') else ''}0 5"
-    return f"{name}: hoogstens {STATES_MAX} standen" if len(states) > STATES_MAX else None
+        return f"{name}: give at least two steps, e.g. {name} {'2 2 ' if spec.get('grid') else ''}0 5"
+    return f"{name}: at most {STATES_MAX} steps" if len(states) > STATES_MAX else None
 
 
 NO_LIMIT = 3e38                                    # bovengrens van een matrix met alleen een ondergrens (nums 2 4 0)
@@ -245,9 +245,9 @@ SYSEX_MAX = 254                                    # hoogstens zoveel bytes tuss
 
 SYSEX_TEXT = dict(COMMENT, id=-8, cname="SYSEX_TEXT", name="midi.sysexout", aliases=[], kind="macro", strs=[], nums=[],
                   inputs=[], outs=[],
-                  doc="stuurt sysex F0 ... F7 als een ingang verandert (en bij het laden): midi.sysexout(\"abc\", , 65, ) geeft "
-                      "F0 'a' 'b' 'c' <in1> 65 <in2> F7. Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een "
-                      "ingang wordt een byte (afgerond, begrensd op 0..127). Hoogstens 254 bytes",
+                  doc="sends sysex F0 ... F7 when an input changes (and on loading): midi.sysexout(\"abc\", , 65, ) gives "
+                      "F0 'a' 'b' 'c' <in1> 65 <in2> F7. Text (ascii) and numbers are fixed, every empty slot is an input; an "
+                      "input becomes one byte (rounded, limited to 0..127). At most 254 bytes",
                   out="")
 
 
@@ -259,11 +259,11 @@ LOOKUP["midi.sysexout"] = SYSEX_TEXT
 
 # if-box: een subpatch die alleen rekent als zijn eerste ingang ([in 0]) niet 0 is; beslist een keer per tick. Ook alleen in de
 # editor: flatten() klapt hem open (met een poort: een && in het blokdeel), en de compiler zet if.skip voor de inhoud.
-IF = dict(COMMENT, id=-9, cname="IF", name="if", aliases=[], kind="if", strs=[{"name": "naam", "optional": True}],
-          doc="if-box: de inhoud rekent alleen als de eerste ingang niet 0 is, anders kost hij geen cpu. Beslist een keer per tick "
-              "(de voorwaarde is block-rate). Staat hij uit, dan houden de uitgangen hun laatste waarde (ook audio) en blijft de "
-              "toestand erin bevroren; een dac erin zwijgt dan",
-          out="de uitgangen van de inhoud ([out 0], [out 1], ...)")
+IF = dict(COMMENT, id=-9, cname="IF", name="if", aliases=[], kind="if", strs=[{"name": "name", "optional": True}],
+          doc="if box: the contents only run while the first input is not 0, otherwise it costs no cpu. Decides once per tick "
+              "(the condition is block-rate). While off, the outputs hold their last value (also audio) and the "
+              "state inside stays frozen; a dac inside is silent then",
+          out="the outputs of the contents ([out 0], [out 1], ...)")
 
 
 TYPES[IF["id"]] = IF
@@ -324,13 +324,13 @@ def eval_expr(text, env=None):
             if env is None:
                 return 0
             if n.id not in env:
-                raise GraphError(f"'{n.id}' heeft hier geen waarde (geen parameter of loopvariabele met die naam)")
+                raise GraphError(f"'{n.id}' has no value here (no parameter or loop variable with that name)")
             return env[n.id]
-        raise GraphError(f"'{text}': alleen getallen, parameters, loopvariabelen, + - * / % en haakjes")
+        raise GraphError(f"'{text}': only numbers, parameters, loop variables, + - * / % and brackets")
     try:
         return float(ev(ast.parse(text, mode="eval")))
     except (SyntaxError, ZeroDivisionError, ValueError, TypeError):
-        raise GraphError(f"'{text}' is geen geldige uitdrukking")
+        raise GraphError(f"'{text}' is not a valid expression")
 
 
 def subst_expr(a, values):
@@ -682,17 +682,17 @@ def strs_error(spec, strs):
     defs = spec["strs"]
     if spec.get("grid"):                             # [naam] [row|col]
         if len(strs) > 2 or len(strs) == 2 and (strs[0] in GRID_ORDER or strs[1] not in GRID_ORDER):
-            return f"{spec['name']}: vooraan een naam en/of row of col, bijv. {spec['name']} steps col 4 2"
+            return f"{spec['name']}: start with a name and/or row or col, e.g. {spec['name']} steps col 4 2"
         return None
     if not defs:
-        return f"{spec['name']} heeft geen tekstargumenten" if strs else None
+        return f"{spec['name']} has no text arguments" if strs else None
     if len(strs) > len(defs):
-        return f"{spec['name']}: te veel woorden (verwacht {' '.join(d['name'] for d in defs)})"
+        return f"{spec['name']}: too many words (expected {' '.join(d['name'] for d in defs)})"
     if not strs:
-        return None if defs[0].get("optional") else f"{spec['name']}: geef een {defs[0]['name']}"
+        return None if defs[0].get("optional") else f"{spec['name']}: give a {defs[0]['name']}"
     for v, d in zip(strs, defs):
         if "choices" in d and v not in d["choices"]:
-            return f"{spec['name']}: {d['name']} moet {', '.join(d['choices'])} zijn"
+            return f"{spec['name']}: {d['name']} must be {', '.join(d['choices'])}"
     return None
 
 
@@ -717,7 +717,7 @@ def channel_error(spec, args):
     v = next((a for a in args if not isinstance(a, str)), None)
     if v is None or is_expr(v) or v == int(v) and 1 <= v <= 16:
         return None
-    return f"{spec['name']}: kanaal 1 t/m 16"
+    return f"{spec['name']}: channel 1 to 16"
 
 
 def macro_error(spec, args, partial=False):
@@ -727,35 +727,35 @@ def macro_error(spec, args, partial=False):
     nums = [a for a in args if not isinstance(a, str)]
     if spec is LOOKUP_NODE:
         if strs:
-            return "lookup: alleen getallen (of parameters), bijv. lookup 4 5 8 3"
+            return "lookup: only numbers (or parameters), e.g. lookup 4 5 8 3"
         if not nums and not partial:
-            return "lookup: geef de waarden, bijv. lookup 4 5 8 3"
+            return "lookup: give the values, e.g. lookup 4 5 8 3"
         if len(nums) > LOOKUP_MAX:
-            return f"lookup: hoogstens {LOOKUP_MAX} waarden"
+            return f"lookup: at most {LOOKUP_MAX} values"
         if any(a is None for a in nums):
-            return "lookup: geen lege plekken in de waarden"
+            return "lookup: no empty slots in the values"
         return None
     if spec is SYSEX_TEXT:
         if not args:
-            return "midi.sysexout: geef tekst, bytes en/of lege plekken (ingangen), bijv. midi.sysexout(\"abc\", )"
+            return "midi.sysexout: give text, bytes and/or empty slots (inputs), e.g. midi.sysexout(\"abc\", )"
         bad = next((s for s in strs if any(ord(ch) > 127 for ch in s)), None)
         if bad is not None:
-            return f"midi.sysexout: alleen ascii-tekens (0..127) in \"{bad}\""
+            return f"midi.sysexout: only ascii characters (0..127) in \"{bad}\""
         if any(a is not None and not is_expr(a) and (a != int(a) or not 0 <= a <= 127) for a in nums):
-            return "midi.sysexout: een vaste byte is een heel getal 0 t/m 127"
+            return "midi.sysexout: a fixed byte is a whole number 0 to 127"
         if sum(len(s) for s in strs) + len(nums) > SYSEX_MAX:
-            return f"midi.sysexout: hoogstens {SYSEX_MAX} bytes"
+            return f"midi.sysexout: at most {SYSEX_MAX} bytes"
         return None
     if spec is BANK:
         if args and not isinstance(args[0], str):
-            return "bank: eerst de naam, bijv. bank seq 8"
+            return "bank: first the name, e.g. bank seq 8"
         err = strs_error(spec, strs) if (strs or not partial) else None
         if err:
             return err
         if len(nums) > 1:
-            return "bank: naam en grootte, bijv. bank seq 8"
+            return "bank: name and size, e.g. bank seq 8"
         if nums and (is_expr(nums[0]) or nums[0] is None or nums[0] != int(nums[0]) or not 1 <= nums[0] <= BANK_MAX):
-            return f"bank: grootte 1 t/m {BANK_MAX} (een heel getal)"
+            return f"bank: size 1 to {BANK_MAX} (a whole number)"
     return None
 
 
@@ -807,10 +807,10 @@ def port_problem(sub):
         nrs = [k for k in nrs if k is not None]
         dup = next((k for k in nrs if nrs.count(k) > 1), None)
         if dup is not None:
-            return f"twee keer [{word} {dup}]"
+            return f"duplicate [{word} {dup}]"
         gap = next((k for k in range(len(nrs)) if k not in nrs), None)
         if gap is not None:
-            return f"[{word} {gap}] ontbreekt"
+            return f"[{word} {gap}] is missing"
     return None
 
 
@@ -819,19 +819,19 @@ def grid_error(spec, args):
     name = spec["name"]
     args = [a for a in args if not isinstance(a, str)]  # (de woorden vooraan: strs_error)
     if any(a is None or is_expr(a) or a != int(a) or a < 1 for a in args[:2]):
-        return f"{name}: rijen en kolommen zijn hele getallen vanaf 1"
+        return f"{name}: rows and columns are whole numbers from 1"
     if spec["states"]:
         err = states_error(spec, args[2:])
         if err:
             return err
     elif len(args) > len(spec["nums"]):
-        return f"{name}: hoogstens {len(spec['nums'])} getallen: " + ", ".join(d["name"] for d in spec["nums"])
+        return f"{name}: at most {len(spec['nums'])} numbers: " + ", ".join(d["name"] for d in spec["nums"])
     if len(spec["nums"]) > 4:
         err = shape_error(name, args[4:6])
         if err:
             return err
     if args and math.prod(args[:2]) > MAXCH:
-        return f"{name}: hoogstens {MAXCH} cellen"
+        return f"{name}: at most {MAXCH} cells"
     return None
 
 
@@ -849,8 +849,8 @@ def shape_error(name, args):
     """Melding als de kromme of stapgrootte van een slider of knob niet kan."""
     curve, step = (list(args) + [None, None])[:2]
     if isinstance(curve, (int, float)) and curve <= 0:
-        return f"{name}: de kromme is groter dan 0 (1 = recht, 3 = fijner aan de onderkant)"
-    return f"{name}: de stapgrootte is 0 (traploos) of meer" if isinstance(step, (int, float)) and step < 0 else None
+        return f"{name}: the curve is greater than 0 (1 = straight, 3 = finer at the low end)"
+    return f"{name}: the step size is 0 (continuous) or more" if isinstance(step, (int, float)) and step < 0 else None
 
 
 def count_error(spec, args):
@@ -862,9 +862,9 @@ def count_error(spec, args):
     if spec.get("widget") in ("slider", "knob"):
         return shape_error(spec["name"], args[2:4])
     if spec["name"] == "digital.in" and len(args) > 1 and not is_expr(args[1]) and args[1] not in (-1, 0, 1):
-        return "digital.in: pull is 1 (pull-up), -1 (pull-down) of 0 (geen)"
+        return "digital.in: pull is 1 (pull-up), -1 (pull-down) or 0 (none)"
     if spec["count"] and any(a is None or isinstance(a, str) or is_expr(a) or a != int(a) or not 1 <= a <= count_max(spec) for a in args[:1]):
-        return f"{spec['name']}: kies 1 t/m {count_max(spec)} {'ingangen' if spec['count'] == 'in' else 'uitgangen'}"
+        return f"{spec['name']}: choose 1 to {count_max(spec)} {'inputs' if spec['count'] == 'in' else 'outputs'}"
     return None
 
 
@@ -975,28 +975,28 @@ def mc_args_error(spec, args, partial=False):
         if err:
             return err
     if None in args:                                 # een leeg argument is de waarde van de ingang, en die heeft een kanaal niet
-        return f"{spec['name']}: vul elk argument in"
+        return f"{spec['name']}: fill in every argument"
     if spec["mc"].get("param") == "buf":
         if len(args) > len(spec["nums"]) or any(v != int(v) or not 1 <= v <= MAXCH for v in args):
-            return f"{spec['name']}: kies 1 t/m {MAXCH} kanalen"
+            return f"{spec['name']}: choose 1 to {MAXCH} channels"
         return None
     if any(v != int(v) for v in args):
         if role != "chan" or spec["mc"]["param"] == "imm":
-            return f"{spec['name']}: alleen hele getallen"
+            return f"{spec['name']}: only whole numbers"
     if role == "combine":
         if len(args) > 1 or (args and not 1 <= args[0] <= MAXCH):
-            return f"{spec['name']}: kies 1 t/m {MAXCH} ingangen"
+            return f"{spec['name']}: choose 1 to {MAXCH} inputs"
     elif role == "split":
         if len(args) > MAXCH or any(v < 0 for v in args):
-            return f"{spec['name']}: maximaal {MAXCH} groepen van 0 of meer kanalen"
+            return f"{spec['name']}: at most {MAXCH} groups of 0 or more channels"
     else:
         if len(args) > MAXCH:
-            return f"{spec['name']}: maximaal {MAXCH} kanalen"
+            return f"{spec['name']}: at most {MAXCH} channels"
         if spec["mc"]["param"] == "imm":
             base = LOOKUP[spec["mc"]["base"]]
             lim = IO[base["imm"]["io"]]
             if any(not 0 <= v < lim for v in args):
-                return f"{spec['name']}: nummers 0 t/m {lim - 1}"
+                return f"{spec['name']}: numbers 0 to {lim - 1}"
     return None
 
 
@@ -1024,7 +1024,7 @@ def arg_names(spec) -> list:
     if spec is LOOKUP_NODE:
         return ["w0", "w1", "..."]
     if spec is SYSEX_TEXT:
-        return ["\"tekst\"", "byte", "(leeg: ingang)", "..."]
+        return ["\"text\"", "byte", "(empty: input)", "..."]
     role = mc_role(spec)
     if role == "combine":
         return [spec["args"][0]["name"]]
