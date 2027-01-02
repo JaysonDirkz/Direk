@@ -17,6 +17,20 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   `svf` 198 / 1347 -> 136 / 386, `osc` 291 / 319 -> 136 / 222, `dcblock` 57 -> 14. Een patch met alleen een `snare`: 869 -> 111 µs per blok van 1000. De code groeide ~25 kB; daarom staan de profilertellers nu in het
   DTCM, wordt de fork met `-O2` gebouwd en delen alle typen de lus voor bewegende instellingen (`blockRun`). SRAM 99 % (4 kB vrij).
   De kern moet ook met de gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
+- **`osc` met een bewegende instelling, en de plek van de code (2027-01-02):** de patch van de gebruiker (13x `osc` in een FM-keten, 3 drums) mat per bouw 558 tot 608 us, ook als er aan die
+  boxen niets veranderd was. Uitgezocht op de nieuwe Daisy (`dxc-mother`, 48 kHz, blok 48, `max_load_us`, mediaan van 4 of 5 STATS) met beelden die alleen in het linkerscript verschillen:
+  code 4..28 bytes schuiven gaf 560..563, data 1 of 2 kB schuiven 560..561, maar de DaisySP-bibliotheek 2, 4 of 6 kB schuiven ten opzichte van de kern 587, 576 en 582. Bijna alles zat in de
+  oscillatorketen: via `blockRun` liep elke sample door drie losse stukken code. Of het de instructiecache of de sprongvoorspelling is, is niet gemeten. `osc` heeft nu een eigen lus, met de
+  sinus uit de header van de fork erin. Laagste en hoogste over vier indelingen (gewone bouw, en de bibliotheek 0, 2 en 6 kB verschoven):
+
+  | vorm | patch van de gebruiker | SRAM (bytes) |
+  |---|--:|--:|
+  | `blockRun` (firmware 14) | 561..593 | 410636 |
+  | eigen lus voor `osc` | 524..545 | 411004 |
+  | eigen lus voor alle DaisySP-boxen | 529..540 | 422628 |
+  | eigen lus voor `osc`, met de sinus erin (gekozen, firmware 16) | 486..487 | 411532 |
+
+  Firmware 14 tegen dezelfde code met deze lus: 16x `osc` vast 283,5 -> 237, `freq` per sample 439 -> 333, `amp` per sample 414,5 -> 315. De voorbeelden: 8 us erbij (06) tot 6 us eraf (11). Het geluid is bit voor bit gelijk.
 - **Herstel van `varshape` en `oscbank` (2027-01-01):** `dxc-mother` 11 tegen 12 op dezelfde Daisy, 48 kHz, blok 48, `max_load_us`: mediaan (laagste-hoogste) van 6 STATS,
   2 s na het laden. `oscbank` op 100 Hz terwijl een lfo `a1` beweegt: 12800 Hz met 11, 99,97 Hz met 12. `varshape` met om de seconde NaN op `syncfreq`: 12 loopt door en
   speelt ertussen weer 440 Hz; met 11 niet geprobeerd, want die loopt dan vast.
