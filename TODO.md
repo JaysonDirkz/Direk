@@ -32,8 +32,8 @@ Hoe een target in de app past staat in `DESIGN.md` ("Targets in de app"). Voorge
       onbeveiligde verbinding maken met een apparaat in je netwerk. Bluetooth kan in Chrome alleen met de zuinige soort (BLE); nagaan of dat snel genoeg is voor de waarden op de draden.
 
 ## Taal en compiler
-- [ ] **Knop Optimize in de editor.** Hoort bij de slimmere compiler hieronder. Vraag: wat doet hij? Zelf de patch lichter maken met dezelfde klank, of voorstellen laten zien die je per stuk
-      aanneemt (ook die de klank iets veranderen, zoals een deel per blok laten rekenen)?
+- [ ] **Knop Optimize in de editor:** optimaliseert de patch zelf (de boxen en draden). Dat staat los van de slimmere compiler hieronder, die vanzelf werkt en de patch niet verandert.
+      Vraag: past hij de patch meteen aan met dezelfde klank, of laat hij voorstellen zien die je per stuk aanneemt (ook die de klank iets veranderen, zoals een deel per blok laten rekenen)?
 - [ ] **Slimmere compiler**, met per sample exact dezelfde uitkomst: vaste sommen vooraf uitrekenen, dubbel werk samenvoegen, losse boxen weglaten, instructies samenvoegen, niet-gekozen ingangen
       zonder toestand overslaan. Elke stap apart meten op de Daisy. Alles achter een audio-ingang blijft per sample, en waarden van losse boxen blijven zichtbaar in de editor.
 - [ ] **`[switch]`:** een box met meerdere takken waarvan er steeds een rekent, gekozen met een nummer of met voorwaarden. Bouwt voort op `if`. Eerst een proef met alleen het rekenwerk.
