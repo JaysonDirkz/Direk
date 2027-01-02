@@ -9,6 +9,7 @@ Niet hier, want daar wordt in een andere sessie aan gewerkt: boxen die na NaN of
       Getest is het met nagemaakte MIDI-poorten, een nagemaakte Daisy, en wisselen tussen twee echte interfaces met een stille patch.
 - [ ] **USB-audio 8x0 op Windows:** kanaal 7 en 8 krijgen kanaal 1 en 2 erbij gemengd (0,707 keer) op een directe USB-poort. Het ligt niet aan een bepaalde firmwareversie.
 - [ ] **Nieuwe Daisy inrichten** (BOOT en RESET, via WebUSB): nagaan of dit al op een echte, lege Daisy is geprobeerd, en het anders doen.
+- [ ] **Balk onderin de app:** tekst en statussen verschuiven erg veel horizontaal bij MIDI-activiteit. Summierder weergeven, op een vaste plek, zodat er niets verschuift.
 
 ## Fouten in de kern
 Elke fout eerst met een test die zonder het herstel faalt. Uitgangspunt voor die tests: `C:\dev\direk-controleprogrammas.zip` (voor Linux en clang; `EngineFix.cpp` daarin is een oude kopie).
@@ -32,6 +33,8 @@ Hoe een target in de app past staat in `DESIGN.md` ("Targets in de app"). Voorge
       onbeveiligde verbinding maken met een apparaat in je netwerk. Bluetooth kan in Chrome alleen met de zuinige soort (BLE); nagaan of dat snel genoeg is voor de waarden op de draden.
 
 ## Taal en compiler
+- [ ] **Namen voor in- en uitgangen:** `in.<type>` en `out.<type>`: `in.audio` (0 t/m 9), `in.audio.ac` (1 en 2), `in.analog`, `in.logic` (ook zoekbaar met "digital") en `in.trigger`.
+      In een module zijn `[in]` en `[out]` gewoon de in- en uitgang van de module.
 - [ ] **Knop Optimize in de editor:** optimaliseert de patch zelf (de boxen en draden). Dat staat los van de slimmere compiler hieronder, die vanzelf werkt en de patch niet verandert.
       Twee manieren, allebei: meteen aanpassen met dezelfde klank, en voorstellen tonen die je per stuk aanneemt (ook die de klank iets veranderen, zoals een deel per blok laten rekenen).
 - [ ] **Slimmere compiler**, met per sample exact dezelfde uitkomst: vaste sommen vooraf uitrekenen, dubbel werk samenvoegen, losse boxen weglaten, instructies samenvoegen, niet-gekozen ingangen
