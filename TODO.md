@@ -7,21 +7,13 @@ Niet hier, want daar wordt in een andere sessie aan gewerkt: boxen die na NaN of
 ## Klein
 - [ ] **In app met echte apparaten proberen:** MIDI in en uit, een audio-interface lostrekken of uitzetten tijdens het spelen, en heen en weer wisselen tussen In app en een echte Daisy.
       Getest is het met nagemaakte MIDI-poorten, een nagemaakte Daisy, en wisselen tussen twee echte interfaces met een stille patch.
-- [ ] **Twee Nederlandse namen in de DXC Mother:** `reserved` in `targets/daisy/boards/dxc-mother/board.json` ("I2C naar de codecs", "audio naar de codecs"), te zien in een foutmelding.
-      Ze zitten in de firmware, dus meenemen met een volgende firmwareversie.
 - [ ] **Het bord van een patch die je in de app bewaart:** In app is intern het bord `pc`, en dat komt dan in het bestand. Een patch voor de DXC Mother is daarna geen DXC Mother-patch meer.
       Vraag: moet het bestand zijn eigen bord houden?
 - [ ] **USB-audio 8x0 op Windows:** kanaal 7 en 8 krijgen kanaal 1 en 2 erbij gemengd (0,707 keer) op een directe USB-poort. Het ligt niet aan een bepaalde firmwareversie.
 - [ ] **Nieuwe Daisy inrichten** (BOOT en RESET, via WebUSB): nagaan of dit al op een echte, lege Daisy is geprobeerd, en het anders doen.
-- [ ] **Wankele test:** "geinstalleerd: de knop is weg, met een melding" in `web/test/pagesite.ts` mislukte een keer op main en hield toen de website tegen.
 
 ## Fouten in de kern
 Elke fout eerst met een test die zonder het herstel faalt. Uitgangspunt voor die tests: `C:\dev\direk-controleprogrammas.zip` (voor Linux en clang; `EngineFix.cpp` daarin is een oude kopie).
-- [ ] **`midi.sysexoutbuf ... change`** (`core/Engine.cpp`): "verandering" vergelijkt de hele bufferhelft, maar er wordt minder gekopieerd als die langer is dan 254 elementen.
-- [ ] **`midi.keys`** (`core/Engine.cpp`): het aantal toetsen komt ongecontroleerd uit de toestand. Staat daar iets boven 32, dan leest en schrijft de box buiten zijn eigen cellen.
-- [ ] **`hasReader`** (`core/Engine.cpp`): leest `DIREK_ILEN` buiten de tabel als er verderop in de bytecode een ongeldige opdracht staat.
-- [ ] **`dsy.harmosc`** (DaisySP-fork): een sterkte die heel langzaam verloopt (30 s naar 0) blijft op vol niveau. Alleen in onze fork.
-      Bij een langzaam oplopende `freq` klopt het niveau ook niet; dat zit ook in de gewone DaisySP.
 - [ ] **Onderbroken overdracht:** `patching_` blijft staan als een patchwissel halverwege stopt. Vraagt een protocolwijziging, dus als laatste.
 - [ ] **NaN en oneindig tonen in de editor:** een rode draad, de box die de bron is, en een melding onderin.
 

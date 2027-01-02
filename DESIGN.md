@@ -496,6 +496,8 @@ een fout, of toeval: `noise` en `dsy.maytrig` loten op de Daisy anders.
 - `--poort` is verplicht, en na opnieuw aanmelden volgt hij de USB-aansluiting: een andere Daisy blijft met rust.
 - Hij stuurt geen SAVE en zet na afloop terug wat er draaide, ook na een fout.
 
+De tests bouwen de kern met `-fsanitize=bounds` (`test/sim7.py`): leest of schrijft hij buiten een tabel met een vaste grootte, dan stopt het harnas.
+
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.
 

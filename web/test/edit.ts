@@ -144,7 +144,7 @@ section("borden", () => {
   const free = (t: string) => cv.pinChoices(t, freePins()).map((x) => x[0].split(" ")[1]);
   same("Seed: alleen vrije pinnen in de lijst", [free("digital.in ").length, free("digital.in ").includes("P14"), free("digital.in ").includes("P6"), free("analog.in ").length], [29, false, true, 12]);
   setBoard(BOARDS["dxc-mother"]);
-  same("DXC Mother: andere pinnen bezet", ["digital.in P14", "digital.in P6", "analog.in P35"].map(pinFault), ["", "digital.in P6: P6 (D5) is not free on DXC Mother: used for MIDI", "analog.in P35: P35 (D28, A11) is not free on DXC Mother: used for audio naar de codecs"]);
+  same("DXC Mother: andere pinnen bezet", ["digital.in P14", "digital.in P6", "analog.in P35"].map(pinFault), ["", "digital.in P6: P6 (D5) is not free on DXC Mother: used for MIDI", "analog.in P35: P35 (D28, A11) is not free on DXC Mother: used for audio to the codecs"]);
   same("DXC Mother: alleen vrije pinnen in de lijst", [free("digital.in ").length, free("analog.in ").length, free("analog.out ").length], [22, 9, 2]);
   setBoard(BOARDS.seed);
   const empty: GraphDict = { version: 2, nodes: [], links: [], outlets: [], fixed_delays: [] };
