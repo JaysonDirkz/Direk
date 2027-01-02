@@ -93,6 +93,12 @@ def main():
     check("kabel: verwisseld", [k["komt_van"] for k in swap] == [1, 0], swap)
     none = listen.cable_report([rec[0], rec[1] * 0, rec[2], rec[3]], sig, where)["kanalen"]
     check("kabel: een kabel los", none[1].get("geen_signaal") and "geen_signaal" not in none[0], none)
+    keep = np.arange(len(rec[0])) // 48 % 20 != 7                      # elk twintigste pakket van 1 ms weg (gezien op een Daisy, 2027-01-02)
+    try:
+        why = listen.cable_report([c[keep] for c in rec], sig, where)
+    except RuntimeError as e:
+        why = str(e)
+    check("kabel: verloren USB-pakketten worden gemeld", "pakketten" in why, why)
     listen.Device().compile(listen.Graph.from_dict(listen.cable_patch((0, 1))))
 
     port = lambda dev, where, vid=0x0483: types.SimpleNamespace(device=dev, location=where, vid=vid, pid=0x5740)      # noqa: E731

@@ -673,9 +673,10 @@ def response(x, y):
 
 def cable_report(rec, sig, where):
     """Alle metingen van de kabelproef uit de 4 opgenomen kanalen."""
-    lag = compare([sig[:, 0]], [rec[2]])["verschoven_samples"]
-    if lag < 0:
-        raise RuntimeError("het begin van de proef ontbreekt in de opname")
+    same = compare([sig[:, 0]], [rec[2]])
+    lag = same["verschoven_samples"]
+    if lag < 0 or same["kanalen"][0].get("verschil_db", 0) > -40:      # de digitale kopie hoort gelijk te zijn aan wat er verstuurd is
+        raise RuntimeError("de opname mist stukken: er gaan pakketten van USB-audio verloren (de digitale kopie klopt niet), dus metingen hieraan zeggen niets")
     rec = [np.pad(c[lag:lag + len(sig)], (0, max(0, len(sig) - len(c) + lag))) for c in rec]
     part = lambda c, name, more=0: rec[c][where[name][0]:where[name][0] + where[name][1] + more]       # noqa: E731
     solo = [[sine_quality(part(c, name))[0] for name in ("links", "rechts")] for c in (0, 1)]
