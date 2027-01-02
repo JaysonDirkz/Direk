@@ -145,6 +145,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   opnieuw en maakt de buffers leeg: hun coefficienten en tijden hangen van de samplerate af. De editor rekent `samplerate` en `blocksize` in uitdrukkingen
   zelf uit (`SYSTEM_CONSTS`), dus na een keuze compileert hij opnieuw. Kan een apparaat de keuze van een patch niet, dan neemt de editor de
   dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken.
+- **USB-klok:** USB loopt op HSI48, die per chip afwijkt. `DaisyUsb::followHost()` zet de CRS van de chip aan, die hem bijstelt op het ms-signaal van de computer.
+  Zonder dat gaan op sommige Seeds pakketten van USB-audio verloren (`METINGEN.md`, "USB-klok").
 - **USB-audio (`USB_AUDIO`, `usb.in`/`usb.out`):** de verdeling van de kanalen hoort bij de patch, net als de samplerate, en gewoon staat het uit: aan
   kost het intern geheugen, en de computer ziet een geluidskaart. Voor de kern zijn het gewoon ingang en uitgang 10 t/m 17 van `process()`
   (`kAllIn`/`kAllOut`); een firmware die `setUsbAudio` niet aanroept geeft er 10 en krijgt nooit een programma met deze boxen.
@@ -212,7 +214,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     Alleen voor deze zou een wijziging in DaisySP iets opleveren.
 - **Snelle DaisySP:** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid; hij rekent coefficienten alleen uit als een instelling
   verandert. In de kern heeft elke wrapper `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`). De kern moet ook met de
-  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`.
+  gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`. Fouten die in
+  de fork hersteld zijn, meldt die test dan als bekend (`fork_ok`) in plaats van te mislukken.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
   op `w[3+k]`, toestand op `w[-1]`, extra (imm-bytes of DaisySP-object) op `w[-2]` (met extra is er altijd een toestandsplek). Zo vindt elk type alles op een
   vaste afstand; de kop bevat de stap naar de volgende kop. `validate()` telt na dat het in `kDecWords` past.
@@ -458,6 +461,7 @@ python3 test/test_patchfile.py    # het bestandsformaat (.direk): heen en terug,
 python3 test/test_boxtext.py      # de tekst in een box: expressies, meerdere regels, [naam code]
 python3 test/test_usb_audio.py    # USB-audio: descriptors, ringen en klokregeling in nagebootste tijd (g++ voor de PC)
 python3 test/test_firmware_version.py   # de controle op een vergeten firmwareversie
+python3 test/test_listen.py       # de metingen van tools/listen.py op geluid met en zonder fouten (numpy)
 python3 test/test_web.py          # de webpagina: compiler gelijk aan die in Python, bewerken, en bedienen in een browser
 ```
 
@@ -481,6 +485,16 @@ Een nieuwe node moet in minstens een voorbeeld zitten, anders faalt `test_exampl
 
 GitHub draait ze ook, bij elke pull request en op `main` (`.github/workflows/ci.yml`), samen met de firmware van elk bord (`seed` op de gewone
 libDaisy, `dxc-mother` op de fork), of de versie daarvan verhoogd is, of er nog ruimte in het SRAM is, en een controle of alle gegenereerde bestanden bijgewerkt zijn. `test_web.py compiler` en `test_web.py pagina` draaien elk de helft.
+
+**Luisteren** (`tools/listen.py`) hoort niet bij CI: het neemt een patch op in de kern op de pc of op de Daisy, en meet en vergelijkt. Gemeten op de DXC Mother
+(2027-01-01, 48 kHz): pc en Daisy verschillen hooguit 2 stapjes van 16 bits (oscillator, filters, sequencer met drums), en een sweep heen en terug 1 stapje. Meer verschil is dus
+een fout, of toeval: `noise` en `dsy.maytrig` loten op de Daisy anders.
+- De kern op de pc moet in blokken van de patch draaien (`RUN 48`, niet 480): het block-rate deel tikt een keer per aanroep van `process()`.
+- De opname gaat via `usb.out`, dus zonder de codec en de echte uitgangen. USB-audio kost zelf ook cpu en geheugen.
+- `kabel` meet de codec wel, met kabels van twee uitgangen naar twee ingangen: sterkte, overspraak, ruis, vervorming, frequentieverloop en vertraging, uitgang en ingang
+  samen. Het signaal dat de Daisy in kwam gaat digitaal mee terug; daaraan is te zien waar de meting zelf ophoudt (ruis -97 dB: 16 bits over USB).
+- `--poort` is verplicht, en na opnieuw aanmelden volgt hij de USB-aansluiting: een andere Daisy blijft met rust.
+- Hij stuurt geen SAVE en zet na afloop terug wat er draaide, ook na een fout.
 
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

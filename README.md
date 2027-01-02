@@ -28,6 +28,7 @@ delay/looper/granular) zijn ook nodes als je firmware met `-DDIREK_DAISYSP` gebo
   testen; boxen in en uit een module: `modules.ts`), `src/view/` tekent, en daaromheen de verbinding, bestanden en vensters
 - `editor/`: de compiler en het bestandsformaat in Python. Dat is geen programma meer, maar de referentie waar de tests de kern en de webpagina mee
   vergelijken. De oude Python-editor met vensters staat in de branch `python-editor`
+- `tools/listen.py`: luistert naar een patch, op de pc of op de Daisy: opname, metingen en spectrogram (zie [Tests](#tests))
 - `tools/convert_patches.py`: zet oude patches (`.pd`, `.json`, `.direk` versie 5) om naar de nieuwste `.direk`
 - `pd/`: een prototype van een Pd-external; ligt stil, zie [pd/README.md](pd/README.md)
 - `core/EngineDaisySP.cpp/.h`: de DaisySP-objecten als nodes (alleen met `-DDIREK_DAISYSP`)
@@ -587,6 +588,14 @@ Zie ook [SPEC.md](SPEC.md) (wat Direk moet kunnen) en [DESIGN.md](DESIGN.md) (on
 - `python3 test/test_patchstore.py` (zonder C++): `midi.in` met vier uitgangen (cellen, draden, adopt) en de complete patch in de meta: inpakken, terughalen met modules/namen/formaten/learn/buffernamen, zelfde programma en toestandscellen, weigeren bij een oudere patch.
 - `python3 test/test_web.py`: de webpagina. De TypeScript-compiler tegen de Python-referentie (elke aanroep moet dezelfde bytes geven), bewerken zonder scherm (`web/test/edit.ts`: elke
   handeling, en willekeurige reeksen waarbij de patch na boxen in of uit een module hetzelfde moet blijven rekenen), en de pagina in een echte browser met een nagemaakte Daisy
+- `python3 test/test_listen.py` (zonder C++, met `numpy`): vindt `tools/listen.py` klikken, gaten, aliasing en verschillen die er zeker in zitten, en zwijgt het bij goed geluid
+
+Het geluid van een patch nakijken, met `pip install numpy sounddevice pyserial`:
+```sh
+python3 tools/listen.py pc "examples/10 Filters.direk"                       # de kern op de pc: .wav, .png en .json in build/geluid
+python3 tools/listen.py daisy "examples/10 Filters.direk" --poort COM7       # de Daisy via USB-audio, vergeleken met de pc
+python3 tools/listen.py kabel --poort COM7                                   # de echte uitgangen: kabels van audio.out 0 en 1 naar audio.in 0 en 1
+```
 
 ## Een nodetype toevoegen
 1. Regel in `shared/nodes.json` (naam, aliassen, ingangen met standaardwaarde en `arg`, `state`, `imm`, `"targets": ["daisy"]`)
