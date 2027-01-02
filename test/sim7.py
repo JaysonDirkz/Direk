@@ -28,6 +28,7 @@ def daisysp_dir():
 
 
 _EXE = {}
+BOUNDS = ["-fsanitize=bounds", "-fsanitize-undefined-trap-on-error"]   # de kern stopt bij lezen of schrijven buiten een tabel (zonder extra bibliotheek)
 
 
 def build_harness(dsp=False, defs=()):
@@ -38,7 +39,7 @@ def build_harness(dsp=False, defs=()):
     tmp = Path(tempfile.mkdtemp())
     exe = tmp / "harness7"
     lib = ROOT / "core"
-    cmd = ["g++", "-std=c++14", "-O1", "-Wall", "-DDIREK_PROFILE_EACH_INSTR", "-I", str(lib), "-o", str(exe), str(ROOT / "test" / "harness7.cpp"), str(lib / "Engine.cpp")]
+    cmd = ["g++", "-std=c++14", "-O1", "-Wall", *BOUNDS, "-DDIREK_PROFILE_EACH_INSTR", "-I", str(lib), "-o", str(exe), str(ROOT / "test" / "harness7.cpp"), str(lib / "Engine.cpp")]
     if dsp:
         d = daisysp_dir()
         if d is None:

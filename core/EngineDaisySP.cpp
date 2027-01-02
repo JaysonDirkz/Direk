@@ -108,16 +108,22 @@ struct WFormant : Cache<3> {
   }
 };
 
+// DaisySP rekent de sterktes hier alleen opnieuw uit als een instelling in een keer genoeg verandert (1e-6), en onthoudt ook kleinere stapjes als
+// gedaan. Iets wat langzaam verloopt telt dan nooit. Daarom: een sterkte gaat pas door als hij ver genoeg is van de laatst doorgegeven waarde, en freq
+// (die altijd doorgaat, voor de toonhoogte) laat na elke 0,05 Hz opnieuw rekenen: daarvoor wisselt de eerste harmonische heen en weer.
 struct WHarm : Cache<10> {
   HarmonicOscillator<8> o;
   static const uint32_t kRate = 1u << 0;
   void init(float sr, Buf) { o.Init(sr); clear(); }
   static const uint32_t kSet = 0x3FFu;
   void set(const float* in) {
-    if (chg(in, 0)) o.SetFreq(in[0] * gUp);
+    if ((fresh & 1u) || c[0] != in[0]) {               // c[0]: de freq waarvoor de sterktes zijn uitgerekend
+      o.SetFreq(in[0] * gUp);
+      if ((fresh & 1u) || !(fabsf(in[0] - c[0]) <= 0.05f)) { chg(in, 0); o.SetFirstHarmIdx(65); fresh |= 2u; }
+    }
     if (chg(in, 1)) o.SetFirstHarmIdx(toInt(in[1], 1, 64));
     for (int k = 0; k < 8; k++)
-      if (chg(in, 2 + k)) o.SetSingleAmp(in[2 + k], k);
+      if (((fresh >> (2 + k)) & 1u) || !(fabsf(in[2 + k] - c[2 + k]) <= 1e-6f)) { chg(in, 2 + k); o.SetSingleAmp(in[2 + k], k); }
   }
   void tick(const float* in, float* out) {
     out[0] = o.Process();
