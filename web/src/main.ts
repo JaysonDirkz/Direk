@@ -111,7 +111,7 @@ const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && fir
 const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => void attempt(() => pickBoard(boardOf(id) ?? BOARD)), (on) => remember("bewaren", on ? "ja" : "nee"), [
   ["App", "the app looks for a new version by itself when you open it, and when you open this window", () => $("update").hidden ? pageState : "a new version is available", () => $("update")],
   ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => firmware.about, () => $("firmware")],
-], { on: () => !!pc, options: (w) => lists[w], value: (w) => picks[w], set(w, v) { picks[w] = v; remember("apparaten", JSON.stringify(picks)); void attempt(() => pc?.picked(w)); } }, setup ? [el("button", { textContent: "Set up a new Daisy", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
+], { can: !!$("pcwasm").textContent!.trim(), on: () => !!pc, options: (w) => lists[w], value: (w) => picks[w], set(w, v) { picks[w] = v; remember("apparaten", JSON.stringify(picks)); void attempt(() => pc?.picked(w)); } }, setup ? [el("button", { textContent: "Set up a new Daisy", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
 $("firmware").onclick = () => void updateDaisy();
 /** Eerst kijken of deze pagina zelf de nieuwste is, dan bewaren, en dan de Daisy. */
 async function updateDaisy() {
@@ -692,12 +692,15 @@ async function leave() {
 /** Is de patch voor deze computer, dan speelt hij daar zonder verbinden; na Disconnect niet meer. */
 const playHere = async () => { if (playsHere() && !stopped && !link!.connected) await targets.find((t) => t.id === "pc")!.connect(); };
 for (const what of ["pointerup", "keydown"]) addEventListener(what, () => void attempt(playHere), { once: true });      // (eerder laat de browser geen geluid toe)
-/** Een bord uit het venster Device. Zit er iets anders aan, dan gaat dat los. */
+/** Choose target in het venster Device. Zit er iets anders aan, dan gaat dat los. */
 async function pickBoard(b: Board) {
-  const was = link?.connected ? BOARD.name : null;
+  const was = pc ? "pc" : link?.connected ? BOARD.name : null;
   await leave();
   useBoard(b, true);
-  if (was) status(`${was} disconnected: ${name} is now for ${b.name}`);
+  stopped = false;
+  if (playsHere()) return playHere();
+  if (was === "pc") await link?.resume();              // misschien zit er een Daisy aan
+  else if (was) status(`${was} disconnected: ${name} is now for ${b.name}`);
 }
 button("leave", () => { stopped = true; return leave(); });
 button("send", () => {

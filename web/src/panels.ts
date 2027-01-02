@@ -42,7 +42,7 @@ export class Panel {
 }
 
 /** De apparaten van deze computer, als de patch daar speelt (pc/port.ts). */
-export interface Computer { on(): boolean; options(what: Pick): [string, string][]; value(what: Pick): string; set(what: Pick, v: string): void }
+export interface Computer { can: boolean; on(): boolean; options(what: Pick): [string, string][]; value(what: Pick): string; set(what: Pick, v: string): void }
 
 /** Instellingen: die van de patch (bord, samplerate, blok, USB, hoe vaak waarden komen) en die van de Daisy. */
 export class DaisyPanel extends Panel {
@@ -53,8 +53,8 @@ export class DaisyPanel extends Panel {
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);
     head("This patch");
-    const board = this.select("Board", "the board this patch is for: it determines the audio channels and pins. Choosing another board than the connected one disconnects it",
-      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).filter((b) => b.id !== "pc" || b === BOARD).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard);
+    this.select("Choose target", "what this patch is for: it determines the audio channels and pins. In app plays at once; choosing another board than the connected one disconnects it",
+      () => Object.values({ ...BOARDS, [BOARD.id]: BOARD }).filter((b) => b.id !== "pc" || b === BOARD || computer.can).map((b) => [b.id, b.name]), () => BOARD.id, pickBoard);
     this.select("Sample rate", "the audio stops for a moment; a higher sample rate costs proportionally more cpu", () => {
       const r = session.can?.rates ?? BOARD.audio.rates; // (wat er al staat blijft te zien, ook als dit bord het niet kan)
       return sorted([...r, now().samplerate]).map((v) => [String(v), `${v / 1000} kHz`]);
@@ -80,7 +80,7 @@ export class DaisyPanel extends Panel {
     const save = el("button", { textContent: "Save now", id: "bewaar", onclick: () => void session.save() });
     this.rows.push(() => { save.disabled = !session.live || !session.keeps || session.isSaving; });
     box.append(save);
-    const own = box.childElementCount, only = [board, usb, ...([...box.children].slice(device) as HTMLElement[])];      // zegt alleen iets van een echt bord
+    const own = box.childElementCount, only = [usb, ...([...box.children].slice(device) as HTMLElement[])];      // zegt alleen iets van een echt bord
     head("In the app");
     for (const [what, label, title] of [["audioIn", "Audio in", "the sound for audio.in; the browser asks for permission when a patch uses it"], ["audioOut", "Audio out", "where audio.out goes"],
       ["midiIn", "MIDI in", "the browser asks for permission when a patch uses MIDI"], ["midiOut", "MIDI out", "where the MIDI of the patch goes"]] as [Pick, string, string][]) {

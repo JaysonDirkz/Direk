@@ -126,7 +126,7 @@ async function main(page: string, script: string, shots?: string) {
       await click(...(await at(from)));
       await click(...(await js<[number, number]>(`(() => { const r = document.querySelector('#menu [data-what="target:${what}"]').getBoundingClientRect(); return [r.x + 20, r.y + r.height / 2]; })()`)));
     };
-    const board = (v: string) => js(`(() => { const s = ${row("Board")}.querySelector("select"); s.value = "${v}"; s.onchange(); })()`), shown = () => js<string>("document.getElementById('aan').textContent");
+    const board = (v: string) => js(`(() => { const s = ${row("Choose target")}.querySelector("select"); s.value = "${v}"; s.onchange(); })()`), shown = () => js<string>("document.getElementById('aan').textContent");
     await js("fake.plugged = true");
     await menu("aan", "daisy");
     check("van de computer naar de Daisy", (await until("direk.link.connected && !direk.pc && direk.session.ready")) && (await until("document.getElementById('aan').textContent === 'DXC Mother'")), [await shown(), await status()]);
@@ -138,19 +138,18 @@ async function main(page: string, script: string, shots?: string) {
     check("en weer terug: de patch speelt meteen", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "In app", [await shown(), await status()]);
     await js("document.getElementById('settings').click()");
     const rows = () => js<string>("[...document.querySelectorAll('#instellingen label, #instellingen h3, #instellingen > button')].filter((e) => e.offsetParent).map((e) => e.firstChild.textContent).join()");
-    check("in de app: niets wat alleen over een bord gaat", (await rows()) === "This patch,Sample rate,Block size,Values per second,Cpu per box,In the app,Audio in,Audio out,MIDI in,MIDI out,Versions,App", await rows());
-    await menu("aan", "daisy");
-    await js("document.getElementById('settings').click()");
-    check("naar de Daisy: daar wel", await until("direk.link.connected && !direk.pc && direk.session.ready"), await status());
+    check("in de app: niets wat alleen over een bord gaat", (await rows()) === "This patch,Choose target,Sample rate,Block size,Values per second,Cpu per box,In the app,Audio in,Audio out,MIDI in,MIDI out,Versions,App", await rows());
+    await board("seed");
+    check("een Daisy-bord kiezen: de Daisy die eraan zit neemt het over", await until("direk.link.connected && !direk.pc && direk.session.ready"), await status());
     await until("direk.session.live || direk.session.ready");
-    check("met een keuze van echte borden", (await rows()).startsWith("This patch,Board,Sample rate") && !(await js<string>(`${row("Board")}.textContent`)).includes("In app"), await rows());
+    check("met alle instellingen, en In app in de lijst", (await rows()).startsWith("This patch,Choose target,Sample rate,Block size,USB audio") && (await js<string>(`${row("Choose target")}.textContent`)).includes("In app"), await rows());
     const here = await js<string>("localStorage.getItem('direk.bord')"), other = here === "seed" ? "dxc-mother" : "seed";
     await board(other);
     check("een ander bord dan de Daisy: die gaat los, en de patch is voor dat bord", (await until("!direk.link.connected")) && (await until(`localStorage.getItem('direk.bord') === '${other}'`)), await status());
     await new Promise((r) => setTimeout(r, 2500));      // (elke 2 s kijkt hij of er een Daisy is)
     check("en blijft los", !(await js("direk.link.connected")), await status());
-    await menu("connect", "pc");
-    check("en weer in de app", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "In app", await status());
+    await board("pc");
+    check("In app kiezen: hij speelt, zonder Connect", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "In app", await status());
 
     // ---- de volgende keer ----
     await js("onbeforeunload = null, direk.cv.edited, window.oud = 1, direk.openText('{\"format\": \"direk\", \"version\": 7, \"nodes\": [], \"wires\": []}', 'leeg.direk')");

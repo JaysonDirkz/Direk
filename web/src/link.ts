@@ -47,6 +47,12 @@ export class Link {
     else this.tell("", false);
   }
 
+  /** Weer vanzelf verbinden, na Verbreken. */
+  async resume() {
+    this.wanted = true;
+    await this.look();
+  }
+
   /** De gebruiker een poort laten kiezen; before: voordat een andere verbinding daarvoor weg gaat. */
   async choose(before: () => Promise<unknown>) {
     const p = await this.serial.requestPort({ filters: [FILTER] });

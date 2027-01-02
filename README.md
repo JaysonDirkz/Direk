@@ -182,8 +182,8 @@ ingedrukt altijd de draden).
 - **De balk bovenin:** **Connect**, **File** (openen, opslaan), **Examples** en **Edit** zijn menu's (met een pijltje): een klik ernaast sluit ze. **Device** (bord, samplerate, blokgrootte, USB-audio, overbelasting,
   bewaren) en **Help** zijn vensters: die blijven open terwijl je werkt, tot je op het kruisje, op Esc of nog eens op de knop drukt. Daarnaast waar je
   bent: in een module staat er een knop **Back**. Rechts de laatste melding; klik erop voor alle meldingen. Er staat een menu of venster tegelijk open.
-- **Het bord:** in het venster Device staat voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Kies je een ander bord dan wat eraan zit, dan gaat de Daisy los.
-  Speelt de patch **In app**, dan is er geen bord om te kiezen, en staan er geen instellingen die alleen over een bord gaan. Koos je dat het laatst, dan speelt de app de volgende keer vanaf je eerste klik, zonder Connect. De lijsten met kanalen, pinnen en samplerates laten dan
+- **Het bord:** in het venster Device staat bij **Choose target** voor welk bord de patch is. Zit er een Daisy aan, dan bepaalt die het. Kies je een ander bord dan wat eraan zit, dan gaat de Daisy los.
+  Kies je daar **In app**, dan speelt de patch meteen, zonder Connect, en staan er geen instellingen die alleen over een bord gaan. Koos je dat het laatst, dan speelt de app de volgende keer vanaf je eerste klik, zonder Connect. De lijsten met kanalen, pinnen en samplerates laten dan
   alleen zien wat dat bord heeft, en een pin die er niet is of bezet is geeft een fout bij de box. De patch onthoudt zijn bord: openen zonder Daisy kiest het weer.
 - **De balk onderin:** peilmeters voor alle audio-ingangen en -uitgangen, lampjes voor MIDI, het laatst ontvangen en verzonden bericht, de belasting en de ruimte op de MCU.
 - **Uitlijnen en verdelen:** rechtsklik op een groep geselecteerde boxes. Sneltoetsen: **Alt+pijltjes** = links, rechts, boven, onder uitlijnen; **Alt+H** / **Alt+V** =
