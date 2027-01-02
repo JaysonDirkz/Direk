@@ -176,7 +176,6 @@ class Engine {
   // DIREK_SDRAM_RESERVE = 4 MB voor je eigen DSY_SDRAM_BSS, dus 60 MB; zonder SDRAM 4 MB). Eigen geheugen: setPool() voor de eerste
   // PROG_COMMIT / deserialize(); beide 8-byte uitgelijnd, `fast` minstens 4 * DIREK_MAX_CELLS bytes (anders false en blijft de oude pool).
   bool setPool(void* fast, size_t fastBytes, void* big, size_t bigBytes);
-  size_t poolBytes(int part) const { return (size_t)memW_[part] * 4; }    // 0: snel, 1: groot
 
   Stats stats;
   uint16_t cellsDivMs = 50;                                  // interval tussen CELLS-stukjes (editor: SETTINGS)

@@ -131,15 +131,15 @@ async function main(page: string, script: string, shots?: string) {
     check("met het bord van de patch gekozen", (await js(`${which}.selectedOptions[0].textContent`)) === "DXC Mother, firmware 3", await js(`${which}.selectedOptions[0].textContent`));
     await js(`${which}.value = "0"`);
     await shot("inrichten");
-    const text = "document.getElementById('inrichten').textContent", inside = async (what: string, at: string, src: string) => js<boolean>(`(async () => { const w = new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(direk.firmware.bundle.${src}), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); return w.length > 1000 && dfu.started === ${at} && !dfu.opened && dfu.bytes(${at}, w.length).every((x, i) => x === w[i]); })()`);
+    const text = "document.getElementById('inrichten').textContent", inside = async (at: string, src: string) => js<boolean>(`(async () => { const w = new Uint8Array(await new Response(new Blob([Uint8Array.from(atob(direk.firmware.bundle.${src}), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); return w.length > 1000 && dfu.started === ${at} && !dfu.opened && dfu.bytes(${at}, w.length).every((x, i) => x === w[i]); })()`);
     await click("zoekdfu");
     check("niets gekozen: er gebeurt niets", !(await js(`${text}.includes('failed') || document.getElementById('zoekdfu').disabled`)));
     await js("dfu = new FakeDfu(true); 0");
     await click("zoekdfu");
-    check("eerst de bootloader", (await until(`${text}.includes('The bootloader is installed')`, 10000)) && (await inside("boot", "0x08000000", "bootloader")), await js(text));
+    check("eerst de bootloader", (await until(`${text}.includes('The bootloader is installed')`, 10000)) && (await inside("0x08000000", "bootloader")), await js(text));
     await js("dfu = new FakeDfu(false); 0");
     await click("zoekdfu");
-    check("dan de firmware", (await until(`${text}.includes('Done: the firmware is installed')`, 15000)) && (await inside("app", "0x90040000", "apps[0].data")), await js(text));
+    check("dan de firmware", (await until(`${text}.includes('Done: the firmware is installed')`, 15000)) && (await inside("0x90040000", "apps[0].data")), await js(text));
     check("de bewaarde patches blijven staan", await js("![...dfu.mem.keys()].some((a) => a < 0x90040000)"));
     await js("dfu = new FakeDfu(false); dfu.failAt = 0x90040000 + 5000; 0");
     await click("zoekdfu");

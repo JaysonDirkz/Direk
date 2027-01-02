@@ -228,11 +228,6 @@ def _short(p, q, obs_all):
     return None
 
 
-def route(p, q, rects, fp=False, fq=False):
-    """Punten van een draad van uitgang p naar ingang q om de boxes `rects` heen (incl. bron en bestemming)."""
-    return route_region(p, q, rects, fp, fq)[0]
-
-
 def in_region(box, rects):
     """De boxes (x, y, w, h) die het gebied van route_region raken (met de marge): de sleutel van een draad in een cache."""
     if box is None:

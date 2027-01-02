@@ -5,7 +5,7 @@ import type { Canvas } from "./edit/mouse";
 import type { Hit } from "./edit/state";
 import { boxLearned, boxMidiText, partMidiText } from "./midi";
 import { usbText } from "./panels";
-import { limitsOf, opens, shownValue, valueOf, type Part } from "./view/layout";
+import { limitsOf, opens, shownValue, type Part } from "./view/layout";
 import { fmtG, textOf } from "./view/text";
 
 /** Wat de uitleg van de rest van de pagina wil weten. */

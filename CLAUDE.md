@@ -7,6 +7,9 @@ Node-editor (webpagina in TypeScript, `web/`) die patches compileert naar byteco
 **Lees en volg `DESIGN.md` bij elke wijziging**: doelplatform, geheugenbudgetten, realtime-regels, taakverdeling editor/MCU,
 bytecode/protocol en versiebeleid. Wijkt een wijziging daarvan af, werk `DESIGN.md` dan in dezelfde commit bij en zeg waarom.
 
+Waar wat staat: `README.md` (Mappen). Werk je in `web/` of `core/`, lees dan eerst `web/CLAUDE.md` of `core/CLAUDE.md`: welk bestand je nodig hebt, wat er mee moet veranderen en welke test erbij hoort.
+Zoek gericht in `DESIGN.md` en `README.md` (bedieningshulp en de geschiedenis van het protocol): ze zijn lang.
+
 - `shared/nodes.json` is de enige bron voor nodetypes, limieten en protocolnummers; genereer daarna `core/direk_types.h`
   (`python3 tools/gen_header.py`) en `NODES.md` (`python3 tools/gen_docs.py`). Bewerk die twee nooit met de hand.
 - Test lokaal alleen wat je nodig hebt om te weten of je wijziging werkt; CI draait alles bij elke push naar een branch met een pull request (`DESIGN.md`, sectie 6).

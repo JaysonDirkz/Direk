@@ -1600,7 +1600,6 @@ def test_cells_report():
     h.events.clear()
     h.cmd("POLL 1")
     h.cmd("POLL 5")
-    n0 = len(h.of("CELLS"))
     for t in range(1, 60):
         h.cmd(f"POLL {t * 10}")
     ev = h.of("CELLS")

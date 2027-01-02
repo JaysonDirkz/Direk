@@ -1,18 +1,14 @@
-"""Canvas-deel: bewerken (een box in een draad plaatsen, verwijderen, kopiëren en plakken, subpatches, selecteren
-en uitlijnen, boxes die nooit overlappen, de tekst van een box bewerken)."""
+"""Canvas-deel: bewerken (een box in een draad plaatsen, verwijderen, subpatches, uitlijnen, boxes die nooit overlappen, de tekst van een box bewerken)."""
 import ast
-import copy
-import math
 import re
 
 import subfiles
 from compiler import (Graph, LEARN_WIDGETS, LOOKUP, PARAM, SYSTEM_CONSTS, TYPES, copy_def, is_expr, mc_role, new_sub, number_ports, ports_of,
     rename_name, sub_name, subst_expr, walk_patchers)
-from nodespec import can_force, kept_val, renumber_cells
+from nodespec import can_force, renumber_cells
 from boxtext import TextError, box_from_text, code_subpatch, expr_graph
 import canvas_base
-from canvas_base import (ALIGN_MENU, BOX_H, BoxTextError, EXPR_ID, Edit, GAP, _action, _midpoint, _overlap, _seg_in_rect,
-    free_offset, legacy_only, parse_box_text, snap_extras, snapshot_from_json, snapshot_to_json)
+from canvas_base import ALIGN_MENU, BOX_H, BoxTextError, EXPR_ID, Edit, GAP, _action, _midpoint, _overlap, free_offset, legacy_only, parse_box_text
 
 COPY_KEYS = ("val", "w", "h", "flip", "learn", "cells", "rate", "params")     # wat er bij een kopie van een box meegaat
 
@@ -21,31 +17,6 @@ class CanvasEdit:
     """Canvas-deel: bewerken. Zie canvas.py."""
 
     # ---- een box in een bestaande draad plaatsen ------------------------------------------
-    def _crosses(self, link, rect, pts=None):
-        """Loopt de draad door de rechthoek (x, y, w, h)?"""
-        pts = self.link_points(link) if pts is None else pts
-        return any(_seg_in_rect(p, q, rect) for p, q in zip(pts, pts[1:]))
-
-    def insert_preview(self, uids):
-        """{uid: draad} voor boxes die nu over een draad liggen en erin geplaatst zouden worden (draden van of naar de
-        verplaatste groep zelf doen niet mee, en een draad krijgt maximaal een box)."""
-        pairs = []
-        for u in uids:
-            if not self.pins(u) or not self.has_outlet(u):                  # (zonder uitgang kan de draad niet verder)
-                continue
-            x, y, w, h = self.rect(u)
-            for l, pts in self.routes(frozenset(uids)).items():          # de route zoals tijdens het slepen (zonder de groep)
-                if l[0] in uids or l[1] in uids or not self._crosses(l, (x, y, w, h), pts):
-                    continue
-                mx, my = _midpoint(pts)
-                pairs.append((math.hypot(mx - (x + w / 2), my - (y + h / 2)), u, l))
-        out, used = {}, set()
-        for _, u, l in sorted(pairs, key=lambda t: (t[0], t[1])):   # de box die het dichtst bij het midden van de draad ligt wint
-            if u not in out and l not in used:
-                out[u] = l
-                used.add(l)
-        return out
-
     def _insert(self, u, link):
         s, d, slot = link
         linked = {l[2] for l in self.graph.links if l[1] == u}
@@ -54,15 +25,6 @@ class CanvasEdit:
         self.graph.disconnect(*link)
         self.graph.connect(s, u, free[0] if free else 0, out)
         self.graph.connect(u, d, slot)
-
-    def insert_into_links(self, uids):
-        todo = self.insert_preview(uids)
-        for u, link in todo.items():
-            self._insert(u, link)
-        if todo:
-            self.msg = f"{len(todo)} box(en) in een draad geplaatst"
-            self.events.append(("structure",))
-        return len(todo)
 
     # ---- verwijderen ------------------------------------------------------------
     def bridge_out(self, group):
@@ -172,21 +134,6 @@ class CanvasEdit:
         self.settle({uid})
         return True
 
-    def cycle_rate(self):
-        """Toets R: automatisch -> block -> sample -> automatisch, voor de geselecteerde boxen (volgens de eerste)."""
-        uids = sorted(u for u in self.sel if u in self.graph.nodes)
-        if not uids:
-            self.msg = "selecteer een box om zijn rate te forceren (R)"
-            return
-        order = [None, "block", "sample"]
-        cur = self.graph.nodes[uids[0]].get("rate")
-        k = order.index(cur) if cur in order else 0
-        for step in (1, 2, 3):                               # sla over wat voor geen enkele geselecteerde box kan
-            nxt = order[(k + step) % 3]
-            if nxt is None or any(self.rate_ok(u, nxt) for u in uids):
-                break
-        self.set_rate(nxt, uids)
-
     @_action
     def delete_selection(self):
         changed = False
@@ -202,92 +149,6 @@ class CanvasEdit:
         self.sel.clear()
         if changed:
             self.events.append(("structure",))
-
-    # ---- kopieren en plakken ------------------------------------------------------
-    def _snapshot(self, uids):
-        """Boxes plus de draden TUSSEN die boxes; draden naar boxes buiten de selectie vallen af."""
-        order = sorted(uids)
-        idx = {u: i for i, u in enumerate(order)}
-        nodes = []
-        for u in order:
-            n = self.graph.nodes[u]
-            nodes.append((TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])))
-        links = [(idx[s], idx[d], slot, self.graph.outlet_of((s, d, slot))) for s, d, slot in self.graph.links if s in idx and d in idx]
-        vals = {idx[u]: v for u in order if (v := kept_val(self.graph.nodes[u], TYPES[self.graph.nodes[u]["type"]])) is not None}
-        sizes = {idx[u]: {k: self.graph.nodes[u][k] for k in ("w", "h", "flip") if self.graph.nodes[u].get(k) is not None} for u in order}
-        subs = {idx[u]: self.graph.nodes[u]["sub"].to_dict() for u in order if self.graph.nodes[u].get("sub") is not None}
-        learns = {idx[u]: dict(self.graph.nodes[u]["learn"]) for u in order if self.graph.nodes[u].get("learn")}
-        rates = {idx[u]: self.graph.nodes[u]["rate"] for u in order if self.graph.nodes[u].get("rate")}
-        return {"nodes": nodes, "links": links, "vals": vals, "sizes": {i: v for i, v in sizes.items() if v}, "subs": subs,
-                "learns": learns, "rates": rates, "extras": {idx[u]: x for u in order if (x := snap_extras(self.graph.nodes[u]))}}
-
-    def _instantiate(self, snap, dx, dy):
-        """Maakt nieuwe boxes uit een snapshot, verschoven met (dx, dy) maar nooit onder 0."""
-        dx = max(dx, -min(p[0] for _, _, p in snap["nodes"]))
-        dy = max(dy, -min(p[1] for _, _, p in snap["nodes"]))
-        new = [self.graph.add_node(name, args, (x + dx, y + dy)) for name, args, (x, y) in snap["nodes"]]
-        for i, v in snap.get("vals", {}).items():
-            self.graph.nodes[new[i]]["val"] = v
-        for i, sz in snap.get("sizes", {}).items():
-            self.graph.nodes[new[i]].update(sz)
-        for i, sd in snap.get("subs", {}).items():
-            self.graph.nodes[new[i]]["sub"] = Graph.from_dict(sd)
-        for i, lr in snap.get("learns", {}).items():
-            self.graph.nodes[new[i]]["learn"] = dict(lr)
-        for i, r in snap.get("rates", {}).items():
-            if r in ("block", "sample"):
-                self.graph.nodes[new[i]]["rate"] = r
-        for i, x in snap.get("extras", {}).items():
-            self.graph.nodes[new[i]].update(copy.deepcopy(x))
-        for i, j, slot, out in snap["links"]:                    # als laatste: een subpatch heeft pas in- en uitgangen met zijn inhoud
-            self.graph.connect(new[i], new[j], slot, out)
-        return new
-
-    def copy_selection(self):
-        if not self.sel:
-            self.msg = "niets geselecteerd om te kopieren"
-            return False
-        self.clipboard = self._snapshot(self.sel)
-        self.clipboard_json = snapshot_to_json(self.clipboard)       # de GUI zet dit ook op het systeemklembord (tussen editors)
-        self._paste_n = 0
-        self.msg = f"{len(self.sel)} box(en) gekopieerd"
-        return True
-
-    def paste_json(self, text, pos=None):
-        """Plakt JSON van het systeemklembord (uit een andere editor, of de inhoud van een patchbestand).
-        False als de tekst geen NodeGUI-selectie of patch is."""
-        snap = snapshot_from_json(text)
-        if snap is None:
-            return False
-        saved = self.clipboard
-        self.clipboard = snap
-        try:
-            return self.paste(pos)
-        finally:
-            if not self.sel:
-                self.clipboard = saved
-
-    @_action
-    def paste(self, pos=None):
-        """Plakt het klembord. Met pos komt de linkerbovenhoek van de groep daar; zonder pos
-        komt hij steeds iets verder naar rechts-onder van het origineel."""
-        cb = self.clipboard
-        if not cb:
-            self.msg = "klembord is leeg"
-            return False
-        if len(self.graph.nodes) + len(cb["nodes"]) > canvas_base.MAX_NODES:
-            self.msg = f"niet geplakt: maximaal {canvas_base.MAX_NODES} nodes"
-            return False
-        if pos is None:
-            self._paste_n += 1
-            dx = dy = 20 * self._paste_n
-        else:
-            dx = pos[0] - min(p[0] for _, _, p in cb["nodes"])
-            dy = pos[1] - min(p[1] for _, _, p in cb["nodes"])
-        self.sel, self.sel_links, self.msg = set(self._instantiate(cb, dx, dy)), set(), ""
-        self.settle(self.sel)
-        self.events.append(("structure",))
-        return True
 
     # ---- subpatch maken -------------------------------------------------------------------------
     @_action
@@ -533,11 +394,6 @@ class CanvasEdit:
             return self.reload_sub(u) if what == "sub_reload" else self.sub_to_file(u)
         return False
 
-    def sub_label(self, uid):
-        """De naam van een subpatch-box (voor de status van zijn bestand), anders None."""
-        n = self.graph.nodes.get(uid)
-        return sub_name(n) if n is not None and TYPES[n["type"]]["kind"] == "sub" else None
-
     def sub_status(self, uid):
         """Hoe subpatch-box uid zich verhoudt tot zijn bestand (zie subfiles.status), of None buiten een project."""
         n = self.graph.nodes.get(uid)
@@ -576,28 +432,11 @@ class CanvasEdit:
             k += 1
         return f"{stem}{k}"
 
-    # ---- selecteren, schuiven, uitlijnen ---------------------------------------------------------
-    def select_all(self):
-        self.sel, self.sel_links = set(self.graph.nodes), set(self.graph.links)
-
-    def bounds(self):
-        """(links, boven, rechts, onder) van alle boxes, of None."""
-        rs = [self.rect(u) for u in self.graph.nodes]
-        if not rs:
-            return None
-        return (min(r[0] for r in rs), min(r[1] for r in rs), max(r[0] + r[2] for r in rs), max(r[1] + r[3] for r in rs))
-
     # ---- boxes overlappen nooit -------------------------------------------------------------
     def _move_by(self, uids, dx, dy):
         for u in uids:
             x, y = self.graph.nodes[u]["pos"]
             self.graph.nodes[u]["pos"] = (x + dx, y + dy)
-
-    def overlapping(self, uids):
-        """Raakt een van de boxes `uids` een box buiten de groep (binnen GAP)?"""
-        mine = [self.rect(u) for u in uids if u in self.graph.nodes]
-        others = [self.rect(u) for u in self.graph.nodes if u not in uids]
-        return any(_overlap(a, b) for a in mine for b in others)
 
     def settle(self, uids):
         """Zet de groep `uids` (als geheel) op de dichtstbijzijnde plek waar hij geen andere box raakt, en haalt daarna
@@ -675,9 +514,6 @@ class CanvasEdit:
         x, y, w, h = self.rect(u)
         ox, oy = old[u]
         return _overlap((ox, oy, w, h), self.rect(v))
-
-    ALIGN_MODES = ("links", "rechts", "boven", "onder", "midden horizontaal", "midden verticaal",
-                   "verdeel horizontaal", "verdeel verticaal")
 
     @_action
     def align(self, mode):
@@ -1000,46 +836,5 @@ class CanvasEdit:
             out[k] = val
         return out
 
-    @_action
-    def set_args(self, uid, args, learn=None):
-        """Argumenten van een bestaande box vervangen (bijv. na MIDI-learn), met dezelfde gevolgen als een tekstwijziging.
-        `learn` ({'kind', 'ch', 'num'}) markeert de box als gekoppeld via MIDI-learn (in dezelfde ongedaan-maakstap)."""
-        node = self.graph.nodes[uid]
-        args = list(args)
-        if learn is not None:
-            node["learn"] = dict(learn)
-        if node["args"] == args:
-            return
-        node["args"] = args
-        if self.graph.prune_links() or mc_role(TYPES[node["type"]]):
-            self.events.append(("structure",))
-        else:
-            self.events.append(("param", uid))
-
-    @_action
-    def set_learn(self, uid, learn):
-        """MIDI-learn van een bedieningsbox (of een cel van een matrix) zetten ({'kind', 'ch', 'num'}) of loskoppelen (None)."""
-        node = self.node(uid)
-        if node.get("learn") == learn:
-            return
-        if learn is None:
-            node.pop("learn", None)
-        else:
-            node["learn"] = dict(learn)
-        self.events.append(("structure",))
-        self.settle({self.top(uid)})                           # de box wordt groter (kanaal en nummer erin): raakt niets
-
-    @_action
-    def clear_learn(self, uids):
-        """De MIDI-learn van meerdere boxen loskoppelen, in een ongedaan-maakstap."""
-        for u in uids:
-            if self.node(u).pop("learn", None) is not None:
-                self.events.append(("structure",))
-
     def cancel_edit(self):
         self.edit = None
-
-    def finish_edit(self, text):
-        """Klik buiten de box: geldige tekst wordt toegepast, ongeldige tekst vervalt."""
-        if self.edit is not None and not self.commit_edit(text):
-            self.cancel_edit()
