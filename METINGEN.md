@@ -209,3 +209,19 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   | `dxc-mother` 11 | 60 - 72 | 68 - 81 | 74 - 82 | 67 - 77 |
 
   Beide borden geven dus ongeveer hetzelfde. Op 2026-12-29 was het 75 of beter; waarom het nu op sommige plekken lager is, is niet uitgezocht, en hoe er toen precies gemeten is staat er niet bij.
+
+## USB-klok
+
+USB loopt op HSI48, de interne oscillator van de chip. Die verschilt per exemplaar, en tot `dxc-mother` 13 en `seed` 8 stelde de firmware hem niet bij.
+Gemeten op 2027-01-02 met `tools/listen.py kabel` (digitale kopie via `usb.out`, 9250 pakketten van 1 ms) en een ST-Link:
+
+- Een nieuwe Seed (`336C36613333`) liep 0,49% te snel (CRS-teller, 219 tot 245 van 48000), terwijl USB 0,25% toestaat. De chip gaf elke ms een pakket af, maar
+  de pc miste er een deel van. Een andere Seed verloor met dezelfde firmware, kabel en aansluiting niets; zijn afwijking is niet gemeten.
+
+| | verloren pakketten, per opname |
+|---|--:|
+| zonder bijstelling, om en om met de volgende rij | 1168 en 40 |
+| CRS tijdelijk aan via de ST-Link | 0 en 0 |
+| `dxc-mother` 13, CRS aan in de firmware | 0 en 0 |
+
+Met CRS blijft de afwijking onder 0,03%. `seed` 8 is gebouwd, niet op een Daisy getest.

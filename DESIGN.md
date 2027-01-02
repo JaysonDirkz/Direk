@@ -145,6 +145,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   opnieuw en maakt de buffers leeg: hun coefficienten en tijden hangen van de samplerate af. De editor rekent `samplerate` en `blocksize` in uitdrukkingen
   zelf uit (`SYSTEM_CONSTS`), dus na een keuze compileert hij opnieuw. Kan een apparaat de keuze van een patch niet, dan neemt de editor de
   dichtstbijzijnde en meldt het. Buffers van de kern blijven `DIREK_BLOCK_MAX` (48): langere blokken gaan in stukken.
+- **USB-klok:** USB loopt op HSI48, die per chip afwijkt. `DaisyUsb::followHost()` zet de CRS van de chip aan, die hem bijstelt op het ms-signaal van de computer.
+  Zonder dat gaan op sommige Seeds pakketten van USB-audio verloren (`METINGEN.md`, "USB-klok").
 - **USB-audio (`USB_AUDIO`, `usb.in`/`usb.out`):** de verdeling van de kanalen hoort bij de patch, net als de samplerate, en gewoon staat het uit: aan
   kost het intern geheugen, en de computer ziet een geluidskaart. Voor de kern zijn het gewoon ingang en uitgang 10 t/m 17 van `process()`
   (`kAllIn`/`kAllOut`); een firmware die `setUsbAudio` niet aanroept geeft er 10 en krijgt nooit een programma met deze boxen.
