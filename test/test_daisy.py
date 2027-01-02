@@ -3260,10 +3260,10 @@ def test_rate_force():
        {TYPES[fl.nodes[u]["type"]]["name"] for u in c.ctrl if u in fl.nodes} >= {"phasor", "*"}, str(c.ctrl))
 
 
-def test_block_diff(n_graphs=40):
+def test_block_diff(n_graphs=40, bad=()):
     """Blokuitvoering moet sample voor sample hetzelfde geven als alles per sample (de compiler zonder tmp-ops = een groot
     eiland, zoals voor stap 2). Willekeurige patches met lussen, z, toestand en een buffer die beschreven en gelezen wordt;
-    geen noise (die hangt van de plek in het programma af)."""
+    geen noise (die hangt van de plek in het programma af). bad: waarden die af en toe op de ingangen staan."""
     from compiler import n_inputs_of
     rng = random.Random(1234)
     ops = ["+", "-", "*", "min", "max", "abs", "neg", "slide", "z", "z", "counter", "sah", "wrap", "clip", "phasor", "latch", "read", "write"]
@@ -3292,7 +3292,7 @@ def test_block_diff(n_graphs=40):
         for ch in range(3):
             g.connect(rng.choice(boxes), g.add_node("dac", [ch]), 0)
         outs, progs = [], []
-        adc_vals = [[rng.uniform(-1, 1) for _ in range(5 + ch)] for ch in range(3)]
+        adc_vals = [[rng.choice(bad) if bad and rng.random() < 0.15 else rng.uniform(-1, 1) for _ in range(5 + ch)] for ch in range(3)]
         try:
             for blocks in (True, False):
                 h = Harness7()
@@ -3321,7 +3321,66 @@ def test_block_diff(n_graphs=40):
         same += eq
         if not eq or outs[0][1] or outs[1][1]:
             ok(f"blok == per sample, patch {gi}", False, str((outs[0][1], outs[1][1], [n["type"] for n in g.nodes.values()], g.links, c1.program.hex())))
-    ok(f"blok == per sample: {same} willekeurige patches gelijk ({mixed} met blokken)", same > 0 and mixed > n_graphs // 3, str((same, mixed)))
+    ok(f"blok == per sample{' met ' + str(bad) if bad else ''}: {same} willekeurige patches gelijk ({mixed} met blokken)", same > 0 and mixed > n_graphs // 3, str((same, mixed)))
+
+
+def test_recover(defs=()):
+    """NaN en oneindig worden niet onthouden: phasor, lfo en slide houden hun vorige waarde, z begint op 0; per blok en per sample gelijk."""
+    no_blk = {n["id"] for n in proto.SPEC["nodes"] if n["name"] in ("tmp.get", "tmp.put", "z.blk")}
+    good_freq, bads = 100.0, (math.nan, math.inf, -math.inf)
+
+    def play(build, x, bad, blocks, n_bad=10):
+        """10 blokken x, een blok met `bad` op sample 20.., 20 blokken x. -> alle samples van uitgang 0"""
+        g = Graph(); build(g, g.add_node("adc", [0]), g.add_node("adc", [1]))
+        h = Harness7(defs=defs); dev, _ = connect(h)
+        if not blocks:
+            dev.supported -= no_blk
+        h.send_all(dev.frames(dev.compile(g)))
+        h.adc(0, [x]); h.adc(1, [0.0])
+        y = [v for _ in range(10) for v in h.run(48)[0]]
+        h.adc(0, [x] * 20 + [bad] * n_bad + [x] * (28 - n_bad)); y += h.run(48)[0]
+        h.adc(0, [x]); y += [v for _ in range(20) for v in h.run(48)[0]]
+        h.adc(1, [1.0]); h.run(48); h.adc(1, [0.0]); r = h.run(48)[0]                  # adc 1: reset
+        err = h.errors(); h.close()
+        return y, r, err
+
+    def one(name, *slots):
+        def build(g, a, b):
+            op = g.add_node(name, [200, 200] if name == "slide" else [])
+            g.connect(a, op, 0)
+            if slots:
+                g.connect(b, op, slots[0])
+            g.connect(op, g.add_node("dac", [0]), 0)
+        return build
+
+    def loop(g, a, b):                                       # y = x + 0.5 * z(y)
+        p, z, m = g.add_node("+"), g.add_node("z"), g.add_node("*", [0.5])
+        g.connect(a, p, 0); g.connect(p, z, 0); g.connect(z, m, 0); g.connect(m, p, 1); g.connect(p, g.add_node("dac", [0]), 0)
+
+    def near(a, b, tol, wrap=False):
+        return len(a) == len(b) and all(min(abs(x - y), 1 - abs(x - y) if wrap else 9) < tol for x, y in zip(a, b))
+
+    for name, build, x in (("phasor", one("phasor", 2), good_freq), ("lfo", one("lfo"), good_freq), ("slide", one("slide"), 0.5), ("z", one("z"), 0.5), ("lus met z", loop, 0.5)):
+        still, still_r, _ = play(build, x, 0.0, True)        # freq 0 = stilstaan
+        for bad in bads:
+            (y, r, e1), (y2, r2, e2) = play(build, x, bad, True), play(build, x, bad, False)
+            ok(f"{name}, {bad}: patch zonder fout", not e1 and not e2, str((e1, e2)))
+            ok(f"{name}, {bad}: blok == per sample", all(p == q or (p != p and q != q) for p, q in zip(y + r, y2 + r2)))
+            if name in ("phasor", "lfo"):
+                ok(f"{name}, {bad}: staat stil en gaat daarna verder", near(y, still, 1e-5, name == "phasor"), str((y[498:512], still[498:512])))
+            elif name == "slide":
+                ok(f"slide, {bad}: houdt zijn waarde", near(y[500:510], [y[499]] * 10, 1e-9) and all(0 <= b - a < 0.01 for a, b in zip(y, y[1:])) and abs(y[-1] - 0.5) < 0.01, str(y[498:512]))
+            elif name == "z":
+                ok(f"z, {bad}: 0 in plaats van de foute waarde", y[500:512] == [0.5] + [0.0] * 10 + [0.5], str(y[498:513]))
+            else:
+                ok(f"lus met z, {bad}: herstelt", abs(y[-1] - 1.0) < 1e-5, str(y[-3:]))
+            if name == "phasor":
+                ok(f"phasor, {bad}: reset werkt daarna", near(r, still_r, 1e-5, True) and abs(r[0] - good_freq / SR) < 1e-5, str((r[:3], still_r[:3])))
+
+
+def test_block_diff_bad():
+    """Als test_block_diff, met NaN, oneindig en heel grote getallen op de ingangen."""
+    test_block_diff(40, (math.nan, math.inf, -math.inf, 3e38, -3e38))
 
 
 def test_update():
@@ -3416,7 +3475,7 @@ def test_update():
 
 
 def main():
-    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_broken_transfer, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff):
+    for t in (test_protocol, test_audio_modes, test_usb_audio, test_audio, test_midi, test_midi_note, test_midi_out_inputs, test_midi_clock, test_midi_nrpn, test_learn, test_curve, test_gpio, test_board, test_patching, test_big_program, test_save_dump, test_dump_loss, test_cells_report, test_nodes, test_sysnodes, test_counter_sah, test_buffers, test_gate_selector, test_buffer_adopt, test_lookup_bank, test_recall_consts, test_sysex, test_activity, test_subpatch, test_midi_in, test_patch_in_meta, test_gui_widgets, test_num, test_grids, test_grid_index, test_idle, test_press_inputs, test_states, test_velocity_learn, test_momentary, test_widget_learn, test_control_rate, test_block_rate, test_rate_force, test_profiler, test_overload, test_host, test_span, test_flashstore, test_update, test_block_core, test_block_diff, test_block_diff_bad, test_recover, test_broken_transfer):
         try:
             t()
         except Exception as e:                                       # noqa: BLE001

@@ -2,6 +2,7 @@
 Draaien:  python3 test/test_daisysp.py   (DaisySP: $DAISYSP_DIR of de submodule in third_party/)
 """
 import math
+import random
 import struct
 import sys
 import threading
@@ -1168,6 +1169,39 @@ def _pitch(h, blocks=200):
     return sum(a < 0 <= b for a, b in zip(y, y[1:])) * SR / len(y)
 
 
+def test_delay_recover(h):
+    """NaN en oneindig komen niet in de lijn van een delay, ook niet met feedback (binnen de box en in een lus)."""
+    for lus in (False, True):
+        for bad in (math.nan, math.inf, -math.inf):
+            g = Graph(); a = g.add_node("adc", [0]); d = g.add_node("delay", [100] if lus else [100, 0.5])
+            if lus:
+                p, m = g.add_node("+"), g.add_node("*", [0.5])
+                g.connect(a, p, 0); g.connect(p, d, 0); g.connect(d, m, 0); g.connect(m, p, 1)
+            else:
+                g.connect(a, d, 0)
+            g.connect(d, g.add_node("dac", [0]), 0)
+            h.adc(0, [0.5]); load(h, g); h.run(4800)
+            h.adc(0, [0.5] * 20 + [bad] * 10 + [0.5] * 18); y = list(h.run(48)[0])
+            h.adc(0, [0.5]); y += [v for _ in range(100) for v in h.run(48)[0]]
+            ok(f"delay, {bad}, lus {lus}: nooit in de lijn, en daarna hersteld", finite(y) and abs(y[-1] - 1) < 1e-4 and not h.errors(), str((y[-1], h.errors())))
+
+
+def test_delay_bad_diff(h):
+    """delay met NaN, oneindig en heel grote getallen op zijn ingang: per blok hetzelfde als sample voor sample, bij elke lengte."""
+    rng = random.Random(7)
+    for time in (1, 20, 47.5, 48, 49, 100):
+        g = Graph(); a = g.add_node("adc", [0]); d = g.add_node("delay", [time, 1.5])
+        g.connect(a, d, 0); g.connect(d, g.add_node("dac", [0]), 0)
+        x = [rng.choice((math.nan, math.inf, -math.inf, 3e38)) if rng.random() < 0.1 else rng.uniform(-1, 1) for _ in range(480)]
+        res = []
+        for step in (48, 1):
+            load(h, Graph()); load(h, g); y = []
+            for i in range(0, len(x), step):
+                h.adc(0, x[i:i + step]); y += h.run(step)[0]
+            res.append(y)
+        ok(f"delay {time} met foute ingang: blok == per sample", all(p == q or (p != p and q != q) for p, q in zip(*res)), str([i for i, (p, q) in enumerate(zip(*res)) if p != q][:5]))
+
+
 def test_varshape_nan():
     """NaN en oneindig op syncfreq van varshape: geen oneindige lus (die zou de Daisy laten hangen), en daarna weer de gewone toon."""
     def patch(h, freq, kind):
@@ -1221,6 +1255,66 @@ def test_oscbank_pitch():
     got, hangs = _with_limit(patch)
     ok("oscbank loopt niet vast", not hangs)
     fork_ok("oscbank: toonhoogte blijft gelijk aan freq", got and all(y is not None and abs(y - f) <= 6 for f, y in got), str(got))
+
+
+BAD = [math.inf, -math.inf, math.nan, 1e38, -1e38, 2.0 ** 24, -2.0 ** 24, 1e7, -48000.0]
+
+
+# Boxen met ruis of toeval: die delen een toevalsgenerator, dus twee keer hetzelfde spelen geeft nooit hetzelfde
+NOISY = ("clockednoise dust particle drip fractal smoothrand maytrig snare synthbd synthsd hihat hihat.ring modal stringvoice pitchshift").split()
+
+
+def run_single(h, x):
+    """x = per adc-kanaal evenveel samples. Rekent ze een voor een, zes per heen-en-weer met het testprogramma (los duurt het veel te lang)."""
+    a, b = [], []
+    for s in range(0, len(x[0]), 6):
+        k = range(s, min(s + 6, len(x[0])))
+        h.p.stdin.write("".join("".join(f"ADC {c} {v[q]:.9g}\n" for c, v in enumerate(x)) + "RUN 1\n" for q in k) + "V\n")
+        h.p.stdin.flush()
+        while True:
+            o = h.p.stdout.readline().split()
+            if not o:
+                raise RuntimeError("harnas gestopt")
+            if o[0] == "PLEN":
+                break
+            if o[0] == "OUT" and o[1] in "01":
+                (a, b)[int(o[1])].append(float(o[2]))
+            elif o[0] == "TX":
+                h.events += h.parser.feed(bytes.fromhex(o[1]))
+    return a, b
+
+
+def test_bad_recover(h):
+    """Elke DaisySP-box en acc: foute waarden (BAD) op alle ingangen door elkaar, daarna weer gewoon. Er komt dan weer een gewoon getal uit, en een heel
+    blok geeft steeds hetzelfde als sample voor sample."""
+    eq = lambda a, b: len(a) == len(b) and all(p == q or (p != p and q != q) for p, q in zip(a, b))      # noqa: E731
+    for spec in [n for n in DSP if n["name"] not in ("dsy.looper", "dsy.granular")] + [n for n in proto.SPEC["nodes"] if n["name"] == "acc"]:
+        ins = spec["inputs"][:8]
+        good = [float(i.get("default") or 0) for i in ins]
+        g = Graph()
+        o = g.add_node(spec["name"])
+        for j in range(len(ins)):
+            g.connect(g.add_node("adc", [j]), o, j)
+        for q in range(min(2, len(spec.get("outs") or [1]))):
+            g.connect(o, g.add_node("dac", [q]), 0, q)
+        r = random.Random(7)
+        x = [[[r.choice(BAD) if r.random() < 0.1 else d * r.uniform(0.5, 1.5) for _ in range(48)] for d in good] for _ in range(3)]
+        load(h, Graph()); load(h, g)
+        one = [run_single(h, b) for b in x]
+        load(h, Graph()); load(h, g)
+        block = []
+        for b in x:
+            for j in range(len(ins)):
+                h.adc(j, b[j])
+            y = h.run(48)
+            block.append((y[0], y[1]))
+        noise = spec["name"][4:] in NOISY
+        same = noise or all(eq(p[q], b[q]) for p, b in zip(one, block) for q in (0, 1))
+        for j, d in enumerate(good):
+            h.adc(j, [d])
+        for _ in range(10):
+            end = h.run(960)
+        fork_ok(f"{spec['name']}: foute ingangen, blok == per sample en daarna hersteld", same and finite(end[0] + end[1]) and not h.errors(), str((same, end[0][-1], h.errors())))
 
 
 def test_osc_moving(h):
@@ -1280,7 +1374,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_osc_moving, test_harmosc_slow, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain):
+        for t in (test_every_node, test_osc_moving, test_bad_recover, test_harmosc_slow, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover, test_delay_bad_diff):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

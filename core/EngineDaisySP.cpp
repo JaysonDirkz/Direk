@@ -10,6 +10,7 @@
 #ifdef DIREK_DAISYSP
 
 #include "EngineDaisySP.h"
+#include "Finite.h"
 
 #include <math.h>
 #include <new>
@@ -27,6 +28,7 @@ inline int toInt(float x, int lo, int hi) {           // afgerond en begrensd; N
   if (x >= (float)hi) return hi;
   return (int)(x + 0.5f);
 }
+inline float within(float x, float lo, float hi) { return fminf(fmaxf(x, lo), hi); }   // grens voor een instelling waar DaisySP zelf NaN of oneindig van maakt
 inline bool on(float x) { return x > 0.0f; }
 
 // Lagere samplerate (setRate): DaisySP kent alleen de samplerate van Init(), en die wist ook de toestand. Een frequentie telt daar als
@@ -254,7 +256,7 @@ struct WAdEnv : Cache<6> {
   void set(const float* in) {
     if (chg(in, 1)) o.SetTime(ADENV_SEG_ATTACK, in[1] * gRate);
     if (chg(in, 2)) o.SetTime(ADENV_SEG_DECAY, in[2] * gRate);
-    if (chg(in, 3)) o.SetCurve(in[3]);
+    if (chg(in, 3)) o.SetCurve(within(in[3], -90.0f, 90.0f));      // verder wordt zijn exp() oneindig
     if (chg(in, 4)) o.SetMin(in[4]);
     if (chg(in, 5)) o.SetMax(in[5]);
   }
@@ -346,7 +348,7 @@ struct WSnare : Cache<7> {
   void set(const float* in) {
     if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetTone(in[2]);
-    if (chg(in, 3) | chg(in, 6)) o.SetDecay(in[6] != 0.0f ? in[3] : in[3] - gLog * 12.0f / (50.0f + 10.0f * fminf(fmaxf(in[5], 0.0f), 1.0f)));
+    if (chg(in, 3) | chg(in, 6)) o.SetDecay(within(in[6] != 0.0f ? in[3] : in[3] - gLog * 12.0f / (50.0f + 10.0f * fminf(fmaxf(in[5], 0.0f), 1.0f)), -2.0f, 1e6f));   // onder -2 groeit de ruis in plaats van uit te doven
     if (chg(in, 4)) o.SetAccent(in[4]);
     if (chg(in, 5)) o.SetSnappy(in[5]);
     o.SetSustain(in[6] != 0.0f);
@@ -533,7 +535,7 @@ struct WPitchShift : Cache<4> {
   void init(float sr, Buf) { o.Init(sr); clear(); }
   static const uint32_t kSet = 0xEu;
   void set(const float* in) {
-    if (chg(in, 1)) o.SetTransposition(in[1]);
+    if (chg(in, 1)) o.SetTransposition(within(in[1], -72.0f, 72.0f));   // tot 6 octaven: daarboven springt zijn fase meer dan een ronde per sample
     if (chg(in, 2)) o.SetDelSize((uint32_t)toInt(in[2] * gRate, 64, 16384));
     if (chg(in, 3)) o.SetFun(in[3]);
   }
@@ -750,7 +752,7 @@ struct WVoice : Cache<7> {                          // ModalVoice / StringVoice:
   static const uint32_t kRate = 1u << 1 | 1u << 5;
   void init(float sr, Buf) { o.Init(sr); this->clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (this->chg(in, 1)) o.SetFreq(in[1] * gUp);
+    if (this->chg(in, 1)) o.SetFreq(fmaxf(in[1], 0.0f) * gUp);   // onder 0 worden de filters van modal instabiel
     if (this->chg(in, 2)) o.SetAccent(in[2]);
     if (this->chg(in, 3)) o.SetStructure(in[3]);
     if (this->chg(in, 4)) o.SetBrightness(in[4]);
@@ -773,7 +775,7 @@ struct WResonator : Cache<6> {
       o.Init(fminf(fmaxf(in[5], 0.0f), 1.0f), 24, sr);
       fresh = 0xFFFFFFFFu & ~(1u << 5);
     }
-    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
+    if (chg(in, 1)) o.SetFreq(fmaxf(in[1], 0.0f) * gUp);          // zie WVoice
     if (chg(in, 2)) o.SetStructure(in[2]);
     if (chg(in, 3)) o.SetBrightness(in[3]);
     if (chg(in, 4)) o.SetDamping(in[4] - gLog * kModalDecay);
@@ -831,9 +833,16 @@ struct WDelay : Cache<2> {
     return a + (b - a) * frac;
   }
   void write(float x) {
-    line[wp] = x;
+    line[wp] = finiteOr(x, 0.0f);
     wp = wp ? wp - 1 : kDelayMax - 1;
     if (rp) rp--;
+  }
+  // een blok schrijven: x (in het snelle geheugen) eerst nakijken, want de lijn teruglezen uit de SDRAM is duur
+  void writeBlock(const float* x, uint32_t n) {
+    float tmp[DIREK_BLOCK_MAX];
+    x = finiteIn(x, n, tmp);
+    for (uint32_t s = 0; s < n; s++) { line[wp] = x[s]; wp = wp ? wp - 1 : kDelayMax - 1; }
+    rp = rp > n ? rp - n : 0;
   }
   // een blok (processBlock): zelfde rekenregels als run() per sample. Een vaste time wordt een keer bekeken; lezen loopt met een
   // index die per sample een terugtelt (geen deling per sample)
@@ -842,6 +851,16 @@ struct WDelay : Cache<2> {
     const uint32_t sx = step[0], st = step[1], sf = step[2];
     if (!st) { const float tt[2] = {0.0f, *t}; if (chg(tt, 1)) setTime(*t); }   // c[1] = time, zoals chg(in, 1) in run()
     float y = 0.0f;
+    if (!st && slew == 0.0f && d >= n) {             // dit blok leest niets terug van wat het schrijft: eerst alles lezen
+      float buf[DIREK_BLOCK_MAX], dummy;
+      readBlock(*t, &dummy, buf, n);
+      y = buf[n - 1];
+      if (ob) for (uint32_t s = 0; s < n; s++) ob[s] = buf[s];
+      for (uint32_t s = 0; s < n; s++) { buf[s] = *x + *fb * buf[s]; x += sx; fb += sf; }
+      writeBlock(buf, n);
+      out[0] = y;
+      return;
+    }
     for (uint32_t s = 0; s < n; s++) {
       if (st) { const float tt[2] = {0.0f, *t}; if (chg(tt, 1)) setTime(*t); t += st; }
       if (slew != 0.0f) shift();
@@ -1072,18 +1091,48 @@ void delayWrite(void* obj, float in, float fb, float y) { static_cast<WDelay*>(o
 
 void delayWriteBlock(void* obj, const float* in, uint32_t si, const float* fb, uint32_t sf, const float* y, uint32_t sy, uint32_t n) {
   WDelay* const d = static_cast<WDelay*>(obj);
-  for (uint32_t s = 0; s < n; s++) { d->write(*in + *fb * *y); in += si; fb += sf; y += sy; }
+  float buf[DIREK_BLOCK_MAX];
+  for (uint32_t s = 0; s < n; s++) { buf[s] = *in + *fb * *y; in += si; fb += sf; y += sy; }
+  d->writeBlock(buf, n);
 }
 
 uint32_t delaySamples(float time) { return (uint32_t)(int32_t)delayClamp(time * gRate); }
 
 void init(uint8_t op, void* obj, float sampleRate, Buf buf) { kTable[op - DIREK_DSP_FIRST].init(obj, sampleRate, buf); }
 
-void process(uint8_t op, void* obj, const float* in, float* out) { tune(op, obj); kTable[op - DIREK_DSP_FIRST].run(obj, in, out); }
+// NaN en oneindig komen een DaisySP-object niet in: zo'n sample telt als 0. Een filter of fase zou ze anders voor altijd onthouden.
+// delay en delay.rd niet: die kijken na wat ze in de lijn schrijven (zie WDelay), en grenzen hun tijd zelf af.
+static bool guarded(uint8_t op) { return DIREK_GUARD && op != DIREK_DSP_DELAY && op != DIREK_DSP_DELAY_RD; }
+
+void process(uint8_t op, void* obj, const float* in, float* out) {
+  tune(op, obj);
+  float x[DIREK_DSP_MAXIN];
+  if (guarded(op)) {
+    for (int k = 0; k < DIREK_NIN[op]; k++) x[k] = isUsable(in[k]) ? in[k] : 0.0f;
+    in = x;
+  }
+  kTable[op - DIREK_DSP_FIRST].run(obj, in, out);
+}
+
+// Het blok met de foute samples op 0. Apart, want de kopie hoeft alleen op de stack als er iets mis is.
+static __attribute__((noinline)) void blockBad(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
+  float tmp[DIREK_DSP_MAXIN][DIREK_BLOCK_MAX];
+  const float* q[DIREK_DSP_MAXIN];
+  for (int k = 0; k < DIREK_NIN[op]; k++) {
+    for (uint32_t s = 0; s < (step[k] ? n : 1); s++) tmp[k][s] = isUsable(in[k][s]) ? in[k][s] : 0.0f;
+    q[k] = tmp[k];
+  }
+  kTable[op - DIREK_DSP_FIRST].block(obj, q, step, out, ob, n);
+}
 
 // een blok: de ingangen als pointer + stap. Elk type heeft zijn eigen lus (blockT), zonder sprong via de tabel per sample.
 void processBlock(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
   tune(op, obj);
+  if (guarded(op)) {
+    bool good = true;
+    for (int k = 0; k < DIREK_NIN[op]; k++) good &= step[k] ? finiteAll(in[k], n, kUsable) : isUsable(*in[k]);
+    if (!good) return blockBad(op, obj, in, step, out, ob, n);
+  }
   kTable[op - DIREK_DSP_FIRST].block(obj, in, step, out, ob, n);
 }
 

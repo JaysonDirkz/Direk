@@ -257,3 +257,90 @@ Gemeten op 2027-01-02 met `tools/listen.py kabel` (digitale kopie via `usb.out`,
 | `dxc-mother` 14 (13 met het herstel van `varshape` en `oscbank`) | 0 en 0 |
 
 Met CRS blijft de afwijking onder 0,03%. `seed` 8 en 9 zijn gebouwd, niet op een Daisy getest.
+
+## Proef: NaN en oneindig niet onthouden
+
+- **Kosten per sample (2027-01-01):** `dxc-mother`, 48 kHz, blok 48, `max_load_us`, mediaan van 6 STATS. `DIREK_GUARD` in `core/Finite.h` (zoals in commit d363748): 0 = geen controle, 1 = naar 0, 2 = `phasor`,
+  `lfo` en `slide` houden hun vorige waarde (`z`, draad met blokvertraging en `delay`: altijd 0). Cycli: extra per sample per box tegenover 0.
+
+  | patch | firmware 12 | 0 | 1 | 2 | cycli 1 | cycli 2 |
+  |---|--:|--:|--:|--:|--:|--:|
+  | 64x `phasor`, vast | 238 | 238,5 | 244 | 308 | 0,9 | 10,9 |
+  | 64x `phasor`, `freq` per sample | 253 | 253,5 | 260 | 325 | 1,0 | 11,2 |
+  | 64x `slide` | 386 | 386 | 499 | 500 | 17,7 | 17,8 |
+  | 64x `z` | 109 | 111 | 187,5 | 187 | 12,0 | 11,9 |
+  | 16x `delay` met feedback | 203 | 203,5 | 224 | 224 | 12,8 | 12,8 |
+  | 32x lus met `z` | 385 | 386 | 410 | 411 | 7,5 | 7,8 |
+  | 32x lus met `z` en `phasor` | 509 | 509,5 | 601 | 605 | 28,6 | 29,8 |
+  | patch van de gebruiker (704 bytes) | 571 | 573 | 575 | 577,5 | | |
+  | 04 Synth | 155 | 157 | 154,5 | 155 | | |
+  | 06 Meerstemmig | 459 | 460 | 461,5 | 460 | | |
+  | 07 Drums en sequencer | 200 | 200,5 | 200,5 | 200,5 | | |
+  | 09 Effecten | 337,5 | 338 | 337 | 338,5 | | |
+
+  Geen te late blokken. SRAM: 410468 (0), 411580 (1) en 411484 (2) bytes. Firmware 12 en 0 rekenen hetzelfde; hun verschil (hooguit 2 us) is de ruis. De controle is nog niet
+  op snelheid geschreven, en de andere boxen met een geheugen (`acc`, de meeste DaisySP-boxen) zitten niet in de proef.
+
+- **Snellere controle (2027-01-01):** `DIREK_GUARD` is nu 0 of 1 (1 = `phasor`, `lfo` en `slide` houden hun vorige waarde, de rest 0). De blokkernels kijken eerst
+  hun hele ingang na op de bits (`finiteAll`, 19 instructies per 4 samples) en draaien dan de lus zonder controle; `delay` kijkt achteraf na wat hij schreef als hij dat in dit blok
+  niet terugleest. Het resultaat is dat van een controle per sample. SRAM op `dxc-mother`: 410684 (0) en 412284 (1) bytes.
+
+  | patch | 0 | 1 | cycli nu | cycli eerst |
+  |---|--:|--:|--:|--:|
+  | 64x `phasor`, vast | 238,5 | 241 | 0,4 | 10,9 |
+  | 64x `phasor`, `freq` per sample | 254,5 | 281 | 4,1 | 11,2 |
+  | 64x `slide` | 386 | 450 | 10,0 | 17,8 |
+  | 64x `z` | 111 | 126,5 | 2,4 | 11,9 |
+  | 16x `delay` met feedback | 194 | 219 | 15,6 | 12,8 |
+  | 32x lus met `z` | 386,5 | 390 | 1,1 | 7,8 |
+  | 32x lus met `z` en `phasor` | 509 | 527,5 | 5,8 | 29,8 |
+  | patch van de gebruiker (704 bytes) | 592 | 558 | | |
+  | 04 Synth | 155 | 156 | | |
+  | 06 Meerstemmig | 458,5 | 458 | | |
+  | 07 Drums en sequencer | 200,5 | 200 | | |
+  | 09 Effecten | 337,5 | 339 | | |
+
+  Zelfde meting als hierboven; "eerst" is de kolom cycli 2 daarvan. Geen te late blokken. De patch van de gebruiker werd met controle juist sneller, en gaf zonder controle in
+  twee bouwen 573 en 592 us: tussen twee bouwen verschilt die patch dus tot zo'n 35 us om een andere reden (vermoedelijk de plek van de code, niet uitgezocht). Aan die patch is de
+  prijs van de controle dus niet af te lezen. `delay` won niets: de controle achteraf leest de lijn terug uit de SDRAM, en een write zet die niet in de cache (niet los gemeten).
+
+- **`slide` zonder sprongen, `delay` eerst in intern geheugen (2027-01-02):** `slide` met vaste tijden heeft een eigen lus zonder sprongen; `delay` rekent een blok uit in intern geheugen,
+  kijkt het daar na en schrijft het dan naar de lijn. Beide gelden ook zonder controle. Zelfde meting, geen te late blokken:
+
+  | patch | firmware 12 | 0 | 1 | cycli 1 tegenover 0 | cycli 1 tegenover firmware 12 |
+  |---|--:|--:|--:|--:|--:|
+  | 64x `phasor`, vast | 238 | 238 | 240 | 0,3 | 0,3 |
+  | 64x `phasor`, `freq` per sample | 253 | 254 | 282 | 4,4 | 4,5 |
+  | 64x `slide` | 386 | 396 | 429 | 5,2 | 6,7 |
+  | 64x `z` | 109 | 110 | 126,5 | 2,6 | 2,7 |
+  | 16x `delay` met feedback | 203 | 165 | 176 | 6,9 | -16,9 |
+  | 32x lus met `z` | 385 | 374,5 | 379 | 1,4 | -1,9 |
+  | 32x lus met `z` en `phasor` | 509 | 510 | 528 | 5,6 | 5,9 |
+  | patch van de gebruiker (704 bytes) | 571 | 576 | 607,5 | | |
+  | 04 Synth | 155 | 155 | 158 | | |
+  | 06 Meerstemmig | 459 | 460 | 458 | | |
+  | 07 Drums en sequencer | 200 | 201 | 200,5 | | |
+  | 09 Effecten | 337,5 | 335 | 336 | | |
+
+  De patch van de gebruiker liep over de bouwen van deze proef uiteen van 558 tot 607,5 us, zonder verband met de controle; de oorzaak is niet uitgezocht.
+
+- **Ook `acc` en de DaisySP-boxen (2027-01-02, met de eigen lus voor `osc`):** foute ingangen van een DaisySP-box tellen als 0; `acc` blijft staan. Op de branch `jayclaude/nan-boxen` is fout: NaN en
+  oneindig. Op `jayclaude/nan-boxen-grens` ook alles vanaf 2^24 (16,7 miljoen), want een lus die ontploft komt daar eerst langs; die heeft ook grenzen voor de `decay` van `snare` (-2), `semitones`
+  van `pitchshift` (72), `curve` van `adenv` (90) en een negatieve `freq` van `modal`, `stringvoice` en `resonator` (0). Gemeten met de tweede branch op `dxc-mother`, 48 kHz, blok 48,
+  `max_load_us`, mediaan van 4 STATS, `DIREK_GUARD` 0 tegen 1. SRAM 411948 en 413900 bytes. `acc` is niet los gemeten.
+
+  | patch | 0 | 1 |
+  |---|--:|--:|
+  | patch van de gebruiker (704 bytes) | 489 | 507 |
+  | 16x `osc`, vast | 238 | 241 |
+  | 16x `osc`, `freq` per sample | 333,5 | 346,5 |
+  | 16x `dcblock` | 95 | 103 |
+  | 16x `onepole` | 168 | 179 |
+  | 16x `svf` | 263 | 275 |
+  | 16x `svf`, `freq` per sample | 453 | 467,5 |
+  | 16x `snare`, vast | 715 | 724,5 |
+  | 06 Polyphony | 471 | 475,5 |
+  | 09 Effects | 334 | 344,5 |
+  | 11 Sampler | 241 | 253 |
+
+  De andere voorbeelden: -0,5 tot +5 us. Zonder controle mislukken 36 van de 50 boxen in `test_bad_recover` (met alleen NaN en oneindig); met controle geen.
