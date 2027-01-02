@@ -29,13 +29,6 @@ def make(cv, text, x, y):
     return max(cv.graph.nodes)
 
 
-def add_to_sub(cv, uid, text):
-    """Iets in de subpatch veranderen: een box erbij (in de subpatch, via openen en sluiten)."""
-    cv.enter(uid)
-    make(cv, text, 300, 300)
-    cv.leave() if hasattr(cv, "leave") else cv.exit_sub()
-
-
 proj = tempfile.mkdtemp()
 folder = os.path.join(proj, "subpatchers")
 os.makedirs(folder)

@@ -1,7 +1,7 @@
 /** De vensters over de patch: instellingen van de Daisy, de meldingen en de hulp. */
 import type { Pick } from "./pc/port";
 import { argNames, BANK, BOARD, BOARDS, IF, LOOKUP_NODE, SPEC, SYSEX_TEXT, type Spec } from "./core";
-import { DEFAULTS, type Session, type Settings } from "./session";
+import { DEFAULTS, type Session } from "./session";
 
 const BLOCKS = [8, 16, 24, 32, 48, 64, 96, 128], USB: [number, number][] = [[0, 0], [8, 0], [6, 2], [4, 4], [2, 6], [0, 8]];
 const OVERLOAD = ["keep computing, with crackles", "silence"], LOG_MAX = 300;

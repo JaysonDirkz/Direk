@@ -131,10 +131,10 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   draait het twee ticks: de tweede zet de puls van een trigger weer op 0. Boxen die uit zichzelf doorlopen (`counter`, `z`, `delta`, `slide`), die aan
   een vertraagde draad zitten of in een if staan horen er niet bij. Het gemiddelde daalt, de piek in de tick na een gebeurtenis niet: reken voor het
   budget dus met alles aan.
-- **Profiler (cpu per box), steekproeven:** `runSample<true>` zet voor elke instructie haar nummer in `cur_` (in `process()` maar tussen
-  de instructies: `kCurRest`, erbuiten `kCurIdle`); `runSample<false>` is de gewone lus, dus uit kost hij niets. Een timer van de firmware
+- **Profiler (cpu per box), steekproeven:** `runProg()` en `runIsland()` laten `curW_` steeds wijzen naar de kop van de instructie die draait, met haar
+  nummer erin (in `process()` maar tussen de instructies: `restW_`, erbuiten `nullptr`). Dat kost niets meetbaars, dus er is maar een uitvoerlus. Een timer van de firmware
   (`setProfiler`, hogere prioriteit dan de audio, een frequentie die geen veelvoud van de bloksnelheid is) roept `profileSample()` aan,
-  dat bij `cur_` telt. Treffers / steekproeven = deel van de rekentijd. Exact meten met een klok per instructie kostte ~7,6% cpu, dit ~2%.
+  dat bij dat nummer telt. Treffers / steekproeven = deel van de rekentijd. Exact meten met een klok per instructie kostte ~7,6% cpu, dit ~2%.
   Na een seconde zet de hoofdlus `kProfFreeze`; de volgende steekproef telt niet en bevestigt met `kProfFrozen`, daarna leest de hoofdlus
   de tellers zonder dat de interrupt ertussen schrijft, stuurt ze en zet de meting weer aan. Een programmawissel in de meting (`profDirty_`)
   gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een module

@@ -12,7 +12,7 @@ import {
   named, nInputsOf, nOuts, push, splitArgs, STATE_OUT, statesOf, TMP_GET, TMP_PUT, toRaw, typeOf, TYPES, ZB_IDS, ZB_RD, ZB_WORDS, ZB_WR, ZS, type GNode, type Spec,
 } from "./nodespec";
 import { checkPins } from "./pins";
-import { absUid, cmp, cmpSeq, LinkMap, LinkSet, neg, sameLink, sortBy, sorted, type Link, type Uid } from "./py";
+import { absUid, cmp, cmpSeq, LinkMap, LinkSet, neg, sortBy, sorted, type Link, type Uid } from "./py";
 
 /** Het resultaat van een compilatie. */
 export interface Compiled {

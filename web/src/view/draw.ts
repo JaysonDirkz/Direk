@@ -7,7 +7,7 @@ import type { Hit, Point } from "../edit/state";
 import { C } from "./colors";
 import { isGrid, Nearby, limitsOf, numField, shownValue, tagRect, valueOf, type Box, type Part, type Pin, type Rect, type Scene, type Wire } from "./layout";
 import { along, bend, type Bend, Drawing, FONT, hits, paintTile, SMALL, TILE } from "./paint";
-import { CHAR_W, FONT_PX, numDigit, numText, TEXT_PAD } from "./text";
+import { CHAR_W, FONT_PX, numDigit, numText } from "./text";
 import type { Answer, Ask } from "./tileworker";
 
 const ASKED_MAX = 3;                                   // zoveel tegels tegelijk aangevraagd: na zoomen is er dan weinig voor niets getekend

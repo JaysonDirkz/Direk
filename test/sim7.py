@@ -140,10 +140,6 @@ class Harness7:
         self.p.wait(timeout=5)
 
 
-def _fl(x):
-    return math.floor(x)
-
-
 def _ib(x):
     x = max(-1e9, min(1e9, x))
     return int(math.floor(x))
