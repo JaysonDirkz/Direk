@@ -155,13 +155,14 @@ async function main(page: string, script: string, shots?: string) {
     const own = async () => (JSON.parse(await js<string>("direk.patchText()")) as { board: string }).board, star = () => js<boolean>("document.getElementById('path').textContent.endsWith('*')");
     await open(JSON.stringify({ ...SINE, board: "dxc-mother" }), "mother.direk");
     check("een patch voor een Daisy speelt in de app, en houdt zijn bord", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await own()) === "dxc-mother" && !(await star()), [await own(), await status()]);
+    const onBoard = (v: string) => `!direk.pc && direk.patchText().includes('"board": "${v}"')`;      // (de verbinding is net iets eerder weg dan het oude bord)
     await js("fake.plugged = false");
     await board("seed");
-    check("een ander bord kiezen verandert hem wel", (await until("!direk.pc")) && (await own()) === "seed" && (await star()), [await own(), await status()]);
+    check("een ander bord kiezen verandert hem wel", (await until(onBoard("seed"))) && (await star()), [await own(), await status()]);
     await board("pc");
     check("In app kiezen niet", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await own()) === "seed", [await own(), await status()]);
     await board("dxc-mother");
-    check("terug naar zijn eigen bord: niets om op te slaan", (await until("!direk.pc")) && (await own()) === "dxc-mother" && !(await star()), [await own(), await status()]);
+    check("terug naar zijn eigen bord: niets om op te slaan", (await until(onBoard("dxc-mother"))) && !(await star()), [await own(), await status()]);
     await board("pc");
     check("nog niets om op te slaan", (await until("direk.pc && direk.session.live && !direk.session.busy")) && !(await star()), await status());
     await js("direk.choose('file_new')");
