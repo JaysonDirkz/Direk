@@ -20,15 +20,22 @@ boxen die na NaN of oneindig stil of kapot blijven, en de USB-audiopakketten van
 Hoe een target in de app past staat in `DESIGN.md` ("Targets in de app"). Voorgestelde volgorde:
 - [ ] **Plug-in.** Eerst een proef: stereo audio en MIDI, te kiezen onder Connect, live te patchen over een netwerkverbinding op de eigen pc. Daarna automatisering van knoppen en de patch
       bewaren in het project van de DAW. Vraag: welke DAW? Bitwig en Reaper laden CLAP, Ableton alleen VST3.
-- [ ] **Andere Daisy-borden:** Patch, Patch SM, Pod, Field. Per bord een `board.json` en de knoppen en schermpjes. Een bord om op te testen is nodig.
-- [ ] **Bela / Bela Gem**, over het netwerk (dezelfde soort verbinding als de plug-in).
-- [ ] **Raspberry Pi** zonder scherm: kan waarschijnlijk veel met Bela delen.
-- [ ] **Teensy 4.1.**
-- [ ] **ESP32-S3 of RP2350:** minder rekenkracht, voor kleine patches en MIDI- of CV-apparaatjes.
+- [ ] **De overige Daisy-borden:** Patch, Patch SM, Pod, Field, Petal, Versio. Per bord een `board.json` en de knoppen en schermpjes. Een bord om op te testen is nodig.
+- [ ] **Bela:** de Bela Gem (Stereo en Multi) en de oude Bela's (Bela en Bela Mini), over het netwerk (dezelfde soort verbinding als de plug-in).
+- [ ] **Raspberry Pi**, zonder scherm, alle oude en nieuwe borden: kan waarschijnlijk veel met Bela delen. De oudste (Pi 1, Zero) hebben een trage kern, dus daar passen kleinere patches.
+- [ ] **Raspberry Pi Pico 1 en 2.** De Pico 2 (RP2350) rekent met kommagetallen in hardware. De Pico 1 (RP2040) kan dat niet en wordt dus veel trager: eerst meten wat erop past.
+- [ ] **ESP32:** beginnen met een DevKitC. Vraag: welke, of allemaal? De gewone ESP32 en de S3 rekenen met kommagetallen in hardware, de S2, C3 en C6 niet.
+- [ ] **Teensy:** beginnen met de 4.1 en 4.0; oudere daarna bekijken.
 - [ ] **Tablet of telefoon** met dezelfde pagina: uitzoeken wat er werkt. Op een iPad waarschijnlijk geen MIDI.
 - [ ] **192 kHz op een Seed3**, zodra er een is om op te testen.
 
+## Verbinden zonder kabel
+- [ ] **Wifi en bluetooth:** elke target die het heeft (ESP32, Raspberry Pi, Pico W) moet je ook zo met de editor kunnen verbinden. Uitzoeken: een pagina op `https` mag meestal geen gewone,
+      onbeveiligde verbinding maken met een apparaat in je netwerk. Bluetooth kan in Chrome alleen met de zuinige soort (BLE); nagaan of dat snel genoeg is voor de waarden op de draden.
+
 ## Taal en compiler
+- [ ] **Knop Optimize in de editor.** Hoort bij de slimmere compiler hieronder. Vraag: wat doet hij? Zelf de patch lichter maken met dezelfde klank, of voorstellen laten zien die je per stuk
+      aanneemt (ook die de klank iets veranderen, zoals een deel per blok laten rekenen)?
 - [ ] **Slimmere compiler**, met per sample exact dezelfde uitkomst: vaste sommen vooraf uitrekenen, dubbel werk samenvoegen, losse boxen weglaten, instructies samenvoegen, niet-gekozen ingangen
       zonder toestand overslaan. Elke stap apart meten op de Daisy. Alles achter een audio-ingang blijft per sample, en waarden van losse boxen blijven zichtbaar in de editor.
 - [ ] **`[switch]`:** een box met meerdere takken waarvan er steeds een rekent, gekozen met een nummer of met voorwaarden. Bouwt voort op `if`. Eerst een proef met alleen het rekenwerk.
