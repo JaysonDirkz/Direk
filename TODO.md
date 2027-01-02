@@ -2,8 +2,7 @@
 
 Stand 2027-01-02. Wat klaar is gaat eruit. Keuzes waar "vraag" bij staat zijn aan de gebruiker.
 
-Niet hier, want daar wordt in andere sessies aan gewerkt: de fouten in `dsy.varshape` en `dsy.oscbank` (PR 20), geluid automatisch testen (PR 21),
-boxen die na NaN of oneindig stil of kapot blijven, en de USB-audiopakketten van 1 ms die op de nieuwe Daisy wegvallen.
+Niet hier, want daar wordt in een andere sessie aan gewerkt: boxen die na NaN of oneindig stil of kapot blijven (branch `jayclaude/nan-proef`).
 
 ## Klein
 - [ ] **In app met echte apparaten proberen:** MIDI in en uit, een audio-interface lostrekken of uitzetten tijdens het spelen, en heen en weer wisselen tussen In app en een echte Daisy.
@@ -15,6 +14,16 @@ boxen die na NaN of oneindig stil of kapot blijven, en de USB-audiopakketten van
 - [ ] **USB-audio 8x0 op Windows:** kanaal 7 en 8 krijgen kanaal 1 en 2 erbij gemengd (0,707 keer) op een directe USB-poort. Het ligt niet aan een bepaalde firmwareversie.
 - [ ] **Nieuwe Daisy inrichten** (BOOT en RESET, via WebUSB): nagaan of dit al op een echte, lege Daisy is geprobeerd, en het anders doen.
 - [ ] **Wankele test:** "geinstalleerd: de knop is weg, met een melding" in `web/test/pagesite.ts` mislukte een keer op main en hield toen de website tegen.
+
+## Fouten in de kern
+Elke fout eerst met een test die zonder het herstel faalt. Uitgangspunt voor die tests: `C:\dev\direk-controleprogrammas.zip` (voor Linux en clang; `EngineFix.cpp` daarin is een oude kopie).
+- [ ] **`midi.sysexoutbuf ... change`** (`core/Engine.cpp`): "verandering" vergelijkt de hele bufferhelft, maar er wordt minder gekopieerd als die langer is dan 254 elementen.
+- [ ] **`midi.keys`** (`core/Engine.cpp`): het aantal toetsen komt ongecontroleerd uit de toestand. Staat daar iets boven 32, dan leest en schrijft de box buiten zijn eigen cellen.
+- [ ] **`hasReader`** (`core/Engine.cpp`): leest `DIREK_ILEN` buiten de tabel als er verderop in de bytecode een ongeldige opdracht staat.
+- [ ] **`dsy.harmosc`** (DaisySP-fork): een sterkte die heel langzaam verloopt (30 s naar 0) blijft op vol niveau. Alleen in onze fork.
+      Bij een langzaam oplopende `freq` klopt het niveau ook niet; dat zit ook in de gewone DaisySP.
+- [ ] **Onderbroken overdracht:** `patching_` blijft staan als een patchwissel halverwege stopt. Vraagt een protocolwijziging, dus als laatste.
+- [ ] **NaN en oneindig tonen in de editor:** een rode draad, de box die de bron is, en een melding onderin.
 
 ## Nieuwe targets
 Hoe een target in de app past staat in `DESIGN.md` ("Targets in de app"). Voorgestelde volgorde:
