@@ -323,3 +323,24 @@ Met CRS blijft de afwijking onder 0,03%. `seed` 8 en 9 zijn gebouwd, niet op een
   | 09 Effecten | 337,5 | 335 | 336 | | |
 
   De patch van de gebruiker liep over de bouwen van deze proef uiteen van 558 tot 607,5 us, zonder verband met de controle; de oorzaak is niet uitgezocht.
+
+- **Ook `acc` en de DaisySP-boxen (2027-01-02, met de eigen lus voor `osc`):** foute ingangen van een DaisySP-box tellen als 0; `acc` blijft staan. Op de branch `jayclaude/nan-boxen` is fout: NaN en
+  oneindig. Op `jayclaude/nan-boxen-grens` ook alles vanaf 2^24 (16,7 miljoen), want een lus die ontploft komt daar eerst langs; die heeft ook grenzen voor de `decay` van `snare` (-2), `semitones`
+  van `pitchshift` (72), `curve` van `adenv` (90) en een negatieve `freq` van `modal`, `stringvoice` en `resonator` (0). Gemeten met de tweede branch op `dxc-mother`, 48 kHz, blok 48,
+  `max_load_us`, mediaan van 4 STATS, `DIREK_GUARD` 0 tegen 1. SRAM 411948 en 413900 bytes. `acc` is niet los gemeten.
+
+  | patch | 0 | 1 |
+  |---|--:|--:|
+  | patch van de gebruiker (704 bytes) | 489 | 507 |
+  | 16x `osc`, vast | 238 | 241 |
+  | 16x `osc`, `freq` per sample | 333,5 | 346,5 |
+  | 16x `dcblock` | 95 | 103 |
+  | 16x `onepole` | 168 | 179 |
+  | 16x `svf` | 263 | 275 |
+  | 16x `svf`, `freq` per sample | 453 | 467,5 |
+  | 16x `snare`, vast | 715 | 724,5 |
+  | 06 Polyphony | 471 | 475,5 |
+  | 09 Effects | 334 | 344,5 |
+  | 11 Sampler | 241 | 253 |
+
+  De andere voorbeelden: -0,5 tot +5 us. Zonder controle mislukken 36 van de 50 boxen in `test_bad_recover` (met alleen NaN en oneindig); met controle geen.
