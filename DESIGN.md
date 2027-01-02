@@ -430,6 +430,10 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
 - **Opnieuw sturen:** noemt STATS (1x per seconde) een andere programmalengte dan de editor stuurde, dan is de MCU herstart of ging er een
   frame verloren, en stuurt de editor RESET en alles opnieuw. Pas bij twee keer op rij sinds de laatste wijziging: een enkele STATS kan van
   vlak voor die wijziging zijn, en een onnodige RESET zet alle toestand terug (een sequencer begint dan hoorbaar opnieuw).
+- **Onderbroken overdracht:** `PING` is het begin van een verbinding. Stonden er nog stukken van een programma zonder `PROG_COMMIT`, dan gooit de MCU ze dan weg,
+  samen met een `SAVE` die erop wachtte: de editor stuurt daarna alleen de verschillen met het programma dat draait. Kwam er een bericht beschadigd binnen, dan weigert
+  de MCU de eerstvolgende `PROG_COMMIT` (`BAD_CRC`), want er mist misschien een stuk en ook een mengsel kan geldig zijn. `RESET`, `PING` en het opnieuw uitlezen heffen dat op.
+  Geen nieuwe protocolversie: de berichten zijn gelijk, en een bewaarde patch blijft zo geldig. Stuur `PING` dus niet midden in een overdracht.
 - **Versie:** verhoog `protocol_version` bij **elke** wijziging aan berichten, bytecode, PONG/STATS of het opslagbeeld, en beschrijf het in de
   versiegeschiedenis in `README.md` (sectie Protocol). Editor en firmware moeten dezelfde versie hebben; een opgeslagen beeld van een
   andere versie wordt bij het opstarten geweigerd.

@@ -322,7 +322,8 @@ class Engine {
   volatile uint8_t events_ = 2;
   bool evRun_ = true;
   uint8_t evProg_ = 0;
-  bool patching_ = false;
+  bool patching_ = false;                  // er zijn stukken van een nieuw programma binnen, de PROG_COMMIT nog niet
+  bool lost_ = false;                      // er kwam een bericht beschadigd binnen: misschien een stuk van het programma (zie cmdProgCommit)
   uint16_t watch_ = 0;
   uint8_t* meta_;                          // DIREK_META_BYTES; pas bruikbaar na init() (SDRAM)
   bool metaInit_ = false;                  // init() wist meta_ alleen de eerste keer
