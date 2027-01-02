@@ -1261,6 +1261,10 @@ def test_oscbank_pitch():
 BAD = [math.inf, -math.inf, math.nan, 1e38, -1e38, 2.0 ** 24, -2.0 ** 24, 1e7, -48000.0]
 
 
+# Boxen met ruis of toeval: die delen een toevalsgenerator, dus twee keer hetzelfde spelen geeft nooit hetzelfde
+NOISY = ("clockednoise dust particle drip fractal smoothrand maytrig snare synthbd synthsd hihat hihat.ring modal stringvoice pitchshift").split()
+
+
 def run_single(h, x):
     """x = per adc-kanaal evenveel samples. Rekent ze een voor een, zes per heen-en-weer met het testprogramma (los duurt het veel te lang)."""
     a, b = [], []
@@ -1305,13 +1309,13 @@ def test_bad_recover(h):
                 h.adc(j, b[j])
             y = h.run(48)
             block.append((y[0], y[1]))
-        noise = spec["name"] in ("dsy.clockednoise", "dsy.dust", "dsy.particle", "dsy.drip")      # een toevalsgenerator voor alle boxen: nooit twee keer gelijk
+        noise = spec["name"][4:] in NOISY
         same = noise or all(eq(p[q], b[q]) for p, b in zip(one, block) for q in (0, 1))
         for j, d in enumerate(good):
             h.adc(j, [d])
         for _ in range(10):
             end = h.run(960)
-        ok(f"{spec['name']}: foute ingangen, blok == per sample en daarna hersteld", same and finite(end[0] + end[1]) and not h.errors(), str((same, end[0][-1], h.errors())))
+        fork_ok(f"{spec['name']}: foute ingangen, blok == per sample en daarna hersteld", same and finite(end[0] + end[1]) and not h.errors(), str((same, end[0][-1], h.errors())))
 
 
 def test_osc_moving(h):
