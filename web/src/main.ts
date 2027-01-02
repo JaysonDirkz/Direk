@@ -35,6 +35,9 @@ let name = NEW;
 let own = false;                                       // zelf geopend of nieuw gemaakt: gaat alleen met de knop naar de Daisy
 let mine = false;                                      // staat op de Daisy door de knop: wat hier staat is de goede versie
 let saved: [mark: unknown, settings: string] = [null, ""];     // de stand van ongedaan maken, en de instellingen met het bord, toen hij het laatst opgeslagen was
+let home: string | null = null;                        // In app: het echte bord waar de patch voor is (null: hij is in de app gemaakt)
+/** Het bord dat in het bestand komt: spelen in de app maakt van een patch voor een Daisy geen andere patch. */
+const patchBoard = () => (BOARD.id === "pc" && home) || BOARD.id;
 const project = new Project();
 cv.files = project;
 let views: [number, number, number][] = [];            // hoe je in de patches daarboven keek
@@ -72,10 +75,10 @@ const session = new Session(() => link, {
   },
   edited: () => cv.edited || mine,
   board(b) {
-    const was = BOARD;
+    const was = patchBoard();
     useBoard(b);
     $("aan").textContent = BOARD.name;
-    if (!pc && b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${was.name}): that board is connected`);
+    if (!pc && b.id !== was && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${boardOf(was)?.name ?? was}): that board is connected`);
   },
   problem(e) {
     hand.bad = new Set(e ? cv.scene().boxes.filter((b) => b.fid === (e.innerUid ?? e.uid) || (!cv.path.length && b.uid === e.uid)).map((b) => b.uid) : []);
@@ -204,7 +207,7 @@ function show(g: Graph, file: string) {
 }
 const shape = (g: Graph): string => [...g.nodes].map(([u, n]) => `${u}:${n.type}${n.sub ? `(${shape(n.sub)})` : ""}`).join();
 let fresh = false;                                     // net van de Daisy gelezen: zijn instellingen komen nog
-const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings, board: BOARD.id })];
+const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings, board: patchBoard() })];
 function markSaved() { saved = stand(); fresh = false; }
 const unsaved = () => stand().some((v, k) => v !== saved[k]);
 
@@ -213,6 +216,7 @@ function useBoard(b: Board, picked = false) {
   if (boardOf(b.id)) remember("bord", b.id);
   if (JSON.stringify(b) === JSON.stringify(BOARD)) return;
   const clean = !unsaved();
+  if (b.id === "pc" && BOARD.id !== "pc") home = cv.root.nodes.size ? BOARD.id : null;
   setBoard(b);
   if (clean && !(picked && cv.root.nodes.size)) saved = stand();
   cv.relayout();
@@ -514,9 +518,10 @@ function openText(text: string, file: string) {
   const data = loads(text), g = Graph.fromDict(data), settings: Settings = Object.fromEntries(SETTINGS.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
   const want = data.board, known = boardOf(want);
   let note = "";
-  if (want && want !== BOARD.id) {                     // een aangesloten apparaat bepaalt het bord, anders het bestand
+  home = want ?? null;
+  if (want && want !== BOARD.id && !playsHere()) {     // een aangesloten apparaat bepaalt het bord, en koos je In app dan blijft dat; anders het bestand
     if (known && !session.can) { setBoard(known); remember("bord", known.id); }
-    else if (!pc) note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
+    else note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
   }
   own = true;
   show(g, file);
@@ -550,7 +555,7 @@ function download(text: string) {
   Object.assign(document.createElement("a"), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const patchText = () => dumps({ ...cv.root.toDict(), board: BOARD.id, ...session.settings });
+const patchText = () => dumps({ ...cv.root.toDict(), board: patchBoard(), ...session.settings });
 
 let folder: { dir: DirHandle; files: FileHandle[] } | null = null;       // een map met meer patches: de keuze staat open
 async function openFolder(dir: DirHandle) {
@@ -621,6 +626,7 @@ async function files(what: string) {
   if (!mayLose()) return;
   if (what === "file_new") {
     own = true;
+    home = null;
     project.loose();
     show(new Graph(), NEW);
     session.open(cv.root, {});

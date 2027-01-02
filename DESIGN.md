@@ -406,7 +406,7 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   `web/src/pc/port.ts` doet zich voor als een seriele poort: het protocol, en dus de rest van de editor, is hetzelfde als bij een Daisy.
   - Het worklet komt uit een `data:`-adres: uit een blob laadt Chrome hem niet als de pagina een los bestand is.
   - De samplerate is die van de patch: de browser rekent om naar de geluidskaart. Een andere samplerate vraagt een nieuwe audiodraad; die krijgt het hele geheugen van de vorige mee en speelt verder. Een blok van de patch past niet altijd in de 128 samples van de browser; het geluid komt daarom een blok later.
-  - Geen SAVE (het bord noemt `save` niet in `features`): de patch bewaar je als bestand. Bij verbinden speelt meteen wat op het scherm staat.
+  - Geen SAVE (het bord noemt `save` niet in `features`): de patch bewaar je als bestand, met het bord waar hij voor was (`patchBoard` in `main.ts`); alleen een patch die in de app gemaakt is krijgt `pc`. Koos je In app, dan verandert een bestand openen dat niet. Bij verbinden speelt meteen wat op het scherm staat.
   - De browser geeft op de audiodraad alleen hele milliseconden; cpu is dus een gemiddelde, en overbelasting (`OVERLOAD`) is er niet.
   - WebAssembly kan heel kleine getallen (denormals) niet afronden naar 0 zoals de Daisy. Na lang uitklinken kost een patch met feedback daardoor 3 tot 7 keer zoveel, gemeten: hooguit 9 %.
   - MIDI en de microfoon vraagt de pagina pas aan als de patch ze gebruikt (`pcUses()` in `main.ts`), want de browser vraagt de gebruiker dan om toestemming. De apparaten kies je in het venster Device; in- en

@@ -7,8 +7,6 @@ Niet hier, want daar wordt in een andere sessie aan gewerkt: boxen die na NaN of
 ## Klein
 - [ ] **In app met echte apparaten proberen:** MIDI in en uit, een audio-interface lostrekken of uitzetten tijdens het spelen, en heen en weer wisselen tussen In app en een echte Daisy.
       Getest is het met nagemaakte MIDI-poorten, een nagemaakte Daisy, en wisselen tussen twee echte interfaces met een stille patch.
-- [ ] **Het bord van een patch die je in de app bewaart:** In app is intern het bord `pc`, en dat komt dan in het bestand. Een patch voor de DXC Mother is daarna geen DXC Mother-patch meer.
-      Vraag: moet het bestand zijn eigen bord houden?
 - [ ] **USB-audio 8x0 op Windows:** kanaal 7 en 8 krijgen kanaal 1 en 2 erbij gemengd (0,707 keer) op een directe USB-poort. Het ligt niet aan een bepaalde firmwareversie.
 - [ ] **Nieuwe Daisy inrichten** (BOOT en RESET, via WebUSB): nagaan of dit al op een echte, lege Daisy is geprobeerd, en het anders doen.
 

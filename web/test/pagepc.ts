@@ -151,6 +151,22 @@ async function main(page: string, script: string, shots?: string) {
     await board("pc");
     check("In app kiezen: hij speelt, zonder Connect", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await shown()) === "In app", await status());
 
+    // ---- het bord in het bestand ----
+    const own = async () => (JSON.parse(await js<string>("direk.patchText()")) as { board: string }).board, star = () => js<boolean>("document.getElementById('path').textContent.endsWith('*')");
+    await open(JSON.stringify({ ...SINE, board: "dxc-mother" }), "mother.direk");
+    check("een patch voor een Daisy speelt in de app, en houdt zijn bord", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await own()) === "dxc-mother" && !(await star()), [await own(), await status()]);
+    await js("fake.plugged = false");
+    await board("seed");
+    check("een ander bord kiezen verandert hem wel", (await until("!direk.pc")) && (await own()) === "seed" && (await star()), [await own(), await status()]);
+    await board("pc");
+    check("In app kiezen niet", (await until("direk.pc && direk.session.live && !direk.session.busy")) && (await own()) === "seed", [await own(), await status()]);
+    await board("dxc-mother");
+    check("terug naar zijn eigen bord: niets om op te slaan", (await until("!direk.pc")) && (await own()) === "dxc-mother" && !(await star()), [await own(), await status()]);
+    await board("pc");
+    check("nog niets om op te slaan", (await until("direk.pc && direk.session.live && !direk.session.busy")) && !(await star()), await status());
+    await js("direk.choose('file_new')");
+    check("een nieuwe patch in de app is voor de app", (await until("direk.cv.root.nodes.size === 0")) && (await own()) === "pc", await own());
+
     // ---- de volgende keer ----
     await js("onbeforeunload = null, direk.cv.edited, window.oud = 1, direk.openText('{\"format\": \"direk\", \"version\": 7, \"nodes\": [], \"wires\": []}', 'leeg.direk')");
     await until("direk.session.live && !direk.session.busy");
@@ -161,7 +177,7 @@ async function main(page: string, script: string, shots?: string) {
     check("opnieuw geopend: wacht op een klik, en pakt de Daisy niet", !(await js("direk.link.connected")), await status());
     await click(700, 500);
     check("de eerste klik is genoeg", await until("direk.pc && direk.session.ready"), await status());
-    await open(JSON.stringify(SINE), "toon.direk");
+    await open(JSON.stringify({ ...SINE, board: "dxc-mother" }), "toon.direk");
     await until("direk.session.live");
     [peak, hz] = await hear();
     check("en een geopende patch klinkt", Math.abs(peak - 0.25) < 0.01 && Math.abs(hz - 440) < 8, [peak, hz]);
