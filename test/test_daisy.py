@@ -574,6 +574,18 @@ def test_sysex():
     h.adc(0, [1]); h.run(1); h.cmd("SXOUT")
     ok("... en gaat na het leeghalen alsnog (een keer)", len(h.sysex_out) == 1, str(len(h.sysex_out)))
     h.close()
+    # verandering met een bericht langer dan er in past (254 bytes): wat er niet in gaat telt ook niet als verandering
+    g = Graph()
+    g.add_node("buffer", ["lang", 600.0])
+    for i, src in ((10, g.add_node("adc", [0])), (280, g.add_node("const", [5.0]))):
+        w = g.add_node("write", ["lang"]); g.connect(g.add_node("const", [float(i)]), w, 0); g.connect(src, w, 1)
+    g.connect(g.add_node("const", [1.0]), g.add_node("midi.sysexoutbuf", ["lang", "change"]), 0)
+    h, dev, c = setup(g)
+    sent = []
+    for x in (1, 1, 1, 2, 2, 2):
+        h.sysex_out.clear(); h.adc(0, [x]); h.run(48); h.run(48); h.cmd("SXOUT"); sent.append([(len(m), m[11]) for m in h.sysex_out])
+    ok("sysexoutbuf verandering, helft van 300 elementen: alleen versturen als er iets verandert", sent[1:] == [[], [], [(256, 2)], [], []] and sent[0][-1] == (256, 1) and not h.errors(), str(sent))
+    h.close()
     # midi.sysexout: tekst, vaste byte en twee ingangen; versturen bij het laden en als een ingang verandert
     g = Graph()
     sx = g.add_node("midi.sysexout", ["ab", None, 65.0, None])
@@ -871,6 +883,22 @@ def test_midi_note():
     ok("adopt: zelfde programma", dev3.compile(g3, dry=True).program == c.program
        and sorted(TYPES[n["type"]]["name"] for n in g3.nodes.values() if TYPES[n["type"]]["name"].startswith("midi.")) == ["midi.keys", "midi.note", "midi.note"])
     h.close()
+    # een onzinnig aantal toetsen in de toestand: de box blijft binnen zijn eigen cellen
+    for n in (33.0, 1000.0, 1e30, -5.0, math.nan, math.inf):
+        g = Graph()
+        mn = g.add_node("midi.note", [1.0]); mk = g.add_node("midi.keys")
+        for k in range(3):
+            g.connect(mn, mk, k, k); g.connect(mk, g.add_node("dac", [float(k)]), 0, k)
+        h, dev, c = setup(g)
+        pc = next(p for p in c.offsets if TYPES[c.program[p]]["name"] == "midi.keys")
+        st = struct.unpack_from("<H", c.program, pc + 4)[0]
+        h.send(proto.msg_mem_write(st, [n]))
+        before = h.cells[st + 34:]
+        h.cmd("MIDIRAW 903c64"); h.run(1)
+        o = [x[0] for x in h.run(1)][:3]
+        ok(f"midi.keys met {n} toetsen in de toestand: de nieuwe toets telt, de cellen erachter blijven", o[:2] == [1.0, 60.0] and close(o[2], 100 / 127) and 1 <= h.cells[st] <= 32 and h.cells[st + 34:] == before,
+           str((o, h.cells[st])))
+        h.close()
 
 
 def test_midi():
@@ -3045,6 +3073,9 @@ def test_block_core():
     bad(bytes([op["+"]]) + u16(11) + bytes([0x81]) + u16(ONE) + u16(ONE), 0, "eiland schrijft een tijdelijke buffer (alleen tmp.put mag dat): BAD_ADDR")
     bad(bytes([op["tmp.put"]]) + u16(11) + bytes([0xFF]) + u16(11), 0, "tmp.put zonder buffer: BAD_ADDR")
     bad(bytes([op["tmp.get"]]) + u16(11) + bytes([0xFF]) + u16(ONE), 0, "tmp.get leest een cel: BAD_ADDR")
+    # zb.wr zoekt zijn zb.rd in het hele programma, dus ook voorbij wat al gecontroleerd is (het harnas stopt bij lezen buiten DIREK_ILEN)
+    zbwr = next(t for t in TYPES.values() if t["name"] == "zb.wr")
+    bad(bytes([zbwr["id"]]) + u16(11) + bytes([0x7F]) + u16(ONE) * len(zbwr["inputs"]) + bytes(3) + bytes([0xFF] * 4), 0, "zb.wr met een ongeldige opdracht erachter: BAD_ADDR")
 
 
 def test_block_rate():

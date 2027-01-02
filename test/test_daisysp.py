@@ -1250,6 +1250,30 @@ def test_osc_moving(h):
         ok(f"osc wave {wave}, bewegend: blok == per sample", res[0] == res[1] and max(map(abs, res[0])) > 0.1 and not h.errors(), str((res[0][:4], res[1][:4])))
 
 
+def test_harmosc_slow(h):
+    """harmosc: een sterkte of freq die per sample bijna niets verandert telt op den duur net zo goed (DaisySP slaat stapjes onder 1e-6 over)."""
+    def rms():
+        y = [v for _ in range(100) for v in h.run(48)[0]]
+        return math.sqrt(sum(v * v for v in y) / len(y))
+
+    def sweep(slot, args, lo, hi, step):
+        """De sterkte na een sweep van lo naar hi, en die van een net geladen box die meteen op hi staat."""
+        res = []
+        for start in (lo, hi):
+            g = Graph(); op = g.add_node("harmosc", args)
+            g.connect(g.add_node("adc", [0]), op, slot); g.connect(op, g.add_node("dac", [0]), 0)
+            load(h, g)
+            n = math.ceil(abs(hi - start) / step / 48) * 48
+            for b in range(0, n, 48):
+                h.adc(0, [start + (hi - start) * (b + k) / n for k in range(48)]); h.run(48)
+            h.adc(0, [hi]); h.run(48)
+            res.append(rms())
+        return res
+    for name, a, tol in (("sterkte 0.02 -> 0 in 0,8 s", sweep(2, [1000, 1], 0.02, 0.0, 5e-7), 1e-5), ("sterkte 0 -> 0.02 in 0,8 s", sweep(2, [1000, 1], 0.0, 0.02, 5e-7), 1e-5),
+                         ("freq 100 -> 2500 Hz in 1,2 s, harmonische 8", sweep(0, [None, 8], 100.0, 2500.0, 0.0417), 2e-3)):
+        ok(f"harmosc, {name}: eindigt even sterk als een box die daar begint", abs(a[0] - a[1]) < tol and not h.errors(), str((a, h.errors())))
+
+
 def main():
     if daisysp_dir() is None:
         print("DaisySP niet gevonden ($DAISYSP_DIR of third_party/DaisySP): alleen de test zonder DaisySP")
@@ -1257,7 +1281,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_osc_moving, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain):
+        for t in (test_every_node, test_osc_moving, test_harmosc_slow, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001

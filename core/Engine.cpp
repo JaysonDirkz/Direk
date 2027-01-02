@@ -481,7 +481,7 @@ void Engine::buildBufTable(uint8_t slot) {
 // Staat er in p[0..len) een instructie `rdOp` met pooladres a (zb.rd bij een zb.wr, delay.rd bij een delay.wr)?
 static bool hasReader(const uint8_t* p, size_t len, uint8_t rdOp, uint32_t a) {
   for (size_t rc = 0; rc < len; rc += DIREK_ILEN[p[rc]]) {
-    if (DIREK_ILEN[p[rc]] == 0) return false;
+    if (p[rc] >= DIREK_NTYPES || DIREK_ILEN[p[rc]] == 0) return false;   // verderop is nog niets gecontroleerd
     if (p[rc] == rdOp && rc + DIREK_ILEN[p[rc]] <= len && rd24(p + rc + immAt(rdOp)) == a) return true;
   }
   return false;
@@ -1704,7 +1704,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
       case DIREK_MIDI_KEYS: {                                 // ST(0): aantal ingedrukte toetsen, ST(1): laatste invoer + 1, ST(2..33): noot x 128 + vel, de laatste achteraan
         const int note = ccOf(IN(1)), vel = ccOf(IN(2) * 127.0f), on = IN(0) > 0.0f && vel > 0;
         const float in1 = (float)(((on << 14) | (note << 7) | vel) + 1);
-        int cnt = (int)ST(0);
+        int cnt = !(ST(0) > 0.0f) ? 0 : ST(0) < 32.0f ? (int)ST(0) : 32;   // wat er ook in de cel staat (ook NaN): binnen de eigen cellen
         if (ST(1) != in1) {
           ST(1) = in1;
           int k = 0;
@@ -1781,9 +1781,9 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
           // alleen bij de laatste sample van het stuk (per blok vergelijken is genoeg voor MIDI, en de compiler zet de writes
           // ervoor in blokken); ST(0): 1 na de eerste keer (de eerste keer altijd versturen)
           if (s + 1 == runN_ && v > 0.0f) {
-            const uint32_t n = b.size >> 1;
+            const uint32_t n = b.size >> 1, sent = n < kSysexMax - 2 ? n : (uint32_t)(kSysexMax - 2);   // zoveel verstuurt en kopieert pushSysex
             bool diff = ST(0) == 0.0f;
-            for (uint32_t k = 0; k < n && !diff; k++) diff = (float)sysexByte(b.mem[k]) != b.mem[n + k];
+            for (uint32_t k = 0; k < sent && !diff; k++) diff = (float)sysexByte(b.mem[k]) != b.mem[n + k];
             if (diff && pushSysex(b.mem, n, b.mem + n)) ST(0) = 1.0f;   // past het niet, dan het volgende blok opnieuw
           }
           break;

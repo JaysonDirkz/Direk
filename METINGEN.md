@@ -28,9 +28,9 @@ van toen, en wat nu geldt staat in `DESIGN.md`. Een nieuwe meting komt hierbij; 
   | `blockRun` (firmware 14) | 561..593 | 410636 |
   | eigen lus voor `osc` | 524..545 | 411004 |
   | eigen lus voor alle DaisySP-boxen | 529..540 | 422628 |
-  | eigen lus voor `osc`, met de sinus erin (gekozen, firmware 15) | 486..487 | 411532 |
+  | eigen lus voor `osc`, met de sinus erin (gekozen, firmware 16) | 486..487 | 411532 |
 
-  Firmware 14 tegen 15: 16x `osc` vast 283,5 -> 237, `freq` per sample 439 -> 333, `amp` per sample 414,5 -> 315. De voorbeelden: 8 us erbij (06) tot 6 us eraf (11). Het geluid is bit voor bit gelijk.
+  Firmware 14 tegen dezelfde code met deze lus: 16x `osc` vast 283,5 -> 237, `freq` per sample 439 -> 333, `amp` per sample 414,5 -> 315. De voorbeelden: 8 us erbij (06) tot 6 us eraf (11). Het geluid is bit voor bit gelijk.
 - **Herstel van `varshape` en `oscbank` (2027-01-01):** `dxc-mother` 11 tegen 12 op dezelfde Daisy, 48 kHz, blok 48, `max_load_us`: mediaan (laagste-hoogste) van 6 STATS,
   2 s na het laden. `oscbank` op 100 Hz terwijl een lfo `a1` beweegt: 12800 Hz met 11, 99,97 Hz met 12. `varshape` met om de seconde NaN op `syncfreq`: 12 loopt door en
   speelt ertussen weer 440 Hz; met 11 niet geprobeerd, want die loopt dan vast.

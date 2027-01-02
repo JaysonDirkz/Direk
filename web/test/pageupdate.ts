@@ -24,6 +24,25 @@ async function main(page: string, script: string, shots?: string) {
     await js(START);
     check("de pagina kent zijn firmware", (await js("direk.firmware.bundle.apps.map((a) => a.board + a.version + ' ' + a.size).join()")) === "proefbord2 71057,dxc-mother3 596");
 
+    // ---- een Daisy die de browser nog niet kent: verbinden vanuit het venster ----
+    const row = `[...document.querySelectorAll("#instellingen .versie")][1]`, near = "document.getElementById('connect').classList.contains('klaar')";
+    await js("ready.then(() => { fake.allowed = false; fake.plug(); })");
+    await click("settings");
+    check("onbekende Daisy: niet verbonden, met een knop", (await js(`${row}.firstChild.textContent`)) === "no device connected:" && (await js(seen("verbinddaisy"))), await js(`${row}.textContent`));
+    await shot("niet-verbonden");
+    await click("verbinddaisy");
+    check("de knop verbindt", (await until("direk.link.connected && direk.firmware.info")) && !(await js(seen("verbinddaisy"))) && (await js<string>(`${row}.firstChild.textContent`)).startsWith("version 1"), await js(`${row}.textContent`));
+    await until("direk.session.ready");
+    await click("leave");
+    await until("!direk.link.connected");
+    check("na Disconnect: hij zit er nog aan", (await until(near)) && (await until(`${row}.firstChild.textContent === "device found:"`)) && (await js(seen("verbinddaisy"))), await js(`${row}.textContent`));
+    await click("verbinddaisy");
+    await until("direk.link.connected && direk.session.ready");
+    await js("fake.unplug()");
+    await until("!direk.link.connected");
+    check("kabel eruit: geen Daisy", await until(`${row}.firstChild.textContent === "no device connected:"`), await js(`${row}.textContent`));
+    await click("settings");
+
     // ---- bijwerken met een patch die net veranderd is ----
     await js(`ready.then(() => { fake.prog.fill(0); fake.meta.fill(0); fake.plen = 0; direk.openText(${JSON.stringify(JSON.stringify(PATCH))}, "proef.direk"); fake.plug(); })`);
     await until("direk.session.ready");
