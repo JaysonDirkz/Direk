@@ -13,23 +13,6 @@ except ImportError:                     # de rest van de code blijft importeerba
     list_ports = None
 
 
-def list_port_names():
-    return [p.device for p in list_ports.comports()] if list_ports else []
-
-
-def list_port_labels():
-    """[(apparaatnaam, tekst voor de lijst)]; USB-poorten (zoals de Daisy) staan vooraan."""
-    if not list_ports:
-        return []
-    out = []
-    for p in list_ports.comports():
-        desc = (p.description or "").strip()
-        usb = p.vid is not None or "usb" in desc.lower()
-        out.append((0 if usb else 1, p.device, f"{p.device} - {desc}" if desc and desc != "n/a" else p.device))
-    out.sort(key=lambda t: (t[0], t[1]))
-    return [(dev, label) for _, dev, label in out]
-
-
 def port_ids():
     """{poort: (vid, pid, het deel van het serienummer dat van de chip is)}, van de poorten die dat hebben."""
     return {p.device: (p.vid, p.pid, p.serial_number[:12]) for p in (list_ports.comports() if list_ports else [])

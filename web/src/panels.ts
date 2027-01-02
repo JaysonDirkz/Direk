@@ -48,7 +48,7 @@ export interface Computer { can: boolean; on(): boolean; options(what: Pick): [s
 export class DaisyPanel extends Panel {
   private rows: (() => void)[] = [];
 
-  constructor(box: HTMLElement, from: HTMLElement, private session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement, connect?: { parts: HTMLElement[]; can: () => boolean }][], computer: Computer, more: Node[] = []) {
+  constructor(box: HTMLElement, from: HTMLElement, session: Session, pickBoard: (id: string) => void, onAutosave: (on: boolean) => void, versions: [label: string, title: string, text: () => string, install: () => HTMLElement, connect?: { parts: HTMLElement[]; can: () => boolean }][], computer: Computer, more: Node[] = []) {
     super(box, "Device", from, () => this.update());
     const now = () => ({ ...DEFAULTS, ...session.settings }), head = (t: string) => box.append(el("h3", { textContent: t }));
     const sorted = (all: number[]) => [...new Set(all)].sort((a, b) => a - b);

@@ -6,7 +6,7 @@ van de cel (vanaf 0). De functies van Canvas die over bediening gaan (widget, re
 from compiler import FLAT_BASE, LOOP_MUL, SYSTEM_CONSTS, TYPES, arg_value, grid_cell, grid_index, grid_place, grid_shape, grid_words, is_expr, is_level
 from nodespec import GraphError, is_stepped
 from patchpack import with_params
-from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, GRID_TITLE_CHAR_W, GRID_TITLE_H, PANEL_GAP, PANEL_KINDS, SQUARE, memo
+from canvas_base import _HITS, CELL_GAP, CELL_PAD, CELL_SIZE, GRID_TITLE_H, PANEL_GAP, PANEL_KINDS, SQUARE
 
 
 def squeeze(spans, gap=PANEL_GAP):
@@ -62,20 +62,10 @@ class CanvasPanel:
     def is_grid(self, p):
         return bool(self.kind_of(p).get("grid"))
 
-    def locate(self, full):
-        """Een pad vanaf de hoofdpatch -> (pad van de graph, nummer van de box of (matrix, cel))."""
-        g = self.root
-        for k, u in enumerate(full):
-            sub = g.nodes[u].get("sub") if k + 1 < len(full) else None
-            if sub is None:
-                return list(full[:k]), full[k] if k + 1 == len(full) else tuple(full[k:])
-            g = sub
-
     def full(self, p):
         """Pad vanaf de hoofdpatch van een box of onderdeel in de zichtbare graph."""
         return tuple(self.path) + (p if isinstance(p, tuple) else (p,))
 
-    @memo
     def fid(self, p):
         """Het nummer van een box (of onderdeel) van de zichtbare graph in de platte (gecompileerde) graph. In een loop: de eerste kopie."""
         full, base, g = self.full(p), None, self.root
@@ -89,7 +79,6 @@ class CanvasPanel:
             base = f * LOOP_MUL if TYPES[n["type"]]["kind"] == "loop" else f
             g = n["sub"]
 
-    @memo
     def env_of(self, p):
         """De parameters en loopvariabelen die bij box p gelden (naam -> getal); in een loop die van de eerste kopie."""
         env, g = dict(SYSTEM_CONSTS), self.root
@@ -131,12 +120,6 @@ class CanvasPanel:
         """Hoogte van de strook met de naam boven de cellen van een matrix (0 zonder naam)."""
         return GRID_TITLE_H if grid_words(node)[0] else 0
 
-    def grid_title(self, p):
-        """De naam van matrix p, ingekort tot wat er in de box past ("" zonder naam)."""
-        name = grid_words(self.node(p))[0] or ""
-        n = max(1, int((self.grid_layout(p)[0][0] - 2 * CELL_PAD + 2) / GRID_TITLE_CHAR_W))
-        return name if len(name) <= n else name[:n - 1] + "\u2026" if n > 1 else name[:1]
-
     def grid_layout(self, p):
         """((breedte, hoogte), [de rechthoek van elke cel binnen de box]) van een matrix. Knoppen en schakelaars blijven vierkant."""
         n, kind = self.node(p), self.grid_kind(p)
@@ -153,26 +136,6 @@ class CanvasPanel:
         at = [grid_place(n, k) for k in range(rows * cols)]
         return size, [(CELL_PAD + c * (cw + CELL_GAP), top + CELL_PAD + r * (ch + CELL_GAP), cw, ch) for r, c in at]
 
-    def grid_resize(self, uid, w, h):
-        """Maat van een matrix zetten; w of h None: die kant verandert niet (bij vierkante cellen volgt hij)."""
-        n, kind = self.graph.nodes[uid], self.grid_kind(uid)
-        rows, cols = grid_shape(n)
-        (_, _), (mw, mh) = CELL_SIZE[kind]
-        top = self.title_h(n)
-        h = None if h is None else h - top
-
-        def total(k, c):
-            return 2 * CELL_PAD + k * c + (k - 1) * CELL_GAP
-        if kind in SQUARE or kind == "knob":
-            s = max([mw] + [(t - 2 * CELL_PAD - (k - 1) * CELL_GAP) / k for t, k in ((w, cols), (h, rows)) if t is not None])
-            n["w"], n["h"] = total(cols, s), top + total(rows, s)
-            return
-        if w is not None:
-            n["w"] = max(total(cols, mw), w)
-        if h is not None:
-            n["h"] = top + max(total(rows, mh), h)
-
-    @memo
     def panel(self, p):
         """De bediening in box p: ((breedte, hoogte), [(pad, (x, y, w, h))]) of None als er niets te tonen is. Bij een matrix zijn dat
         de cellen, bij een subpatch de bedieningsboxen erin (ook die van subpatches daar weer in), op hun plek ten opzichte van elkaar
@@ -204,7 +167,6 @@ class CanvasPanel:
         items = [(q, (x + r[0], y + r[1], r[2], r[3])) for x, y, (_, _, sub) in zip(xs, ys, parts) for q, r in sub]
         return ((max(x + s[0] for x, (_, s, _) in zip(xs, parts)), max(y + s[1] for y, (_, s, _) in zip(ys, parts))), items)
 
-    @memo
     def items(self, uid):
         """De onderdelen van box uid met hun plek op het canvas: [(pad, (x, y, w, h))]."""
         inner = self.panel(uid)
@@ -228,7 +190,6 @@ class CanvasPanel:
         """Het pad van het onderdeel van box uid onder de muis, of None."""
         return next((p for p, (x, y, w, h) in reversed(self.items(uid)) if x <= px <= x + w and y <= py <= y + h), None)
 
-    @memo
     def is_level(self, p):
         """Een slider, knob of getalbox met een draad op zijn ingang: hij toont die waarde en is niet te bedienen. (De cellen van een
         matrix blijven altijd te bedienen: zijn ingangen veranderen er steeds maar een.)"""
@@ -265,4 +226,3 @@ class CanvasPanel:
                 row = []
             row.append((r, p))
         return [p for _, p in out + sorted(row, key=lambda x: x[0][0])]
-
