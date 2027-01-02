@@ -9,7 +9,7 @@ using namespace daisy;
 
 static DaisyDxcMother hw;
 // Verhoog de versie bij elke firmware die je uitgeeft: de app biedt alleen een hogere aan. Het bord moet gelijk blijven.
-static const direk::FirmwareId kFirmware = {DIREK_FIRMWARE_MAGIC, 14, DIREK_BOARD_ID};
+static const direk::FirmwareId kFirmware = {DIREK_FIRMWARE_MAGIC, 15, DIREK_BOARD_ID};
 
 // Audiokanaal 0..1 = codec van de Seed, 2..9 = DXC Mother
 struct App : direk::DaisyApp {
