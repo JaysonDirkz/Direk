@@ -408,6 +408,8 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   - WebAssembly kan heel kleine getallen (denormals) niet afronden naar 0 zoals de Daisy. Na lang uitklinken kost een patch met feedback daardoor 3 tot 7 keer zoveel, gemeten: hooguit 9 %.
   - MIDI en de microfoon vraagt de pagina pas aan als de patch ze gebruikt (`pcUses()` in `main.ts`), want de browser vraagt de gebruiker dan om toestemming. De apparaten kies je in het venster Device; in- en
     uitgang mogen verschillen, maar hebben dan elk hun eigen klok en de browser vangt dat op met wat extra vertraging.
+  - Van uitgang wisselen gaat een voor een: een tweede `setSinkId()` tijdens de eerste laat Chrome voorgoed gepauzeerd. `watch()` in `port.ts` ziet of de audioklok loopt; staat hij stil, dan
+    hervat hij, na 4 s gaat de kern met zijn hele geheugen verder op een nieuwe audiodraad, daarna op de standaarduitgang, en antwoordt ook de audiodraad niet, dan verbindt de app opnieuw.
 - **Targets in de app (`web/src/targets.ts`):** het menu Connect is een lijst, met per target een regel: naam, hoe je hem bereikt en `connect()`. Een target levert een verbinding op die zich als seriele poort
   gedraagt; welk bord eraan zit meldt het apparaat zelf (`BOARD`). Een nieuw bord met een bestaande verbinding heeft dus geen regel nodig, een nieuwe verbinding (netwerk, plug-in) wel.
   Wisselen kan altijd zonder eerst te verbreken; wat nog niet op de Daisy bewaard is gaat eerst. Is het bord `pc`, dan begint de app vanzelf bij de eerste klik of toets (eerder laat een browser geen geluid toe) en

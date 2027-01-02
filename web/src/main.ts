@@ -74,6 +74,7 @@ const session = new Session(() => link, {
   board(b) {
     const was = BOARD;
     useBoard(b);
+    $("aan").textContent = BOARD.name;
     if (b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${was.name}): that board is connected`);
   },
   problem(e) {
@@ -464,7 +465,7 @@ function showTip() {
 function online(on: boolean) {
   $("connect").hidden = on;
   $("aan").hidden = $("leave").hidden = !on;
-  $("aan").textContent = pc ? BOARDS.pc.name : session.can ? BOARD.name : "Connected";
+  $("aan").textContent = pc ? BOARDS.pc.name : "Connected";        // (een Daisy vertelt zo welk bord hij is)
 }
 const wasm = $("pcwasm").textContent!.trim();
 /** Kan en moet deze computer spelen? */
@@ -472,6 +473,7 @@ const playsHere = () => !!wasm && BOARD.id === "pc";
 let stopped = false;                                   // de gebruiker koos voor Verbreken
 let waiting = false;                                   // we waren verbonden en de gebruiker koos niet voor Verbreken
 function offline(why: string, known: boolean) {
+  if (pc?.broken && !stopped) setTimeout(() => void attempt(async () => { if (!link!.connected) await targets.find((t) => t.id === "pc")!.connect(); }), 300);
   pc = null;
   online(false);
   learn.stop();

@@ -26,7 +26,7 @@ const FAKE = `window.midiSent = []; window.midiAsked = []; window.midiPort = { i
   window.midiIn = (...d) => midiPort.onmidimessage?.({ data: Uint8Array.from(d) });`;
 
 async function main(page: string, script: string, shots?: string) {
-  const b = await Chrome.start(pathToFileURL(resolve(page)).href, FAKE + readFileSync(script, "utf8"), undefined, true, ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"]), js = b.js.bind(b), until = b.until.bind(b);
+  const b = await Chrome.start(pathToFileURL(resolve(page)).href, FAKE + readFileSync(script, "utf8"), undefined, true, ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--disable-audio-output"]), js = b.js.bind(b), until = (what: string, ms = 15000) => b.until(what, ms);
   const status = () => js<string>("document.getElementById('status').textContent"), seen = (id: string) => js<boolean>(`!document.getElementById("${id}").hidden`);
   const open = (text: string, name: string) => js(`direk.openText(${JSON.stringify(text)}, ${JSON.stringify(name)})`);
   const at = (id: string) => js<[number, number]>(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -35,7 +35,8 @@ async function main(page: string, script: string, shots?: string) {
   const hear = async () => {
     await until("!direk.session.busy && direk.pc.node && direk.pc.ctx.sampleRate === (direk.session.settings.samplerate ?? 48000)");
     await js("(() => { const { ctx, node } = direk.pc; if (window.aan === node) return; window.aan = node; window.oor = ctx.createAnalyser(); oor.fftSize = 8192; const s = ctx.createChannelSplitter(2); node.connect(s); s.connect(oor, 0); })()");
-    await new Promise((r) => setTimeout(r, 400));
+    await js("window.begin = direk.pc.ctx.currentTime");   // een geluidskaart heeft soms even nodig
+    await until("direk.pc.ctx.currentTime > begin + 0.1 + 8192 / direk.pc.ctx.sampleRate", 10000);
     return js<[number, number]>(`(() => { const a = window.oor, v = new Float32Array(8192); a.getFloatTimeDomainData(v); let up = 0; for (let i = 1; i < v.length; i++) up += v[i - 1] < 0 && v[i] >= 0;
       return [Math.max(...v.map(Math.abs)), (up * direk.pc.ctx.sampleRate) / v.length]; })()`);
   };
@@ -94,6 +95,7 @@ async function main(page: string, script: string, shots?: string) {
     await open(JSON.stringify(MIDI), "midi.direk");
     check("midi.note: MIDI staat aan, zonder sysex", (await until("midiPort.onmidimessage")) && (await js("midiAsked.join()")) === "false", await js("midiAsked.join()"));
     await until("direk.session.live && !direk.session.busy");
+    await new Promise((r) => setTimeout(r, 300));        // (bij het laden stuurt noteout een keer zijn beginstand)
     await js("midiSent.length = 0, midiIn(0x90, 81, 100)");
     [peak, hz] = await hear();
     check("noot 81 klinkt als 880 Hz", Math.abs(hz - 880) < 15, [peak, hz]);
@@ -104,6 +106,21 @@ async function main(page: string, script: string, shots?: string) {
     await js(`(() => { const s = ${row("MIDI out")}.querySelector("select"); s.value = "b"; s.onchange(); midiSent.length = 0; midiIn(0x80, 81, 0); midiIn(0x90, 69, 1); })()`);
     [, hz] = await hear();
     check("alleen naar de gekozen uitgang", /^b:\S+ b:\S+$/.test(await js("midiSent.join(' ')")) && Math.abs(hz - 440) < 10, [await js("midiSent.join(' ')"), hz]);
+    // ---- het geluid valt stil (een geluidskaart die weg is of blijft hangen) ----
+    await until("direk.session.live && !direk.session.busy");
+    await js("window.was = direk.pc.ctx, was.suspend()");
+    check("gepauzeerd: hij hervat", await until("was.state === 'running' && direk.pc.ctx === was"), await js("was.state"));
+    await js("was.resume = async () => {}, was.suspend()");
+    check("hervatten helpt niet: verder op een nieuwe audiodraad, met dezelfde kern", (await until("direk.pc.ctx !== was && direk.pc.ctx?.state === 'running' && direk.session.live", 15000)), await status());
+    [, hz] = await hear();
+    check("en de noot klinkt nog", Math.abs(hz - 440) < 10, hz);
+    await js("window.was = direk.pc.ctx, was.resume = async () => {}, direk.pc.node.port.postMessage = () => {}, was.suspend()");
+    check("ook de audiodraad zelf hangt: opnieuw verbinden, en de patch speelt", (await until("direk.pc && direk.pc.ctx !== was && direk.pc.ctx?.state === 'running' && direk.session.live && !direk.session.busy", 15000)), await status());
+    await js(`(() => { const s = (r, k) => { r.selectedIndex = k % r.options.length; r.onchange(); }, r = ${row("Audio out")}.querySelector("select"); for (let k = 0; k < 9; k++) setTimeout(s, 7 * k, r, k); })()`);
+    await new Promise((r) => setTimeout(r, 1000));
+    await js("window.toen = direk.pc.ctx.currentTime");
+    check("snel van uitgang wisselen: het geluid loopt door", await until("direk.pc.ctx.currentTime > toen + 0.3"), await status());
+
     // ---- wisselen zonder eerst te verbreken ----
     const menu = async (from: string, what: string) => {
       await click(...(await at(from)));
@@ -112,7 +129,7 @@ async function main(page: string, script: string, shots?: string) {
     const board = (v: string) => js(`(() => { const s = ${row("Board")}.querySelector("select"); s.value = "${v}"; s.onchange(); })()`), shown = () => js<string>("document.getElementById('aan').textContent");
     await js("fake.plugged = true");
     await menu("aan", "daisy");
-    check("van de computer naar de Daisy", (await until("direk.link.connected && !direk.pc && direk.session.ready")) && (await shown()) !== "This computer", [await shown(), await status()]);
+    check("van de computer naar de Daisy", (await until("direk.link.connected && !direk.pc && direk.session.ready")) && (await until("document.getElementById('aan').textContent === 'DXC Mother'")), [await shown(), await status()]);
     check("de patch op het scherm blijft", (await js("direk.cv.root.nodes.size")) === 5);
     await click(...(await at("aan")));
     check("het menu zegt waar je bent", (await js<string>("document.getElementById('menu').textContent")).startsWith("Daisyconnected"), await js("document.getElementById('menu').textContent"));

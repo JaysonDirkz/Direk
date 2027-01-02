@@ -4,16 +4,20 @@
 import { inflate } from "../firmware";
 import type { SerialPortLike } from "../link";
 
-/** Wat de audiodraad stuurt (worklet.ts): bytes voor de editor, MIDI naar buiten, een andere samplerate met het hele geheugen van de kern, een bericht dat te
+/** Wat de audiodraad stuurt (worklet.ts): bytes voor de editor, MIDI naar buiten, het hele geheugen van de kern om op een nieuwe draad
+ *  verder te gaan (een andere samplerate, of "move"), een bericht dat te
  *  laat kwam en opnieuw moet, of: dat was het laatste. */
 export type FromWorklet = { tx: Uint8Array } | { midi: Uint8Array } | { rate: number; memory: ArrayBuffer } | { again: ToWorklet } | "end";
-export type ToWorklet = { rx: Uint8Array } | { midi: Uint8Array } | "end";
+export type ToWorklet = { rx: Uint8Array } | { midi: Uint8Array } | "move" | "end";
 /** Gekozen apparaten: een id van de browser, "" is de standaard (MIDI: alle), "none" geen. */
 export interface Picks { audioIn: string; audioOut: string; midiIn: string; midiOut: string }
 export type Pick = keyof Picks;
 export const PICKS: Picks = { audioIn: "", audioOut: "", midiIn: "", midiOut: "" };
 export interface Uses { audio: boolean; midi: boolean; sysex: boolean }
-type Sink = AudioContext & { setSinkId?(id: string): Promise<void> };
+type Sink = AudioContext & { sinkId?: string; setSinkId?(id: string): Promise<void> };
+const WATCH_MS = 500, WAIT_MS = 4000;
+/** Een geluidskaart die niet antwoordt houdt de browser soms eindeloos op. */
+const limit = <T>(p: Promise<T>): Promise<T> => Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error("no answer")), WAIT_MS))]);
 
 export class PcPort implements SerialPortLike {
   readable: ReadableStream<Uint8Array> | null = null;
@@ -27,6 +31,8 @@ export class PcPort implements SerialPortLike {
   private mic: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private midi: MIDIAccess | null = null;
+  /** Het geluid stopte en was niet te redden: opnieuw verbinden helpt. */
+  broken = false;
   private asked = new Set<string>();                   // wat al gevraagd is: een nee blijft een nee tot je opnieuw verbindt
 
   /** changed: er is iets bijgekomen om uit te kiezen. */
@@ -38,7 +44,8 @@ export class PcPort implements SerialPortLike {
       this.readable = new ReadableStream<Uint8Array>({ start: (c) => { this.out = c; } });
       this.writable = new WritableStream<Uint8Array>({ write: (rx) => this.send({ rx }) });
       await this.start(48000);
-      navigator.mediaDevices?.addEventListener("devicechange", this.changed);
+      navigator.mediaDevices?.addEventListener("devicechange", this.plugged);
+      this.timer = window.setInterval(() => this.watch(), WATCH_MS);
     } catch (e) {
       await this.close();
       throw e;
@@ -56,8 +63,47 @@ export class PcPort implements SerialPortLike {
     node.connect(ctx.destination);
     await this.sink();
     this.plug();
-    await ctx.resume();
+    await limit(ctx.resume()).catch(() => {});         // (lukt het niet, dan ziet watch() dat)
   }
+
+  // ---- blijft het geluid lopen? -------------------------------------------------------------------------------------------------
+  private timer = 0;
+  private time = -1;                                   // zo ver was de klok van het geluid
+  private still = 0;                                   // zoveel keer stond hij stil
+  private tries = 0;
+  private avoid: string | null = null;                 // deze uitgang geeft geen klok: de standaard, tot er weer een gekozen wordt
+  /** Een geluidskaart (bluetooth) mag er 6 s over doen om te beginnen.
+   *  Na het wisselen of losraken van een geluidskaart kan de browser het geluid gepauzeerd laten, en dan antwoordt de kern ook niet meer. Eerst
+   *  hervatten, daarna verder op een nieuwe audiodraad. */
+  private watch() {
+    const { ctx, node } = this;
+    if (!ctx || !node || this.held || this.sinking || navigator.userActivation?.hasBeenActive === false) { this.still = 0; return; }
+    if (ctx.currentTime !== this.time) {
+      this.time = ctx.currentTime;
+      if (!this.still && this.tries) this.tries = 0;
+      this.still = 0;
+      return;
+    }
+    if (++this.still < (ctx.currentTime ? 8 : 12)) return void (this.still > 1 && ctx.resume().catch(() => {}));
+    this.still = 0;
+    if (++this.tries === 1) this.say("the audio stopped: starting it again");
+    else if (this.picks.audioOut && this.avoid !== this.picks.audioOut) {
+      this.avoid = this.picks.audioOut;
+      this.say("the chosen audio output does not run: using the default", true);
+    }
+    node.port.postMessage("move" satisfies ToWorklet);
+    setTimeout(() => {                                 // de draad zelf antwoordt ook niet
+      if (this.node !== node || this.held) return;
+      this.broken = true;
+      this.out?.error(new Error("the audio stopped"));
+    }, 2 * WATCH_MS);
+  }
+  /** Er is een apparaat bijgekomen of weg. */
+  private plugged = () => {
+    this.changed();
+    void this.sink();
+    if (this.mic?.getTracks().some((t) => t.readyState === "ended")) void this.openMic().catch(() => {});
+  };
   private next: { rate: number; memory: ArrayBuffer } | null = null;
   private take(m: FromWorklet) {
     if (!this.ctx) return;                             // net verbroken
@@ -88,7 +134,8 @@ export class PcPort implements SerialPortLike {
   }
   async close() {
     const { ctx } = this;
-    navigator.mediaDevices?.removeEventListener("devicechange", this.changed);
+    navigator.mediaDevices?.removeEventListener("devicechange", this.plugged);
+    clearInterval(this.timer);
     this.node?.disconnect();
     for (const t of this.mic?.getTracks() ?? []) t.stop();
     for (const i of this.midi?.inputs.values() ?? []) i.onmidimessage = null;
@@ -109,15 +156,16 @@ export class PcPort implements SerialPortLike {
     if (u.sysex) ask("sysex", () => this.openMidi(true), "no MIDI with sysex");
     else if (u.midi && !this.asked.has("sysex")) ask("midi", () => this.openMidi(false), "no MIDI");
   }
+  private micTurn = 0;
   private async openMic() {
-    const id = this.picks.audioIn;
+    const id = this.picks.audioIn, turn = ++this.micTurn;
     for (const t of this.mic?.getTracks() ?? []) t.stop();
     this.mic = null;
     if (id !== "none") {
       if (!navigator.mediaDevices) throw new Error("this browser does not allow it here");
       const raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };      // geluid zoals het is, geen telefoongesprek
       const mic = await navigator.mediaDevices.getUserMedia({ audio: { ...raw, ...(id ? { deviceId: { ideal: id } } : {}) } });
-      if (!this.ctx) return mic.getTracks().forEach((t) => t.stop());
+      if (!this.ctx || turn !== this.micTurn) return mic.getTracks().forEach((t) => t.stop());
       this.mic = mic;
     }
     this.plug();
@@ -127,9 +175,19 @@ export class PcPort implements SerialPortLike {
     this.source = this.mic && this.ctx && this.node ? this.ctx.createMediaStreamSource(this.mic) : null;
     this.source?.connect(this.node!);
   }
-  private async sink() {
-    const ctx = this.ctx as Sink | null, id = this.picks.audioOut;
-    if (ctx?.setSinkId) await ctx.setSinkId(id).catch(() => this.say("the chosen audio output is not there: using the default", true));
+  private sinking: Promise<void> | null = null;
+  /** De gekozen uitgang. Een tegelijk: wisselen terwijl de vorige wissel nog loopt laat Chrome voorgoed gepauzeerd. */
+  private sink(): Promise<void> {
+    const all = async () => {
+      let ctx: Sink | null = null, id = "";
+      const want = () => (this.picks.audioOut === this.avoid ? "" : this.picks.audioOut);
+      while (this.ctx && (ctx !== this.ctx || id !== want())) {
+        ctx = this.ctx as Sink;
+        id = want();
+        if (ctx.setSinkId && (ctx.sinkId ?? "") !== id) await limit(ctx.setSinkId(id)).catch(() => { if (ctx === this.ctx && id === want()) this.say("the chosen audio output cannot be used now", true); });
+      }
+    };
+    return (this.sinking ??= all().finally(() => { this.sinking = null; }));
   }
   private async openMidi(sysex: boolean) {
     if (!navigator.requestMIDIAccess) throw new Error("this browser has no MIDI");
@@ -165,7 +223,11 @@ export class PcPort implements SerialPortLike {
   }
   /** Een andere keuze (staat al in picks). */
   async picked(what: Pick) {
-    if (what === "audioOut") await this.sink();
+    if (what === "audioOut") {
+      this.avoid = null;
+      this.tries = 0;
+      await this.sink();
+    }
     else if (what === "midiIn") this.listen();
     else if (what === "audioIn" && this.asked.has("audio")) await this.openMic();
   }

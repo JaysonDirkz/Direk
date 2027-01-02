@@ -43,6 +43,7 @@ class Pc extends AudioWorkletProcessor {
     this.outs = each(c.pc_out);
     this.port.onmessage = ({ data }: MessageEvent<ToWorklet>) => {
       if (data === "end") return this.tell("end");
+      if (data === "move") return this.move();
       if (this.gone) return this.tell({ again: data });
       if ("midi" in data) return void this.midi.push(data.midi);
       for (let at = 0; at < data.rx.length; at += RX) {
@@ -79,12 +80,15 @@ class Pc extends AudioWorkletProcessor {
     }
     const sent = c.pc_midi_take();
     if (sent) this.tell({ midi: this.bytes.slice(c.pc_midi_out(), c.pc_midi_out() + sent) });
-    if (c.pc_rate() !== sampleRate) {
-      const memory = c.memory.buffer.slice(0) as ArrayBuffer;
-      this.gone = true;
-      this.tell({ rate: c.pc_rate(), memory }, [memory]);
-    }
+    if (c.pc_rate() !== sampleRate) this.move();
     return true;
+  }
+  /** Stoppen, en alles meegeven om op een andere draad verder te gaan. */
+  private move() {
+    if (this.gone) return;
+    const memory = this.core.memory.buffer.slice(0) as ArrayBuffer;
+    this.gone = true;
+    this.tell({ rate: this.core.pc_rate(), memory }, [memory]);
   }
 }
 registerProcessor("direk", Pc);
