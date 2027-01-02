@@ -39,8 +39,8 @@ async function one(dir: string, exe: string) {
     await js("document.getElementById('install').click()");
     check("een klik stelt de vraag, een keer", (await js("window.asked")) === 1 && !(await js(seen)));
     await js(ask);
-    await js("dispatchEvent(new Event('appinstalled'))");
-    check("geinstalleerd: de knop is weg, met een melding", !(await js(seen)) && (await js<string>("document.getElementById('status').textContent")).includes("installed"));
+    // in een keer vragen: even later kan er al een andere melding staan (de pagina zoekt intussen naar poorten en zegt dan "not connected")
+    check("geinstalleerd: de knop is weg, met een melding", await js<boolean>(`(dispatchEvent(new Event('appinstalled')), !(${seen}) && document.getElementById('status').textContent.includes("installed"))`));
     await go(`${url}los.html`);
     check("los bestand zonder adres: geen knop", (await b.until("window.direk")) && !(await js(seen)));
     await go(`${url}los.html?adres`);

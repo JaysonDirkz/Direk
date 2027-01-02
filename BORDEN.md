@@ -33,7 +33,7 @@ Een bestand per bord, naast zijn firmware. Een bord op een Daisy Seed neemt de p
     "rates": [16000, 32000, 48000, 96000],
     "blocks": [8, 128]
   },
-  "reserved": { "MIDI": [5, 6], "I2C naar de codecs": [11, 12], "audio naar de codecs": [24, 25, 26, 27, 28] },
+  "reserved": { "MIDI": [5, 6], "I2C to the codecs": [11, 12], "audio to the codecs": [24, 25, 26, 27, 28] },
   "features": ["midi", "usb_audio", "save", "update"]
 }
 ```

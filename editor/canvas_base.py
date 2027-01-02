@@ -3,17 +3,15 @@ patch als JSON. MAX_NODES zet de editor op de limiet van de MCU: lees hem als ca
 import difflib
 import functools
 import itertools
-import json
 import math
 import random
 import re
 from dataclasses import dataclass
 from typing import Optional
 
-from compiler import (Graph, GraphError, LOOKUP, SYSEX_TEXT, TYPES, arg_names, arg_slots, cells_dict, eval_expr, is_expr,
-    macro_error, max_args, mc_args_error, mc_role, port_nr, count_error)
+from compiler import (GraphError, LOOKUP, SYSEX_TEXT, arg_names, arg_slots, eval_expr, is_expr, macro_error, max_args, mc_args_error, mc_role, port_nr,
+    count_error)
 from boxtext import TextError, box_from_text, box_to_text
-from patchfile import is_patch_text, loads
 from protocol import SPEC
 
 
@@ -57,9 +55,6 @@ CELL_SIZE = {"slider": ((22, 80), (10, 10)), "knob": ((34, 34), (18, 18)), "togg
 
 CELL_GAP, CELL_PAD = 3, 6
 GRID_TITLE_H = 13                                    # strook met de naam boven de cellen van een matrix (knobs steps 4 2)
-GRID_TITLE_PX, GRID_TITLE_CHAR_W = 11, 5.7            # lettermaat daarvan, en de breedte van een teken
-
-
 PANEL_KINDS = ("sub", "if", "loop")               # boxen die de bediening uit hun inhoud laten zien
 
 
@@ -72,66 +67,7 @@ TAG_H = 17        # geleerde bedieningsbox: hoogte van de strook onderin met kan
 TAG_CHAR_W = CHAR_W   # die tekst heeft hetzelfde lettertype als de naam van een box (13 px)
 
 
-VALUE_DRAG_PX = 150                               # knob: zoveel pixels slepen = het hele bereik (Shift: tien keer zo fijn)
-
-
-NUM_DRAG_PX = 2                                   # getalbox: zoveel pixels slepen = een stap van het cijfer dat je vastpakte
-
-
-def num_text(v, n) -> str:
-    """Getal v in hoogstens n tekens: zoveel cijfers achter de punt als er passen (een float32 heeft er ongeveer 7 die tellen), zonder
-    nullen aan het eind. Past het deel voor de punt niet, dan als 1.2e6."""
-    if not math.isfinite(v):
-        return str(v)[:n]
-    lead = math.floor(math.log10(abs(v))) if v else 0
-    for d in range(max(0, min(10, 6 - lead)), -1, -1):
-        t = f"{v:.{d}f}"
-        t = t.rstrip("0").rstrip(".") if d else t
-        if len(t) <= n:
-            return "0" if t == "-0" else t
-    for d in range(5, -1, -1):
-        m, e = f"{v:.{d}e}".split("e")
-        t = (m.rstrip("0").rstrip(".") if d else m) + f"e{int(e)}"
-        if len(t) <= n:
-            return t
-    return "#" * n
-
-
-def _num_parts(t):
-    """(eerste cijfer, plek van de punt, einde van de cijfers, exponent) van een tekst uit num_text."""
-    m, _, e = t.partition("e")
-    return (1 if m[:1] == "-" else 0), (m.index(".") if "." in m else len(m)), len(m), int(e or 0)
-
-
-def num_unit(v, i, n) -> float:
-    """De stap van het cijfer op plek i van getal v in een box van n tekens: 100 bij het honderdtal, 0.01 bij de tweede plek achter
-    de punt. Rechts van het laatste cijfer telt door: daar staan de nullen die niet getekend worden."""
-    t, lead = num_text(v, n), math.floor(math.log10(abs(v))) if v else 0
-    if "#" in t or not math.isfinite(v):
-        return 10.0 ** (lead if math.isfinite(v) else 0)
-    first, dot, end, e = _num_parts(t)
-    i = max(first, min(i, end - 1 if e else n - 1))
-    if i == dot:
-        i -= 1                                                       # op de punt: het cijfer ervoor
-    k = dot - 1 - i if i < dot else dot - i
-    return 10.0 ** (k + e if e else max(k, lead - 6))                # fijner dan 7 cijfers bestaat niet in een float32
-
-
-def num_digit(v, unit, n) -> int:
-    """Op welke plek in num_text(v, n) het cijfer met stap `unit` staat (kan rechts van de tekst zijn), of -1."""
-    t = num_text(v, n)
-    if "#" in t or not math.isfinite(v):
-        return -1
-    first, dot, end, e = _num_parts(t)
-    k = round(math.log10(unit)) - e
-    i = dot - 1 - k if k >= 0 else dot - k
-    return i if first <= i < (end if e else n) else -1
-
-
 IO_W = 9          # breedte die een in- of uitgang inneemt
-
-
-IO_H = 3
 
 
 IO_GAP = 3        # minimale ruimte tussen twee ingangen
@@ -143,47 +79,19 @@ HIT = 4           # extra raakzone in pixels (draden)
 IO_PAD_X = 6      # extra raakzone links/rechts van een in- of uitgang
 
 
-IO_R = 2.5        # straal van de cirkel van een in- of uitgang
-
-
 IO_OUT = 4        # zo ver buiten de rand van de box ligt het midden van die cirkel (er zit dus wat ruimte tussen); daar begint een draad (router.PIN_R)
 
 
 IO_PAD_Y = 15     # raakzone buiten de box bij in- en uitgangen (de cirkel en wat ruimte)
 
 
-BOX_ROUND = 4     # afronding van de hoeken van een box
-
-
-WIRE_R = 8        # straal van de bochten in een draad (kleiner als de stukken ernaast kort zijn)
-
-
-HOP_R = 5         # straal van het boogje waarmee een horizontaal stuk over een verticale draad springt
-
-
 RESIZE_ZONE = 5   # raakzone van de rechterrand (gedraaid: de onderrand) om een tekstbox te schalen
-
-
-RESIZE_SNAP = 4   # laat je de box zo dicht bij zijn gewone breedte los, dan volgt hij de tekst weer
 
 
 EDGE = 5          # bedieningsbox: raakzone langs de rand; rechts en onder om te schalen, links en boven om te verslepen
 
 
 SQUARE = ("toggle", "trigger", "momentary")   # altijd vierkant
-
-
-SNAP_D = 6        # bij het slepen van een box: uitlijnen op andere boxes binnen zoveel pixels
-
-
-SNAP_PIN = 10     # bij het slepen van een box: een ingang recht onder de uitgang waar zijn draad vandaan komt (en andersom)
-
-
-CLICK_SLOP = 4    # een aansluiting aanklikken zonder verder te bewegen dan dit: de draad blijft aan de muis hangen
-GRAB = 9          # een geselecteerde draad bij zijn uiteinde pakken: raakzone in pixels
-
-
-SNAP = 18         # bij loslaten van een draad: dichtstbijzijnde ingang binnen zoveel pixels wordt gekozen
 
 
 GAP = 8           # ruimte tussen twee boxes die je neerzet (ze overlappen nooit); minstens 2 * router.MARGIN
@@ -203,17 +111,10 @@ EXPR_ID = LOOKUP["expr"]["id"]
 NAMES = LOOKUP    # getypte naam (kleine letters, incl. aliassen) -> node-spec
 
 
-# In- en uitgangen van de MCU: deze boxes krijgen een eigen kleur in de editor
-AUDIO_IO = {"audio.in", "audio.out", "bus.audio.in", "bus.audio.out", "usb.in", "usb.out", "digital.in", "digital.out", "analog.in", "analog.out"}
-
-
 # MIDI-boxes: wat er geleerd/gekoppeld kan worden. 'cc' = kanaal + controllernummer, 'note'/'bend' = alleen het kanaal
 MIDI_BIND = {"midi.cc": "cc", "midi.ccout": "cc", "midi.note": "note",
              "midi.noteout": "note", "midi.bend": "bend", "midi.in": "raw",
              "midi.nrpn": "nrpn", "midi.nrpnout": "nrpn"}
-
-
-MIDI_OUT = {"midi.ccout", "midi.noteout", "midi.nrpnout"}
 
 
 class BoxTextError(ValueError):
@@ -247,24 +148,6 @@ def box_text(spec, args):
     if any(a is None for a in args) or spec is SYSEX_TEXT:   # een lege plek en tekst kan alleen in de tekstnotatie
         return box_to_text(spec, args)
     return " ".join([spec["name"]] + [fmt_arg(v) for v in args])
-
-
-def memo(fn):
-    """Onthoudt de uitkomst van een methode over de indeling zolang de patch niet verandert (zie Canvas.freeze)."""
-    name = fn.__name__
-
-    @functools.wraps(fn)
-    def wrapper(self, *args):
-        c = self._frozen
-        if c is None:
-            return fn(self, *args)
-        key = (name,) + args
-        try:
-            return c[key]
-        except KeyError:
-            c[key] = out = fn(self, *args)
-            return out
-    return wrapper
 
 
 def pin_space(n):
@@ -467,27 +350,6 @@ def _seg_dist(px, py, x1, y1, x2, y2):
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 
-def _seg_in_rect(p, q, rect):
-    """Raakt het lijnstuk p-q de rechthoek (x, y, w, h)? (Liang-Barsky)"""
-    x, y, w, h = rect
-    (x1, y1), (x2, y2) = p, q
-    t0, t1 = 0.0, 1.0
-    dx, dy = x2 - x1, y2 - y1
-    for pp, qq in ((-dx, x1 - x), (dx, x + w - x1), (-dy, y1 - y), (dy, y + h - y1)):
-        if pp == 0:
-            if qq < 0:
-                return False
-            continue
-        t = qq / pp
-        if pp < 0:
-            t0 = max(t0, t)
-        else:
-            t1 = min(t1, t)
-        if t0 > t1:
-            return False
-    return True
-
-
 def _overlap(a, b, gap=GAP):
     """Liggen de rechthoeken (x, y, w, h) dichter dan `gap` bij elkaar (of over elkaar)? Precies `gap` is ver genoeg, ook met een afrondingsfout."""
     gap -= 1e-6
@@ -531,89 +393,6 @@ def free_offset(rects, others):
     return None
 
 
-def wire_hops(routes, nets=None):
-    """{draad: {stuk: [x, ...]}}: waar een horizontaal stuk een verticaal stuk van een andere draad kruist (zoals in een
-    elektrisch schema springt het horizontale stuk eroverheen). Draden uit dezelfde uitgang (zelfde `nets`-waarde) zijn
-    hetzelfde signaal: daar geen boogje. Een kruising vlak bij een bocht of een uiteinde telt niet."""
-    nets = nets or {}
-    vert = []
-    for l, pts in routes.items():
-        for p, q in zip(pts, pts[1:]):
-            if p[0] == q[0] and p[1] != q[1]:
-                vert.append((l, p[0], min(p[1], q[1]), max(p[1], q[1])))
-    out = {}
-    room = HOP_R + 1
-    for l, pts in routes.items():
-        for k, (p, q) in enumerate(zip(pts, pts[1:])):
-            if p[1] != q[1] or p[0] == q[0]:
-                continue
-            x0, x1, y = min(p[0], q[0]), max(p[0], q[0]), p[1]
-            xs = sorted(x for m, x, a, b in vert if m != l and (nets.get(m, m) != nets.get(l, l))
-                        and x0 + room + (WIRE_R if k > 0 else 0) <= x <= x1 - room - (WIRE_R if k < len(pts) - 2 else 0)
-                        and a + 1 < y < b - 1)
-            if xs:
-                out.setdefault(l, {})[k] = sorted(set(xs))
-    return out
-
-
-def wire_shape(pts, hops=None, r=WIRE_R, hop=HOP_R, steps=6):
-    """De punten van een draad om te tekenen: bochten afgerond (straal r, hooguit de halve lengte van de stukken ernaast;
-    van het eerste en laatste stuk mag de hele lengte, daar zit geen andere bocht)
-    en een halfrond boogje (straal hop, naar boven) op elke x in hops[stuk]. Kruisingen die dicht bij elkaar liggen krijgen
-    een gezamenlijk, breder boogje."""
-    hops = hops or {}
-    n = len(pts)
-    if n < 2:
-        return list(pts)
-    cut = [0.0] * n                                             # per hoekpunt: zoveel gaat er van de stukken ernaast af
-    for i in range(1, n - 1):
-        a, b, c = pts[i - 1], pts[i], pts[i + 1]
-        la, lc = math.hypot(b[0] - a[0], b[1] - a[1]), math.hypot(c[0] - b[0], c[1] - b[1])
-        cut[i] = min(r, la if i == 1 else la / 2, lc if i == n - 2 else lc / 2) if la and lc else 0.0
-
-    def along(p, q, d):
-        L = math.hypot(q[0] - p[0], q[1] - p[1])
-        return p if not L else (p[0] + (q[0] - p[0]) * d / L, p[1] + (q[1] - p[1]) * d / L)
-
-    out = [pts[0]]
-    for k in range(n - 1):
-        p, q = pts[k], pts[k + 1]
-        L = math.hypot(q[0] - p[0], q[1] - p[1])
-        s, e = along(p, q, cut[k]), along(p, q, L - cut[k + 1])
-        if k > 0 and cut[k]:                                    # de bocht bij p: kwadratische bezier met p als hoekpunt
-            a = along(pts[k - 1], p, math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1]) - cut[k])
-            for j in range(1, steps):
-                t = j / steps
-                out.append(((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * p[0] + t * t * s[0],
-                            (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * p[1] + t * t * s[1]))
-        out.append(s)
-        xs = hops.get(k)
-        if xs and p[1] == q[1]:
-            groups = []                                         # kruisingen die elkaars boogje raken: een boogje
-            for x in xs:
-                if groups and x - groups[-1][1] <= 2 * hop + 2:
-                    groups[-1][1] = x
-                else:
-                    groups.append([x, x])
-            right = q[0] > p[0]
-            if not right:
-                groups = [[b_, a_] for a_, b_ in reversed(groups)]
-            y = p[1]
-            for g0, g1 in groups:
-                cx, half = (g0 + g1) / 2, abs(g1 - g0) / 2 + hop
-                for j in range(steps * 2 + 1):                  # halve ellips, hoogte hop, in de looprichting
-                    th = math.pi * j / (steps * 2)
-                    ang = math.pi - th if right else th
-                    out.append((cx + half * math.cos(ang), y - hop * math.sin(ang)))
-        out.append(e)
-    out.append(pts[-1])
-    clean = [out[0]]
-    for pt in out[1:]:
-        if pt != clean[-1]:
-            clean.append(pt)
-    return clean
-
-
 def _midpoint(pts):
     """Het punt halverwege de lengte van een draad."""
     segs = [(p, q, math.hypot(q[0] - p[0], q[1] - p[1])) for p, q in zip(pts, pts[1:])]
@@ -647,86 +426,6 @@ def _action(fn):
         return out
     wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
     return wrapper
-
-
-def snap_extras(n) -> dict:
-    """Wat er verder bij een kopie van box n hoort: de waarden van een subpatch-box en de cellen van een matrix."""
-    out = {"params": dict(n["params"])} if n.get("params") else {}
-    cells = cells_dict(n)
-    return dict(out, cells=cells) if any(cells) else out
-
-
-def snapshot_to_json(snap) -> str:
-    """Een selectie als JSON-tekst (voor het systeemklembord); nodes met hun typenaam, dus ook leesbaar in een andere editor."""
-    return json.dumps({
-        "nodegui": 1,
-        "nodes": [dict({"type": name, "args": args, "pos": [x, y]}, **({"val": snap["vals"][i]} if i in snap.get("vals", {}) else {}),
-                       **snap.get("sizes", {}).get(i, {}), **({"sub": snap["subs"][i]} if i in snap.get("subs", {}) else {}),
-                       **({"learn": snap["learns"][i]} if i in snap.get("learns", {}) else {}),
-                       **({"rate": snap["rates"][i]} if i in snap.get("rates", {}) else {}), **snap.get("extras", {}).get(i, {}))
-                  for i, (name, args, (x, y)) in enumerate(snap["nodes"])],
-        "links": [list(l) for l in snap["links"]],
-    })
-
-
-def patch_to_snapshot(data):
-    """Een complete patch (graph-dict) als selectie, om te plakken. None als het geen geldige patch is."""
-    try:
-        if not data.get("nodes"):
-            return None
-        g = Graph.from_dict(data)                         # controleert de patch en zet de outlets bij de links
-    except Exception:                                      # noqa: BLE001
-        return None
-    order = sorted(g.nodes)
-    idx = {u: i for i, u in enumerate(order)}
-    ns = [g.nodes[u] for u in order]
-    return {"nodes": [(TYPES[n["type"]]["name"], list(n["args"]), tuple(n["pos"])) for n in ns],
-            "links": [(idx[s], idx[d], slot, g.outlet_of((s, d, slot))) for s, d, slot in g.links],
-            "vals": {i: n["val"] for i, n in enumerate(ns) if n.get("val") is not None},
-            "sizes": {i: {k: n[k] for k in ("w", "h", "flip") if n.get(k) is not None} for i, n in enumerate(ns)
-                      if n.get("w") or n.get("h") or n.get("flip")},
-            "subs": {i: n["sub"].to_dict() for i, n in enumerate(ns) if n.get("sub") is not None},
-            "learns": {i: dict(n["learn"]) for i, n in enumerate(ns) if n.get("learn")},
-            "rates": {i: n["rate"] for i, n in enumerate(ns) if n.get("rate")},
-            "extras": {i: x for i, n in enumerate(ns) if (x := snap_extras(n))}}
-
-
-def snapshot_from_json(text):
-    """Omgekeerde van snapshot_to_json; None bij alles wat geen geldige selectie is.
-    De tekst van een compleet patchbestand (.direk) wordt ook geaccepteerd."""
-    try:
-        if is_patch_text(text):
-            return patch_to_snapshot(loads(text))
-        data = json.loads(text)
-        if not isinstance(data, dict) or data.get("nodegui") != 1 or not data["nodes"]:
-            return None
-        nodes, vals, sizes, subs, learns, rates, extras = [], {}, {}, {}, {}, {}, {}
-        for i, n in enumerate(data["nodes"]):
-            if n.get("sub") is not None:
-                Graph.from_dict(n["sub"])                 # moet een geldige graph zijn
-                subs[i] = n["sub"]
-            if n["type"].lower() not in LOOKUP:
-                return None
-            args = [a if a is None or isinstance(a, str) or is_expr(a) else float(a) for a in n.get("args", [])]
-            nodes.append((n["type"], args, (float(n["pos"][0]), float(n["pos"][1]))))
-            if n.get("val") is not None:
-                vals[i] = float(n["val"])
-            sz = {k: float(n[k]) for k in ("w", "h") if n.get(k) is not None}
-            if n.get("flip"):
-                sz["flip"] = True
-            if sz:
-                sizes[i] = sz
-            if isinstance(n.get("learn"), dict):
-                learns[i] = dict(n["learn"])
-            if n.get("rate") in ("block", "sample"):
-                rates[i] = n["rate"]
-            if n.get("params") or n.get("cells"):             # (langs from_dict: die controleert ze)
-                one = {k: n[k] for k in ("type", "args", "params", "cells") if k in n}
-                extras[i] = snap_extras(Graph.from_dict({"nodes": [dict(one, uid=1)], "links": []}).nodes[1])
-        links = [(int(a), int(b), int(c), int(o)) for a, b, c, o in data["links"] if 0 <= a < len(nodes) and 0 <= b < len(nodes)]
-        return {"nodes": nodes, "links": links, "vals": vals, "sizes": sizes, "subs": subs, "learns": learns, "rates": rates, "extras": extras}
-    except Exception:                                      # noqa: BLE001  alles wat geen geldige selectie is
-        return None
 
 
 @dataclass

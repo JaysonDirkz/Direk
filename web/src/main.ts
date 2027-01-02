@@ -7,7 +7,7 @@ import { Footer } from "./footer";
 import { Hands } from "./hands";
 import { Learn } from "./learn";
 import { Link, type SerialLike } from "./link";
-import { choice, contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
+import { contextMenu, editMenu, exampleMenu, fileMenu, Menu, type Example } from "./menu";
 import { DaisyPanel, el, Help, Log, usbFor, usbText } from "./panels";
 import { EXT, patchesIn, modulesIn, Project, stem, writeText, type DirHandle, type FileHandle, type Handle } from "./project";
 import { targetMenu, type Target } from "./targets";
@@ -35,6 +35,9 @@ let name = NEW;
 let own = false;                                       // zelf geopend of nieuw gemaakt: gaat alleen met de knop naar de Daisy
 let mine = false;                                      // staat op de Daisy door de knop: wat hier staat is de goede versie
 let saved: [mark: unknown, settings: string] = [null, ""];     // de stand van ongedaan maken, en de instellingen met het bord, toen hij het laatst opgeslagen was
+let home: string | null = null;                        // In app: het echte bord waar de patch voor is (null: hij is in de app gemaakt)
+/** Het bord dat in het bestand komt: spelen in de app maakt van een patch voor een Daisy geen andere patch. */
+const patchBoard = () => (BOARD.id === "pc" && home) || BOARD.id;
 const project = new Project();
 cv.files = project;
 let views: [number, number, number][] = [];            // hoe je in de patches daarboven keek
@@ -72,10 +75,10 @@ const session = new Session(() => link, {
   },
   edited: () => cv.edited || mine,
   board(b) {
-    const was = BOARD;
+    const was = patchBoard();
     useBoard(b);
     $("aan").textContent = BOARD.name;
-    if (!pc && b.id !== was.id && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${was.name}): that board is connected`);
+    if (!pc && b.id !== was && (own || cv.edited || mine) && cv.root.nodes.size) status(`${name} is now for ${b.name} (was ${boardOf(was)?.name ?? was}): that board is connected`);
   },
   problem(e) {
     hand.bad = new Set(e ? cv.scene().boxes.filter((b) => b.fid === (e.innerUid ?? e.uid) || (!cv.path.length && b.uid === e.uid)).map((b) => b.uid) : []);
@@ -108,9 +111,12 @@ let pageState = "loose file: the latest is on the website";
 /** De firmware in deze pagina: voor de Daisy die eraan zit, en voor een nieuwe. */
 const firmware = new Firmware(JSON.parse($("bundle").textContent!) as Bundle, async (f) => { await link?.send(f); }, { changed: () => buttons(), status });
 const usb = (navigator as Navigator & { usb?: UsbLike }).usb, setup = usb && firmware.bundle.apps.length ? new Setup($("inrichten"), usb, firmware.bundle, status) : null;
+let nearby = false;                                    // er zit een Daisy aan die we kennen (een onbekende laat de browser niet zien)
+const daisyOn = () => !!link?.connected && !pc;
 const panel = new DaisyPanel($("instellingen"), $("settings"), session, (id) => void attempt(() => pickBoard(boardOf(id) ?? BOARD)), (on) => remember("bewaren", on ? "ja" : "nee"), [
   ["App", "the app looks for a new version by itself when you open it, and when you open this window", () => $("update").hidden ? pageState : "a new version is available", () => $("update")],
-  ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => firmware.about, () => $("firmware")],
+  ["Firmware", "the firmware on the Daisy; new firmware comes with a new version of the app", () => daisyOn() ? firmware.about : !serial ? "needs Chrome, Edge or Brave" : nearby ? "device found:" : "no device connected:", () => $("firmware"),
+    { parts: [el("button", { textContent: "Connect", id: "verbinddaisy", title: "choose the Daisy; the browser asks this once for every new Daisy", onclick: () => { if (!daisyOn()) void attempt(() => targets[0].connect()); } }), el("span", { textContent: "to see firmware" })], can: () => !!serial && !daisyOn() }],
 ], { can: !!$("pcwasm").textContent!.trim(), on: () => !!pc, options: (w) => lists[w], value: (w) => picks[w], set(w, v) { picks[w] = v; remember("apparaten", JSON.stringify(picks)); void attempt(() => pc?.picked(w)); } }, setup ? [el("button", { textContent: "Set up a new Daisy", id: "nieuwedaisy", onclick: () => setup.toggle() })] : []);
 $("firmware").onclick = () => void updateDaisy();
 /** Eerst kijken of deze pagina zelf de nieuwste is, dan bewaren, en dan de Daisy. */
@@ -204,7 +210,7 @@ function show(g: Graph, file: string) {
 }
 const shape = (g: Graph): string => [...g.nodes].map(([u, n]) => `${u}:${n.type}${n.sub ? `(${shape(n.sub)})` : ""}`).join();
 let fresh = false;                                     // net van de Daisy gelezen: zijn instellingen komen nog
-const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings, board: BOARD.id })];
+const stand = (): [unknown, string] => [cv.mark, sortedJson({ ...DEFAULTS, ...session.settings, board: patchBoard() })];
 function markSaved() { saved = stand(); fresh = false; }
 const unsaved = () => stand().some((v, k) => v !== saved[k]);
 
@@ -213,6 +219,7 @@ function useBoard(b: Board, picked = false) {
   if (boardOf(b.id)) remember("bord", b.id);
   if (JSON.stringify(b) === JSON.stringify(BOARD)) return;
   const clean = !unsaved();
+  if (b.id === "pc" && BOARD.id !== "pc") home = cv.root.nodes.size ? BOARD.id : null;
   setBoard(b);
   if (clean && !(picked && cv.root.nodes.size)) saved = stand();
   cv.relayout();
@@ -498,7 +505,7 @@ if (serial || wasm) {
       session.opened();
     },
     frame: (cmd, p) => { if (!firmware.frame(cmd, p)) session.frame(cmd, p); }, closed: offline,
-    near: (yes) => { $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or in the app"; },
+    near: (yes) => { if (yes !== nearby) { nearby = yes; panel.update(); } $("connect").classList.toggle("klaar", yes); $("connect").title = yes ? "a Daisy is plugged in" : "play this patch on a device, or in the app"; },
   }, !here);
   status(here ? "ready: what you open or make plays in the app" : "looking for serial ports…");                   // de eerste keer na het openen van de browser duurt dat een paar seconden
   void link.look();
@@ -514,9 +521,10 @@ function openText(text: string, file: string) {
   const data = loads(text), g = Graph.fromDict(data), settings: Settings = Object.fromEntries(SETTINGS.filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
   const want = data.board, known = boardOf(want);
   let note = "";
-  if (want && want !== BOARD.id) {                     // een aangesloten apparaat bepaalt het bord, anders het bestand
+  home = want ?? null;
+  if (want && want !== BOARD.id && !playsHere()) {     // een aangesloten apparaat bepaalt het bord, en koos je In app dan blijft dat; anders het bestand
     if (known && !session.can) { setBoard(known); remember("bord", known.id); }
-    else if (!pc) note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
+    else note = known ? `; it was for ${known.name}, now for ${BOARD.name}: that board is connected` : `; it was for the board "${want}", which Direk does not know: now for ${BOARD.name}`;
   }
   own = true;
   show(g, file);
@@ -550,7 +558,7 @@ function download(text: string) {
   Object.assign(document.createElement("a"), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const patchText = () => dumps({ ...cv.root.toDict(), board: BOARD.id, ...session.settings });
+const patchText = () => dumps({ ...cv.root.toDict(), board: patchBoard(), ...session.settings });
 
 let folder: { dir: DirHandle; files: FileHandle[] } | null = null;       // een map met meer patches: de keuze staat open
 async function openFolder(dir: DirHandle) {
@@ -621,6 +629,7 @@ async function files(what: string) {
   if (!mayLose()) return;
   if (what === "file_new") {
     own = true;
+    home = null;
     project.loose();
     show(new Graph(), NEW);
     session.open(cv.root, {});

@@ -49,10 +49,10 @@ export class Firmware {
     this.wake?.();
     return true;
   }
-  /** Wat er over de firmware van deze Daisy te zeggen valt. */
+  /** Wat er over de firmware van de verbonden Daisy te zeggen valt. */
   get about(): string {
     const i = this.info, ours = i && this.bundle.apps.find((a) => a.board === i.board);
-    if (!i) return this.refused ? "too old to update from the app" : "no Daisy connected yet";
+    if (!i) return this.refused ? "too old to update from the app" : "asking the Daisy…";
     if (!ours) return `version ${i.version}; the app has no firmware for ${i.board}`;
     return `version ${i.version}, ${ours.version > i.version ? `version ${ours.version} is available` : ours.version < i.version ? `newer than in the app (${ours.version})` : "the latest"}`;
   }

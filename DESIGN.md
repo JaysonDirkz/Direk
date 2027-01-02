@@ -131,10 +131,10 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
   draait het twee ticks: de tweede zet de puls van een trigger weer op 0. Boxen die uit zichzelf doorlopen (`counter`, `z`, `delta`, `slide`), die aan
   een vertraagde draad zitten of in een if staan horen er niet bij. Het gemiddelde daalt, de piek in de tick na een gebeurtenis niet: reken voor het
   budget dus met alles aan.
-- **Profiler (cpu per box), steekproeven:** `runSample<true>` zet voor elke instructie haar nummer in `cur_` (in `process()` maar tussen
-  de instructies: `kCurRest`, erbuiten `kCurIdle`); `runSample<false>` is de gewone lus, dus uit kost hij niets. Een timer van de firmware
+- **Profiler (cpu per box), steekproeven:** `runProg()` en `runIsland()` laten `curW_` steeds wijzen naar de kop van de instructie die draait, met haar
+  nummer erin (in `process()` maar tussen de instructies: `restW_`, erbuiten `nullptr`). Dat kost niets meetbaars, dus er is maar een uitvoerlus. Een timer van de firmware
   (`setProfiler`, hogere prioriteit dan de audio, een frequentie die geen veelvoud van de bloksnelheid is) roept `profileSample()` aan,
-  dat bij `cur_` telt. Treffers / steekproeven = deel van de rekentijd. Exact meten met een klok per instructie kostte ~7,6% cpu, dit ~2%.
+  dat bij dat nummer telt. Treffers / steekproeven = deel van de rekentijd. Exact meten met een klok per instructie kostte ~7,6% cpu, dit ~2%.
   Na een seconde zet de hoofdlus `kProfFreeze`; de volgende steekproef telt niet en bevestigt met `kProfFrozen`, daarna leest de hoofdlus
   de tellers zonder dat de interrupt ertussen schrijft, stuurt ze en zet de meting weer aan. Een programmawissel in de meting (`profDirty_`)
   gooit die meting weg. De editor koppelt instructie i aan de box via de gesorteerde `offsets` van zijn compilatie en telt voor een module
@@ -407,7 +407,7 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   `web/src/pc/port.ts` doet zich voor als een seriele poort: het protocol, en dus de rest van de editor, is hetzelfde als bij een Daisy.
   - Het worklet komt uit een `data:`-adres: uit een blob laadt Chrome hem niet als de pagina een los bestand is.
   - De samplerate is die van de patch: de browser rekent om naar de geluidskaart. Een andere samplerate vraagt een nieuwe audiodraad; die krijgt het hele geheugen van de vorige mee en speelt verder. Een blok van de patch past niet altijd in de 128 samples van de browser; het geluid komt daarom een blok later.
-  - Geen SAVE (het bord noemt `save` niet in `features`): de patch bewaar je als bestand. Bij verbinden speelt meteen wat op het scherm staat.
+  - Geen SAVE (het bord noemt `save` niet in `features`): de patch bewaar je als bestand, met het bord waar hij voor was (`patchBoard` in `main.ts`); alleen een patch die in de app gemaakt is krijgt `pc`. Koos je In app, dan verandert een bestand openen dat niet. Bij verbinden speelt meteen wat op het scherm staat.
   - De browser geeft op de audiodraad alleen hele milliseconden; cpu is dus een gemiddelde, en overbelasting (`OVERLOAD`) is er niet.
   - WebAssembly kan heel kleine getallen (denormals) niet afronden naar 0 zoals de Daisy. Na lang uitklinken kost een patch met feedback daardoor 3 tot 7 keer zoveel, gemeten: hooguit 9 %.
   - MIDI en de microfoon vraagt de pagina pas aan als de patch ze gebruikt (`pcUses()` in `main.ts`), want de browser vraagt de gebruiker dan om toestemming. De apparaten kies je in het venster Device; in- en
@@ -496,6 +496,8 @@ een fout, of toeval: `noise` en `dsy.maytrig` loten op de Daisy anders.
   samen. Het signaal dat de Daisy in kwam gaat digitaal mee terug; daaraan is te zien waar de meting zelf ophoudt (ruis -97 dB: 16 bits over USB).
 - `--poort` is verplicht, en na opnieuw aanmelden volgt hij de USB-aansluiting: een andere Daisy blijft met rust.
 - Hij stuurt geen SAVE en zet na afloop terug wat er draaide, ook na een fout.
+
+De tests bouwen de kern met `-fsanitize=bounds` (`test/sim7.py`): leest of schrijft hij buiten een tabel met een vaste grootte, dan stopt het harnas.
 
 DaisySP staat in `$DAISYSP_DIR` of in `third_party/` (submodule). Zonder `arm-none-eabi-g++` slaat de geheugentest zichzelf over; draai hem
 dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt samengevoegd.

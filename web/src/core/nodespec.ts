@@ -156,7 +156,6 @@ export const MAX_LOOP = 256, LOOP_MUL = 1000;                             // kop
 
 /** Namen die in een parameter of argument altijd bestaan. */
 export const SYSTEM_CONSTS: Env = new Map([["samplerate", 48000], ["blocksize", 48]]);
-export const AUDIO_DEFAULT: [number, number] = [48000, 48];
 export function setAudio(rate: number, block: number) {
   SYSTEM_CONSTS.set("samplerate", rate).set("blocksize", block);
 }
