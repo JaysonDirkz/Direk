@@ -366,6 +366,7 @@ program change (6, nummer = programma); de CC's van een NRPN tellen dan niet los
 `ACTIVITY` (20 keer per seconde): aantal in- en uitgangen, piek van alle audio-in- en uitgangen, aantal MIDI-berichten in/uit, het laatst ontvangen en het laatst verzonden MIDI-bericht (status, d1, d2), elk met een volgnummer.
 De meta-ruimte is 24 kB; de editor haalt hem maar op tot de laatste byte die niet 0 is (staat in de dump-kop). Een instructie mag meer dan een uitgangscel hebben (`midi.in`: `dst` t/m `dst+3`, tabel `DIREK_NOUT`).
 Een programma wordt in een tweede buffer opgebouwd en tussen twee audioblokken omgezet: geen stilte tijdens het patchen, en een ongeldig programma laat het draaiende ongemoeid.
+Een overdracht die halverwege stopte vervalt bij de volgende `PING`; na een beschadigd bericht wordt de eerstvolgende `PROG_COMMIT` geweigerd (`ERROR(BAD_CRC)`).
 De editor stuurt bij een verbinding eerst `PING`, past zich aan de PONG aan en begint met `RESET`. Meldt de MCU een fout of een ander programma in `STATS` dan verwacht, dan stuurt de editor alles opnieuw.
 
 Versie 45: **bordbeschrijvingen.** `BOARD(plek u16)` vraagt de beschrijving van het bord op (JSON, zie [BORDEN.md](BORDEN.md)); het antwoord is `BOARD(plek u16, lengte van alles u16, hooguit

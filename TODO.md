@@ -12,7 +12,6 @@ Niet hier, want daar wordt in een andere sessie aan gewerkt: boxen die na NaN of
 
 ## Fouten in de kern
 Elke fout eerst met een test die zonder het herstel faalt. Uitgangspunt voor die tests: `C:\dev\direk-controleprogrammas.zip` (voor Linux en clang; `EngineFix.cpp` daarin is een oude kopie).
-- [ ] **Onderbroken overdracht:** `patching_` blijft staan als een patchwissel halverwege stopt. Vraagt een protocolwijziging, dus als laatste.
 - [ ] **NaN en oneindig tonen in de editor:** een rode draad, de box die de bron is, en een melding onderin.
 
 ## Nieuwe targets
