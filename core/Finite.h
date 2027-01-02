@@ -18,7 +18,7 @@ static inline float finiteOr(float x, float other) { return !DIREK_GUARD || isFi
 
 // Alle n samples onder de grens: kFinite = niet NaN of oneindig, kModest = bovendien |x| < 2^126 (dan is ook het verschil van twee
 // samples eindig). De optelling zet bit 31 zodra de exponent te groot is.
-static constexpr uint32_t kFinite = 0x00800000u, kModest = 0x01000000u;
+static constexpr uint32_t kFinite = 0x00800000u, kModest = 0x01000000u, kUsable = 0x34800000u;   // kUsable: |x| < 2^24 (16,7 miljoen)
 #if defined(__GNUC__)
 __attribute__((noinline))                            // een keer in het geheugen; een aanroep per blok is goedkoop
 #endif
@@ -31,6 +31,7 @@ inline bool finiteAll(const float* p, uint32_t n, uint32_t limit = kFinite) {
   for (; s < n; s++) bad |= (floatBits(p[s]) & 0x7FFFFFFFu) + limit;
   return (bad >> 31) == 0;
 }
+static inline bool isUsable(float x) { return (floatBits(x) << 1) < 0x97000000u; }
 static inline bool isModest(float x) { return (floatBits(x) << 1) < 0xFE000000u; }
 // p zelf als alles eindig is, anders een kopie in tmp met 0 op de foute plekken
 inline const float* finiteIn(const float* p, uint32_t n, float* tmp) {

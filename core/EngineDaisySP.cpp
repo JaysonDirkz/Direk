@@ -28,6 +28,7 @@ inline int toInt(float x, int lo, int hi) {           // afgerond en begrensd; N
   if (x >= (float)hi) return hi;
   return (int)(x + 0.5f);
 }
+inline float within(float x, float lo, float hi) { return fminf(fmaxf(x, lo), hi); }   // grens voor een instelling waar DaisySP zelf NaN of oneindig van maakt
 inline bool on(float x) { return x > 0.0f; }
 
 // Lagere samplerate (setRate): DaisySP kent alleen de samplerate van Init(), en die wist ook de toestand. Een frequentie telt daar als
@@ -249,7 +250,7 @@ struct WAdEnv : Cache<6> {
   void set(const float* in) {
     if (chg(in, 1)) o.SetTime(ADENV_SEG_ATTACK, in[1] * gRate);
     if (chg(in, 2)) o.SetTime(ADENV_SEG_DECAY, in[2] * gRate);
-    if (chg(in, 3)) o.SetCurve(in[3]);
+    if (chg(in, 3)) o.SetCurve(within(in[3], -90.0f, 90.0f));      // verder wordt zijn exp() oneindig
     if (chg(in, 4)) o.SetMin(in[4]);
     if (chg(in, 5)) o.SetMax(in[5]);
   }
@@ -341,7 +342,7 @@ struct WSnare : Cache<7> {
   void set(const float* in) {
     if (chg(in, 1)) o.SetFreq(in[1] * gUp);
     if (chg(in, 2)) o.SetTone(in[2]);
-    if (chg(in, 3) | chg(in, 6)) o.SetDecay(in[6] != 0.0f ? in[3] : in[3] - gLog * 12.0f / (50.0f + 10.0f * fminf(fmaxf(in[5], 0.0f), 1.0f)));
+    if (chg(in, 3) | chg(in, 6)) o.SetDecay(within(in[6] != 0.0f ? in[3] : in[3] - gLog * 12.0f / (50.0f + 10.0f * fminf(fmaxf(in[5], 0.0f), 1.0f)), -2.0f, 1e6f));   // onder -2 groeit de ruis in plaats van uit te doven
     if (chg(in, 4)) o.SetAccent(in[4]);
     if (chg(in, 5)) o.SetSnappy(in[5]);
     o.SetSustain(in[6] != 0.0f);
@@ -528,7 +529,7 @@ struct WPitchShift : Cache<4> {
   void init(float sr, Buf) { o.Init(sr); clear(); }
   static const uint32_t kSet = 0xEu;
   void set(const float* in) {
-    if (chg(in, 1)) o.SetTransposition(in[1]);
+    if (chg(in, 1)) o.SetTransposition(within(in[1], -72.0f, 72.0f));   // tot 6 octaven: daarboven springt zijn fase meer dan een ronde per sample
     if (chg(in, 2)) o.SetDelSize((uint32_t)toInt(in[2] * gRate, 64, 16384));
     if (chg(in, 3)) o.SetFun(in[3]);
   }
@@ -745,7 +746,7 @@ struct WVoice : Cache<7> {                          // ModalVoice / StringVoice:
   static const uint32_t kRate = 1u << 1 | 1u << 5;
   void init(float sr, Buf) { o.Init(sr); this->clear(); e.prev = 0.0f; }
   void run(const float* in, float* out) {
-    if (this->chg(in, 1)) o.SetFreq(in[1] * gUp);
+    if (this->chg(in, 1)) o.SetFreq(fmaxf(in[1], 0.0f) * gUp);   // onder 0 worden de filters van modal instabiel
     if (this->chg(in, 2)) o.SetAccent(in[2]);
     if (this->chg(in, 3)) o.SetStructure(in[3]);
     if (this->chg(in, 4)) o.SetBrightness(in[4]);
@@ -768,7 +769,7 @@ struct WResonator : Cache<6> {
       o.Init(fminf(fmaxf(in[5], 0.0f), 1.0f), 24, sr);
       fresh = 0xFFFFFFFFu & ~(1u << 5);
     }
-    if (chg(in, 1)) o.SetFreq(in[1] * gUp);
+    if (chg(in, 1)) o.SetFreq(fmaxf(in[1], 0.0f) * gUp);          // zie WVoice
     if (chg(in, 2)) o.SetStructure(in[2]);
     if (chg(in, 3)) o.SetBrightness(in[3]);
     if (chg(in, 4)) o.SetDamping(in[4] - gLog * kModalDecay);
@@ -1101,7 +1102,7 @@ void process(uint8_t op, void* obj, const float* in, float* out) {
   tune(op, obj);
   float x[DIREK_DSP_MAXIN];
   if (guarded(op)) {
-    for (int k = 0; k < DIREK_NIN[op]; k++) x[k] = finiteOr(in[k], 0.0f);
+    for (int k = 0; k < DIREK_NIN[op]; k++) x[k] = isUsable(in[k]) ? in[k] : 0.0f;
     in = x;
   }
   kTable[op - DIREK_DSP_FIRST].run(obj, in, out);
@@ -1111,7 +1112,10 @@ void process(uint8_t op, void* obj, const float* in, float* out) {
 static __attribute__((noinline)) void blockBad(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
   float tmp[DIREK_DSP_MAXIN][DIREK_BLOCK_MAX];
   const float* q[DIREK_DSP_MAXIN];
-  for (int k = 0; k < DIREK_NIN[op]; k++) q[k] = finiteIn(in[k], step[k] ? n : 1, tmp[k]);
+  for (int k = 0; k < DIREK_NIN[op]; k++) {
+    for (uint32_t s = 0; s < (step[k] ? n : 1); s++) tmp[k][s] = isUsable(in[k][s]) ? in[k][s] : 0.0f;
+    q[k] = tmp[k];
+  }
   kTable[op - DIREK_DSP_FIRST].block(obj, q, step, out, ob, n);
 }
 
@@ -1120,7 +1124,7 @@ void processBlock(uint8_t op, void* obj, const float* const* in, const uint32_t*
   tune(op, obj);
   if (guarded(op)) {
     bool good = true;
-    for (int k = 0; k < DIREK_NIN[op]; k++) good &= step[k] ? finiteAll(in[k], n) : isFinite(*in[k]);
+    for (int k = 0; k < DIREK_NIN[op]; k++) good &= step[k] ? finiteAll(in[k], n, kUsable) : isUsable(*in[k]);
     if (!good) return blockBad(op, obj, in, step, out, ob, n);
   }
   kTable[op - DIREK_DSP_FIRST].block(obj, in, step, out, ob, n);
