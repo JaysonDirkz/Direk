@@ -77,6 +77,9 @@ jobs:
       - name: Browsers mogen hun sandbox gebruiken
         if: matrix.deel == 'pagina'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Zig, voor de kern als WebAssembly (tools/build_pc.py)
+        if: matrix.deel == 'pagina'
+        run: pip install --break-system-packages ziglang==0.17.1
       - run: python3 test/test_web.py ${{ matrix.deel }}
 
   firmware:
@@ -127,8 +130,11 @@ jobs:
       - name: De pagina
         working-directory: Direk
         run: |
+          git submodule update --init --depth 1 third_party/DaisySP
+          pip install --break-system-packages ziglang==0.17.1
+          python3 tools/build_pc.py build/pc.wasm
           (cd web && npm ci --ignore-scripts)
-          python3 tools/build_web.py --site ../uit --firmware ../firmware/seed.bin --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
+          python3 tools/build_web.py --site ../uit --pc build/pc.wasm --firmware ../firmware/seed.bin --firmware ../firmware/dxc-mother.bin --bootloader ../firmware/bootloader.bin
       - uses: actions/upload-artifact@v7
         with: { name: website, path: uit }
       - uses: actions/checkout@v7

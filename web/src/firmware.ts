@@ -5,7 +5,7 @@ import type { Settings } from "./session";
 
 const INFO = 0, BEGIN = 1, DATA = 2, COMMIT = 3, READ = 4, PROGRESS = 5, DONE = 6;
 const PIECE = 192, AHEAD = 3072, READ_MAX = 128, SECTOR = 4096;     // AHEAD: zoveel mag er onderweg zijn; de Daisy heeft een ring van 4 kB
-const WHY = ["", "te groot voor deze Daisy", "onderweg beschadigd", "voor een ander bord", "niet compleet aangekomen", "de flash laat zich niet goed beschrijven"];
+const WHY = ["", "too large for this Daisy", "damaged on the way", "for another board", "did not arrive completely", "the flash cannot be written properly"];
 
 export interface Image { board: string; version: number; size: number; data: string }
 /** Wat er in de pagina zit: firmware per bord, en de bootloader voor een nieuwe Daisy. */
@@ -52,9 +52,9 @@ export class Firmware {
   /** Wat er over de firmware van deze Daisy te zeggen valt. */
   get about(): string {
     const i = this.info, ours = i && this.bundle.apps.find((a) => a.board === i.board);
-    if (!i) return this.refused ? "te oud om vanuit de app bij te werken" : "nog geen Daisy verbonden";
-    if (!ours) return `versie ${i.version}; de app heeft geen firmware voor ${i.board}`;
-    return `versie ${i.version}, ${ours.version > i.version ? `versie ${ours.version} is er` : ours.version < i.version ? `nieuwer dan in de app (${ours.version})` : "de nieuwste"}`;
+    if (!i) return this.refused ? "too old to update from the app" : "no Daisy connected yet";
+    if (!ours) return `version ${i.version}; the app has no firmware for ${i.board}`;
+    return `version ${i.version}, ${ours.version > i.version ? `version ${ours.version} is available` : ours.version < i.version ? `newer than in the app (${ours.version})` : "the latest"}`;
   }
   /** De firmware uit de pagina, als die nieuwer is dan wat er op deze Daisy staat. */
   get newer(): Image | null {
@@ -96,7 +96,7 @@ export class Firmware {
     this.info = { version: v.getUint32(1, true), room: v.getUint32(5, true), patches: v.getUint32(9, true), board: new TextDecoder().decode(p.subarray(13)) };
     if (this.expect) {
       const ok = this.info.version === this.expect;
-      this.on.status(ok ? `firmware ${this.expect} staat op de Daisy` : `de Daisy draait nog firmware ${this.info.version}`, !ok);
+      this.on.status(ok ? `firmware ${this.expect} is on the Daisy` : `the Daisy still runs firmware ${this.info.version}`, !ok);
       this.expect = 0;
     }
     this.on.changed();
@@ -108,17 +108,17 @@ export class Firmware {
     this.on.changed();
     let writing = false;
     try {
-      const all = await inflate(image.data), size = all.length, say = (what: string, done: number) => this.on.status(`firmware ${image.version} ${what}: ${Math.floor(100 * done)}%`);
-      const check = (p: Uint8Array | null) => { if (!p) throw new Error("de Daisy antwoordt niet"); if (p[1]) throw new Error(WHY[p[1]] ?? `fout ${p[1]}`); };
+      const all = await inflate(image.data), size = all.length, say = (what: string, done: number) => this.on.status(`firmware ${image.version}: ${what} ${Math.floor(100 * done)}%`);
+      const check = (p: Uint8Array | null) => { if (!p) throw new Error("the Daisy does not answer"); if (p[1]) throw new Error(WHY[p[1]] ?? `error ${p[1]}`); };
       check(await this.request(BEGIN, [u32(size, crc32(all))]));
       for (let have = 0, sent = 0, quiet = 0; have < size;) {
         const frames: Uint8Array[] = [];
         for (; sent < size && sent - have < AHEAD; sent += PIECE) frames.push(this.message(DATA, u32(sent), all.subarray(sent, sent + PIECE)));
         await this.send(frames);
         const p = await this.reply([DATA], 1000), at = p ? viewOf(p).getUint32(1, true) : 0;
-        if (at > have) { have = at; quiet = 0; say("sturen", have / size); }
+        if (at > have) { have = at; quiet = 0; say("sending", have / size); }
         else if (!p) {                                 // er ging iets verloren: verder vanaf wat hij heeft
-          if (++quiet > 5) throw new Error("de Daisy antwoordt niet meer");
+          if (++quiet > 5) throw new Error("the Daisy no longer answers");
           sent = have;
         }
       }
@@ -127,17 +127,17 @@ export class Firmware {
         if (!p || p[0] === COMMIT) check(p);
         writing = true;
         let q: Uint8Array | null;
-        while ((q = await this.reply([PROGRESS, DONE], 10000)) && q[0] === PROGRESS) { const v = viewOf(q); say("in de flash zetten (haal de kabel er niet uit)", v.getUint32(1, true) / v.getUint32(5, true)); }
-        if (!q) throw new Error("de Daisy meldt niet dat hij klaar is");
+        while ((q = await this.reply([PROGRESS, DONE], 10000)) && q[0] === PROGRESS) { const v = viewOf(q); say("writing to the flash (do not unplug the cable)", v.getUint32(1, true) / v.getUint32(5, true)); }
+        if (!q) throw new Error("the Daisy does not report that it is ready");
         if (!q[1]) break;
         if (k === 2) check(q);
       }
       this.expect = image.version;
-      this.on.status(`firmware ${image.version} staat erop: de Daisy begint opnieuw. Komt hij niet vanzelf terug, klik dan op Verbinden`);
+      this.on.status(`firmware ${image.version} is installed: the Daisy restarts. If it does not come back by itself, click Connect`);
     } catch (e) {
       const why = (e as Error).message;
-      throw new Error(writing ? `firmware bijwerken is afgebroken: ${why}. Laat de Daisy aan staan en probeer het nog eens; lukt dat niet, gebruik dan Daisy > Nieuwe Daisy inrichten`
-        : `firmware niet bijgewerkt: ${why}. De Daisy draait gewoon door op de oude`);
+      throw new Error(writing ? `the firmware update was interrupted: ${why}. Leave the Daisy on and try again; if that does not work, use Device > Set up a new Daisy`
+        : `firmware not updated: ${why}. The Daisy keeps running the old one`);
     } finally {
       this.busy = false;
       this.on.changed();

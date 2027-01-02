@@ -4,7 +4,8 @@ een keer `npm ci --ignore-scripts` in web/.
     py -3 tools/build_web.py [uit.html]        (standaard: dist/Direk.html)
     py -3 tools/build_web.py --site [map]      (standaard: dist/website; voor op een website, met een kopie die ook zonder internet opent)
 
-Met --firmware main.bin (mag vaker, een per bord) kan de pagina een Daisy bijwerken, met --bootloader x.bin ook een nieuwe inrichten.
+Met --firmware main.bin (mag vaker, een per bord) kan de pagina een Daisy bijwerken, met --bootloader x.bin ook een nieuwe inrichten, en
+met --pc pc.wasm een patch zelf laten klinken.
 """
 import argparse
 import base64
@@ -65,12 +66,18 @@ def examples():
     return json.dumps(sorted(out, key=lambda e: e["board"] is not None), ensure_ascii=False)
 
 
-def build(images=(), bootloader=None):
+def wasm(path):
+    """De kern voor de computer zelf (tools/build_pc.py), ingepakt."""
+    with open(path, "rb") as f:
+        return base64.b64encode(zlib.compress(f.read(), 9)).decode()
+
+
+def build(images=(), bootloader=None, pc=None):
     with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
         page = f.read()
     with open(os.path.join(ROOT, "shared", "DejaVuSansMono.ttf"), "rb") as f:
         font = base64.b64encode(f.read()).decode()
-    for mark, text in (("/*FONT*/", font), ("/*TILES*/", bundle("src/view/tileworker.ts")), ("/*BUNDLE*/", firmware(images, bootloader)), ("/*VOORBEELDEN*/", examples()), ("/*SCRIPT*/", bundle("src/main.ts"))):
+    for mark, text in (("/*FONT*/", font), ("/*TILES*/", bundle("src/view/tileworker.ts")), ("/*BUNDLE*/", firmware(images, bootloader)), ("/*VOORBEELDEN*/", examples()), ("/*PCWORKLET*/", bundle("src/pc/worklet.ts") if pc else ""), ("/*PCWASM*/", wasm(pc) if pc else ""), ("/*SCRIPT*/", bundle("src/main.ts"))):
         assert page.count(mark) == 1, mark
         page = page.replace(mark, text)
     return page
@@ -84,7 +91,7 @@ def site(out, page):
 
     page = once(page, "worker-src blob:", "worker-src blob: 'self'; manifest-src 'self'; img-src 'self'")
     page = once(page, "<title>", '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><title>')
-    manifest = {"name": "Direk", "short_name": "Direk", "lang": "nl", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1d22",
+    manifest = {"name": "Direk", "short_name": "Direk", "lang": "en", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1d22",
                 "theme_color": "#272a31", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]}
     files = {"index.html": page, "manifest.webmanifest": json.dumps(manifest, indent=1)}
     for name in ("icon.svg", "sw.js"):
@@ -105,8 +112,9 @@ def main():
     a.add_argument("--site", action="store_true")
     a.add_argument("--firmware", action="append", default=[])
     a.add_argument("--bootloader")
+    a.add_argument("--pc", help="build/pc.wasm van tools/build_pc.py: dan kan de pagina een patch ook zelf laten klinken")
     a = a.parse_args()
-    page = build(a.firmware, a.bootloader)
+    page = build(a.firmware, a.bootloader, a.pc)
     if a.site:
         return site(a.out or os.path.join(ROOT, "dist", "website"), page)
     out = a.out or os.path.join(ROOT, "dist", "Direk.html")

@@ -19,12 +19,12 @@ export async function metaBytes(root: Graph, c: Compiled, dev: Device, file: str
   if ([...flat.nodes].every(([u, n]) => c.chan.has(u) || typeOf(n).kind === "virtual")) {
     const table = buildMcTable(flat, c, (off ?? meta.length) - 2 * out);
     if (table) meta.set(table, 2 * out);
-    else lost = "de bus-boxen zijn te groot om terug te lezen van de Daisy: daar worden het gewone boxen";
+    else lost = "the bus boxes are too large to read back from the device: there they become ordinary boxes";
   }
   if (off !== null) {
     const p = await packed;
     if (p.length <= meta.length - off) meta.set(p, off);
-    else lost = `de patch is te groot om compleet op de Daisy te bewaren (${p.length} van ${meta.length - off} bytes): hij speelt wel, maar teruglezen geeft losse boxen zonder modules`;
+    else lost = `the patch is too large to save completely on the device (${p.length} of ${meta.length - off} bytes): it does play, but reading it back gives loose boxes without modules`;
   }
   return { meta, lost };
 }

@@ -19,7 +19,7 @@ from patchfile import EXT
 
 DIR_NAME = "subpatchers"
 OUT_OF_SYNC = ("nieuwer", "beide")
-TEXT = {"nieuwer": "het bestand is nieuwer", "beide": "de patch en het bestand zijn allebei veranderd"}
+TEXT = {"nieuwer": "the file is newer", "beide": "the patch and the file have both changed"}
 
 
 def sub_dir(patch_path):

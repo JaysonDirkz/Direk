@@ -205,7 +205,7 @@ try:
     msg = ""
 except GraphError as e:
     msg = str(e)
-check("oudere patch dan het programma: geweigerd", msg.startswith("op") and "patch" in msg, msg)
+check("oudere patch dan het programma: geweigerd", msg.startswith("the saved") and "patch" in msg, msg)
 check("na weigeren: indeling van adopt blijft", dev4._s is state)
 bad = bytearray(meta); bad[PATCH_OFF + 20] ^= 0xFF
 check("beschadigde patch: unpack geeft None", unpack_patch(bytes(bad)) is None)

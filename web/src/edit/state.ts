@@ -105,7 +105,7 @@ export class State {
     this.clear();
     this.changed();
     const said = shareModules(g).pop(), moved = this.fixOverlaps();        // zelfde naam met een andere inhoud: een eigen naam
-    this.msg = said ?? (moved ? `${moved} overlappende ${moved === 1 ? "box" : "boxen"} uit elkaar gezet` : "");
+    this.msg = said ?? (moved ? `${moved} overlapping ${moved === 1 ? "box" : "boxes"} moved apart` : "");
     this.undos = [];
     this.changes = [];
   }
@@ -256,8 +256,8 @@ export class State {
     this.restore(d);
     return true;
   }
-  undo(): boolean { return this.step(this.undos, this.redos, "niets om ongedaan te maken", "ongedaan gemaakt"); }
-  redo(): boolean { return this.step(this.redos, this.undos, "niets om opnieuw te doen", "opnieuw gedaan"); }
+  undo(): boolean { return this.step(this.undos, this.redos, "nothing to undo", "undone"); }
+  redo(): boolean { return this.step(this.redos, this.undos, "nothing to redo", "redone"); }
 
   /** Het programma verandert: opnieuw compileren en sturen. */
   protected restructure() { this.changes.push({ k: "structure" }); }

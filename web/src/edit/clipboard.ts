@@ -36,7 +36,7 @@ export function instantiate(g: Graph, snap: Snap, dx: number, dy: number): Uid[]
 export const toClipboard = (s: Snap): string => JSON.stringify({ nodegui: 1, ...s });
 
 const num = (v: unknown): number => {
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error("geen getal");
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error("not a number");
   return v;
 };
 const arg = (a: unknown): Arg => (a === null || typeof a === "string" || (isExpr(a) && typeof a.expr === "string") ? (a as Arg) : num(a));
@@ -51,7 +51,7 @@ export function fromClipboard(text: string): Snap | null {
     const d = JSON.parse(text) as { nodegui?: number; nodes: SnapNode[]; links: number[][] };
     if (d?.nodegui !== 1 || !d.nodes.length) return null;
     const nodes = d.nodes.map((n, i): SnapNode => {
-      if (!LOOKUP.has(n.type.toLowerCase())) throw new Error(`onbekende node ${n.type}`);
+      if (!LOOKUP.has(n.type.toLowerCase())) throw new Error(`unknown node ${n.type}`);
       const clean: SnapNode = { ...n, args: (n.args ?? []).map(arg), pos: [num(n.pos[0]), num(n.pos[1])] };
       const one = Graph.fromDict({ version: 2, nodes: [{ ...clean, uid: i + 1 }], links: [], outlets: [], fixed_delays: [] } satisfies GraphDict);     // controleert de rest
       return snapshot(one, [i + 1]).nodes[0];

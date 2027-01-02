@@ -21,7 +21,7 @@ from test_daisy import connect                                         # noqa: E
 ROOT = Path(__file__).resolve().parent.parent
 BOARDS = json.loads((ROOT / "shared" / "boards.json").read_text(encoding="utf-8"))
 SECONDS, BLOCK = 2, 480
-LOUD = {"Seed 1 Pinnen", "14 MIDI", "15 USB-geluidskaart", "DXC 1 Mixer", "DXC 2 CV", "02 Bediening", "03 Rekenen", "04 Synth"}      # stil zonder iets op de ingangen of een hand aan de knoppen
+LOUD = {"Seed 1 Pins", "14 MIDI", "15 USB audio interface", "DXC 1 Mixer", "DXC 2 CV", "02 Controls", "03 Maths", "04 Synth"}      # stil zonder iets op de ingangen of een hand aan de knoppen
 bad = 0
 
 

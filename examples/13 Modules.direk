@@ -1,16 +1,16 @@
 {"format": "direk", "version": 7,
  "nodes": [
   {"id": 1, "type": "dsy.metro", "args": [3], "pos": [102, 258]},
-  {"id": 2, "type": "module", "args": ["stem"], "pos": [40, 308], "params": {"omhoog": 0}, "state": {"7": {"val": 0.25}, "9": {"val": 1500}}},
-  {"id": 3, "type": "module", "args": ["stem"], "pos": [189, 308], "params": {"omhoog": 7}, "state": {"7": {"val": 0.6}, "9": {"val": 3500}}},
+  {"id": 2, "type": "module", "args": ["voice"], "pos": [40, 308], "params": {"up": 0}, "state": {"7": {"val": 0.25}, "9": {"val": 1500}}},
+  {"id": 3, "type": "module", "args": ["voice"], "pos": [189, 308], "params": {"up": 7}, "state": {"7": {"val": 0.6}, "9": {"val": 3500}}},
   {"id": 4, "type": "+", "pos": [88, 547]},
-  {"id": 5, "type": "momentary", "pos": [439, 216], "label": "zwaar"},
+  {"id": 5, "type": "momentary", "pos": [439, 216], "label": "heavy"},
   {"id": 6, "type": "||", "pos": [381, 283]},
   {"id": 7, "type": ">", "args": [0], "pos": [381, 216], "rate": "block"},
-  {"id": 8, "type": "if", "args": ["zwaar"], "pos": [362, 333], "sub": {
+  {"id": 8, "type": "if", "args": ["heavy"], "pos": [362, 333], "sub": {
    "nodes": [
-    {"id": 2, "type": "inlet", "args": ["aan", 0], "pos": [142, 78]},
-    {"id": 3, "type": "inlet", "args": ["toets", 1], "pos": [40, 78]},
+    {"id": 2, "type": "inlet", "args": ["on", 0], "pos": [142, 78]},
+    {"id": 3, "type": "inlet", "args": ["key", 1], "pos": [40, 78]},
     {"id": 4, "type": "dsy.adsr", "args": [0.05, 0.2, 0.8, 0.8], "pos": [69, 128]},
     {"id": 5, "type": "dsy.osc", "args": [110, 0.3, 6], "pos": [230, 78]},
     {"id": 6, "type": "dsy.osc", "args": [110.7, 0.3, 6], "pos": [381, 78]},
@@ -19,9 +19,9 @@
     {"id": 9, "type": "+", "pos": [282, 178]},
     {"id": 10, "type": "dsy.ladder", "args": [1500, 0.4], "pos": [235, 228]},
     {"id": 11, "type": "*", "pos": [140, 278]},
-    {"id": 12, "type": "outlet", "args": ["geluid", 0], "pos": [142, 328]},
+    {"id": 12, "type": "outlet", "args": ["sound", 0], "pos": [142, 328]},
     {"id": 13, "type": "outlet", "args": ["envelope", 1], "pos": [71, 178]},
-    {"id": 14, "type": "comment", "args": ["Dit rekent alleen als de if aan is."], "pos": [40, 40], "w": 460}],
+    {"id": 14, "type": "comment", "args": ["This only runs while the if is on."], "pos": [40, 40], "w": 460}],
    "wires": [
     [3, 0, 4, 0],
     [5, 0, 8, 0],
@@ -34,17 +34,17 @@
     [11, 0, 12, 0],
     [4, 0, 13, 0]]}},
   {"id": 9, "type": "+", "args": [0], "pos": [360, 405]},
-  {"id": 10, "type": "module", "args": ["echo"], "pos": [210, 669], "params": {"tijd": 12000, "fb": 0.4}},
+  {"id": 10, "type": "module", "args": ["echo"], "pos": [210, 669], "params": {"time": 12000, "fb": 0.4}},
   {"id": 11, "type": "slider", "args": [0, 1], "pos": [268, 741], "label": "volume", "val": 0.2},
   {"id": 12, "type": "*", "pos": [231, 894]},
   {"id": 13, "type": "audio.out", "args": [0], "pos": [124, 944]},
   {"id": 14, "type": "audio.out", "args": [1], "pos": [233, 944]},
   {"id": 15, "type": "meter", "pos": [342, 944]},
   {"id": 16, "type": "+", "pos": [210, 741]},
-  {"id": 17, "type": "comment", "args": ["Modules. Een module is een box met een patch erin, die je vaker kunt gebruiken. Ctrl+klik opent hem, met de knop Terug ga je er weer uit."], "pos": [40, 40], "w": 620},
-  {"id": 18, "type": "comment", "args": ["Twee keer dezelfde module. Knoppen in een module bedien je ook van buiten, en elke box heeft zijn eigen standen. Dubbelklik op zo'n knop om zijn naam of bereik te wijzigen: dat geldt voor allebei. Omhoog is een parameter van de module: de ene box krijgt 0, de andere 7."], "pos": [40, 108], "w": 260},
-  {"id": 19, "type": "comment", "args": ["Rekentijd sparen. Een if is een module die alleen rekent als zijn eerste ingang niet 0 is. Houd zwaar ingedrukt: zolang de envelope klinkt blijft hij aan, daarna kost hij niets."], "pos": [360, 108], "w": 260},
-  {"id": 20, "type": "comment", "args": ["Module met instelling. Tijd en fb krijgen hun waarde van de box."], "pos": [124, 617], "w": 260}],
+  {"id": 17, "type": "comment", "args": ["Modules. A module is a box with a patch inside that you can use more than once. Ctrl+click opens it, the Back button takes you out again."], "pos": [40, 40], "w": 620},
+  {"id": 18, "type": "comment", "args": ["The same module twice. Knobs in a module can also be operated from outside, and every box has its own states. Double-click such a knob to change its name or range: that applies to both. Up is a parameter of the module: one box gets 0, the other 7."], "pos": [40, 108], "w": 260},
+  {"id": 19, "type": "comment", "args": ["Saving cpu. An if is a module that only runs while its first input is not 0. Hold heavy down: it stays on as long as the envelope sounds, after that it costs nothing."], "pos": [360, 108], "w": 260},
+  {"id": 20, "type": "comment", "args": ["Module with settings. Time and fb get their value from the box."], "pos": [124, 617], "w": 260}],
  "wires": [
   [1, 0, 2, 0],
   [1, 0, 3, 0],
@@ -65,21 +65,21 @@
   [10, 0, 16, 0],
   [9, 0, 16, 1]],
  "subs": {
-  "stem": {
+  "voice": {
    "nodes": [
-    {"id": 1, "type": "inlet", "args": ["tik", 0], "pos": [135, 92]},
+    {"id": 1, "type": "inlet", "args": ["tick", 0], "pos": [135, 92]},
     {"id": 2, "type": "counter", "args": [0, 4], "pos": [84, 205]},
     {"id": 3, "type": "lookup", "args": [45, 52, 48, 55], "pos": [81, 255]},
-    {"id": 4, "type": "+", "args": [{"expr": "omhoog"}], "pos": [76, 305]},
+    {"id": 4, "type": "+", "args": [{"expr": "up"}], "pos": [76, 305]},
     {"id": 5, "type": "mtof", "pos": [64, 355]},
     {"id": 6, "type": "dsy.osc", "args": [null, 0.5, 4], "pos": [40, 405]},
-    {"id": 7, "type": "knob", "args": [0.05, 1], "pos": [223, 92], "label": "lengte"},
+    {"id": 7, "type": "knob", "args": [0.05, 1], "pos": [223, 92], "label": "length"},
     {"id": 8, "type": "dsy.adenv", "args": [0.005], "pos": [193, 205]},
     {"id": 9, "type": "knob", "args": [200, 6000, 3], "pos": [191, 405], "label": "filter"},
     {"id": 10, "type": "dsy.onepole", "pos": [110, 518]},
     {"id": 11, "type": "*", "pos": [139, 568]},
     {"id": 12, "type": "outlet", "args": [0], "pos": [139, 618]},
-    {"id": 13, "type": "comment", "args": ["Elke tik een noot verder uit de tabel."], "pos": [40, 40], "w": 267.94971036182795}],
+    {"id": 13, "type": "comment", "args": ["Every tick one note further in the table."], "pos": [40, 40], "w": 267.94971036182795}],
    "wires": [
     [1, 0, 2, 0],
     [2, 0, 3, 0],
@@ -95,10 +95,10 @@
     [11, 0, 12, 0]]},
   "echo": {
    "nodes": [
-    {"id": 1, "type": "inlet", "args": ["geluid", 0], "pos": [48, 40]},
-    {"id": 2, "type": "dsy.delay", "args": [{"expr": "tijd"}, {"expr": "fb"}], "pos": [56, 90]},
+    {"id": 1, "type": "inlet", "args": ["sound", 0], "pos": [48, 40]},
+    {"id": 2, "type": "dsy.delay", "args": [{"expr": "time"}, {"expr": "fb"}], "pos": [56, 90]},
     {"id": 3, "type": "+", "pos": [40, 140]},
-    {"id": 4, "type": "outlet", "args": ["geluid", 0], "pos": [40, 190]}],
+    {"id": 4, "type": "outlet", "args": ["sound", 0], "pos": [40, 190]}],
    "wires": [
     [1, 0, 2, 0],
     [1, 0, 3, 0],

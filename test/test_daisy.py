@@ -369,7 +369,7 @@ def test_gate_selector():
             Device().compile(g); e = ""
         except GraphError as x:
             e = str(x)
-        ok(f"{name} {bad}: duidelijke melding", "kies 1 t/m 8" in e, e)
+        ok(f"{name} {bad}: duidelijke melding", "choose 1 to 8" in e, e)
 
 
 def test_buffer_adopt():
@@ -401,8 +401,8 @@ def test_buffer_adopt():
         return n
     ok("adopt + hercompileren: even lang programma (bus.read komt als losse reads terug)", core_len(c2.program) == core_len(c.program), (c.program.hex(), c2.program.hex()))
     # fouten
-    for bad, frag in ((lambda g: g.add_node("read", ["nope"]), "bestaat niet"), (lambda g: (g.add_node("buffer", ["x", 5]), g.add_node("buffer", ["x", 6])), "al gedeclareerd"),
-                      (lambda g: g.add_node("buffer", ["big", 2000000]), "past niet")):
+    for bad, frag in ((lambda g: g.add_node("read", ["nope"]), "does not exist"), (lambda g: (g.add_node("buffer", ["x", 5]), g.add_node("buffer", ["x", 6])), "already declared"),
+                      (lambda g: g.add_node("buffer", ["big", 2000000]), "does not fit")):
         gb = Graph(); bad(gb)
         try:
             dev2.compile(gb, dry=True); msg = ""
@@ -539,7 +539,7 @@ def test_sysex():
     for i, v in enumerate([65, 66, 200.4, -1, 9]):
         w = g.add_node("write", ["sx"]); g.connect(g.add_node("const", [float(i)]), w, 0); g.connect(g.add_node("const", [float(v)]), w, 1)
     fl = g.add_node("midi.sysexoutbuf", ["sx"]); g.connect(g.add_node("adc", [0]), fl, 0); g.connect(fl, g.add_node("dac", [0]), 0)
-    st = g.add_node("midi.sysexoutbuf", ["sx", "steeds"]); g.connect(g.add_node("adc", [1]), st, 0)
+    st = g.add_node("midi.sysexoutbuf", ["sx", "always"]); g.connect(g.add_node("adc", [1]), st, 0)
     h, dev, c = setup(g)
     # MIDI uit is block-rate: een tick per h.run(1), en een audio-ingang komt een tick later aan (zijn laatste sample)
     o = []
@@ -601,7 +601,7 @@ def test_sysex():
     prog = bytes(d["prog"][:d["plen"]])
     g2 = dev2.adopt(d["plen"], d["watch"], prog, d["cells"], bytes(meta), d.get("ctrl", 0))
     ok("adopt: plat met midi.sysexoutbuf verandering, zelfde programma", dev2.compile(g2, dry=True).program == prog
-       and any(TYPES[n["type"]]["name"] == "midi.sysexoutbuf" and n["args"][1:] == ["verandering"] for n in g2.nodes.values()))
+       and any(TYPES[n["type"]]["name"] == "midi.sysexoutbuf" and n["args"][1:] == ["change"] for n in g2.nodes.values()))
     try:
         g3 = dev2.recall(unpack_patch(bytes(meta)), prog, d["cells"])
         ok("recall: midi.sysexout komt terug", [n["args"] for n in g3.nodes.values() if TYPES[n["type"]]["name"] == "midi.sysexout"] == [["ab", None, 65.0, None]])
@@ -612,7 +612,7 @@ def test_sysex():
         Device().compile(Graph.from_dict({"version": 2, "nodes": [{"uid": 1, "type": "midi.sysexoutbuf", "args": ["nergens"], "pos": [0, 0]}], "links": []}), dry=True)
         ok("sysexoutbuf zonder buffer: fout", False)
     except GraphError as e:
-        ok("sysexoutbuf zonder buffer: fout", "bestaat niet" in str(e), str(e))
+        ok("sysexoutbuf zonder buffer: fout", "does not exist" in str(e), str(e))
 
 
 def test_lookup_bank():
@@ -653,11 +653,11 @@ def test_lookup_bank():
         by.setdefault(TYPES[n["type"]]["name"], []).append(n["args"])
     ok("adopt zonder patch: buffers, writes en reads", len(by.get("buffer", [])) == 2 and len(by.get("write", [])) == 7
        and len(by.get("read", [])) == 2, str({k: len(v) for k, v in by.items()}))
-    for bad, frag in ((lambda g: (g.add_node("bank", ["x", 4.0]), g.add_node("buffer", ["x", 4.0])), "al gedeclareerd"),
-                      (lambda g: g.add_node("lookup", []), "geef de waarden"),
+    for bad, frag in ((lambda g: (g.add_node("bank", ["x", 4.0]), g.add_node("buffer", ["x", 4.0])), "already declared"),
+                      (lambda g: g.add_node("lookup", []), "give the values"),
                       (lambda g: g.add_node("lookup", [1.0, {"expr": "onbekend"}]), "lookup:"),
-                      (lambda g: g.add_node("bank", ["x", 100.0]), "grootte 1 t/m 64"),
-                      (lambda g: g.add_node("bank", []), "geef een naam")):
+                      (lambda g: g.add_node("bank", ["x", 100.0]), "size 1 to 64"),
+                      (lambda g: g.add_node("bank", []), "give a name")):
         gb = Graph(); bad(gb)
         try:
             dev2.compile(gb, dry=True); msg = ""
@@ -819,7 +819,7 @@ def test_audio():
         dev.compile(g)
         ok("niet ondersteunde node wordt geweigerd", False)
     except GraphError as e:
-        ok("niet ondersteunde node wordt geweigerd", "kent 'mtof' niet" in str(e), str(e))
+        ok("niet ondersteunde node wordt geweigerd", "does not know 'mtof'" in str(e), str(e))
     h.close()
 
 
@@ -1331,7 +1331,7 @@ def test_patching():
         Device().compile(g); err = ""
     except GraphError as e:
         err = str(e)
-    ok("de editor weigert zo'n programma zelf", "voorbereid" in err, err)
+    ok("de editor weigert zo'n programma zelf", "prepared" in err, err)
     h.close()
 
 
@@ -1359,7 +1359,7 @@ def test_big_program():
         dev.compile(g2, dry=True)
         ok("te veel nodes geweigerd", False)
     except GraphError as e:
-        ok("te veel nodes geweigerd", "te veel nodes" in str(e), str(e))
+        ok("te veel nodes geweigerd", "too many nodes" in str(e), str(e))
     h.close()
 
 
@@ -1925,12 +1925,12 @@ def test_grid_index():
         def f(g):
             g.add_node(*a); return g.add_node(*b)
         return f
-    for what, make, word in (("index en row samen", both, "niet met allebei"), ("write met een draad op waarde", wired(2), "draad op waarde"),
-                             ("write met een draad op stand", wired(4, 0, 1, 2), "draad op stand"),
-                             ("twee matrices met een naam", twice(("knobs", ["a", 2]), ("nums", ["a", 2])), "al van een andere matrix"),
-                             ("matrix en buffer met een naam", lambda g: (g.add_node("knobs", ["a", 2]), g.add_node("buffer", ["a", 8]))[0], "al van een andere buffer"),
-                             ("read op triggers", twice(("triggers", ["a", 2]), ("read", ["a"])), "geen stand"),
-                             ("read zonder matrix", lambda g: g.add_node("read", ["a"]), "bestaat niet")):
+    for what, make, word in (("index en row samen", both, "not with both"), ("write met een draad op waarde", wired(2), "wire on value"),
+                             ("write met een draad op stand", wired(4, 0, 1, 2), "wire on state"),
+                             ("twee matrices met een naam", twice(("knobs", ["a", 2]), ("nums", ["a", 2])), "already belongs to another matrix"),
+                             ("matrix en buffer met een naam", lambda g: (g.add_node("knobs", ["a", 2]), g.add_node("buffer", ["a", 8]))[0], "already belongs to another buffer"),
+                             ("read op triggers", twice(("triggers", ["a", 2]), ("read", ["a"])), "no state"),
+                             ("read zonder matrix", lambda g: g.add_node("read", ["a"]), "does not exist")):
         e = err(make); ok(f"{what}: melding", word in e and "verkeerde" not in e, e)
     ok("write met een draad op index: mag", err(wired(3)) == "")
 

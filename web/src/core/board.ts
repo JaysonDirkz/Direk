@@ -28,7 +28,7 @@ export function parseBoard(text: string): Board {
   const good = str(b.id) && str(b.name) && groups(b.audio?.in) && groups(b.audio.out) && ints(b.audio.rates, 1e6) && ints(b.audio.blocks, 1e6)
     && (!p || (ints(p.legs, 999) && ints(p.analog_in, p.legs.length - 1) && ints(p.analog_out, p.legs.length - 1)))
     && typeof b.reserved === "object" && b.reserved !== null && Object.values(b.reserved).every((v) => ints(v, 999)) && Array.isArray(b.features);
-  if (!good) throw new Error("de beschrijving van het bord klopt niet");
+  if (!good) throw new Error("the board description is invalid");
   return b;
 }
 

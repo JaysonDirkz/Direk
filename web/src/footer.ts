@@ -22,7 +22,7 @@ class Meters {
       const n = channels(way).length;
       this.level = new Float64Array(n);
       canvas.width = n * (BAR_W + GAP);
-      parent.title = `pieken op de ${n} audio-${way === "in" ? "ingangen" : "uitgangen"}`;
+      parent.title = `peaks on the ${n} audio-${way === "in" ? "inputs" : "outputs"}`;
       this.draw(0);
     });
   }
@@ -58,15 +58,15 @@ export class Footer {
   constructor(box: HTMLElement, private session: Session) {
     const label = (text: string, title: string) => { const e = span(title, box); e.textContent = text; return e; };
     this.ins = new Meters("in", label("in ", ""));
-    this.outs = new Meters("out", label("uit ", ""));
-    this.midi = ["in", "uit"].map((way) => {
-      const part = label(`midi ${way} `, `het laatste bericht dat de Daisy ${way === "in" ? "ontving" : "verstuurde"}`), lamp = document.createElement("i"), text = document.createElement("b");
+    this.outs = new Meters("out", label("out ", ""));
+    this.midi = ["in", "out"].map((way) => {
+      const part = label(`midi ${way} `, `the last message the device ${way === "in" ? "received" : "sent"}`), lamp = document.createElement("i"), text = document.createElement("b");
       part.append(lamp, text);
       return { lamp, text, seq: null, until: 0 };
     });
     span("", box).className = "ruimte";
-    this.load = span("samplerate, blokgrootte, en hoeveel van de rekentijd van een blok de patch gebruikt", box);
-    this.memory = span("geheugen voor delays, buffers en DaisySP-boxen", box);
+    this.load = span("sample rate, block size, and how much of the time of a block the patch uses", box);
+    this.memory = span("memory for delays, buffers and DaisySP boxes", box);
     this.room = span("", box);
     this.store = span("", box);
     this.update();
@@ -101,7 +101,7 @@ export class Footer {
   }
 
   stats(s: Load | null) {
-    this.load.textContent = s ? `${s.rate / 1000} kHz, blok ${s.block}, cpu ${s.cpu}%${s.late ? `, ${s.late} te laat/s` : ""}` : "";
+    this.load.textContent = s ? `${s.rate / 1000} kHz, block ${s.block}, cpu ${s.cpu}%${s.late ? `, ${s.late} late/s` : ""}` : "";
     this.load.className = s && (s.cpu >= LOAD_WARN || s.late) ? "fout" : "";
     if (s) return;
     this.ins.clear();
@@ -116,14 +116,14 @@ export class Footer {
       const tight = (["boxen", "programma", "cellen"] as const).some((k) => r[k][0] / r[k][1] >= ROOM_WARN), [n] = r.boxen;
       const per = { boxen: 1, programma: n < SOME ? 14 : r.programma[0] / n, cellen: n < SOME ? 2 : r.cellen[0] / n };      // wat een box gemiddeld gebruikt
       const fits = Math.floor(Math.min(...(["boxen", "programma", "cellen"] as const).map((k) => (r[k][1] - r[k][0]) / per[k])));
-      this.room.textContent = `nog ca. ${Math.max(0, fits)} boxen`;
-      this.room.title = `in gebruik: ${r.boxen.join(" van ")} boxen, ${r.programma.join(" van ")} bytes programma, ${r.cellen.join(" van ")} cellen`;
+      this.room.textContent = `about ${Math.max(0, fits)} boxes left`;
+      this.room.title = `in use: ${r.boxen.join(" of ")} boxes, ${r.programma.join(" of ")} bytes of program, ${r.cellen.join(" of ")} cells`;
       this.room.className = tight ? "let" : "";
-      this.memory.textContent = `geheugen ${kb(r.geheugen[0])} van ${kb(r.geheugen[1])}`;
+      this.memory.textContent = `memory ${kb(r.geheugen[0])} of ${kb(r.geheugen[1])}`;
     } else this.room.textContent = this.memory.textContent = "";
-    const s = !session.live ? "" : session.isSaving ? "bewaren…" : session.saved ? "bewaard" : "nog niet bewaard";
+    const s = !session.live || !session.keeps ? "" : session.isSaving ? "saving…" : session.saved ? "saved" : "not saved yet";
     this.store.textContent = s;
-    this.store.title = s === "nog niet bewaard" ? `na uitzetten draait de Daisy de vorige bewaarde versie${session.autosave ? "; hij bewaart vanzelf na 10 seconden rust" : "; bewaar met de knop Daisy"}` : s ? "na uitzetten draait de Daisy verder met deze patch" : "";
-    this.store.className = s === "nog niet bewaard" ? "let" : "";
+    this.store.title = s === "not saved yet" ? `after power-off the device runs the previous saved version${session.autosave ? "; it saves by itself after 10 seconds without changes" : "; save with the Device button"}` : s ? "after power-off the device continues with this patch" : "";
+    this.store.className = s === "not saved yet" ? "let" : "";
   }
 }

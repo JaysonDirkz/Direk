@@ -40,7 +40,7 @@ async function one(dir: string, exe: string) {
     check("een klik stelt de vraag, een keer", (await js("window.asked")) === 1 && !(await js(seen)));
     await js(ask);
     await js("dispatchEvent(new Event('appinstalled'))");
-    check("geinstalleerd: de knop is weg, met een melding", !(await js(seen)) && (await js<string>("document.getElementById('status').textContent")).includes("geïnstalleerd"));
+    check("geinstalleerd: de knop is weg, met een melding", !(await js(seen)) && (await js<string>("document.getElementById('status').textContent")).includes("installed"));
     await go(`${url}los.html`);
     check("los bestand zonder adres: geen knop", (await b.until("window.direk")) && !(await js(seen)));
     await go(`${url}los.html?adres`);
@@ -53,7 +53,7 @@ async function one(dir: string, exe: string) {
     for (const u of [url, `${url}index.html`, `${url}?patch=1`]) check(`opent zonder website: ${u.slice(url.length) || "/"}`, !(await go(u)) && (await b.until("window.direk")));
     const versie = `[...document.querySelectorAll("#instellingen label")].find((l) => l.textContent.startsWith("App")).querySelector(".versie span").textContent`;
     await js("document.getElementById('settings').click()");
-    check("zonder website zegt het venster dat", await b.until(`${versie}.includes("niet bereikbaar")`, 20000), await js(versie));
+    check("zonder website zegt het venster dat", await b.until(`${versie}.includes("cannot be reached")`, 20000), await js(versie));
     check("en werkt", (await js<number>(`(direk.run(() => { direk.cv.newBox(50, 50); direk.cv.commitEdit("clip 0 1"); }), direk.cv.root.nodes.size)`)) === 1);
     await js("direk.openText('{\"format\":\"direk\",\"version\":6,\"nodes\":[],\"wires\":[]}', 'leeg.direk')");      // (anders vraagt hij of je weg wilt)
     up = next = true;
@@ -61,11 +61,11 @@ async function one(dir: string, exe: string) {
     check("zonder nieuwe versie geen knop daarvoor", (await b.until("window.direk")) && first);
     check("een nieuwe versie geeft een knop", await b.until("!document.getElementById('update').hidden", 20000));
     await js("document.getElementById('settings').click()");
-    check("ook in het venster Daisy", (await b.until(`${versie}.includes("nieuwe versie")`)) && (await js(`!document.querySelector("#instellingen .versie button").hidden`)), await js(versie));
+    check("ook in het venster Daisy", (await b.until(`${versie}.includes("new version")`)) && (await js(`!document.querySelector("#instellingen .versie button").hidden`)), await js(versie));
     await js(`setTimeout(() => document.querySelector("#instellingen .versie button").click(), 0)`);
     check("en is er na verversen", (await b.until("window.direk")) && (await b.until("document.querySelector('meta[name=proef]') && window.direk", 20000)));
     await js("document.getElementById('settings').click()");
-    check("daarna is de app de nieuwste", (await b.until(`${versie} === "de nieuwste"`, 20000)) && (await js(`document.querySelector("#instellingen .versie button").hidden`)), await js(versie));
+    check("daarna is de app de nieuwste", (await b.until(`${versie} === "the latest"`, 20000)) && (await js(`document.querySelector("#instellingen .versie button").hidden`)), await js(versie));
     check("de oude kopie is weg", (await js<number>("caches.keys().then((k) => k.length)")) === 1);
     check("geen fouten in de pagina", !b.errors.length, b.errors);
   } finally { await b.stop(); server.closeAllConnections(); server.close(); }

@@ -58,9 +58,11 @@ Een doel zonder vaste kanalen, zoals later de browser-host, stuurt zijn beschrij
 
 ## In de app
 - **Er is één bord:** de patch op het scherm heeft altijd het bord waar je voor werkt.
-- **Niets aangesloten:** in het venster Daisy kies je een bord. Standaard het laatst gebruikte, de eerste keer de Daisy Seed. De samplerates, blokgroottes en USB-audio die je daar
+- **Niets aangesloten:** in het venster Device kies je een bord. Standaard het laatst gebruikte, de eerste keer de Daisy Seed. De samplerates, blokgroottes en USB-audio die je daar
   kunt kiezen zijn dan die van het bord; een andere waarde die al in de patch staat blijft staan.
-- **Wel aangesloten:** het apparaat bepaalt het bord, ook voor de patch op het scherm (met een melding als die voor een ander bord was); de keuze is dan alleen te lezen.
+- **Wel aangesloten:** het apparaat bepaalt het bord, ook voor de patch op het scherm (met een melding als die voor een ander bord was). Kies je in het venster Device toch een ander bord,
+  dan gaat het apparaat los en is de patch voor dat bord.
+- **In app** (`targets/pc`) heeft intern ook een beschrijving, maar is voor de gebruiker geen bord: je kiest het onder Connect of bij Choose target, en zolang de patch daar speelt toont het venster Device niets wat alleen over een bord gaat.
 - **De patch onthoudt zijn bord** (`"board": "dxc-mother"` in het bestand). Openen zonder apparaat kiest dat bord. In het bestand verandert het pas als je opslaat.
 - **Geen bord in het bestand, of een dat de app niet kent:** het gekozen bord blijft, bij een onbekend bord met een melding.
 - **De keuzelijst** toont alleen kanalen en pinnen die er zijn, met hun label: `audio.in 2` "Mother 1".
@@ -90,25 +92,25 @@ een `main.cpp` bevat alleen wat bij het bord hoort. Op hardware getest op 2026-1
 
 ## Voorbeeldpatches
 De meeste voorbeelden gebruiken alleen `audio.in/out 0` en `1` en werken dus op elk bord. Per bord komen er een paar bij voor wat alleen daar kan.
-In de app staan ze onder Voorbeelden; openen maakt een kopie en stuurt nog niets naar de Daisy. In elke patch staat uitleg als commentaar.
+In de app staan ze onder Examples; openen maakt een kopie en stuurt nog niets naar de Daisy. In elke patch staat uitleg als commentaar.
 
 | Voor elk bord | Laat zien |
 |---|---|
-| 1. Eerste geluid | oscillator, knop, slider, meter, commentaar |
-| 2. Bediening | alle knoppen en schuiven, ook als matrix, met kromme, stappen en eigen naam; MIDI-learn |
-| 3. Rekenen | operatoren, expressies, `lookup`, `scale`, `selector` en `gate`, parameters |
+| 1. First sound | oscillator, knop, slider, meter, commentaar |
+| 2. Controls | alle knoppen en schuiven, ook als matrix, met kromme, stappen en eigen naam; MIDI-learn |
+| 3. Maths | operatoren, expressies, `lookup`, `scale`, `selector` en `gate`, parameters |
 | 4. Synth | MIDI-noten, envelope, filter, pitchbend |
-| 5. Oscillatoren | alle oscillatoren naast elkaar |
-| 6. Meerstemmig | `for`, stemmen verdelen, bussen |
-| 7. Drums en sequencer | block-rate, tellers, matrix als patroon, MIDI-klok, zelf gemaakte snare en hihat |
-| 8. Drumklanken | DaisySP-drums, elk in een `if` zodat alleen de gekozen rekent |
-| 9. Effecten | audio-ingang, delay, DaisySP-effecten |
+| 5. Oscillators | alle oscillatoren naast elkaar |
+| 6. Polyphony | `for`, stemmen verdelen, bussen |
+| 7. Drums and sequencer | block-rate, tellers, matrix als patroon, MIDI-klok, zelf gemaakte snare en hihat |
+| 8. Drum sounds | DaisySP-drums, elk in een `if` zodat alleen de gekozen rekent |
+| 9. Effects | audio-ingang, delay, DaisySP-effecten |
 | 10. Filters | DaisySP-filters, feedback met `z` |
 | 11. Sampler | `buffer`, `bank`, `read`, `write`, looper, granular |
-| 12. Snaren en ruis | physical modeling, ruisbronnen |
+| 12. Strings and noise | physical modeling, ruisbronnen |
 | 13. Modules | modules met eigen parameters, `if` die cpu spaart |
 | 14. MIDI | noten, cc, nrpn en sysex, in en uit |
-| 15. USB-geluidskaart | geluidskaart voor de computer (`usb.*`) |
+| 15. USB audio interface | geluidskaart voor de computer (`usb.*`) |
 
 | Alleen op | Laat zien |
 |---|---|
@@ -124,7 +126,7 @@ Elke stap is een eigen pull request. `main` gaat meteen live, dus elke stap moet
 1. **Beschrijving en protocol 45:** `board.json`, `gen_board.py`, `BOARD`, en de app en Python-compiler die hem gebruiken. Firmware 5 voor de DXC Mother, eerst op de Daisy testen.
 2. **Bord kiezen zonder apparaat**, en het bord in het patchbestand.
 3. **Mappen en Seed-firmware:** verhuizen, `Updater` en USB-audio erbij, testen op hardware, op de website.
-4. **Voorbeeldpatches** met de twee controles in CI, en het menu Voorbeelden.
+4. **Voorbeeldpatches** met de twee controles in CI, en het menu Examples.
 
 ## Besloten
 - De patch en het apparaat hebben nooit een verschillend bord: het apparaat wint (2026-12-29).

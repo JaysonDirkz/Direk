@@ -27,12 +27,12 @@ const PARTS = `(() => {
 async function main(page: string, script: string, shots?: string) {
   const b = await Chrome.start(pathToFileURL(resolve(page)).href, readFileSync(script, "utf8")), status = () => b.js<string>("document.getElementById('status').textContent");
   const shot = async (name: string) => { if (shots) writeFileSync(`${shots}/${name}.png`, await b.shot()); };
-  const loaded = (n: number) => b.until(`fake.opens === ${n} && document.getElementById('status').textContent.includes('gelezen')`), parts = () => b.js<P[]>(PARTS);
+  const loaded = (n: number) => b.until(`fake.opens === ${n} && document.getElementById('status').textContent.includes('read from')`), parts = () => b.js<P[]>(PARTS);
   const quiet = async () => { for (let k = 0; k < 2; k++) await b.js("new Promise((r) => setTimeout(r, 12))"); };       // versturen is klaar
   try {
     await b.js("direk.session.autosave = false");      // (bewaren: pagedaisy.ts)
     // ---- verbinden ----
-    check("zonder poort", (await status()).includes("klik op Verbinden"), await status());
+    check("zonder poort", (await status()).includes("click Connect"), await status());
     await b.js("ready.then(() => { fake.lose = 3; fake.plug(); })");      // met drie verloren berichten
     check("verbindt vanzelf bij connect en leest de patch", await loaded(1), await status());
     check("vraagt opnieuw wat ontbrak", (await b.js<number>("direk.session.log.retries")) > 0);
@@ -132,7 +132,7 @@ async function main(page: string, script: string, shots?: string) {
     const values = async () => (await b.js<string>("direk.patchText()")).replace(/("val": )([-\d.e+]+)/g, (_, k, v) => k + Math.fround(Number(v))),      // (de MCU rekent met float32)
       before = await values();
     await b.js("fake.unplug()");
-    check("meldt dat de verbinding weg is", await b.until("document.getElementById('connect').textContent === 'Verbinden'"), await status());
+    check("meldt dat de verbinding weg is", await b.until("document.getElementById('connect').textContent === 'Connect'"), await status());
     await b.js("fake.plug(false)");                    // zonder gebeurtenis: hij zoekt zelf
     check("verbindt zelf opnieuw", await loaded(2), await status());
     const after = await values(), diff = before.split("\n").map((l, k) => [l, after.split("\n")[k]]).filter(([x, y]) => x !== y);
@@ -153,6 +153,7 @@ async function main(page: string, script: string, shots?: string) {
 
     // ---- verbreken, bezet, een ander programma op de MCU ----
     const click = (id: string) => b.js(`document.getElementById("${id}").click()`);
+    const connect = () => b.js(`document.getElementById("connect").click(), document.querySelector('#menu [data-what="target:daisy"]').click()`);
     const look = () => b.js<string>("['connect', 'aan', 'leave'].filter((i) => !document.getElementById(i).hidden).join() + (document.getElementById('connect').classList.contains('klaar') ? ' klaar' : '')");
     check("verbonden: Verbreken is een eigen knop", (await look()).startsWith("aan,leave"), await look());
     await click("leave");
@@ -161,8 +162,8 @@ async function main(page: string, script: string, shots?: string) {
     check("blijft na Verbreken los", (await b.js<number>("fake.opens")) === 2);
     check("de Daisy zit er nog: Verbinden licht op", (await look()) === "connect klaar", await look());
     await b.js("fake.busy = true");
-    await click("connect");
-    check("zegt dat de poort bezet is", await b.until("document.getElementById('status').textContent.includes('in gebruik')"), await status());
+    await connect();
+    check("zegt dat de poort bezet is", await b.until("document.getElementById('status').textContent.includes('using it')"), await status());
     await b.js("fake.busy = false");
     check("en verbindt zodra hij vrij is", await loaded(3), await status());
     await b.js("for (let k = 0; k < 2; k++) fake.stats(0, 3)");
@@ -171,7 +172,7 @@ async function main(page: string, script: string, shots?: string) {
     for (let k = 0; k < 3; k++) {
       await click("leave");
       check("nog eens verbreken", await b.until("!direk.link.connected && !document.getElementById('connect').hidden"), await status());
-      await click("connect");
+      await connect();
       check("en weer verbinden", await loaded(4 + k), await status());
     }
 

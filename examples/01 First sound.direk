@@ -1,0 +1,21 @@
+{"format": "direk", "version": 7,
+ "nodes": [
+  {"id": 1, "type": "knob", "args": [40, 1000, 2], "pos": [134, 174], "label": "pitch", "val": 220},
+  {"id": 2, "type": "phasor", "pos": [134, 287]},
+  {"id": 3, "type": "sin", "pos": [128, 337]},
+  {"id": 4, "type": "slider", "args": [0, 1], "pos": [186, 337], "label": "volume", "val": 0.2},
+  {"id": 5, "type": "*", "pos": [147, 490]},
+  {"id": 6, "type": "audio.out", "args": [0], "pos": [40, 540]},
+  {"id": 7, "type": "audio.out", "args": [1], "pos": [149, 540]},
+  {"id": 8, "type": "meter", "pos": [258, 540]},
+  {"id": 9, "type": "comment", "args": ["First sound. Click \"Send to device\" and listen to outputs 0 and 1. A patch consists of boxes with wires: the signal runs from top to bottom."], "pos": [40, 40], "w": 620},
+  {"id": 10, "type": "comment", "args": ["A tone with a knob for the pitch and a slider for the volume."], "pos": [40, 108], "w": 260},
+  {"id": 11, "type": "comment", "args": ["How it works. Drag the knob: up is higher. The phasor runs from 0 to 1 this many times per second, and sin turns that into a wave. Double-click a box to edit its text, for example sin into lfo. Press N for a new box."], "pos": [360, 108], "w": 260}],
+ "wires": [
+  [1, 0, 2, 0],
+  [2, 0, 3, 0],
+  [3, 0, 5, 0],
+  [4, 0, 5, 1],
+  [5, 0, 6, 0],
+  [5, 0, 7, 0],
+  [5, 0, 8, 0]]}

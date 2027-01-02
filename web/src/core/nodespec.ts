@@ -36,13 +36,13 @@ for (const n of SPEC.nodes) if (!n.internal) for (const name of [n.name, ...n.al
 
 export const typeOf = (n: { type: number }): Spec => {
   const t = TYPES.get(n.type);
-  if (!t) throw new Error(`onbekend type ${n.type}`);
+  if (!t) throw new Error(`unknown type ${n.type}`);
   return t;
 };
 /** Een type op naam dat er zeker is. */
 export const named = (name: string): Spec => {
   const t = LOOKUP.get(name) ?? SPEC.nodes.find((n) => n.name === name);
-  if (!t) throw new Error(`onbekende node '${name}'`);
+  if (!t) throw new Error(`unknown node '${name}'`);
   return t;
 };
 
@@ -55,46 +55,46 @@ function own(id: number, cname: string, name: string, kind: string, names: strin
   return s;
 }
 
-export const COMMENT = own(-1, "COMMENT", "comment", "comment", ["comment", "//"], "commentaar: tekst op het canvas (// tekst); gaat niet naar de MCU",
-  { aliases: ["//"], strs: [{ name: "tekst", optional: true }] });
+export const COMMENT = own(-1, "COMMENT", "comment", "comment", ["comment", "//"], "comment: text on the canvas (// text); does not go to the device",
+  { aliases: ["//"], strs: [{ name: "text", optional: true }] });
 /** loop-box: binnenin staat een kopie; de compiler rolt hem uit. */
 export const LOOP = own(-2, "LOOP", "for", "loop", ["for", "loop"],
-  "loop-box: for i 0 8 herhaalt de inhoud voor i = 0..7 (de compiler maakt 8 kopieen). Een argument mag i gebruiken "
-  + "(dac i+2); een inlet en outlet met dezelfde naam geven hun waarde door aan de volgende kopie (mix = mix + ...)",
-  { aliases: ["loop"], strs: [{ name: "var" }], nums: [{ name: "van", default: 0 }, { name: "tot", default: 4 }] });
+  "loop box: for i 0 8 repeats the contents for i = 0..7 (the compiler makes 8 copies). An argument may use i "
+  + "(dac i+2); an inlet and outlet with the same name pass their value on to the next copy (mix = mix + ...)",
+  { aliases: ["loop"], strs: [{ name: "var" }], nums: [{ name: "of", default: 0 }, { name: "to", default: 4 }] });
 /** expressiebox: het tekstargument is de expressie, `sub` de nodes erin (zie boxtext.ts). */
 export const EXPR = own(-3, "EXPR", "expr", "expr", ["expr"],
-  "expressiebox: meerdere nodes op een regel: wrap(adc(0) + 5, change(), ). Een lege plek is een pin", { strs: [{ name: "expressie" }] });
+  "expression box: several nodes on one line: wrap(adc(0) + 5, change(), ). An empty slot is a pin", { strs: [{ name: "expression" }] });
 export const PARAM = own(-4, "PARAM", "param", "param", ["param"],
-  "parameter: [fb 0.5] of [n 5 * samplerate]; een vaste waarde (bij het compileren) die je overal met de naam "
-  + "gebruikt waar een getal mag ([* fb], wrap(, , fb)), ook in modules. Heeft een uitgang, zoals een constante",
-  { strs: [{ name: "naam" }], nums: [{ name: "waarde", default: 0 }], out: "de waarde van de parameter" });
+  "parameter: [fb 0.5] or [n 5 * samplerate]; a fixed value (at compile time) that you use by name wherever "
+  + "a number is allowed ([* fb], wrap(, , fb)), also in modules. Has an output, like a constant",
+  { strs: [{ name: "name" }], nums: [{ name: "value", default: 0 }], out: "the value of the parameter" });
 export const LOOKUP_MAX = 128, BANK_MAX = 64;   // hoogstens zoveel waarden in een lookup, ingangen in een bank
 /** lookup, bank en midi.sysexout: de compiler klapt ze open tot gewone nodes (macroSub in graph.ts). */
 export const LOOKUP_NODE = own(-5, "LOOKUP", "lookup", "macro", ["lookup"],
-  "vaste tabel: lookup 4 5 8 3 geeft bij idx 0 de 4, bij idx 1 de 5, enz. De waarden mogen ook parameters en "
-  + "rekenen zijn (vast bij het compileren); idx wordt naar beneden afgerond, buiten de tabel de eerste of laatste waarde",
-  { inputs: [{ name: "idx", default: 0, arg: false, doc: "plek in de tabel (afgerond naar beneden; buiten de tabel de eerste of laatste waarde)" }],
-    outs: [{ name: "waarde", doc: "de waarde op plek idx" }, { name: "grootte", doc: "het aantal waarden" }], out: "de waarde op plek idx, en het aantal waarden" });
+  "fixed table: lookup 4 5 8 3 gives the 4 at idx 0, the 5 at idx 1, and so on. The values may also be parameters and "
+  + "calculations (fixed at compile time); idx is rounded down, outside the table you get the first or last value",
+  { inputs: [{ name: "idx", default: 0, arg: false, doc: "position in the table (rounded down; outside the table the first or last value)" }],
+    outs: [{ name: "value", doc: "the value at position idx" }, { name: "size", doc: "the number of values" }], out: "the value at position idx, and the number of values" });
 export const BANK = own(-6, "BANK", "bank", "macro", ["bank"],
-  "buffer met een ingang per plek: bank naam 8 maakt buffer naam van 8 plekken en schrijft elke sample ingang k op "
-  + "plek k. Lees hem met read naam (of bus.read, dsy.looper, ...); een aparte buffer met dezelfde naam mag niet",
-  { strs: [{ name: "naam" }], nums: [{ name: "grootte", default: 8 }], out: "de grootte van de buffer" });
+  "buffer with an input per slot: bank name 8 makes buffer name with 8 slots and writes input k every sample to "
+  + "slot k. Read it with read name (or bus.read, dsy.looper, ...); a separate buffer with the same name is not allowed",
+  { strs: [{ name: "name" }], nums: [{ name: "size", default: 8 }], out: "the size of the buffer" });
 export const SYSEX_MAX = 254;                   // hoogstens zoveel bytes tussen F0 en F7
 export const SYSEX_TEXT = own(-8, "SYSEX_TEXT", "midi.sysexout", "macro", ["midi.sysexout"],
-  "stuurt sysex F0 ... F7 als een ingang verandert (en bij het laden): midi.sysexout(\"abc\", , 65, ) geeft "
-  + "F0 'a' 'b' 'c' <in1> 65 <in2> F7. Tekst (ascii) en getallen staan vast, elke lege plek is een ingang; een "
-  + "ingang wordt een byte (afgerond, begrensd op 0..127). Hoogstens 254 bytes");
+  "sends sysex F0 ... F7 when an input changes (and on loading): midi.sysexout(\"abc\", , 65, ) gives "
+  + "F0 'a' 'b' 'c' <in1> 65 <in2> F7. Text (ascii) and numbers are fixed, every empty slot is an input; an "
+  + "input becomes one byte (rounded, limited to 0..127). At most 254 bytes");
 /** if-box: een module die alleen rekent als zijn eerste ingang niet 0 is. */
 export const IF = own(-9, "IF", "if", "if", ["if"],
-  "if-box: de inhoud rekent alleen als de eerste ingang niet 0 is, anders kost hij geen cpu. Beslist een keer per tick "
-  + "(de voorwaarde is block-rate). Staat hij uit, dan houden de uitgangen hun laatste waarde (ook audio) en blijft de "
-  + "toestand erin bevroren; een dac erin zwijgt dan",
-  { strs: [{ name: "naam", optional: true }], out: "de uitgangen van de inhoud ([out 0], [out 1], ...)" });
+  "if box: the contents only run while the first input is not 0, otherwise it costs no cpu. Decides once per tick "
+  + "(the condition is block-rate). While off, the outputs hold their last value (also audio) and the "
+  + "state inside stays frozen; a dac inside is silent then",
+  { strs: [{ name: "name", optional: true }], out: "the outputs of the contents ([out 0], [out 1], ...)" });
 
 /** De audiokanalen naar hun koppeling, geteld vanaf 1: ac.in 1 is het eerste AC-gekoppelde kanaal van dit bord. */
 const COUPLED: [number, string, "audio.in" | "audio.out"][] = [[-10, "ac.in", "audio.in"], [-11, "ac.out", "audio.out"], [-12, "dc.in", "audio.in"], [-13, "dc.out", "audio.out"]];
-const HOW = { ac: "AC-gekoppeld (geen gelijkspanning, dus geen CV)", dc: "DC-gekoppeld (ook voor CV)" };
+const HOW = { ac: "AC-coupled (no DC voltage, so no CV)", dc: "DC-coupled (also for CV)" };
 const wayOf = (name: string): Way => (name.endsWith("in") ? "in" : "out");
 const ALIAS = new Map(COUPLED.map(([id, name, base]) => {
   const b = LOOKUP.get(base)!;
@@ -103,9 +103,9 @@ const ALIAS = new Map(COUPLED.map(([id, name, base]) => {
 }));
 onBoard(() => {
   for (const a of ALIAS.values()) {
-    const way = wayOf(a.base.name), dir = way === "in" ? "audio-ingang" : "audio-uitgang", n = (a.nrs = channels(way).filter((c) => c.coupling === a.kind).map((c) => c.nr)).length, short = a.kind.toUpperCase();
-    a.spec.doc = !n ? `${BOARD.name} heeft geen ${short}-gekoppelde ${dir}en`
-      : `${dir} ${short}-gekoppeld ${n > 1 ? `1..${n}` : "1"}: hetzelfde als ${a.base.name} ${a.nrs.join(", ")}. ${HOW[a.kind]}${way === "out" ? "; geeft v door" : ""}`;
+    const way = wayOf(a.base.name), dir = way === "in" ? "audio input" : "audio output", n = (a.nrs = channels(way).filter((c) => c.coupling === a.kind).map((c) => c.nr)).length, short = a.kind.toUpperCase();
+    a.spec.doc = !n ? `${BOARD.name} has no ${short}-coupled ${dir}s`
+      : `${dir} ${short}-coupled ${n > 1 ? `1..${n}` : "1"}: the same as ${a.base.name} ${a.nrs.join(", ")}. ${HOW[a.kind]}${way === "out" ? "; passes v through" : ""}`;
   }
 });
 /** Het nummer van een audiokanaal dat er niet is: geen bord heeft er zoveel, en de firmware maakt het stil. */
@@ -132,7 +132,7 @@ export function channelChoices(text: string): [text: string, doc: string][] {
   const m = /^\s*([^\s(]+)\s+(\d*)$/.exec(text), spec = m ? LOOKUP.get(m[1].toLowerCase()) : undefined, al = spec && ALIAS.get(spec.id);
   if (!m || !spec || (!al && spec.name !== "audio.in" && spec.name !== "audio.out")) return [];
   return channels(wayOf(spec.name)).filter((c) => !al || c.coupling === al.kind)
-    .map((c, k): [string, string] => [String(al ? k + 1 : c.nr), `${c.label}, ${c.coupling.toUpperCase()}-gekoppeld`]).filter(([nr]) => nr.startsWith(m[2])).map(([nr, doc]) => [`${m[1]} ${nr}`, doc]);
+    .map((c, k): [string, string] => [String(al ? k + 1 : c.nr), `${c.label}, ${c.coupling.toUpperCase()}-coupled`]).filter(([nr]) => nr.startsWith(m[2])).map(([nr, doc]) => [`${m[1]} ${nr}`, doc]);
 }
 
 // ---- types van de compiler ----------------------------------------------------------------------------------------------------
@@ -180,9 +180,9 @@ export function evalExpr(text: string, env: Env | null = null): number {
       return v;
     });
   } catch (e) {
-    if (e instanceof ExprName) throw new GraphError(`'${e.id}' heeft hier geen waarde (geen parameter of loopvariabele met die naam)`);
-    if (e instanceof ExprUnsupported) throw new GraphError(`'${text}': alleen getallen, parameters, loopvariabelen, + - * / % en haakjes`);
-    throw new GraphError(`'${text}' is geen geldige uitdrukking`);
+    if (e instanceof ExprName) throw new GraphError(`'${e.id}' has no value here (no parameter or loop variable with that name)`);
+    if (e instanceof ExprUnsupported) throw new GraphError(`'${text}': only numbers, parameters, loop variables, + - * / % and brackets`);
+    throw new GraphError(`'${text}' is not a valid expression`);
   }
 }
 
@@ -203,9 +203,9 @@ export function substExpr(a: Arg, values: Map<string, number | Expr>): Arg {
 export const argValue = (a: Arg, env: Env | null = null): number | string | null => (isExpr(a) ? evalExpr(a.expr, env) : a);
 /** Een argument dat een getal moet zijn. */
 export function numArg(a: Arg | undefined, env: Env | null = null): number {
-  if (a === undefined) throw new RangeError("argument ontbreekt");
+  if (a === undefined) throw new RangeError("argument missing");
   const v = argValue(a, env);
-  if (!isNum(v)) throw new TypeError("geen getal");
+  if (!isNum(v)) throw new TypeError("not a number");
   return v;
 }
 
@@ -305,9 +305,9 @@ export const stateIndex = (v: number, n: number): number => (v >= n ? n - 1 : v 
 
 export function statesError(spec: Spec, states: Arg[]): string | null {
   const name = spec.name, size = spec.grid ? "2 2 " : "";
-  if (states.some((a) => a === null || isStr(a))) return `${name}: de standen zijn getallen, bijv. ${name} ${size}0 5 7`;
-  if (states.length === 1) return `${name}: geef minstens twee standen, bijv. ${name} ${size}0 5`;
-  return states.length > STATES_MAX ? `${name}: hoogstens ${STATES_MAX} standen` : null;
+  if (states.some((a) => a === null || isStr(a))) return `${name}: the steps are numbers, e.g. ${name} ${size}0 5 7`;
+  if (states.length === 1) return `${name}: give at least two steps, e.g. ${name} ${size}0 5`;
+  return states.length > STATES_MAX ? `${name}: at most ${STATES_MAX} steps` : null;
 }
 
 // ---- bediening ------------------------------------------------------------------------------------------------------------------------
@@ -352,8 +352,8 @@ export function snapValue(n: GNode, spec: Spec) {
 }
 
 function shapeError(name: string, curve: Arg | undefined, step: Arg | undefined): string | null {
-  if (isNum(curve) && curve <= 0) return `${name}: de kromme is groter dan 0 (1 = recht, 3 = fijner aan de onderkant)`;
-  return isNum(step) && step < 0 ? `${name}: de stapgrootte is 0 (traploos) of meer` : null;
+  if (isNum(curve) && curve <= 0) return `${name}: the curve is greater than 0 (1 = straight, 3 = finer at the low end)`;
+  return isNum(step) && step < 0 ? `${name}: the step size is 0 (continuous) or more` : null;
 }
 
 /** (min, max) van een bedieningsbox, of null zonder grenzen. */
@@ -501,18 +501,18 @@ export function strsError(spec: Spec, strs: string[]): string | null {
   const defs = spec.strs, name = spec.name;
   if (spec.grid) {
     return strs.length > 2 || (strs.length === 2 && (GRID_ORDER.includes(strs[0]) || !GRID_ORDER.includes(strs[1])))
-      ? `${name}: vooraan een naam en/of row of col, bijv. ${name} steps col 4 2` : null;
+      ? `${name}: start with a name and/or row or col, e.g. ${name} steps col 4 2` : null;
   }
-  if (!defs.length) return strs.length ? `${name} heeft geen tekstargumenten` : null;
-  if (strs.length > defs.length) return `${name}: te veel woorden (verwacht ${defs.map((d) => d.name).join(" ")})`;
-  if (!strs.length) return defs[0].optional ? null : `${name}: geef een ${defs[0].name}`;
+  if (!defs.length) return strs.length ? `${name} has no text arguments` : null;
+  if (strs.length > defs.length) return `${name}: too many words (expected ${defs.map((d) => d.name).join(" ")})`;
+  if (!strs.length) return defs[0].optional ? null : `${name}: give a ${defs[0].name}`;
   const bad = strs.findIndex((v, i) => defs[i].choices && !defs[i].choices!.includes(v));
-  return bad < 0 ? null : `${name}: ${defs[bad].name} moet ${defs[bad].choices!.join(", ")} zijn`;
+  return bad < 0 ? null : `${name}: ${defs[bad].name} must be ${defs[bad].choices!.join(", ")}`;
 }
 
 export function bufMode(spec: Spec, strs: string[]): number {
   const d: StrDef = spec.strs[1], k = d.choices!.indexOf(strs.length > 1 ? strs[1] : d.default!);
-  if (k < 0) throw new Error("onbekende modus");
+  if (k < 0) throw new Error("unknown mode");
   return k;
 }
 
@@ -527,31 +527,31 @@ function channelError(spec: Spec, args: Arg[]): string | null {
   const slots = spec.name.startsWith("midi.") ? argSlots(spec) : [];
   if (!slots.length || spec.inputs[slots[0]].name !== "ch") return null;
   const v = numsOf(args)[0] ?? null;
-  return v === null || isExpr(v) || (v === Math.trunc(v) && v >= 1 && v <= 16) ? null : `${spec.name}: kanaal 1 t/m 16`;
+  return v === null || isExpr(v) || (v === Math.trunc(v) && v >= 1 && v <= 16) ? null : `${spec.name}: channel 1 to 16`;
 }
 
 /** Melding als de argumenten van lookup, bank of midi.sysexout niet kloppen. partial: de box wordt nog getypt. */
 export function macroError(spec: Spec, args: Arg[], partial = false): string | null {
   const strs = strsOf(args), nums = numsOf(args);
   if (spec === LOOKUP_NODE) {
-    if (strs.length) return "lookup: alleen getallen (of parameters), bijv. lookup 4 5 8 3";
-    if (!nums.length && !partial) return "lookup: geef de waarden, bijv. lookup 4 5 8 3";
-    if (nums.length > LOOKUP_MAX) return `lookup: hoogstens ${LOOKUP_MAX} waarden`;
-    return nums.includes(null) ? "lookup: geen lege plekken in de waarden" : null;
+    if (strs.length) return "lookup: only numbers (or parameters), e.g. lookup 4 5 8 3";
+    if (!nums.length && !partial) return "lookup: give the values, e.g. lookup 4 5 8 3";
+    if (nums.length > LOOKUP_MAX) return `lookup: at most ${LOOKUP_MAX} values`;
+    return nums.includes(null) ? "lookup: no empty slots in the values" : null;
   }
   if (spec === SYSEX_TEXT) {
-    if (!args.length) return "midi.sysexout: geef tekst, bytes en/of lege plekken (ingangen), bijv. midi.sysexout(\"abc\", )";
+    if (!args.length) return "midi.sysexout: give text, bytes and/or empty slots (inputs), e.g. midi.sysexout(\"abc\", )";
     const bad = strs.find((s) => [...s].some((c) => c.codePointAt(0)! > 127));
-    if (bad !== undefined) return `midi.sysexout: alleen ascii-tekens (0..127) in "${bad}"`;
-    if (nums.some((a) => a !== null && !isExpr(a) && (notInt(a) || a < 0 || a > 127))) return "midi.sysexout: een vaste byte is een heel getal 0 t/m 127";
-    return strs.reduce((s, x) => s + x.length, 0) + nums.length > SYSEX_MAX ? `midi.sysexout: hoogstens ${SYSEX_MAX} bytes` : null;
+    if (bad !== undefined) return `midi.sysexout: only ascii characters (0..127) in "${bad}"`;
+    if (nums.some((a) => a !== null && !isExpr(a) && (notInt(a) || a < 0 || a > 127))) return "midi.sysexout: a fixed byte is a whole number 0 to 127";
+    return strs.reduce((s, x) => s + x.length, 0) + nums.length > SYSEX_MAX ? `midi.sysexout: at most ${SYSEX_MAX} bytes` : null;
   }
   if (spec === BANK) {
-    if (args.length && !isStr(args[0])) return "bank: eerst de naam, bijv. bank seq 8";
+    if (args.length && !isStr(args[0])) return "bank: first the name, e.g. bank seq 8";
     const err = strs.length || !partial ? strsError(spec, strs) : null;
     if (err) return err;
-    if (nums.length > 1) return "bank: naam en grootte, bijv. bank seq 8";
-    if (nums.length && (notInt(nums[0]) || (nums[0] as number) < 1 || (nums[0] as number) > BANK_MAX)) return `bank: grootte 1 t/m ${BANK_MAX} (een heel getal)`;
+    if (nums.length > 1) return "bank: name and size, e.g. bank seq 8";
+    if (nums.length && (notInt(nums[0]) || (nums[0] as number) < 1 || (nums[0] as number) > BANK_MAX)) return `bank: size 1 to ${BANK_MAX} (a whole number)`;
   }
   return null;
 }
@@ -596,23 +596,23 @@ export function portProblem(sub: Graph): string | null {
   for (const [kind, word] of [["inlet", "in"], ["outlet", "out"]] as const) {
     const nrs = portsOf(sub, kind).map((u) => portNr(sub.node(u))).filter((k): k is number => k !== null);
     const dup = nrs.find((k) => nrs.indexOf(k) !== nrs.lastIndexOf(k));
-    if (dup !== undefined) return `twee keer [${word} ${dup}]`;
+    if (dup !== undefined) return `duplicate [${word} ${dup}]`;
     const gap = nrs.findIndex((_, k) => !nrs.includes(k));
-    if (gap >= 0) return `[${word} ${gap}] ontbreekt`;
+    if (gap >= 0) return `[${word} ${gap}] is missing`;
   }
   return null;
 }
 
 export function gridError(spec: Spec, all: Arg[]): string | null {
   const name = spec.name, args = numsOf(all);
-  if (args.slice(0, 2).some((a) => notInt(a) || (a as number) < 1)) return `${name}: rijen en kolommen zijn hele getallen vanaf 1`;
+  if (args.slice(0, 2).some((a) => notInt(a) || (a as number) < 1)) return `${name}: rows and columns are whole numbers from 1`;
   if (spec.states) {
     const err = statesError(spec, args.slice(2));
     if (err) return err;
-  } else if (args.length > spec.nums.length) return `${name}: hoogstens ${spec.nums.length} getallen: ${spec.nums.map((d) => d.name).join(", ")}`;
+  } else if (args.length > spec.nums.length) return `${name}: at most ${spec.nums.length} numbers: ${spec.nums.map((d) => d.name).join(", ")}`;
   const err = spec.nums.length > 4 ? shapeError(name, args[4], args[5]) : null;
   if (err) return err;
-  return args.length && (args.slice(0, 2) as number[]).reduce((a, b) => a * b, 1) > MAXCH ? `${name}: hoogstens ${MAXCH} cellen` : null;
+  return args.length && (args.slice(0, 2) as number[]).reduce((a, b) => a * b, 1) > MAXCH ? `${name}: at most ${MAXCH} cells` : null;
 }
 
 export const countMax = (s: Spec): number => (s.count === "in" ? s.inputs.length - 1 : s.outs.length);
@@ -623,10 +623,10 @@ export function countError(spec: Spec, args: Arg[]): string | null {
   if (spec.states) return statesError(spec, args);
   if (spec.widget === "slider" || spec.widget === "knob") return shapeError(spec.name, args[2], args[3]);
   const al = ALIAS.get(spec.id), nr = al && args[argSlots(spec).length];
-  if (al && isNum(nr) && (notInt(nr) || nr < 1 || nr > NO_CHANNEL)) return `${spec.name}: kies ${al.nrs.length ? `1 t/m ${al.nrs.length}` : "een kanaal vanaf 1"}`;
-  if (spec.name === "digital.in" && args.length > 1 && ![-1, 0, 1].includes(args[1] as number) && !isExpr(args[1])) return "digital.in: pull is 1 (pull-up), -1 (pull-down) of 0 (geen)";
+  if (al && isNum(nr) && (notInt(nr) || nr < 1 || nr > NO_CHANNEL)) return `${spec.name}: choose ${al.nrs.length ? `1 to ${al.nrs.length}` : "a channel from 1"}`;
+  if (spec.name === "digital.in" && args.length > 1 && ![-1, 0, 1].includes(args[1] as number) && !isExpr(args[1])) return "digital.in: pull is 1 (pull-up), -1 (pull-down) or 0 (none)";
   if (spec.count && args.length && (notInt(args[0]) || (args[0] as number) < 1 || (args[0] as number) > countMax(spec)))
-    return `${spec.name}: kies 1 t/m ${countMax(spec)} ${spec.count === "in" ? "ingangen" : "uitgangen"}`;
+    return `${spec.name}: choose 1 to ${countMax(spec)} ${spec.count === "in" ? "inputs" : "outputs"}`;
   return null;
 }
 
@@ -697,15 +697,15 @@ export function mcArgsError(spec: Spec, all: Arg[], partial = false): string | n
     const err = strsError(spec, strs);
     if (err) return err;
   }
-  if ((args as Arg[]).includes(null)) return `${name}: vul elk argument in`;   // een leeg argument is de waarde van de ingang, en die heeft een kanaal niet
-  if (mc.param === "buf") return args.length > spec.nums.length || args.some((v) => notInt(v) || v < 1 || v > MAXCH) ? `${name}: kies 1 t/m ${MAXCH} kanalen` : null;
-  if (args.some(notInt) && (role !== "chan" || mc.param === "imm")) return `${name}: alleen hele getallen`;
-  if (role === "combine") return args.length > 1 || (args.length && (args[0] < 1 || args[0] > MAXCH)) ? `${name}: kies 1 t/m ${MAXCH} ingangen` : null;
-  if (role === "split") return args.length > MAXCH || args.some((v) => v < 0) ? `${name}: maximaal ${MAXCH} groepen van 0 of meer kanalen` : null;
-  if (args.length > MAXCH) return `${name}: maximaal ${MAXCH} kanalen`;
+  if ((args as Arg[]).includes(null)) return `${name}: fill in every argument`;   // een leeg argument is de waarde van de ingang, en die heeft een kanaal niet
+  if (mc.param === "buf") return args.length > spec.nums.length || args.some((v) => notInt(v) || v < 1 || v > MAXCH) ? `${name}: choose 1 to ${MAXCH} channels` : null;
+  if (args.some(notInt) && (role !== "chan" || mc.param === "imm")) return `${name}: only whole numbers`;
+  if (role === "combine") return args.length > 1 || (args.length && (args[0] < 1 || args[0] > MAXCH)) ? `${name}: choose 1 to ${MAXCH} inputs` : null;
+  if (role === "split") return args.length > MAXCH || args.some((v) => v < 0) ? `${name}: at most ${MAXCH} groups of 0 or more channels` : null;
+  if (args.length > MAXCH) return `${name}: at most ${MAXCH} channels`;
   if (mc.param === "imm") {
     const lim = IO[named(mc.base).imm!.io];
-    if (args.some((v) => v < 0 || v >= lim)) return `${name}: nummers 0 t/m ${lim - 1}`;
+    if (args.some((v) => v < 0 || v >= lim)) return `${name}: numbers 0 to ${lim - 1}`;
   }
   return null;
 }
@@ -731,16 +731,16 @@ export function maxArgs(s: Spec): number {
 export function argDocs(s: Spec): { name: string; value?: Arg; doc: string }[] {
   const some = [...s.strs, ...argSlots(s).map((i) => s.inputs[i]), ...(s.imm ? [s.imm] : []), ...s.nums, ...(s.args ?? [])] as { name: string; default?: Arg; doc?: string }[];
   const out = argNames(s).map((name) => { const a = some.find((x) => x.name === name); return { name, value: a?.default, doc: a?.doc ?? "" }; });
-  return canLabel(s) ? [...out, { name: "naam", value: undefined, doc: "eigen naam, mag weg" }] : out;
+  return canLabel(s) ? [...out, { name: "name", value: undefined, doc: "your own name, optional" }] : out;
 }
 export function argNames(s: Spec): string[] {
   if (s === LOOKUP_NODE) return ["w0", "w1", "..."];
-  if (s === SYSEX_TEXT) return ["\"tekst\"", "byte", "(leeg: ingang)", "..."];
+  if (s === SYSEX_TEXT) return ["\"text\"", "byte", "(empty: input)", "..."];
   const role = mcRole(s), names = (a: { name: string }[]) => a.map((x) => x.name);
   if (role === "combine") return [s.args[0].name];
   if (role && s.mc!.param !== "buf") return ["n1", "n2", "..."];
   if (s.kind === "const") return names(s.args);
   if (role) return [...names(s.strs), ...names(s.nums)];
   return [...names(s.strs), ...argSlots(s).map((i) => s.inputs[i].name), ...(s.imm ? [s.imm.name] : []), ...names(s.nums),
-    ...(s.states ? ["stand0", "stand1", "..."] : [])];
+    ...(s.states ? ["state0", "state1", "..."] : [])];
 }

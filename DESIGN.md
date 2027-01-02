@@ -397,6 +397,23 @@ De Python-namen hieronder (`flatten`, `fid`, `code_module`) heten in `web/src/co
   3. `targets/daisy/boards/<bord>/`: wat alleen dit bord heeft (codecs, MIDI-pinnen, versienummer).
   4. De libDaisy-fork: alleen wat in libDaisy zelf moet veranderen (TDM op de SAI, de omzetting van samples) en de codecs van de DXC Mother. Iets wat de losse Seed ook nodig heeft hoort
      daar niet, want die bouwt met de gewone libDaisy.
+- **De computer zelf (`targets/pc`, proef sinds 2027-01-01):** dezelfde kern als WebAssembly in de webpagina, zodat je zonder Daisy en zonder installeren kunt patchen en luisteren.
+  Er komt daarom geen los pc-programma. `tools/build_pc.py` bouwt hem met Zig (een C++-compiler in een pakket van 100 MB), `tools/build_web.py --pc` zet hem in de pagina; zonder
+  `--pc` zegt het menu Connect dat hij er niet is. `web/src/pc/worklet.ts` draait op de audiodraad van de browser en is daar de geluidskaart en de hoofdlus tegelijk, dus die twee onderbreken elkaar nooit.
+  `web/src/pc/port.ts` doet zich voor als een seriele poort: het protocol, en dus de rest van de editor, is hetzelfde als bij een Daisy.
+  - Het worklet komt uit een `data:`-adres: uit een blob laadt Chrome hem niet als de pagina een los bestand is.
+  - De samplerate is die van de patch: de browser rekent om naar de geluidskaart. Een andere samplerate vraagt een nieuwe audiodraad; die krijgt het hele geheugen van de vorige mee en speelt verder. Een blok van de patch past niet altijd in de 128 samples van de browser; het geluid komt daarom een blok later.
+  - Geen SAVE (het bord noemt `save` niet in `features`): de patch bewaar je als bestand. Bij verbinden speelt meteen wat op het scherm staat.
+  - De browser geeft op de audiodraad alleen hele milliseconden; cpu is dus een gemiddelde, en overbelasting (`OVERLOAD`) is er niet.
+  - WebAssembly kan heel kleine getallen (denormals) niet afronden naar 0 zoals de Daisy. Na lang uitklinken kost een patch met feedback daardoor 3 tot 7 keer zoveel, gemeten: hooguit 9 %.
+  - MIDI en de microfoon vraagt de pagina pas aan als de patch ze gebruikt (`pcUses()` in `main.ts`), want de browser vraagt de gebruiker dan om toestemming. De apparaten kies je in het venster Device; in- en
+    uitgang mogen verschillen, maar hebben dan elk hun eigen klok en de browser vangt dat op met wat extra vertraging.
+  - Van uitgang wisselen gaat een voor een: een tweede `setSinkId()` tijdens de eerste laat Chrome voorgoed gepauzeerd. `watch()` in `port.ts` ziet of de audioklok loopt; staat hij stil, dan
+    hervat hij, na 4 s gaat de kern met zijn hele geheugen verder op een nieuwe audiodraad, daarna op de standaarduitgang, en antwoordt ook de audiodraad niet, dan verbindt de app opnieuw.
+- **Targets in de app (`web/src/targets.ts`):** het menu Connect is een lijst, met per target een regel: naam, hoe je hem bereikt en `connect()`. Een target levert een verbinding op die zich als seriele poort
+  gedraagt; welk bord eraan zit meldt het apparaat zelf (`BOARD`). Een nieuw bord met een bestaande verbinding heeft dus geen regel nodig, een nieuwe verbinding (netwerk, plug-in) wel.
+  Wisselen kan altijd zonder eerst te verbreken; wat nog niet op de Daisy bewaard is gaat eerst. Is het bord `pc`, dan begint de app vanzelf bij de eerste klik of toets (eerder laat een browser geen geluid toe) en
+  pakt hij geen Daisy uit zichzelf; na Disconnect blijft alles los tot de gebruiker iets kiest.
 - **GPIO:** de kern raakt geen hardware aan maar praat met `direk::GpioPort` (`setGpio`); op een Daisy is dat `targets/daisy/platform/DaisyGpio.h`. De firmware houdt pinnen die hij zelf gebruikt apart
   (`reserve`) en meldt de vrije in `PONG`, zodat de editor bij de box kan zeggen wat niet kan; `validate()` controleert het nog een keer. Het programma zegt welke pinnen het gebruikt en hoe:
   bij `install()` gaat dat als geheel naar `setup()`, in de hoofdlus, en alleen als het anders is dan ervoor. Een pin die niet meer gebruikt wordt gaat terug naar een ingang zonder pull.
@@ -444,6 +461,8 @@ python3 test/test_firmware_version.py   # de controle op een vergeten firmwareve
 python3 test/test_web.py          # de webpagina: compiler gelijk aan die in Python, bewerken, en bedienen in een browser
 ```
 
+`test_web.py pagina` bouwt met Zig ook de kern voor de computer zelf en luistert in de browser of die goed klinkt (`web/test/pagepc.ts`). Zonder Zig slaat hij dat over, behalve op GitHub.
+
 `test_web.py` heeft Node en Chrome (of Edge) nodig, en een keer `npm ci --ignore-scripts` in `web/`. `tools/record.py` neemt op wat de Python-compiler doet in de andere
 suites en in willekeurige patches, boxteksten en berichten; `web/test/compare.ts` doet dezelfde aanroepen in TypeScript. Verandert er iets aan de
 compiler, boxtekst, het bestandsformaat of protocol, dan moet dat dus in `editor/` en in `web/src/core` gebeuren.
@@ -452,7 +471,7 @@ Het bewerken test `web/test/edit.ts` zonder Python: elke handeling met de uitkom
 terughalen geeft hetzelfde), en na boxen in of uit een module moet hij hetzelfde blijven rekenen.
 De pagina (`web/src/main.ts`, gebouwd door `tools/build_web.py`) stuurt bij bedienen alleen de cellen die veranderen (`Device.turn`), bij
 bewerken wat er aan het programma verandert, en RESET alleen als de patch op het scherm die op de Daisy vervangt. SAVE volgt na 10 seconden rust,
-of met de knop als "Vanzelf bewaren" uit staat; van de meta gaan alleen de stukken mee die veranderd zijn (`web/src/session.ts`). Het
+of met de knop als "Save automatically" uit staat; van de meta gaan alleen de stukken mee die veranderd zijn (`web/src/session.ts`). Het
 stilstaande deel tekent een eigen thread in tegels (`view/paint.ts`), zodat schuiven en zoomen er niet op wachten; wat je bewerkt werkt de
 pagina zelf meteen bij in die tegels.
 
@@ -468,6 +487,7 @@ dan ergens waar hij wel is voordat een wijziging aan geheugen of limieten wordt 
 
 ## 7. Afspraken
 
-- Commentaar, meldingen en documentatie in het Nederlands; commitberichten in het Engels.
+- Alles wat de gebruiker in de app ziet (knoppen, meldingen, hulp, voorbeelden, `nodes.json`, `NODES.md`) is Engels; commentaar en documentatie zijn Nederlands, commitberichten Engels.
+  Foutmeldingen van de compiler staan in `web/src/core` en in `editor/`, met precies dezelfde tekst: `test_web.py` vergelijkt ze.
 - C++14, geen exceptions of RTTI in `core/`; de kern compileert zonder waarschuwingen met `-Wall -Wextra`.
 - Een wijziging aan het geheugen, de limieten of het protocol werkt ook `core/README.md`, `README.md` en dit document bij.

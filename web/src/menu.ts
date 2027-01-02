@@ -8,18 +8,18 @@ import { opens } from "./view/layout";
 /** [actie, tekst, toets]; null is een streep. */
 export type Choice = [what: string, label: string, key: string] | null;
 const ALL: Record<string, [string, string]> = {
-  new: ["Nieuwe box", "N"], undo: ["Ongedaan maken", "Ctrl+Z"], redo: ["Opnieuw", "Ctrl+Y"], copy: ["Kopiëren", "Ctrl+C"], cut: ["Knippen", "Ctrl+X"], paste: ["Plakken", "Ctrl+V"], delete: ["Verwijderen", "Delete"],
-  all: ["Alles selecteren", "Ctrl+A"], rename: ["Tekst wijzigen", "Enter"], encapsulate: ["In een nieuwe module zetten", "Ctrl+E"], encapsulate_if: ["In een if zetten", "Ctrl+Shift+E"], explode: ["Uitklappen", ""], move_out: ["Uit de module halen", "U"],
-  port_name: ["Naam geven", "dubbelklik"], name: ["Naam geven", ""], part_edit: ["Deze bediening aanpassen", "dubbelklik"], panel_auto: ["Bediening weer vanzelf plaatsen", ""],
-  enter: ["Openen", "Ctrl+klik"], turn: ["Schuif liggend / staand", ""], flip: ["In- en uitgangen draaien", "T"], block: ["Blokvertraging aan / uit", "B"],
-  "rate:auto": ["Rate: automatisch", ""], "rate:block": ["Rate: per blok", ""], "rate:sample": ["Rate: per sample", "R wisselt"], "align:links": ["Links uitlijnen", "Alt+←"], "align:rechts": ["Rechts uitlijnen", "Alt+→"],
-  "align:boven": ["Boven uitlijnen", "Alt+↑"], "align:onder": ["Onder uitlijnen", "Alt+↓"], "align:midden horizontaal": ["Midden onder elkaar", "Alt+H"], "align:midden verticaal": ["Midden naast elkaar", "Alt+V"],
-  "align:verdeel horizontaal": ["Gelijk verdelen, naast elkaar", "Alt+Shift+H"], "align:verdeel verticaal": ["Gelijk verdelen, onder elkaar", "Alt+Shift+V"], fit: ["Alles in beeld", "F"], fix: ["Overlappende boxen uit elkaar", ""],
-  learn: ["MIDI-learn", "L"], unlearn: ["MIDI-learn loskoppelen", "Shift+L"], learn_one: ["MIDI-learn, alleen dit onderdeel", ""], unlearn_one: ["Dit onderdeel loskoppelen", ""],
-  show_midi: ["MIDI-koppeling tonen / verbergen", "M"],
-  sub_reload: ["Opnieuw laden uit bestand", ""], sub_tofile: ["Opslaan naar bestand (overschrijft)", ""],
-  file_new: ["Nieuwe patch", ""], file_open: ["Bestand openen…", "Ctrl+O"], file_project: ["Projectmap openen…", ""], file_save: ["Opslaan", "Ctrl+S"], file_as: ["Opslaan als project…", "Ctrl+Shift+S"],
-  file_loose: ["Opslaan als los bestand…", ""],
+  new: ["New box", "N"], undo: ["Undo", "Ctrl+Z"], redo: ["Redo", "Ctrl+Y"], copy: ["Copy", "Ctrl+C"], cut: ["Cut", "Ctrl+X"], paste: ["Paste", "Ctrl+V"], delete: ["Delete", "Delete"],
+  all: ["Select all", "Ctrl+A"], rename: ["Edit text", "Enter"], encapsulate: ["Put in a new module", "Ctrl+E"], encapsulate_if: ["Put in an if", "Ctrl+Shift+E"], explode: ["Unpack", ""], move_out: ["Take out of the module", "U"],
+  port_name: ["Name", "double-click"], name: ["Name", ""], part_edit: ["Edit this control", "double-click"], panel_auto: ["Place controls automatically again", ""],
+  enter: ["Open", "Ctrl+klik"], turn: ["Slider horizontal / vertical", ""], flip: ["Turn inputs and outputs", "T"], block: ["Block delay on / off", "B"],
+  "rate:auto": ["Rate: automatic", ""], "rate:block": ["Rate: per block", ""], "rate:sample": ["Rate: per sample", "R cycles"], "align:links": ["Align left", "Alt+←"], "align:rechts": ["Align right", "Alt+→"],
+  "align:boven": ["Align top", "Alt+↑"], "align:onder": ["Align bottom", "Alt+↓"], "align:midden horizontaal": ["Centre in a column", "Alt+H"], "align:midden verticaal": ["Centre in a row", "Alt+V"],
+  "align:verdeel horizontaal": ["Distribute side by side", "Alt+Shift+H"], "align:verdeel verticaal": ["Distribute top to bottom", "Alt+Shift+V"], fit: ["Zoom to fit", "F"], fix: ["Move overlapping boxes apart", ""],
+  learn: ["MIDI learn", "L"], unlearn: ["Remove MIDI learn", "Shift+L"], learn_one: ["MIDI learn, only this part", ""], unlearn_one: ["Remove from this part", ""],
+  show_midi: ["Show / hide MIDI bindings", "M"],
+  sub_reload: ["Reload from file", ""], sub_tofile: ["Save to file (overwrites)", ""],
+  file_new: ["New patch", ""], file_open: ["Open file…", "Ctrl+O"], file_project: ["Open project folder…", ""], file_save: ["Save", "Ctrl+S"], file_as: ["Save as project…", "Ctrl+Shift+S"],
+  file_loose: ["Save as single file…", ""],
 };
 export const choice = (what: string): Choice => [what, ...ALL[what]];
 
