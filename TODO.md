@@ -33,7 +33,7 @@ Hoe een target in de app past staat in `DESIGN.md` ("Targets in de app"). Voorge
       onbeveiligde verbinding maken met een apparaat in je netwerk. Bluetooth kan in Chrome alleen met de zuinige soort (BLE); nagaan of dat snel genoeg is voor de waarden op de draden.
 
 ## Taal en compiler
-- [ ] **Namen voor in- en uitgangen:** `in.<type>` en `out.<type>`: `in.audio` (0 t/m 9), `in.audio.ac` en `in.audio.dc`, `in.analog`, `in.logic` (ook zoekbaar met "digital") en `in.trigger`.
+- [ ] **Namen voor in- en uitgangen:** alles volgens `in.<type>` en `out.<type>`. Voorbeelden, geen volledige lijst: `in.audio` (0 t/m 9), `in.audio.ac` en `in.audio.dc`, `in.analog`, `in.logic` (ook zoekbaar met "digital") en `in.trigger`.
       `in.audio` telt vanaf 0, `.ac` en `.dc` tellen vanaf 1: op de DXC Mother is `in.audio.ac` 1 en 2 (Seed) en `in.audio.dc` 1 t/m 8 (Mother).
       In een module zijn `[in]` en `[out]` gewoon de in- en uitgang van de module.
 - [ ] **Knop Optimize in de editor:** optimaliseert de patch zelf (de boxen en draden). Dat staat los van de slimmere compiler hieronder, die vanzelf werkt en de patch niet verandert.
