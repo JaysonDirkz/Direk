@@ -1662,6 +1662,7 @@ inline float Engine::step(uint8_t op, const DWord* w, uint32_t s, const float* c
         float c = ST(0) + IN(0), lo = IN(1), hi = IN(2);
         if (c < lo) c = lo;
         if (c > hi) c = hi;
+        c = finiteOr(c, ST(0));                            // NaN of oneindig (na de grenzen): blijft staan
         ST(0) = c;
         v = c;
         break;

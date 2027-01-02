@@ -1093,11 +1093,36 @@ uint32_t delaySamples(float time) { return (uint32_t)(int32_t)delayClamp(time * 
 
 void init(uint8_t op, void* obj, float sampleRate, Buf buf) { kTable[op - DIREK_DSP_FIRST].init(obj, sampleRate, buf); }
 
-void process(uint8_t op, void* obj, const float* in, float* out) { tune(op, obj); kTable[op - DIREK_DSP_FIRST].run(obj, in, out); }
+// NaN en oneindig komen een DaisySP-object niet in: zo'n sample telt als 0. Een filter of fase zou ze anders voor altijd onthouden.
+// delay en delay.rd niet: die kijken na wat ze in de lijn schrijven (zie WDelay), en grenzen hun tijd zelf af.
+static bool guarded(uint8_t op) { return DIREK_GUARD && op != DIREK_DSP_DELAY && op != DIREK_DSP_DELAY_RD; }
+
+void process(uint8_t op, void* obj, const float* in, float* out) {
+  tune(op, obj);
+  float x[DIREK_DSP_MAXIN];
+  if (guarded(op)) {
+    for (int k = 0; k < DIREK_NIN[op]; k++) x[k] = finiteOr(in[k], 0.0f);
+    in = x;
+  }
+  kTable[op - DIREK_DSP_FIRST].run(obj, in, out);
+}
+
+// Het blok met de foute samples op 0. Apart, want de kopie hoeft alleen op de stack als er iets mis is.
+static __attribute__((noinline)) void blockBad(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
+  float tmp[DIREK_DSP_MAXIN][DIREK_BLOCK_MAX];
+  const float* q[DIREK_DSP_MAXIN];
+  for (int k = 0; k < DIREK_NIN[op]; k++) q[k] = finiteIn(in[k], step[k] ? n : 1, tmp[k]);
+  kTable[op - DIREK_DSP_FIRST].block(obj, q, step, out, ob, n);
+}
 
 // een blok: de ingangen als pointer + stap. Elk type heeft zijn eigen lus (blockT), zonder sprong via de tabel per sample.
 void processBlock(uint8_t op, void* obj, const float* const* in, const uint32_t* step, float* out, float* ob, uint32_t n) {
   tune(op, obj);
+  if (guarded(op)) {
+    bool good = true;
+    for (int k = 0; k < DIREK_NIN[op]; k++) good &= step[k] ? finiteAll(in[k], n) : isFinite(*in[k]);
+    if (!good) return blockBad(op, obj, in, step, out, ob, n);
+  }
   kTable[op - DIREK_DSP_FIRST].block(obj, in, step, out, ob, n);
 }
 
