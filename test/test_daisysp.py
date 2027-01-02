@@ -1258,6 +1258,62 @@ def test_oscbank_pitch():
     fork_ok("oscbank: toonhoogte blijft gelijk aan freq", got and all(y is not None and abs(y - f) <= 6 for f, y in got), str(got))
 
 
+BAD = [math.inf, -math.inf, math.nan]
+
+
+def run_single(h, x):
+    """x = per adc-kanaal evenveel samples. Rekent ze een voor een, zes per heen-en-weer met het testprogramma (los duurt het veel te lang)."""
+    a, b = [], []
+    for s in range(0, len(x[0]), 6):
+        k = range(s, min(s + 6, len(x[0])))
+        h.p.stdin.write("".join("".join(f"ADC {c} {v[q]:.9g}\n" for c, v in enumerate(x)) + "RUN 1\n" for q in k) + "V\n")
+        h.p.stdin.flush()
+        while True:
+            o = h.p.stdout.readline().split()
+            if not o:
+                raise RuntimeError("harnas gestopt")
+            if o[0] == "PLEN":
+                break
+            if o[0] == "OUT" and o[1] in "01":
+                (a, b)[int(o[1])].append(float(o[2]))
+            elif o[0] == "TX":
+                h.events += h.parser.feed(bytes.fromhex(o[1]))
+    return a, b
+
+
+def test_bad_recover(h):
+    """Elke DaisySP-box en acc: foute waarden (BAD) op alle ingangen door elkaar, daarna weer gewoon. Er komt dan weer een gewoon getal uit, en een heel
+    blok geeft steeds hetzelfde als sample voor sample."""
+    eq = lambda a, b: len(a) == len(b) and all(p == q or (p != p and q != q) for p, q in zip(a, b))      # noqa: E731
+    for spec in [n for n in DSP if n["name"] not in ("dsy.looper", "dsy.granular")] + [n for n in proto.SPEC["nodes"] if n["name"] == "acc"]:
+        ins = spec["inputs"][:8]
+        good = [float(i.get("default") or 0) for i in ins]
+        g = Graph()
+        o = g.add_node(spec["name"])
+        for j in range(len(ins)):
+            g.connect(g.add_node("adc", [j]), o, j)
+        for q in range(min(2, len(spec.get("outs") or [1]))):
+            g.connect(o, g.add_node("dac", [q]), 0, q)
+        r = random.Random(7)
+        x = [[[r.choice(BAD) if r.random() < 0.1 else d * r.uniform(0.5, 1.5) for _ in range(48)] for d in good] for _ in range(3)]
+        load(h, Graph()); load(h, g)
+        one = [run_single(h, b) for b in x]
+        load(h, Graph()); load(h, g)
+        block = []
+        for b in x:
+            for j in range(len(ins)):
+                h.adc(j, b[j])
+            y = h.run(48)
+            block.append((y[0], y[1]))
+        noise = spec["name"] in ("dsy.clockednoise", "dsy.dust", "dsy.particle", "dsy.drip")      # een toevalsgenerator voor alle boxen: nooit twee keer gelijk
+        same = noise or all(eq(p[q], b[q]) for p, b in zip(one, block) for q in (0, 1))
+        for j, d in enumerate(good):
+            h.adc(j, [d])
+        for _ in range(10):
+            end = h.run(960)
+        ok(f"{spec['name']}: foute ingangen, blok == per sample en daarna hersteld", same and finite(end[0] + end[1]) and not h.errors(), str((same, end[0][-1], h.errors())))
+
+
 def test_osc_moving(h):
     """osc met freq, amp en reset die per sample bewegen: een heel blok geeft precies hetzelfde als sample voor sample, bij elke golfvorm."""
     def rnd(seed):                                       # 0..1, steeds dezelfde reeks
@@ -1291,7 +1347,7 @@ def main():
     else:
         test_without_daisysp()
         h = Harness7(dsp=True)
-        for t in (test_every_node, test_osc_moving, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover, test_delay_bad_diff):
+        for t in (test_every_node, test_osc_moving, test_bad_recover, test_reference, test_state_and_slots, test_validation, test_buffers, test_save_adopt, test_recall, test_if_box, test_delay_loop, test_delay_random, test_block_wire, test_block_wire_ctrl, test_z_ctrl, test_bad_input, test_long_chain, test_delay_recover, test_delay_bad_diff):
             try:
                 t(h)
             except Exception as e:                       # noqa: BLE001
