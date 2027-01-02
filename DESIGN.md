@@ -213,7 +213,8 @@ Er zijn twee complete firmwares, een per bord in `targets/daisy/boards/`: `seed`
     ruis per sample: tot 3 a 5 dB). Bij 24 samples wijken ook `snare`, `synthsd` en `bassdrum` hoorbaar af (vaste pulsen: 2 dB harder, 5 tot 8 dB in een band).
     Alleen voor deze zou een wijziging in DaisySP iets opleveren.
 - **Snelle DaisySP:** de submodule is een fork (branch `fast`) met dezelfde API en hetzelfde geluid; hij rekent coefficienten alleen uit als een instelling
-  verandert. In de kern heeft elke wrapper `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`). De kern moet ook met de
+  verandert. In de kern heeft elke wrapper `set()` (instellingen) en `tick()` (een sample), en elk type zijn eigen bloklus (`blockT`). Beweegt een instelling per sample, dan delen de typen `blockRun`;
+  `osc` heeft daar een eigen lus (`ownMove`), want die staat vaak in een FM-keten en de sprongen per sample maakten hem traag en afhankelijk van de plek van de code. De kern moet ook met de
   gewone DaisySP blijven bouwen en werken: `DAISYSP_DIR=... python3 test/test_daisysp.py`. Fouten die in
   de fork hersteld zijn, meldt die test dan als bekend (`fork_ok`) in plaats van te mislukken.
 - **Voorbereid programma (`decode()`):** per instructie `[extra?][toestand?][kop][dst][ob][ingangen...]`, `w` wijst naar de kop. Ingangen staan
